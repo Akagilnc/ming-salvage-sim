@@ -5,7 +5,7 @@ import { act, disconnected, records, request } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 export function App() {
@@ -24,7 +24,10 @@ export function App() {
   const [choosing, setChoosing] = React.useState<Set<string>>(new Set());
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
-  const [panel, setPanel] = React.useState<'roster' | 'orders' | 'history' | 'settings' | null>(null);
+  const [panel, selectPanel] = React.useState<Panel>(null);
+  const setPanel = React.useCallback((next: Panel) => {
+    setError(''); selectPanel(next);
+  }, []);
   const scroll = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true);
 
@@ -40,7 +43,7 @@ export function App() {
       if (before?.navigation !== value.navigation) {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
-        setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
+        setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput('');
         choosingNow.current.clear(); setChoosing(new Set());
       }
       previous.current = value;
@@ -55,7 +58,7 @@ export function App() {
       // Only the current refresh owns either results or errors on this page.
       if (request === refreshing.current) setError((reason as Error).message);
     }
-  }, []);
+  }, [setPanel]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -86,7 +89,7 @@ export function App() {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [live, snapshot?.game?.night?.turns.length]);
 
-  async function action(value: Action, onSuccess?: () => void) {
+  async function action(value: Action) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
@@ -105,7 +108,6 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
-      onSuccess?.();
     } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
@@ -119,7 +121,7 @@ export function App() {
 
   if (!snapshot) return <main className="loading">{error || '正在打开…'}</main>;
   const alert = error && <p role="alert" className="request-error">{error}</p>;
-  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} />;
+  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} panel={panel} setPanel={setPanel} />;
 
   const game = snapshot.game;
   const night = game.night;

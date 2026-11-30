@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ming.audience import Audience
 from ming.middle.court import Court
-from ming.middle.invoke import Settings, configured_model
+from ming.middle.invoke import Settings, configured_model, failure_message
 from ming.middle.view import EntityView
 from ming.middle.night import NightHeader
 from ming.month import Month
@@ -385,7 +385,7 @@ class Game:
                 {
                     **payload,
                     "type": type(error).__name__,
-                    "message": str(error),
+                    "message": failure_message(error),
                     "log": str(self.court.error_path),
                 },
             )

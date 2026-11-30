@@ -153,8 +153,8 @@ class Web:
 
     async def stream(self, request: Request) -> EventSourceResponse:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self.listeners.add(queue)
         queue.put_nowait({"event": "state", "data": self.snapshot()})
+        self.listeners.add(queue)
         return EventSourceResponse(self.consume(queue))
 
     async def consume(

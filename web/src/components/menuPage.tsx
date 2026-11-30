@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Action, Configuration, Settings, Snapshot } from '../types';
+import type { Action, Configuration, Panel, Settings, Snapshot } from '../types';
 
 const labels = { model: '模型', base_url: 'API 地址' };
 
@@ -32,10 +32,10 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   </form>;
 }
 
-export function MenuPage({ snapshot, onAction, busy, alert }: {
-  snapshot: Snapshot; onAction: (action: Action, onSuccess?: () => void) => Promise<void>; busy: boolean; alert: React.ReactNode;
+export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
+  snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; alert: React.ReactNode;
+  panel: Panel; setPanel: (panel: Panel) => void;
 }) {
-  const [panel, setPanel] = React.useState<'saves' | 'settings' | null>(null);
   function enter(action: 'new' | 'continue' | 'load', save?: string) {
     if (snapshot.missing_settings.length) setPanel('settings');
     else if (action === 'load' && !save) setPanel('saves');
@@ -58,7 +58,7 @@ export function MenuPage({ snapshot, onAction, busy, alert }: {
         {alert}
         {panel === 'settings' && snapshot.missing_settings.length > 0 && <p role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
-          void onAction({ action: 'settings', settings }, () => setPanel(null));
+          void onAction({ action: 'settings', settings });
         }} /> : <><h2>读取存档</h2>{snapshot.saves.length === 0 && <p>没有存档</p>}
           {snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{new Date(save.saved_at).toLocaleString()}</button>)}
         </>}

@@ -12,6 +12,7 @@ export interface Fact {
   detail: Record<string, unknown>;
 }
 export interface Records { entities: Entity[]; facts: Fact[] }
+export type Panel = 'roster' | 'orders' | 'history' | 'settings' | 'saves' | null;
 export type TextUpdate = string | { replace: string };
 export interface Turn { id: string; emperor_words: string; scene: string }
 export interface Night {
