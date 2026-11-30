@@ -113,7 +113,7 @@ class Web:
                 raise HTTPException(404, "存档不存在")
         if self.game is not None and self.game.court.db_path.name == save:
             navigation = self.navigation
-            await self.game.drain()
+            await self.game.drain(narrations=False)
             return {"save": save, "navigation": navigation}
         model = self.configuration
         game = self.departed.pop(save, None)

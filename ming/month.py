@@ -13,7 +13,7 @@ from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.simulation import Simulations
 from ming.month_steps.petitions import Inbox
 from ming.month_steps.landing import Landing
-from ming.month_steps.gazette import Gazette
+from ming.month_steps.texts import MonthTexts
 from ming.month_steps.sources import Sources
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.products import record_product
@@ -23,7 +23,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[TextUpdate], None] | None = None,
+        on_delta: Callable[[str, TextUpdate], None] | None = None,
     ) -> None:
         self.court = court
         self.model: Model
@@ -32,7 +32,7 @@ class Month:
         self.simulations = Simulations(court, model)
         self.inbox = Inbox(court)
         self.landing = Landing(court, model)
-        self.gazette = Gazette(court, model, on_delta)
+        self.texts = MonthTexts(court, model, on_delta)
         self.sources = Sources(court, model)
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
@@ -47,6 +47,7 @@ class Month:
                 "date": calendar.data,
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
+            self.texts.start_narration(calendar)
 
     def waiting(
         self, calendar: EntityView, *, opened: bool | None = None,
@@ -119,10 +120,11 @@ class Month:
             self.court.settle_accounts(calendar)
             self.court.settle_journeys(calendar.data)
             await gather_or_raise(
-                self.gazette.run(calendar), self.sources.run(calendar),
+                self.texts.issue_gazette(calendar), self.sources.run(calendar),
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
+            self.texts.opening = None
 
     async def advance(self, calendar: EntityView) -> None:
         self.open(calendar)

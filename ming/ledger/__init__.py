@@ -1,7 +1,8 @@
 """Events and derived rows commit atomically; explicit replay shares the row writer."""
 
 from collections.abc import Generator, Iterable, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
+from copy import copy
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 from eventsourcing.application import Application, LocalNotificationLog
 from eventsourcing.persistence import Recording
 from eventsourcing_sqlalchemy.recorders import SQLAlchemyApplicationRecorder
-from sqlalchemy import Engine, Select
+from sqlalchemy import Connection, Engine, Select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,7 @@ class Events(Application[UUID]):
 
 class Ledger:
     def __init__(self, db_path: Path) -> None:
+        self._snapshot: Connection | None = None
         self.events = Events(env={
             "PERSISTENCE_MODULE": "eventsourcing_sqlalchemy",
             "SQLALCHEMY_URL": f"sqlite:///{db_path}",
@@ -105,13 +107,24 @@ class Ledger:
         finally:
             rebuilt.close()
 
+    @contextmanager
+    def snapshot(self) -> Generator["Ledger"]:
+        """Pin one WAL reader. All permission joins and page reads see the same commit."""
+        with cast(Engine, self.sql.datastore.engine).connect() as connection:
+            connection.exec_driver_sql("PRAGMA journal_mode=WAL").close()
+            connection.exec_driver_sql("BEGIN").close()
+            connection.exec_driver_sql("SELECT rootpage FROM sqlite_schema LIMIT 1").close()
+            reader = copy(self)
+            reader._snapshot = connection
+            yield reader
+
     def read(self, query: Select[Any], parameters: Mapping[str, Any] | None = None) -> tuple[Item, ...]:
         """Query the committed read tables for this request."""
         return tuple(self.scan(query, parameters))
 
     def scan(self, query: Select[Any], parameters: Mapping[str, Any] | None = None) -> Generator[Item]:
         """Iterate committed rows without materializing an unbounded query result."""
-        with self.sql.transaction(commit=False) as session:
+        with (nullcontext(self._snapshot) if self._snapshot is not None else self.sql.transaction(commit=False)) as session:
             with session.execute(query, parameters) as result:
                 for row in result.mappings():
                     yield dict(row)

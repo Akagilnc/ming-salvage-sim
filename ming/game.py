@@ -66,7 +66,7 @@ class Game:
         self.emit: Callable[[dict[str, Any]], None] | None = None
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
-        self.month = Month(court, partial(self.notify, "gazette"))
+        self.month = Month(court, self.notify)
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
@@ -82,7 +82,7 @@ class Game:
         )
 
     def notify(self, event: str, data: Any) -> None:
-        if event in {"delta", "gazette"}:
+        if event in {"delta", "gazette", "narration"}:
             self.live[event] = (
                 data["replace"] if isinstance(data, dict)
                 else self.live.get(event, "") + data
@@ -218,12 +218,12 @@ class Game:
         # recovery they just started instead of accepting the same action twice.
         if accepted or action != "choose":
             if self.busy() or self.background:
-                await self.drain()
+                await self.drain(narrations=False)
                 facts = None
             if accepted:
                 return
         self.start(action, payload, retry_same=True, facts=facts)
-        await self.drain()
+        await self.drain(narrations=False)
 
     def busy(self) -> bool:
         return self.active is not None and not self.active.done()
@@ -392,6 +392,8 @@ class Game:
             output = None
         if action in {"say", "month"}:
             self.live.pop("delta" if action == "say" else "gazette", None)
+        if action == "month" and self.month.texts.opening is None:
+            self.live.pop("narration", None)
         if self.active is asyncio.current_task():
             self.active = None
         if action == "translation" or (action in {"month", "choose"} and self.busy() and self.emit is None):
@@ -425,7 +427,7 @@ class Game:
         await self.month.advance(calendar)
         return None
 
-    async def drain(self) -> None:
+    async def drain(self, *, narrations: bool = True) -> None:
         while True:
             if self.active is not None:
                 await asyncio.shield(self.active)
@@ -440,9 +442,11 @@ class Game:
             if self.translation is not None:
                 await asyncio.shield(self.translation)
             await self.month.simulations.drain()
+            if narrations and self.month.texts.narrations:
+                await asyncio.gather(*self.month.texts.narrations)
             # Reentry can accept work in an earlier lane while a later one waits.
             # No await separates this completion check from the caller's close.
-            if not self.busy() and not self.background and (
+            if not self.busy() and not self.background and not (narrations and self.month.texts.narrations) and (
                 self.translation is None or self.translation.done()
             ):
                 return

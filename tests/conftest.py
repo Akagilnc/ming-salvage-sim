@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.audience import Audience, scene
 from ming.month_steps.deliberation import Deliberations
-from ming.month_steps.gazette import Gazette
+from ming.month_steps.texts import MonthTexts
 from ming.month_steps.landing import Landing
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.simulation import Simulations
@@ -28,7 +28,7 @@ from tests.test_court import replaying
 
 RECORDED = Path(__file__).parent / "recorded"
 CALLS = {agent.name: agent for agent in (
-    scene, Audience.translation, Deliberations.agent, Gazette.agent, Landing.agent,
+    scene, Audience.translation, Deliberations.agent, MonthTexts.gazette, MonthTexts.narrator, Landing.agent,
     Secrets.agent, Simulations.draft_agent, Simulations.final_agent,
     Sources.urgent, Sources.impeachment,
 )}
@@ -43,6 +43,7 @@ INVALID_NIGHT = json.loads((RECORDED / "night_invalid.json").read_text())["cases
 ]
 RECORDED_REPLIES = {
     "scene": INVALID_NIGHT["scene"],
+    "narration": INVALID_NIGHT["scene"],
     "NightDeclaration": INVALID_NIGHT["reply"],
     "Declaration": (RECORDED / "month_empty.txt").read_text(),
     "month_final": (RECORDED / "simulation.txt").read_text(),

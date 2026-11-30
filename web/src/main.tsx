@@ -14,6 +14,7 @@ export function App() {
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState('');
   const [liveGazette, setLiveGazette] = React.useState('');
+  const [narration, setNarration] = React.useState('');
   const [reading, setReading] = React.useState<{ navigation: number; page: number | 'latest' } | null>(null);
   const previous = React.useRef<Snapshot | null>(null);
   const refreshing = React.useRef(0);
@@ -36,6 +37,7 @@ export function App() {
         setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null);
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
+      setNarration(value.game?.live.narration ?? '');
       if (before?.navigation !== value.navigation) {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
@@ -68,10 +70,12 @@ export function App() {
         ...value, game: { ...value.game, night: { ...value.game.night, hall } },
       } : value);
     });
-    events.addEventListener('gazette', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
-      setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-    });
+    for (const [channel, setText] of [['gazette', setLiveGazette], ['narration', setNarration]] as const) {
+      events.addEventListener(channel, event => {
+        const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
+        setText(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
+      });
+    }
     const receive = (event: Event) => {
       const next = JSON.parse((event as MessageEvent).data) as Snapshot;
       void refresh(next);
@@ -128,10 +132,13 @@ export function App() {
     ...book.facts.filter(fact => fact.kind === 'gazette').map(fact => fact.detail),
   ];
   const gazettes = gazetteRecords.map(record => String(record.text ?? ''));
-  const monthGazetteRecord = gazetteRecords.find(record => {
+  const thisMonth = (record: Record<string, unknown>) => {
     const date = record.date as typeof game.date | undefined;
     return date?.year === game.date.year && date.month === game.date.month;
-  });
+  };
+  const monthGazetteRecord = gazetteRecords.find(thisMonth);
+  const savedNarration = book.facts.find(fact => fact.kind === 'narration' && thisMonth(fact.detail));
+  const whisper = String(savedNarration?.detail.text ?? narration);
   const monthGazette = String(monthGazetteRecord?.text ?? liveGazette);
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
@@ -185,7 +192,10 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">正在过月，请稍候。</p>}
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && whisper && <aside className="scene-block aside">
+              <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
+              <MarkdownText streaming={!savedNarration}>{whisper}</MarkdownText>
+            </aside>}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>

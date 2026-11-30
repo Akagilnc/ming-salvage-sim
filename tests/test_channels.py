@@ -118,12 +118,16 @@ def mark_trusted(slot: Path) -> None:
     store.write_text(existing + f"{key} = {{ trusted = true }}\n")
 
 
+def recorded_stream(binary: str, name: str) -> bytes:
+    # Both are free-text streams; replay the native scene envelope for narration.
+    sample = "scene" if name == "narration" else name
+    format_ = "sse" if binary == "codex" else "jsonl"
+    return gzip.decompress((RECORDED / "channels" / binary / f"{sample}.{format_}.gz").read_bytes())
+
+
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
     if (binary in {"grok", "pi"} and mode == "ok") or (binary == "pi" and mode == "empty"):
-        name = get_current_run_context().agent.name if mode == "ok" else "empty"
-        return [gzip.decompress(
-            (RECORDED / "channels" / binary / f"{name}.jsonl.gz").read_bytes()
-        )]
+        return [recorded_stream(binary, get_current_run_context().agent.name if mode == "ok" else "empty")]
     error = "down" if mode == "error" else None
     events: list[dict[str, object]]
     if binary == "claude":
@@ -209,7 +213,7 @@ def install_process(monkeypatch, *, mode: str = "ok"):
 
 
 def codex_stream(name: str) -> httpx2.Response:
-    body = gzip.decompress((RECORDED / "channels" / "codex" / f"{name}.sse.gz").read_bytes())
+    body = recorded_stream("codex", name)
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
 
@@ -549,7 +553,8 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     ("claude-cli", "secret_night", {"secret_report", "Declaration"}),
     ("claude-cli", "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
-def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
+def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls, audit) -> None:
+    tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -592,6 +597,8 @@ def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str,
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
+        assert [f["detail"]["date"]["month"] for f in audit(game_db.parent / state["save"])["facts"]
+                if f["kind"] == "narration"] == [10]
         if backend == "grok":
             client.post("/actions", json={"action": "month"}).raise_for_status()
             assert client.get("/state").json()["game"]["failure"] is None
