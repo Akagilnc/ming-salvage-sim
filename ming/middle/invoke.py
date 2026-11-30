@@ -4,7 +4,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterable, Awaitable, Callable
 from contextlib import ExitStack
-from functools import cached_property
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
@@ -50,10 +49,6 @@ class Settings(BaseModel):
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     effort: str = ""
-
-    @cached_property
-    def missing(self) -> list[str]:
-        return missing_settings(self.model_dump())
 
 
 class Configuration(Settings):

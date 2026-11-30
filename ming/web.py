@@ -16,7 +16,7 @@ from starlette.staticfiles import StaticFiles
 
 from ming.game import Action as PlayerAction, ActionName, Game, InvalidAction
 from ming.middle.court import Court
-from ming.middle.invoke import Configuration, REQUIRED_SETTINGS
+from ming.middle.invoke import Configuration, REQUIRED_SETTINGS, missing_settings
 
 
 class Save(TypedDict):
@@ -48,28 +48,33 @@ class Web:
             (max(f.stat().st_mtime_ns for f in (p, p.with_name(p.name + "-wal")) if f.exists()), p.name)
             for p in self.directory.glob("*.sqlite")
         )
-        return [{"name": name, "saved_at": ns / 1_000_000} for ns, name in sorted(entries, reverse=True)]
+        return [{"name": name, "saved_at": ns / 1_000_000}
+                for ns, name in sorted(entries, key=lambda entry: entry[0], reverse=True)]
 
-    def snapshot(self, saves: list[Save] | None = None, presentation: dict[str, Any] | None = None) -> dict[str, Any]:
+    def snapshot(
+        self, saves: list[Save] | None = None, presentation: dict[str, Any] | None = None,
+        missing: list[str] | None = None,
+    ) -> dict[str, Any]:
+        settings = self.configuration.model_dump()
         return {
             "navigation": self.navigation,
             "saves": self.saves() if saves is None else saves,
-            "settings": self.configuration.model_dump(),
+            "settings": settings,
             "required_settings": REQUIRED_SETTINGS,
-            "missing_settings": self.configuration.missing,
+            "missing_settings": missing_settings(settings) if missing is None else missing,
             "save": self.game.court.db_path.name if self.game else None,
             "game": {**(self.game.presentation() if presentation is None else presentation), "live": dict(self.game.live)}
             if self.game else None,
         }
 
     def emit(
-        self, event: dict[str, Any] | None = None, *, saves: list[Save] | None = None,
+        self, event: dict[str, Any] | None = None, *, saves: list[Save] | None = None, missing: list[str] | None = None,
     ) -> None:
         event = event or {"event": "state", "data": None}
         if event["event"] == "delta":
             event = {**event, "data": {"text": event["data"]}}
         elif event["event"] == "state":
-            event = {**event, "data": self.snapshot(saves, event["data"])}
+            event = {**event, "data": self.snapshot(saves, event["data"], missing)}
         for queue in self.listeners:
             queue.put_nowait(event)
 
@@ -100,8 +105,8 @@ class Web:
             await asyncio.gather(*self.retiring.values())
 
     async def select(self, action: str, save: str = "") -> dict[str, Any]:
-        if self.configuration.missing:
-            raise HTTPException(409, "主模型缺少设置：" + "、".join(self.configuration.missing))
+        if missing := missing_settings(vars(self.configuration)):
+            raise HTTPException(409, "主模型缺少设置：" + "、".join(missing))
         saves = self.saves() if action == "continue" else None
         if action == "continue":
             if not saves:
@@ -135,7 +140,7 @@ class Web:
         game.emit = self.emit
         self.navigation += 1
         presentation = game.refresh(reopening=True, present=True)[0] if opening else None
-        self.emit({"event": "state", "data": presentation}, saves=saves)
+        self.emit({"event": "state", "data": presentation}, saves=saves, missing=missing)
         return {"save": game.court.db_path.name, "navigation": self.navigation}
 
     async def state(self, request: Request) -> JSONResponse:

@@ -32,8 +32,8 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   </form>;
 }
 
-export function MenuPage({ snapshot, onAction, busy, error }: {
-  snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; error: string;
+export function MenuPage({ snapshot, onAction, busy, alert }: {
+  snapshot: Snapshot; onAction: (action: Action, onSuccess?: () => void) => Promise<void>; busy: boolean; alert: React.ReactNode;
 }) {
   const [panel, setPanel] = React.useState<'saves' | 'settings' | null>(null);
   function enter(action: 'new' | 'continue' | 'load', save?: string) {
@@ -46,7 +46,7 @@ export function MenuPage({ snapshot, onAction, busy, error }: {
     <div className="menu-panel">
       <h1><img src="/steam_assets/game-logo.png" alt="残明朱批：崇祯" /></h1>
       <p className="menu-subtitle">朕已知悉</p>
-      {error && <p role="alert">{error}</p>}
+      {!panel && alert}
       <nav aria-label="开局菜单">
         <button disabled={busy} onClick={() => enter('new')}>新开一局</button>
         <button disabled={busy} onClick={() => enter('continue')}>继续</button>
@@ -55,9 +55,10 @@ export function MenuPage({ snapshot, onAction, busy, error }: {
       </nav>
       {panel && <section className="menu-sheet">
         <button className="close" onClick={() => setPanel(null)}>关闭</button>
+        {alert}
         {panel === 'settings' && snapshot.missing_settings.length > 0 && <p role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
-          void onAction({ action: 'settings', settings }).then(() => setPanel(null));
+          void onAction({ action: 'settings', settings }, () => setPanel(null));
         }} /> : <><h2>读取存档</h2>{snapshot.saves.length === 0 && <p>没有存档</p>}
           {snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{new Date(save.saved_at).toLocaleString()}</button>)}
         </>}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { act, api, records } from './api';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { act, disconnected, records, request } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
@@ -57,41 +58,35 @@ export function App() {
   }, []);
 
   React.useEffect(() => {
-    const events = new EventSource('/stream');
-    events.addEventListener('delta', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as { text: TextUpdate };
-      setLive(text => typeof chunk.text === 'string' ? text + chunk.text : chunk.text.replace);
+    const controller = new AbortController();
+    void fetchEventSource('/stream', {
+      fetch: request, signal: controller.signal, openWhenHidden: true,
+      onmessage({ event, data }) {
+        if (event === 'state') void refresh(JSON.parse(data) as Snapshot);
+        else if (event === 'delta') {
+          const { text } = JSON.parse(data) as { text: TextUpdate };
+          setLive(previous => typeof text === 'string' ? previous + text : text.replace);
+        } else if (event === 'gazette') {
+          const chunk = JSON.parse(data) as TextUpdate;
+          setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
+        } else if (event === 'hall') {
+          const hall = JSON.parse(data) as string[];
+          setSnapshot(value => value?.game?.night ? {
+            ...value, game: { ...value.game, night: { ...value.game.night, hall } },
+          } : value);
+        }
+      },
+      onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
+      onerror(reason: Error) { if (!previous.current) setError(reason.message); },
     });
-    events.addEventListener('hall', event => {
-      const hall = JSON.parse((event as MessageEvent).data) as string[];
-      setSnapshot(value => value?.game?.night ? {
-        ...value, game: { ...value.game, night: { ...value.game.night, hall } },
-      } : value);
-    });
-    events.addEventListener('gazette', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
-      setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-    });
-    const receive = (event: Event) => {
-      const next = JSON.parse((event as MessageEvent).data) as Snapshot;
-      void refresh(next);
-    };
-    events.addEventListener('state', receive);
-    events.onerror = () => {
-      // EventSource exposes neither status nor body. On a failed first stream,
-      // load the initial state over HTTP so the player gets the actual error.
-      if (!previous.current) void api<Snapshot>('/state').then(value => {
-        if (!previous.current) void refresh(value);
-      }).catch((reason: Error) => { if (!previous.current) setError(reason.message); });
-    };
-    return () => events.close();
+    return () => controller.abort();
   }, [refresh]);
 
   React.useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [live, snapshot?.game?.night?.turns.length]);
 
-  async function action(value: Action) {
+  async function action(value: Action, onSuccess?: () => void) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
@@ -110,6 +105,7 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
+      onSuccess?.();
     } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
@@ -122,7 +118,8 @@ export function App() {
   }
 
   if (!snapshot) return <main className="loading">{error || '正在打开…'}</main>;
-  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} error={error} />;
+  const alert = error && <p role="alert" className="request-error">{error}</p>;
+  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} />;
 
   const game = snapshot.game;
   const night = game.night;
@@ -171,7 +168,7 @@ export function App() {
       {audience ? <button onClick={() => void action({ action: 'dismiss' })}>退朝</button>
         : <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>}
     </header>
-    {error && <p role="alert" className="request-error">{error}</p>}
+    {!panel && alert}
     <div className="court-layout">
       {audience && <aside className="portrait">
         {speaker && <><img src={`/portraits/minister_${encodeURIComponent(speaker)}.png`} alt={speaker} /><h2>{speaker}</h2></>}
@@ -225,6 +222,7 @@ export function App() {
       </section>
       {panel && <aside className="drawer">
         <button className="close" onClick={() => setPanel(null)}>合上</button>
+        {alert}
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => { void action({ action: 'settings', settings }); }} /> :
           panel === 'roster' ? <><h2>名册</h2>{people.map(person => <article key={person.id}>
             <header><MarkdownText>{person.key}</MarkdownText></header><MarkdownText>{[
