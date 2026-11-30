@@ -124,7 +124,7 @@ class Month:
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
-            self.texts.opening = None
+            self.texts.publish("narration", {"replace": ""})
 
     async def advance(self, calendar: EntityView) -> None:
         self.open(calendar)

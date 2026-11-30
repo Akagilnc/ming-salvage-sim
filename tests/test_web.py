@@ -367,6 +367,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             game["failure"],
             game["petitions"],
         ) == (11, "desk", False, None, [])
+        assert not game["live"].get("narration")
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "narration"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1

@@ -34,19 +34,17 @@ class MonthTexts:
         self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate], None] | None
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
-        self.opening: EntityView | None = None
         self.narrations: set[asyncio.Task[None]] = set()
 
     def start_narration(self, calendar: EntityView) -> None:
-        self.opening = calendar
         # Enter the read transaction before any concurrent monthly write, not
         # after the new task's first scheduled turn.
         task = asyncio.Task(self.narrate(calendar), loop=asyncio.get_running_loop(), eager_start=True)
         self.narrations.add(task)
         task.add_done_callback(self.narrations.discard)
 
-    def publish(self, calendar: EntityView, event: str, update: TextUpdate) -> None:
-        if self.on_delta and (event == "gazette" or self.opening is calendar):
+    def publish(self, event: str, update: TextUpdate) -> None:
+        if self.on_delta:
             self.on_delta(event, update)
 
     async def narrate(self, calendar: EntityView) -> None:
@@ -55,7 +53,7 @@ class MonthTexts:
                 await self.write(calendar, self.narrator, Materials(opening, Officials(people=["王承恩"])))
         except Exception:
             self.court.log.exception("opening narration failed")
-            self.publish(calendar, "narration", {"replace": ""})
+            self.publish("narration", {"replace": ""})
 
     async def issue_gazette(self, calendar: EntityView) -> None:
         if not self.court.read.has_facts(calendar.id, "gazette", date=calendar.data):
@@ -63,7 +61,7 @@ class MonthTexts:
 
     async def write(self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials) -> None:
         assert agent.name is not None
-        publish = partial(self.publish, calendar, agent.name)
+        publish = partial(self.publish, agent.name)
         result = await invoke(
             agent, prompt(materials.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data),
             deps=materials, model=self.model(),
@@ -71,5 +69,4 @@ class MonthTexts:
         )
         self.court.log.info("model output: %s", result.output)
         record_product(self.court, calendar.id, agent.name, {"text": result.output, "date": calendar.data})
-        if agent is self.narrator:
-            publish({"replace": result.output})
+        publish({"replace": result.output})

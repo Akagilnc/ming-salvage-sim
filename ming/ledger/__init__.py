@@ -111,7 +111,6 @@ class Ledger:
     def snapshot(self) -> Generator["Ledger"]:
         """Pin one WAL reader. All permission joins and page reads see the same commit."""
         with cast(Engine, self.sql.datastore.engine).connect() as connection:
-            connection.exec_driver_sql("PRAGMA journal_mode=WAL").close()
             connection.exec_driver_sql("BEGIN").close()
             connection.exec_driver_sql("SELECT rootpage FROM sqlite_schema LIMIT 1").close()
             reader = copy(self)

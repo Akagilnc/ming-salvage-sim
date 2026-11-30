@@ -392,8 +392,6 @@ class Game:
             output = None
         if action in {"say", "month"}:
             self.live.pop("delta" if action == "say" else "gazette", None)
-        if action == "month" and self.month.texts.opening is None:
-            self.live.pop("narration", None)
         if self.active is asyncio.current_task():
             self.active = None
         if action == "translation" or (action in {"month", "choose"} and self.busy() and self.emit is None):
