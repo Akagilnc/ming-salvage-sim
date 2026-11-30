@@ -25,9 +25,9 @@ export function App() {
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
   const [panel, selectPanel] = React.useState<Panel>(null);
-  const setPanel = React.useCallback((next: Panel) => {
+  function setPanel(next: Panel) {
     setError(''); selectPanel(next);
-  }, []);
+  }
   const scroll = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true);
 
@@ -37,13 +37,13 @@ export function App() {
       const before = previous.current;
       if (before?.navigation === value.navigation && before?.game && value.game
         && (before.game.date.year !== value.game.date.year || before.game.date.month !== value.game.date.month)) {
-        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null);
+        setReading({ navigation: value.navigation, page: 'latest' }); selectPanel(null);
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
       if (before?.navigation !== value.navigation) {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
-        setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput('');
+        selectPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
         choosingNow.current.clear(); setChoosing(new Set());
       }
       previous.current = value;
@@ -58,7 +58,7 @@ export function App() {
       // Only the current refresh owns either results or errors on this page.
       if (request === refreshing.current) setError((reason as Error).message);
     }
-  }, [setPanel]);
+  }, []);
 
   React.useEffect(() => {
     const controller = new AbortController();
