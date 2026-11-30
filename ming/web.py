@@ -5,7 +5,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -17,6 +17,11 @@ from starlette.staticfiles import StaticFiles
 from ming.game import Action as PlayerAction, ActionName, Game, InvalidAction
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration, REQUIRED_SETTINGS
+
+
+class Save(TypedDict):
+    name: str
+    saved_at: float
 
 
 class Action(PlayerAction[ActionName | Literal["new", "load", "continue", "menu", "settings"]]):
@@ -38,33 +43,27 @@ class Web:
         self.retiring: dict[Game, asyncio.Task[None]] = {}
         self.listeners: set[asyncio.Queue[dict[str, Any]]] = set()
 
-    def saves(self) -> list[str]:
-        return [
-            p.name
-            for p in sorted(
-                self.directory.glob("*.sqlite"),
-                key=lambda p: max(
-                    f.stat().st_mtime_ns
-                    for f in (p, p.with_name(p.name + "-wal"))
-                    if f.exists()
-                ),
-                reverse=True,
-            )
-        ]
+    def saves(self) -> list[Save]:
+        entries = (
+            (max(f.stat().st_mtime_ns for f in (p, p.with_name(p.name + "-wal")) if f.exists()), p.name)
+            for p in self.directory.glob("*.sqlite")
+        )
+        return [{"name": name, "saved_at": ns / 1_000_000} for ns, name in sorted(entries, reverse=True)]
 
-    def snapshot(self, saves: list[str] | None = None, presentation: dict[str, Any] | None = None) -> dict[str, Any]:
+    def snapshot(self, saves: list[Save] | None = None, presentation: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
             "navigation": self.navigation,
             "saves": self.saves() if saves is None else saves,
             "settings": self.configuration.model_dump(),
             "required_settings": REQUIRED_SETTINGS,
+            "missing_settings": self.configuration.missing,
             "save": self.game.court.db_path.name if self.game else None,
             "game": {**(self.game.presentation() if presentation is None else presentation), "live": dict(self.game.live)}
             if self.game else None,
         }
 
     def emit(
-        self, event: dict[str, Any] | None = None, *, saves: list[str] | None = None,
+        self, event: dict[str, Any] | None = None, *, saves: list[Save] | None = None,
     ) -> None:
         event = event or {"event": "state", "data": None}
         if event["event"] == "delta":
@@ -101,11 +100,13 @@ class Web:
             await asyncio.gather(*self.retiring.values())
 
     async def select(self, action: str, save: str = "") -> dict[str, Any]:
+        if self.configuration.missing:
+            raise HTTPException(409, "主模型缺少设置：" + "、".join(self.configuration.missing))
         saves = self.saves() if action == "continue" else None
         if action == "continue":
             if not saves:
                 raise HTTPException(404, "没有存档")
-            save = saves[0]
+            save = saves[0]["name"]
         if action != "new":
             if Path(save).name != save or not save.endswith(".sqlite"):
                 raise HTTPException(400, "无效的存档名")

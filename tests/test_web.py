@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration
 from ming.web import create_app
-from tests.test_court import reopening, replaying
+from tests.test_court import configured_directory, reopening, replaying
 
 RECORDED = Path(__file__).parent / "recorded"
 
@@ -49,6 +49,12 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
     with TestClient(app) as client:
         menu = client.get("/state").json()
         assert (menu["saves"], menu["save"], menu["game"]) == ([], None, None)
+        assert menu["missing_settings"] == ["model"]
+        for action in ("new", "continue", "load"):
+            assert client.post("/actions", json={"action": action}).status_code == 409
+        assert client.get("/state").json()["saves"] == []
+        client.post("/actions", json={"action": "settings", "settings": {"model": "recorded"}}).raise_for_status()
+        assert state_updates(events)[0]["missing_settings"] == []
         assert client.post("/actions", json={"action": "continue"}).status_code == 404
         assert (
             client.post(
@@ -79,7 +85,11 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         second = client.post("/actions", json={"action": "new"}).json()["save"]
         assert [state["save"] for state in state_updates(events)] == [second]
         assert first != second
-        assert set(client.get("/state").json()["saves"]) == {first, second}
+        stamps = {p: p.stat().st_mtime_ns for p in tmp_path.glob("*.sqlite*")}
+        listing = client.get("/state").json()["saves"]
+        assert [row["name"] for row in listing] == [second, first]
+        assert listing[0]["saved_at"] >= listing[1]["saved_at"] > 0
+        assert {p: p.stat().st_mtime_ns for p in tmp_path.glob("*.sqlite*")} == stamps
         assert (
             client.post("/actions", json={"action": "continue"}).json()["save"]
             == second
@@ -118,7 +128,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
         assert state_updates(events) == []
     with TestClient(create_app(tmp_path)) as client:
-        assert set(client.get("/state").json()["saves"]) == {first, second}
+        assert {entry["name"] for entry in client.get("/state").json()["saves"]} == {first, second}
         assert client.get("/state").json()["game"] is None
         assert (
             client.post("/actions", json={"action": "continue"}).json()["save"]
@@ -228,7 +238,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 # The other HTTP chain opened this night while translation awaited.
                 assert client.get("/state").json()["game"]["night"]["closed"] is False
                 steps["NightDeclaration"] = replaying(case["replies"])
-                with TestClient(create_app(game_db.parent / "recovery")) as restored:
+                with TestClient(create_app(configured_directory(game_db.parent / "recovery"))) as restored:
                     events = asyncio.Queue()
                     restored.app.state.web.listeners.add(events)
                     restored.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -614,6 +624,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
     snapshots = {stage: game_db.parent / stage / game_db.name for stage in ("accepted", "product")}
     for path in snapshots.values():
         path.parent.mkdir()
+        configured_directory(path.parent)
 
     capture = partial(committed, game_db, product, action, snapshots)
 

@@ -69,7 +69,7 @@ class Month:
 
     def presentation(self, calendar: EntityView) -> dict[str, Any]:
         """The month's share of the screen; Game owns the action state around it."""
-        returned = self.court.returned_petitions(date=calendar.data)
+        returned = self.court.returned_petitions()
         awaiting_drafter = bool(returned) and not self.court.read.office_holders(PETITION_OFFICES)
         previous = {"year": calendar.data["year"] - (calendar.data["month"] == 1),
                     "month": (calendar.data["month"] - 2) % 12 + 1}

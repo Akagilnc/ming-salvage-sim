@@ -133,6 +133,12 @@ def record_results(queries, returned, continuations):
     return {root: resolve(assemble(parts), root) for (root, reference), parts in pages.items() if reference == "null"}
 
 
+def configured_directory(directory):
+    """An isolated player profile for tests using recorded model responses."""
+    (directory / "settings.json").write_text(json.dumps({"model": "recorded", "base_url": "http://127.0.0.1:1/v1"}))
+    return directory
+
+
 @contextmanager
 def reopening(directory):
     """Each open ends the previous application's lifespan before creating another."""

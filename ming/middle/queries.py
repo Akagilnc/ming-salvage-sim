@@ -76,7 +76,7 @@ def unmatched(kind: str, response: str, link: tuple[str, str]) -> ColumnElement[
     ).exists())
 
 
-def returned_petitions(date: Item | None = None) -> Select[Any]:
+def returned_petitions() -> Select[Any]:
     choice = F.position.table.alias().c
     revision = F.position.table.alias().c
     return FACT_ROWS.where(
@@ -87,7 +87,6 @@ def returned_petitions(date: Item | None = None) -> Select[Any]:
             choice.kind == "choice",
             choice.detail["petition_id"].as_string() == F.detail["id"].as_string(),
             choice.detail["disposition"].as_string() == "returned",
-            *([choice.date != date] if date is not None else []),
         )
         .exists(),
         ~select(revision.position)

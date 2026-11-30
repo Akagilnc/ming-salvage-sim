@@ -24,7 +24,7 @@ from ming.month_steps.sources import Sources
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
 from ming.web import create_app
-from tests.test_court import replaying
+from tests.test_court import configured_directory, replaying
 
 RECORDED = Path(__file__).parent / "recorded"
 CALLS = {agent.name: agent for agent in (
@@ -133,7 +133,7 @@ def opening_node(tmp_path_factory, variant=None):
         court = Court.new_game(directory, template)
         court.close()
         return court.db_path
-    with TestClient(create_app(directory)) as client:
+    with TestClient(create_app(configured_directory(directory))) as client:
         save = client.post("/actions", json={"action": "new"}).json()["save"]
         fresh = client.get("/state").json()["game"]
         assert (fresh["night"], fresh["date"]) == (
@@ -219,7 +219,7 @@ def rejected_night(first_night, tmp_path_factory):
     copyfile(first_night, path)
     with (
         recorded_steps("approved") as replies,
-        TestClient(create_app(path.parent)) as client,
+        TestClient(create_app(configured_directory(path.parent))) as client,
     ):
         replies["deliberation"] = replaying(
             [(RECORDED / "deliberation_rejected.txt").read_text()]
@@ -249,7 +249,7 @@ def rejected_month(rejected_night, tmp_path_factory):
 def endorsed_month(rejected_month, tmp_path_factory):
     path = tmp_path_factory.mktemp("endorsed-month") / rejected_month.name
     copyfile(rejected_month, path)
-    with recorded_steps("approved"), TestClient(create_app(path.parent)) as client:
+    with recorded_steps("approved"), TestClient(create_app(configured_directory(path.parent))) as client:
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
         petition = client.get("/state").json()["game"]["petitions"][0]
         client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 3}).raise_for_status()
@@ -346,7 +346,7 @@ def interim_backed_night(backing_offer, tmp_path_factory):
 def extend_history(source, directory, actions, case=None, start=0):
     path = directory / source.name
     copyfile(source, path)
-    with recorded_steps(case, start) as replies, TestClient(create_app(directory)) as client:
+    with recorded_steps(case, start) as replies, TestClient(create_app(configured_directory(directory))) as client:
         if case is None:
             replies["NightDeclaration"] = TestModel(
                 call_tools=[],
@@ -368,7 +368,7 @@ def funded_month(opening_db, tmp_path_factory, name, account):
         "changes": [{"field": "monthly_funding", "value": {"amount": 500000, "account": account}}],
         "text": "每月拨五十万两",
     }]}
-    with recorded_steps() as replies, TestClient(create_app(path.parent)) as client:
+    with recorded_steps() as replies, TestClient(create_app(configured_directory(path.parent))) as client:
         replies["Declaration"] = TestModel(call_tools=[], custom_output_text=json.dumps(declaration, ensure_ascii=False))
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
         client.post("/actions", json={"action": "month"}).raise_for_status()
@@ -414,7 +414,7 @@ def pending_histories(request, tmp_path_factory):
             if history == "month"
             else copyfile(node, directory / node.name)
         )
-        with recorded_steps() as replies, TestClient(create_app(directory)) as client:
+        with recorded_steps() as replies, TestClient(create_app(configured_directory(directory))) as client:
             petitions = (RECORDED / "month_multiple_petitions.txt").read_text()
             replies["simulation"] = replaying(
                 [
@@ -439,7 +439,7 @@ def pending_histories(request, tmp_path_factory):
 def game_db(request, tmp_path):
     # Sources are closed before copying; no live connection or WAL is shared.
     source = request.getfixturevalue(getattr(request, "param", "opening_db"))
-    path = tmp_path / source.name
+    path = configured_directory(tmp_path) / source.name
     copyfile(source, path)
     return path
 

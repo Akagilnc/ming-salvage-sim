@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { act, records } from './api';
+import { act, api, records } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
@@ -52,7 +52,7 @@ export function App() {
       setBook(contents);
     } catch (reason) {
       // Only the current refresh owns either results or errors on this page.
-      if (request === refreshing.current) setError(String(reason));
+      if (request === refreshing.current) setError((reason as Error).message);
     }
   }, []);
 
@@ -77,6 +77,13 @@ export function App() {
       void refresh(next);
     };
     events.addEventListener('state', receive);
+    events.onerror = () => {
+      // EventSource exposes neither status nor body. On a failed first stream,
+      // load the initial state over HTTP so the player gets the actual error.
+      if (!previous.current) void api<Snapshot>('/state').then(value => {
+        if (!previous.current) void refresh(value);
+      }).catch((reason: Error) => { if (!previous.current) setError(reason.message); });
+    };
     return () => events.close();
   }, [refresh]);
 
@@ -103,7 +110,7 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
-    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError(String(reason)); }
+    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
       if (value.action === 'choose') {
@@ -120,6 +127,7 @@ export function App() {
   const game = snapshot.game;
   const night = game.night;
   const audience = game.face === 'audience';
+  const deskActionDisabled = busy || game.running || game.face === 'month';
   const turns = night?.turns ?? [];
   const speaker = currentSpeaker(turns, live, night?.hall ?? []);
   const people = book.entities.filter(entity => entity.kind === 'person');
@@ -138,7 +146,7 @@ export function App() {
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    此处未能完成。{game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
     <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 
@@ -161,7 +169,7 @@ export function App() {
         <button onClick={() => void action({ action: 'menu' })}>回主菜单</button>
       </nav>
       {audience ? <button onClick={() => void action({ action: 'dismiss' })}>退朝</button>
-        : <button disabled={busy || game.running || game.face === 'month'} onClick={() => void action({ action: 'open' })}>召对</button>}
+        : <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>}
     </header>
     {error && <p role="alert" className="request-error">{error}</p>}
     <div className="court-layout">
@@ -186,11 +194,10 @@ export function App() {
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
             {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">正在过月，请稍候。</p>}
-          </>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
           </article>}
-          {!audience && night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
+          {night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
           {game.petitions.map(petition => <article className="petition" key={petition.id}>
             <header>奏疏{petition.signer && <MarkdownText>{petition.signer}</MarkdownText>}</header>
             {petition.target && <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText>}
@@ -202,6 +209,7 @@ export function App() {
             <header>待改票<MarkdownText>{petition.signer ?? ''}</MarkdownText></header><MarkdownText>{petition.text}</MarkdownText>
             <small>{awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
           </article>)}
+          </>}
         </div>
         {audience ? <form className="composer" onSubmit={event => {
           event.preventDefault(); if (!input.trim()) return;
@@ -213,7 +221,7 @@ export function App() {
             }
           }} />
           <button disabled={busy || game.running || !input.trim()}>发送</button>
-        </form> : <footer className="desk-actions"><button disabled={busy || game.running} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
+        </form> : <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
       </section>
       {panel && <aside className="drawer">
         <button className="close" onClick={() => setPanel(null)}>合上</button>
