@@ -193,7 +193,7 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        def prepare(ctx: RunContext[D], request: ModelRequestContext) -> ModelRequestContext:
+        async def prepare(ctx: RunContext[D], request: ModelRequestContext) -> ModelRequestContext:
             return replace(request, model=RetryingModel(request.model, ctx, on_delta, reraise))
 
         return await agent.run(prompt, model=model, capabilities=[Hooks(before_model_request=prepare)], **kwargs)
