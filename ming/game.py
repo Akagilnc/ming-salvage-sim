@@ -13,7 +13,7 @@ from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
 from ming.middle.view import EntityView
 from ming.middle.night import NightHeader
-from ming.month import Month
+from ming.month import Month, WaitCheck
 from ming.month_steps.materials import has_pending_petitions
 
 
@@ -161,7 +161,7 @@ class Game:
             "petitions": [p for p in monthly["petitions"] if f"choose:{p['id']}" not in interactions],
         }
 
-    def refresh(self, *, reopening: bool = False, present: bool = False, accompany: bool = False) -> tuple[dict[str, Any] | None, bool]:
+    def refresh(self, *, reopening: bool = False, present: bool = False, accompany: WaitCheck = None) -> tuple[dict[str, Any] | None, bool]:
         """Resume, optionally present, and report failure from one synchronous read."""
         facts = self.actions(full_night=present)
         monthly = self.month.presentation(facts.calendar) if present else None
@@ -176,7 +176,7 @@ class Game:
         if has_petitions or (facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights()):
             self.start_background()
 
-    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None, accompany: bool = False) -> None:
+    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None, accompany: WaitCheck = None) -> None:
         if self.busy():
             return
         facts = self.actions() if facts is None else facts
@@ -186,7 +186,7 @@ class Game:
         if pending:
             self.active = asyncio.create_task(self._resume(pending, accompany))
 
-    async def _resume(self, pending: list[dict[str, Any]], accompany: bool) -> None:
+    async def _resume(self, pending: list[dict[str, Any]], accompany: WaitCheck) -> None:
         async def ordered() -> None:
             for item in pending:
                 if item["action"] not in {"month", "choose"}:
@@ -224,7 +224,7 @@ class Game:
                 facts = None
             if accepted:
                 return
-        self.start(action, payload, retry_same=True, facts=facts)
+        self.start(action, payload, retry_same=True, facts=facts, accompany=lambda: True)
         await self.drain()
 
     def busy(self) -> bool:
@@ -237,6 +237,7 @@ class Game:
         *,
         retry_same: bool = False,
         facts: ActionFacts | None = None,
+        accompany: WaitCheck = None,
     ) -> asyncio.Task[Any] | None:
         payload = dict(payload or {})
         if action in {"open", "dismiss"}:
@@ -262,7 +263,10 @@ class Game:
         if not failure:
             self.accept(action, payload, calendar, night=night, failures=failures)
         self.interaction(action, "accepted", payload, calendar=calendar)
-        task = asyncio.create_task(self.execute(action, payload, starting=action == "month", accompany=not failure and action in {"month", "choose"}))
+        task = asyncio.create_task(self.execute(
+            action, payload, starting=action == "month",
+            accompany=accompany if not failure and action in {"month", "choose"} else None,
+        ))
         if action == "translation":
             self.translation = task
             self.start_background()
@@ -371,7 +375,7 @@ class Game:
             self.court.log.exception("night precomputation failed")
 
     async def execute(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: bool = False,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: WaitCheck = None,
     ) -> tuple[str | bool | None, bool]:
         """Return output and a failure conclusion when continuation consumes it."""
         try:
@@ -399,12 +403,12 @@ class Game:
             # The active chain owns continuation; these callers consume no failure result.
             state, failed = None, False
         else:
-            state, failed = self.refresh(present=self.emit is not None, accompany=accompany and action == "choose")
+            state, failed = self.refresh(present=self.emit is not None, accompany=accompany if action == "choose" else None)
         self.notify("state", state)
         return output, failed
 
     async def work(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: bool = False,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: WaitCheck = None,
     ) -> str | bool | None:
         if action == "say":
             night = self.court.night(UUID(payload["night_id"]), complete=False)

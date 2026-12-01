@@ -185,10 +185,12 @@ class Web:
             return self.configure(action)
         if self.game is None:
             raise HTTPException(409, "请先打开一局")
+        navigation = self.navigation
         try:
             task = self.game.start(
                 action.action,
                 action.model_dump(mode="json", include={"words", "petition", "option"}),
+                accompany=lambda: self.navigation == navigation,
             )
         except InvalidAction as error:
             raise HTTPException(error.status, str(error)) from error

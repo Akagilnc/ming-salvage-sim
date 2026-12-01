@@ -20,6 +20,9 @@ from ming.month_steps.products import record_product
 from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, next_month, pending_petitions, pending_pushes
 
 
+type WaitCheck = Callable[[], bool] | None
+
+
 class Month:
     def __init__(
         self, court: Court,
@@ -84,7 +87,7 @@ class Month:
         }
 
     async def resume(
-        self, calendar: EntityView, *, speculative: bool = False, accompany: bool = False,
+        self, calendar: EntityView, *, speculative: bool = False, accompany: WaitCheck = None,
     ) -> None:
         queued = self.lock.locked()
         async with self.lock:
@@ -113,7 +116,7 @@ class Month:
                 if not drafted:
                     # Never replace a reader still unwinding against this Court.
                     # The draft does not queue behind a previous optional call.
-                    if accompany and (self.narration is None or self.narration.done()):
+                    if accompany is not None and accompany() and (self.narration is None or self.narration.done()):
                         self.narration = asyncio.create_task(self.texts.narrate(calendar))
                     # Reuse only this invocation's already committed complete product.
                     produced = await self.simulations.draft(list(zip(public, verdicts[:len(public)], strict=True)), calendar)
@@ -132,7 +135,7 @@ class Month:
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
             self.stop_narration()
 
-    async def advance(self, calendar: EntityView, *, accompany: bool = False) -> None:
+    async def advance(self, calendar: EntityView, *, accompany: WaitCheck = None) -> None:
         snapshot = self.court.read.opening_snapshot()
         if snapshot is not None:
             record_product(self.court, calendar.id, "month_open", {
