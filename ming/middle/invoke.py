@@ -2,10 +2,8 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterable, Awaitable, Callable
-from contextlib import ExitStack
-from dataclasses import replace
-from functools import partial
+from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
+from contextlib import ExitStack, aclosing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
@@ -14,18 +12,18 @@ from httpx2 import TimeoutException
 from openai import APIConnectionError
 from pydantic import BaseModel, field_validator, model_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai._run_context import get_current_run_context
+from pydantic_ai._run_context import set_current_run_context
 from pydantic_ai.capabilities import Hooks
-from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
 from pydantic_ai.messages import (
-    ModelMessage, ModelResponse, ModelResponseStreamEvent,
+    ModelResponse, ModelResponseStreamEvent,
     PartStartEvent,
     PartDeltaEvent,
     TextPart,
     TextPartDelta,
 )
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
@@ -117,29 +115,26 @@ def transient(error: BaseException) -> bool:
     )
 
 
-async def stream_text(
-    on_delta: Callable[[TextUpdate], None],
-    stream: AsyncIterable[ModelResponseStreamEvent],
-) -> None:
+async def stream_text(stream: AsyncIterable[ModelResponseStreamEvent]) -> AsyncGenerator[TextUpdate]:
     """Forward text deltas or an atomic replacement of the live text."""
     started: set[int] = set()
     async for event in stream:
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
             if event.index in started:
-                on_delta({"replace": event.part.content})
+                yield {"replace": event.part.content}
             else:
-                on_delta(event.part.content)
+                yield event.part.content
             started.add(event.index)
         elif isinstance(event, PartDeltaEvent) and isinstance(
             event.delta, TextPartDelta
         ):
-            on_delta(event.delta.content_delta)
+            yield event.delta.content_delta
 
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
-    retrying: Callable[..., AsyncRetrying] = partial(AsyncRetrying, reraise=True), **kwargs: Any,
+    *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None,
+    reraise: bool = True, **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -156,25 +151,39 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        class Request(WrapperModel):
-            async def request(
-                self, messages: list[ModelMessage], model_settings: ModelSettings | None,
-                model_request_parameters: ModelRequestParameters,
-            ) -> ModelResponse:
-                params = messages, model_settings, model_request_parameters
-                async for attempt in retrying(stop=stop_after_attempt(3), wait=wait_fixed(5), retry=retry_if_exception(transient)):
-                    with attempt:
-                        if on_delta is None:
-                            return await self.wrapped.request(*params)
-                        async with self.wrapped.request_stream(*params, get_current_run_context()) as response:
-                            await stream_text(on_delta, response)
-                            return response.get()
-                raise AssertionError("tenacity completed without a result")
+        async def responses(ctx: RunContext[D], request: ModelRequestContext) -> AsyncGenerator[TextUpdate | ModelResponse]:
+            params = request.messages, request.model_settings, request.model_request_parameters
+            with set_current_run_context(ctx):
+                if on_delta is None:
+                    result = await request.model.request(*params)
+                else:
+                    async with request.model.request_stream(*params, ctx) as response:
+                        async for update in stream_text(response):
+                            yield update
+                        result = response.get()
+            yield result
 
-        def prepare(_: RunContext[D], request: ModelRequestContext) -> ModelRequestContext:
-            return replace(request, model=Request(request.model))
+        async def request(ctx: RunContext[D], *, request_context: ModelRequestContext, handler: WrapModelRequestHandler) -> ModelResponse:
+            async for attempt in AsyncRetrying(stop=stop_after_attempt(3), wait=wait_fixed(5), retry=retry_if_exception(transient), reraise=reraise):
+                checkpoint = None
+                async with aclosing(responses(ctx, request_context)) as stream:
+                    while True:
+                        try:
+                            update = await anext(stream)
+                        except Exception as error:
+                            attempt.retry_state.set_exception((type(error), error, error.__traceback__))
+                            break
+                        if isinstance(update, ModelResponse):
+                            return update
+                        assert on_delta is not None
+                        previous = on_delta(update)
+                        if checkpoint is None:
+                            checkpoint = previous
+                if checkpoint is not None and on_delta is not None:
+                    on_delta({"replace": checkpoint})
+            raise AssertionError("model request completed without a response")
 
-        return await agent.run(prompt, model=model, capabilities=[Hooks(before_model_request=prepare)], **kwargs)
+        return await agent.run(prompt, model=model, capabilities=[Hooks(model_request=request)], **kwargs)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:

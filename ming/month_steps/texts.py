@@ -2,12 +2,11 @@
 
 import asyncio
 from collections.abc import Callable
-from functools import partial
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models import Model
-from tenacity import AsyncRetrying, RetryError
+from tenacity import RetryError
 
 from ming.middle.court import Court
 from ming.middle.invoke import TextUpdate, invoke
@@ -30,7 +29,7 @@ class MonthTexts:
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], str | None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
@@ -39,9 +38,10 @@ class MonthTexts:
         assert reader is not None
         live: dict[str, str] = {}
 
-        def deliver(update: TextUpdate) -> None:
+        def deliver(update: TextUpdate) -> str | None:
             if not reader.cancelling():
-                self.on_delta("narration", update, live)
+                return self.on_delta("narration", update, live)
+            return None
 
         try:
             await self.write(calendar, self.narrator, Materials(
@@ -61,12 +61,12 @@ class MonthTexts:
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], str | None],
     ) -> str:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(
             agent, inputs, deps=materials, model=self.model(), on_delta=deliver,
-            retrying=partial(AsyncRetrying, before_sleep=lambda _: deliver({"replace": ""}), reraise=agent is not self.narrator),
+            reraise=agent is not self.narrator,
         )
         self.court.log.info("model output: %s", result.output)
         deliver({"replace": result.output})
