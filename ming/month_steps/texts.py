@@ -4,11 +4,10 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 
-from httpx2 import TimeoutException
-from pydantic_ai import Agent, ModelRequestNode, RunContext
-from pydantic_ai.capabilities import Hooks
+from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models import Model
+from tenacity import AsyncRetrying, RetryError
 
 from ming.middle.court import Court
 from ming.middle.invoke import TextUpdate, invoke, stream_text
@@ -19,12 +18,6 @@ from ming.middle.view import EntityView, Officials
 from ming.month_steps.products import record_product
 
 
-def node_error(ctx: RunContext[Materials], *, node: object, error: Exception):
-    if isinstance(node, ModelRequestNode) and isinstance(error, (TimeoutException, TimeoutError)):
-        raise ModelAPIError(ctx.model.model_name, str(error) or type(error).__name__) from error
-    raise error
-
-
 class MonthTexts:
     gazette = Agent(
         name="gazette", output_type=str, deps_type=Materials, tools=[read_records],
@@ -32,7 +25,6 @@ class MonthTexts:
     )
     narrator = Agent(
         name="narration", output_type=str, deps_type=Materials, tools=[read_records],
-        capabilities=[Hooks(node_run_error=node_error)],
         instructions=(CONTENT / "prompts/wang_chengen.md").read_text()
         + "\n你是王承恩。核账刚开始，以你本人此刻的见闻低声陪皇帝等候。可按 catalogue 用 read_records 查阅。只交递给皇帝的话，不推演、不预告本月结果。",
     )
@@ -57,8 +49,9 @@ class MonthTexts:
             ), deliver)
         except Exception as error:
             self.court.log.exception("narration failed")
-            notice = {"error": str(error) or type(error).__name__}
-            if not isinstance(error, (ModelAPIError, UnexpectedModelBehavior)):
+            cause = error.last_attempt.exception() if isinstance(error, RetryError) else error
+            notice = {"error": str(cause) or type(cause).__name__}
+            if not isinstance(error, (RetryError, ModelAPIError, UnexpectedModelBehavior)):
                 notice["log"] = str(self.court.error_path)
             deliver(notice)
 
@@ -73,7 +66,7 @@ class MonthTexts:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(
             agent, inputs, deps=materials, model=self.model(), event_stream_handler=partial(stream_text, deliver),
-            on_retry=partial(deliver, {"replace": ""}),
+            retrying=partial(AsyncRetrying, before_sleep=lambda _: deliver({"replace": ""}), reraise=agent is not self.narrator),
         )
         self.court.log.info("model output: %s", result.output)
         deliver({"replace": result.output})

@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterable, Awaitable, Callable
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
@@ -12,6 +13,8 @@ from httpx2 import TimeoutException
 from openai import APIConnectionError
 from pydantic import BaseModel, field_validator, model_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai.capabilities import Hooks
+from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
 from pydantic_ai.messages import (
     AgentStreamEvent,
     PartStartEvent,
@@ -20,7 +23,7 @@ from pydantic_ai.messages import (
     TextPartDelta,
 )
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
@@ -134,7 +137,7 @@ async def stream_text(
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, session_id: str | None = None, on_retry: Callable[[], None] | None = None, **kwargs: Any,
+    *, model: Model, session_id: str | None = None, retrying: Callable[..., AsyncRetrying] = partial(AsyncRetrying, reraise=True), **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -149,15 +152,22 @@ async def invoke(
         if isinstance(prompt, dict):
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
-        async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(3),
-            wait=wait_fixed(5),
-            retry=retry_if_exception(transient),
-            before_sleep=lambda _: on_retry() if on_retry is not None else None,
-            reraise=True,
-        ):
+        # Stream consumption can fail in the graph's reader, outside the request
+        # hook's task. A completed model turn, however, precedes local tool work.
+        requesting = False
+
+        async def request(_ctx: RunContext[D], *, request_context: ModelRequestContext, handler: WrapModelRequestHandler):
+            nonlocal requesting
+            requesting = True
+            response = await handler(request_context)
+            requesting = False
+            return response
+
+        hooks = Hooks(model_request=request)
+        async for attempt in retrying(stop=stop_after_attempt(3), wait=wait_fixed(5), retry=retry_if_exception(lambda error: requesting and transient(error))):
             with attempt:
-                return await agent.run(prompt, model=model, **kwargs)
+                requesting = False
+                return await agent.run(prompt, model=model, capabilities=[hooks], **kwargs)
         raise AssertionError("tenacity completed without a result")
 
 

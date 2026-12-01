@@ -9,7 +9,9 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
+import threading
 import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
@@ -141,6 +143,39 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
     return "\n".join(system), "\n".join(parts).encode("utf-8")
 
 
+@asynccontextmanager
+async def host_stdout(command: list[str], **options: Any):
+    """The native pipe and waitpid outlive the consumer's asyncio runner."""
+    receive, send = socket.socketpair()
+    stdout, client = await asyncio.open_connection(sock=receive, limit=sys.maxsize)
+    finished: Future[int] = Future()
+    try:
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, bufsize=0, **options)
+    except BaseException:
+        send.close()
+        client.close()
+        raise
+
+    def read_and_wait() -> None:
+        with send:
+            try:
+                with proc:
+                    assert proc.stdout is not None
+                    while chunk := proc.stdout.read(64 * 1024):
+                        send.sendall(chunk)
+                finished.set_result(proc.returncode)
+            except Exception as error:
+                finished.set_exception(error)
+
+    threading.Thread(target=read_and_wait, daemon=True).start()
+    try:
+        yield stdout, finished.result
+    finally:
+        client.close()
+        if proc.poll() is None:
+            proc.terminate()
+
+
 async def stream_process[T](
     argv: Sequence[list[str]],
     *,
@@ -155,31 +190,16 @@ async def stream_process[T](
         if not isinstance(prompt, int):
             prompt.seek(0)
         with TemporaryFile() as errors:
-            proc = await asyncio.create_subprocess_exec(
-                *command,
-                cwd=cwd,
-                stdin=prompt,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=errors,
-                env=env,
-                limit=sys.maxsize,
-            )
-            assert proc.stdout is not None
-            message: dict[str, Any] | None = None
-            try:
-                async for line in proc.stdout:
+            async with host_stdout(command, cwd=cwd, stdin=prompt, stderr=errors, env=env) as (stdout, status):
+                message: dict[str, Any] | None = None
+                async for line in stdout:
                     message = cast(dict[str, Any], json.loads(line))
                     for text in observer.observe(message):
                         yield text
-            except asyncio.CancelledError:
-                if proc.returncode is None:
-                    proc.terminate()
-                raise
-            finally:
-                await asyncio.shield(proc.communicate())
+                code = status()
             errors.seek(0)
             try:
-                failure = observer.failure(proc.returncode, errors.read().decode())
+                failure = observer.failure(code, errors.read().decode())
             except SessionNotFound as error:
                 if index < len(argv) - 1:
                     continue
@@ -350,18 +370,11 @@ def slot_trusted(slot: Path) -> bool:
 async def trust_slot(slot: Path) -> None:
     if slot_trusted(slot):
         return
-    proc = await asyncio.create_subprocess_exec(
-        "grok",
-        "--trust",
-        "--cwd",
-        str(slot.resolve()),
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _, stderr = await proc.communicate()
+    async with host_stdout(["grok", "--trust", "--cwd", str(slot.resolve())], stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT) as (output, status):
+        message = await output.read()
+        code = status()
     if not slot_trusted(slot):
-        raise RuntimeError(stderr.decode() or f"grok --trust exited {proc.returncode}")
+        raise RuntimeError(message.decode() or f"grok --trust exited {code}")
 
 
 def grok_env() -> dict[str, str]:

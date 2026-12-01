@@ -6,13 +6,13 @@ import gzip
 import io
 import json
 import os
+import sys
 import time
 import tomllib
+from contextlib import asynccontextmanager
 from pathlib import Path
 from functools import partial
 from shutil import copyfile
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
@@ -30,7 +30,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
-from ming.middle import codex_auth
+from ming.middle import cli_model, codex_auth
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
@@ -153,15 +153,6 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
     return [json.dumps(item).encode() + b"\n" for item in events]
 
 
-def finished(output: asyncio.StreamReader, code: int = 0) -> SimpleNamespace:
-    return SimpleNamespace(
-        stdout=output,
-        returncode=code,
-        communicate=AsyncMock(return_value=(b"", b"")),
-        terminate=lambda: None,
-    )
-
-
 async def chunks_for(url: str | None) -> list[str]:
     if url is not None:
         async with Client(url) as client:
@@ -178,12 +169,16 @@ async def chunks_for(url: str | None) -> list[str]:
 def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    async def spawn(*args: str, **kwargs: object) -> SimpleNamespace:
+    @asynccontextmanager
+    async def spawn(args, **kwargs):
+        output = asyncio.StreamReader(limit=sys.maxsize)
         agent = None if "--trust" in args else get_current_run_context().agent.name
         calls.append((args, {**kwargs, "agent": agent}))
         if args[0] == "grok" and "--trust" in args:
             mark_trusted(Path(args[args.index("--cwd") + 1]))
-            return finished(asyncio.StreamReader())
+            output.feed_eof()
+            yield output, lambda: 0
+            return
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if mode == "retry" and agent == "NightDeclaration":
@@ -192,12 +187,12 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
             kwargs["stdin"].seek(0)
             if len(translations) == 2:
                 raise TimeoutError("transport timeout")
-        output = asyncio.StreamReader(limit=kwargs["limit"])
         if mode == "exit" or agent == exit_agent or (
             "--model" in args and args[args.index("--model") + 1] == "rejected-model"
         ):
             output.feed_eof()
-            return finished(output, 1)
+            yield output, lambda: 1
+            return
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
         if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
@@ -207,9 +202,9 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
         output.feed_eof()
         if args[0] == "grok" and mode == "ok":
             kwargs["stderr"].write(b"warning: plugin slow\n")
-        return finished(output)
+        yield output, lambda: 0
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(cli_model, "host_stdout", spawn)
     return calls
 
 
