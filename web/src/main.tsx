@@ -31,13 +31,14 @@ export function App() {
   const scroll = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true);
 
-  const refresh = React.useCallback(async (value: Snapshot) => {
+  const refresh = React.useEffectEvent(async (value: Snapshot) => {
     const request = ++refreshing.current;
     try {
       const before = previous.current;
       if (before?.navigation === value.navigation && before?.game && value.game
         && (before.game.date.year !== value.game.date.year || before.game.date.month !== value.game.date.month)) {
-        setReading({ navigation: value.navigation, page: 'latest' }); selectPanel(null);
+        setReading({ navigation: value.navigation, page: 'latest' });
+        if (panel) setPanel(null);
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
       if (before?.navigation !== value.navigation) {
@@ -58,7 +59,7 @@ export function App() {
       // Only the current refresh owns either results or errors on this page.
       if (request === refreshing.current) setError((reason as Error).message);
     }
-  }, []);
+  });
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -83,7 +84,7 @@ export function App() {
       onerror(reason: Error) { if (!previous.current) setError(reason.message); },
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, []);
 
   React.useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;

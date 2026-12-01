@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
 from httpx2 import TimeoutException
-from openai import APIConnectionError, APIStatusError
+from openai import APIConnectionError
 from pydantic import BaseModel, field_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
 from pydantic_ai.messages import (
@@ -94,16 +94,6 @@ def configured_model(settings: Settings) -> Model:
     if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
         model.client.max_retries = 0
     return model
-
-
-def failure_message(error: Exception) -> str:
-    if isinstance(error, ModelHTTPError):
-        # The SDK's parsed body can omit the provider's JSON envelope.
-        cause = error.__cause__
-        body = cause.response.text if isinstance(cause, APIStatusError) else error.body
-        if isinstance(body, str) and body:
-            return body
-    return str(error)
 
 
 def transient(error: BaseException) -> bool:
