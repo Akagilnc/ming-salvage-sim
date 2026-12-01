@@ -34,7 +34,7 @@ class Audience:
         "\n".join((INSTRUCTIONS, DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD)),
     )
 
-    def __init__(self, court: Court, on_dismiss: Callable[[], None], on_hall: Callable[[list[str]], object]) -> None:
+    def __init__(self, court: Court, on_dismiss: Callable[[], None], on_hall: Callable[[list[str]], None]) -> None:
         self.court = court
         self.on_dismiss = on_dismiss
         self.on_hall = on_hall
@@ -117,7 +117,7 @@ class Audience:
             self.court.land(result)
 
     async def say(
-        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], str | None] | None = None
+        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None = None
     ) -> str:
         for turn in night.turns:
             if turn.id == turn_id:
@@ -129,7 +129,7 @@ class Audience:
         return await self._turn
 
     async def _generate(
-        self, words: str, turn_id: str, on_delta: Callable[[TextUpdate], str | None] | None,
+        self, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None,
         night: NightView,
     ) -> str:
         assert self._system is not None

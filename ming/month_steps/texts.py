@@ -1,12 +1,10 @@
 """The month's streamed texts: private opening narration and public gazette."""
 
-import asyncio
 from collections.abc import Callable
 
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models import Model
-from tenacity import RetryError
 
 from ming.middle.court import Court
 from ming.middle.invoke import TextUpdate, invoke
@@ -29,19 +27,15 @@ class MonthTexts:
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], str | None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
     async def narrate(self, calendar: EntityView) -> None:
-        reader = asyncio.current_task()
-        assert reader is not None
         live: dict[str, str] = {}
 
-        def deliver(update: TextUpdate) -> str | None:
-            if not reader.cancelling():
-                return self.on_delta("narration", update, live)
-            return None
+        def deliver(update: TextUpdate) -> None:
+            self.on_delta("narration", update, live)
 
         try:
             await self.write(calendar, self.narrator, Materials(
@@ -49,9 +43,8 @@ class MonthTexts:
             ), deliver)
         except Exception as error:
             self.court.log.exception("narration failed")
-            cause = error.last_attempt.exception() if isinstance(error, RetryError) else error
-            notice = {"error": str(cause) or type(cause).__name__}
-            if not isinstance(error, (RetryError, ModelAPIError, UnexpectedModelBehavior)):
+            notice = {"error": str(error) or type(error).__name__}
+            if not isinstance(error, (ModelAPIError, UnexpectedModelBehavior)):
                 notice["log"] = str(self.court.error_path)
             deliver(notice)
 
@@ -61,12 +54,11 @@ class MonthTexts:
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], str | None],
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
     ) -> str:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(
             agent, inputs, deps=materials, model=self.model(), on_delta=deliver,
-            reraise=agent is not self.narrator,
         )
         self.court.log.info("model output: %s", result.output)
         deliver({"replace": result.output})

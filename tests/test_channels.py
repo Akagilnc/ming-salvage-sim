@@ -6,10 +6,10 @@ import gzip
 import io
 import json
 import os
-import sys
 import time
 import tomllib
-from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from pathlib import Path
 from functools import partial
 from shutil import copyfile
@@ -25,12 +25,11 @@ from openai.types.responses import (
     ResponseOutputItemDoneEvent,
 )
 from pydantic_ai._run_context import get_current_run_context
-from pydantic_ai.providers.openai_codex import OpenAICodexProvider
-from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
-from ming.middle import cli_model, codex_auth
+from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
@@ -169,16 +168,15 @@ async def chunks_for(url: str | None) -> list[str]:
 def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    @asynccontextmanager
-    async def spawn(args, **kwargs):
-        output = asyncio.StreamReader(limit=sys.maxsize)
+    async def spawn(*args, **kwargs):
+        output = asyncio.StreamReader(limit=kwargs.get("limit", 65536))
+        proc = SimpleNamespace(stdout=output, returncode=0, wait=AsyncMock(return_value=0), communicate=AsyncMock(return_value=(b"", b"")))
         agent = None if "--trust" in args else get_current_run_context().agent.name
         calls.append((args, {**kwargs, "agent": agent}))
         if args[0] == "grok" and "--trust" in args:
             mark_trusted(Path(args[args.index("--cwd") + 1]))
             output.feed_eof()
-            yield output, lambda: 0
-            return
+            return proc
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if mode == "retry" and agent == "NightDeclaration":
@@ -191,8 +189,9 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
             "--model" in args and args[args.index("--model") + 1] == "rejected-model"
         ):
             output.feed_eof()
-            yield output, lambda: 1
-            return
+            proc.returncode = 1
+            proc.wait.return_value = 1
+            return proc
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
         if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
@@ -202,9 +201,9 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
         output.feed_eof()
         if args[0] == "grok" and mode == "ok":
             kwargs["stderr"].write(b"warning: plugin slow\n")
-        yield output, lambda: 0
+        return proc
 
-    monkeypatch.setattr(cli_model, "host_stdout", spawn)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
     return calls
 
 
@@ -231,26 +230,9 @@ def codex_response(
     name = get_current_run_context().agent.name
     if request.url.path.endswith("/chat/completions"):
         reply = REPLIES[name]
-        completion = {
-            "id": "chatcmpl-recorded", "object": "chat.completion", "created": 1,
-            "model": CODEX_MODEL,
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": reply},
-                         "finish_reason": "stop"}],
-        }
         if read_args is not None and not any(m["role"] == "tool" for m in body["messages"]):
-            completion["choices"] = [{"index": 0, "finish_reason": "tool_calls", "message": {
-                "role": "assistant", "tool_calls": [{"id": "call_ledger", "type": "function",
-                    "function": {"name": "read_records", "arguments": json.dumps(read_args)}}],
-            }}]
-        if body.get("stream"):
-            completion["object"] = "chat.completion.chunk"
-            completion["choices"] = [{"index": 0, "delta": {"role": "assistant", "content": reply},
-                                       "finish_reason": "stop"}]
-            response = httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                                       content=f"data: {json.dumps(completion)}\n\ndata: [DONE]\n\n".encode())
-        else:
-            response = httpx2.Response(200, json=completion)
-        return response
+            reply = ModelResponse(parts=[ToolCallPart("read_records", read_args, tool_call_id="call_ledger")])
+        return chat_response(body, reply(body["messages"]) if callable(reply) else reply)
     called = any(
         isinstance(item, dict) and item.get("type") == "function_call"
         for item in body.get("input") or []
@@ -298,16 +280,32 @@ def codex_response(
     return codex_stream(name)
 
 
-def install_codex(monkeypatch, handler, provider=OpenAICodexProvider):
+def install_codex(monkeypatch, handler):
     codex_auth._PROVIDERS.clear()
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    real = provider.__init__
+    transport = httpx2.MockTransport(handler)
+    retry_transport = invoke.AsyncHTTPX2TenacityTransport
+    monkeypatch.setattr(invoke, "AsyncHTTPX2TenacityTransport", lambda policy, wrapped=None: retry_transport(policy, transport))
 
-    def init(self, *args, **kwargs):
-        kwargs["http_client"] = client
-        real(self, *args, **kwargs)
 
-    monkeypatch.setattr(provider, "__init__", init)
+def chat_response(body, reply):
+    if isinstance(reply, int):
+        return httpx2.Response(reply, json={"error": {"message": "recorded failure"}})
+    stream = body.get("stream")
+    message = {"role": "assistant"}
+    if isinstance(reply, ModelResponse):
+        message["tool_calls"] = [
+            {"id": p.tool_call_id, "type": "function", "function": {"name": p.tool_name, "arguments": p.args_as_json_str()},
+             **({"index": index} if stream else {})} for index, p in enumerate(reply.parts)
+        ]
+    else:
+        message["content"] = reply
+    completion = {"id": "chatcmpl-recorded", "object": "chat.completion.chunk" if stream else "chat.completion",
+                  "created": 1, "model": CODEX_MODEL, "choices": [{"index": 0, "delta" if stream else "message": message,
+                  "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}]}
+    if stream:
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                               content=f"data: {json.dumps(completion)}\n\ndata: [DONE]\n\n".encode())
+    return httpx2.Response(200, json=completion)
 
 
 def open_game(client: TestClient, settings: dict[str, object], game_db: Path | None) -> None:
@@ -442,7 +440,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
 
     install_codex(monkeypatch, partial(codex_response, requests=bodies,
                                       rejected=channel[1] == "native-unknown"),
-                  OpenAICodexProvider if channel[0] == "codex" else OpenAIProvider)
+                  )
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
@@ -570,8 +568,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
         auth_file(home / "auth.json", expired=False)
         monkeypatch.setenv("CODEX_HOME", str(home))
 
-        install_codex(monkeypatch, partial(codex_response, requests=bodies),
-                      OpenAIProvider if backend == "api" else OpenAICodexProvider)
+        install_codex(monkeypatch, partial(codex_response, requests=bodies))
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
@@ -710,7 +707,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
                 (await http.post("/actions", json={"action": "load", "save": target.name})).raise_for_status()
         return codex_response(request)
 
-    install_codex(monkeypatch, exchange, OpenAIProvider)
+    install_codex(monkeypatch, exchange)
     with TestClient(app) as client:
         app.state.web.listeners.add(events)
         open_game(client, {"backend": "api", "model": "old-model", "effort": "low"}, game_db)

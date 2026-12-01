@@ -128,13 +128,32 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
+def check_narration(received, path):
+    # Validate what reached this boundary, not whether narration beat rollover.
+    messages = received["narration"]
+    assert len({m.run_id for m in messages}) <= 1
+    for part in (p for m in messages for p in m.parts):
+        if part.part_kind == "user-prompt":
+            inputs = json.loads(part.content)
+            assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
+            assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
+        elif part.part_kind == "tool-return":
+            page = part.model_response_object()
+            assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
+    for notice in received["notices"]:
+        if path == "decree":
+            assert notice["error"] and Path(notice["log"]).is_file()
+        elif path == "choice-error":
+            assert set(notice) == {"error"}
+
+
 def month_replies(steps, path, requests):
     if path in {"multiple-petitions", "choice-error"}:
         steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
         steps["narration"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
             RECORDED_REPLIES["narration"],
-        ] if path == "multiple-petitions" else [ModelHTTPError(503, "recording")] * 3, requests)
+        ] if path == "multiple-petitions" else [ModelHTTPError(503, "recording")], requests)
         steps["month_final"] = replaying(
             ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
         )
@@ -187,18 +206,10 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 if path == "translation-error"
                 else steps["NightDeclaration"]
             )
-            if path in {"precompute-error", "precompute-structure"}:
-                steps["deliberation"] = replaying(
-                    [
-                        *(
-                            [ModelHTTPError(500, "recording")] * 3
-                            if path == "precompute-error"
-                            else [(RECORDED / "deliberation_invalid.txt").read_text()]
-                            * 4
-                        ),
-                        RECORDED_REPLIES["deliberation"],
-                    ]
-                )
+            if path == "precompute-error":
+                steps["deliberation"] = steps.http("deliberation", [500] * 3 + [RECORDED_REPLIES["deliberation"]])
+            elif path == "precompute-structure":
+                steps["deliberation"] = replaying([(RECORDED / "deliberation_invalid.txt").read_text()] * 4 + [RECORDED_REPLIES["deliberation"]])
             for words in case["words"]:
                 assert (
                     client.post(
@@ -343,7 +354,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         # Choice completion no longer waits for the shared month action.
         client.portal.call(app.state.web.game.drain)
         if path == "choice-error":
-            assert clock == [5, 5] and set(received["notices"][-1]) == {"error"}
             game = client.get("/state").json()["game"]
             assert game["failure"]["action"] == "month"
             assert game["date"]["month"] == 10
@@ -368,14 +378,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert not any(f["kind"] == "narration" or f["detail"].get("action") == "narration" for f in ledger["facts"])
-        if path == "multiple-petitions":
-            messages = received["narration"]
-            assert len({m.run_id for m in messages}) == 1
-            inputs = json.loads(messages[0].parts[0].content)
-            assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
-            assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
-            page = messages[-1].parts[0].model_response_object()
-            assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
+        check_narration(received, path)
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
@@ -385,7 +388,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             if f["kind"] == "gazette"
         ] == [{"id": "world", "year": 1627, "month": 10}]
         if path == "decree":
-            assert received["notices"][-1]["error"] and Path(received["notices"][-1]["log"]).is_file()
             assert client.post("/actions", json={"action": "retry"}).status_code == 409
             decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
             assert {
@@ -446,15 +448,13 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
     working = steps[name]
     setting = {"time_of_day": "子时", "location": "文华殿"}
     if step == "say":
-        # Failed attempt declares; successful attempt does not — setting must stay unset
-        # (run_id match is what keeps the failed declaration off the books).
-        stale = {"time_of_day": "亥时", "location": "便殿"}
-        working = replaying([
-            ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": stale})]),
-            ModelHTTPError(503, "recording"),
-            RECORDED_REPLIES["scene"],
+        # The explicit retry is a new run. Its successful declaration survives
+        # a transient failure of the subsequent HTTP request.
+        setting = {"time_of_day": "亥时", "location": "便殿"}
+        working = steps.http(name, [
+            ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting})]),
+            503, RECORDED_REPLIES["scene"],
         ])
-        setting = None
     steps[name] = replaying([
         *([ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": {"time_of_day": "子时", "location": "文华殿"}})])] if step == "say" else []),
         *[failure("external backend unavailable")] * 2,
@@ -624,9 +624,9 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
     if action == "say":
         # Two declares across a transient failure: books keep the successful run's setting.
         stale = {"time_of_day": "亥时", "location": "便殿"}
-        steps["scene"] = replaying([
+        steps["scene"] = steps.http("scene", [
             ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": stale})]),
-            ModelHTTPError(503, "recording"),
+            503,
             ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting}),
                                  *([ToolCallPart("dismiss", {})] if dismiss else [])]),
             RECORDED_REPLIES["scene"],
@@ -720,22 +720,21 @@ def test_month_transport_retry_is_bounded_and_persistent(
         else [
             (RECORDED / "simulation_invalid.txt").read_text()
             if status == "structure"
-            else ModelHTTPError(status, "recording")
+            else status
             for _ in range(failures)
         ]
     )
     replies = iter([*bad, (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]])
 
-    def reply(messages):
-        if (
-            name == "impeachment"
-            and json.loads(messages[0].parts[0].content)["context"]["faction"]
-            != "阉党"
-        ):
+    def reply(prompt):
+        if name == "impeachment" and json.loads(prompt)["context"]["faction"] != "阉党":
             return RECORDED_REPLIES[name]
         return next(replies)
 
-    steps[name] = replaying(reply)
+    if isinstance(status, int):
+        steps[name] = steps.http(name, lambda messages: reply(next(m["content"] for m in messages if m["role"] == "user")))
+    else:
+        steps[name] = replaying(lambda messages: reply(messages[0].parts[0].content))
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})

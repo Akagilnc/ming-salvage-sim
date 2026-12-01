@@ -9,9 +9,7 @@ import asyncio
 import json
 import os
 import socket
-import subprocess
 import sys
-import threading
 import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
@@ -25,6 +23,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 import uvicorn
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_fixed
 from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -143,48 +142,13 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
     return "\n".join(system), "\n".join(parts).encode("utf-8")
 
 
-@asynccontextmanager
-async def host_stdout(command: list[str], **options: Any):
-    """Read native stdout directly. Its last writer closes after waitpid, not on UI exit."""
-    if sys.platform == "win32":
-        import msvcrt
-        from asyncio.windows_utils import PipeHandle, pipe
-        read_handle, write_handle = pipe(overlapped=(True, False))
-        source = PipeHandle(read_handle)
-        fd = msvcrt.open_osfhandle(write_handle, os.O_WRONLY)
-    else:
-        read_fd, fd = os.pipe()
-        source = os.fdopen(read_fd, "rb", buffering=0)
-    reader = asyncio.StreamReader(limit=sys.maxsize)
-    with os.fdopen(fd, "wb", buffering=0) as output:
-        transport, _ = await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), source)
-        try:
-            proc = subprocess.Popen(command, stdout=output, **options)
-            # The waiter owns only a descriptor and the child, never the event loop.
-            def reap(writer: int) -> None:
-                try:
-                    proc.wait()
-                finally:
-                    os.close(writer)
-
-            threading.Thread(target=reap, args=(os.dup(fd),), daemon=True).start()
-            output.close()
-            try:
-                yield reader, proc.wait
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-        finally:
-            transport.close()
-
-
 async def stream_process[T](
     argv: Sequence[list[str]],
     *,
-    cwd: str,
     prompt: Any,
     events: Callable[[], HostEvents[T]],
-    env: dict[str, str] | None = None,
+    started: Callable[[asyncio.subprocess.Process], None] | None = None,
+    **options: Any,
 ) -> AsyncGenerator[T]:
     """Try the opening command only after an explicit native missing-session error."""
     for index, command in enumerate(argv):
@@ -192,13 +156,28 @@ async def stream_process[T](
         if not isinstance(prompt, int):
             prompt.seek(0)
         with TemporaryFile() as errors:
-            async with host_stdout(command, cwd=cwd, stdin=prompt, stderr=errors, env=env) as (stdout, status):
-                message: dict[str, Any] | None = None
-                async for line in stdout:
+            try:
+                retry_open = AsyncRetrying(stop=stop_after_attempt(3), wait=wait_fixed(5),
+                                          retry=retry_if_exception_type(TimeoutError), reraise=True)
+                proc = cast(asyncio.subprocess.Process, await retry_open(
+                    asyncio.create_subprocess_exec, *command, stdin=prompt, stderr=errors,
+                    stdout=asyncio.subprocess.PIPE, limit=sys.maxsize, **options,
+                ))
+            except TimeoutError as error:
+                raise ModelAPIError(command[0], str(error)) from error
+            if started is not None:
+                started(proc)
+            assert proc.stdout is not None
+            message: dict[str, Any] | None = None
+            try:
+                async for line in proc.stdout:
                     message = cast(dict[str, Any], json.loads(line))
                     for text in observer.observe(message):
                         yield text
-                code = status()
+                code = await proc.wait()
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -372,11 +351,17 @@ def slot_trusted(slot: Path) -> bool:
 async def trust_slot(slot: Path) -> None:
     if slot_trusted(slot):
         return
-    async with host_stdout(["grok", "--trust", "--cwd", str(slot.resolve())], stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT) as (output, status):
-        message = await output.read()
-        code = status()
+    proc = await asyncio.create_subprocess_exec(
+        "grok", "--trust", "--cwd", str(slot.resolve()), stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, message = await proc.communicate()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
     if not slot_trusted(slot):
-        raise RuntimeError(message.decode() or f"grok --trust exited {code}")
+        raise RuntimeError(message.decode() or f"grok --trust exited {proc.returncode}")
 
 
 def grok_env() -> dict[str, str]:
@@ -437,9 +422,16 @@ class SlotPool:
                 queue.put_nowait(path)
             self._queue = queue
 
-    def release(self, slot: Path) -> None:
-        if self._queue is not None:
-            self._queue.put_nowait(slot)
+    def release(self, slot: Path, proc: asyncio.subprocess.Process | None = None) -> None:
+        if proc is not None and proc.returncode is None:
+            # Only this exclusive cwd needs an exit notification. Cancellation
+            # of a wait (e.g. loop shutdown) is not evidence of a free slot.
+            wait = asyncio.create_task(proc.wait())
+            wait.add_done_callback(lambda done: self.release(slot) if not done.cancelled() and proc.returncode is not None else None)
+            return
+        (slot / "prompt.txt").unlink(missing_ok=True)
+        assert self._queue is not None
+        self._queue.put_nowait(slot)
 
 
 def slots() -> SlotPool:
@@ -543,14 +535,12 @@ class ClaudeCliModel(CliHost):
                 TemporaryFile() as prompt,
             ):
                 prompt.write(content)
-                async for text in stream_process(
-                    self.argv(config, instructions),
-                    cwd=directory,
-                    prompt=prompt,
-                    events=partial(ClaudeEvents, self.session_id),
-                    env={**os.environ, "DISABLE_COMPACT": "1"},
-                ):
-                    yield text
+                async with aclosing(stream_process(
+                    self.argv(config, instructions), cwd=directory, prompt=prompt,
+                    events=partial(ClaudeEvents, self.session_id), env={**os.environ, "DISABLE_COMPACT": "1"},
+                )) as parts:
+                    async for text in parts:
+                        yield text
 
 
 class GrokCliModel(CliHost):
@@ -587,22 +577,20 @@ class GrokCliModel(CliHost):
         pool = slots()
         slot = await pool.acquire()
         prompt_path = slot / "prompt.txt"
+        hosts: list[asyncio.subprocess.Process] = []
         try:
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
                 prompt_path.write_bytes(content)
                 argv = self.argv(slot, prompt_path, info, instructions)
-                async for text in stream_process(
-                    argv,
-                    cwd=str(slot),
-                    prompt=asyncio.subprocess.DEVNULL,
-                    events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]),
-                    env=grok_env(),
-                ):
-                    yield text
+                async with aclosing(stream_process(
+                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL, started=hosts.append,
+                    events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(),
+                )) as parts:
+                    async for text in parts:
+                        yield text
         finally:
-            prompt_path.unlink(missing_ok=True)
-            pool.release(slot)
+            pool.release(slot, hosts[-1] if hosts else None)
 
 
 @dataclass

@@ -81,18 +81,16 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
-    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> str | None:
+    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> None:
         if event in {"delta", "gazette"}:
             live = self.live
-        previous = None
         if live is not None and (isinstance(data, str) or "replace" in data):
             previous = live.get(event, "")
             if event != "delta" and isinstance(data, dict) and data["replace"] and data["replace"] == previous:
-                return previous
+                return
             live[event] = data["replace"] if isinstance(data, dict) else previous + data
         if self.emit:
             self.emit({"event": event, "data": data})
-        return previous
 
     def interaction(
         self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView | None = None,
@@ -163,12 +161,12 @@ class Game:
             "petitions": [p for p in monthly["petitions"] if f"choose:{p['id']}" not in interactions],
         }
 
-    def refresh(self, *, reopening: bool = False, present: bool = False) -> tuple[dict[str, Any] | None, bool]:
+    def refresh(self, *, reopening: bool = False, present: bool = False, accompany: bool = False) -> tuple[dict[str, Any] | None, bool]:
         """Resume, optionally present, and report failure from one synchronous read."""
         facts = self.actions(full_night=present)
         monthly = self.month.presentation(facts.calendar) if present else None
         opened = self.month.opened(facts.calendar) if present else None
-        resume = self.reopen if reopening else self.resume
+        resume = self.reopen if reopening else partial(self.resume, accompany=accompany)
         resume(facts, has_petitions=bool(monthly["petitions"]) if monthly is not None else None, opened=opened)
         return self.presentation(facts, monthly, opened=opened) if present else None, bool(facts.failures)
 
@@ -178,7 +176,7 @@ class Game:
         if has_petitions or (facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights()):
             self.start_background()
 
-    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None) -> None:
+    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None, accompany: bool = False) -> None:
         if self.busy():
             return
         facts = self.actions() if facts is None else facts
@@ -186,9 +184,9 @@ class Game:
         waiting = "month" in interactions and self.month.waiting(calendar, has_petitions=has_petitions, opened=opened)
         pending = [i for i in self.running(interactions, waiting=waiting) if not failures or i["action"] == "choose"]
         if pending:
-            self.active = asyncio.create_task(self._resume(pending))
+            self.active = asyncio.create_task(self._resume(pending, accompany))
 
-    async def _resume(self, pending: list[dict[str, Any]]) -> None:
+    async def _resume(self, pending: list[dict[str, Any]], accompany: bool) -> None:
         async def ordered() -> None:
             for item in pending:
                 if item["action"] not in {"month", "choose"}:
@@ -198,7 +196,7 @@ class Game:
                         return
             for item in pending:
                 if item["action"] == "month":
-                    await self.execute(item["action"], item["payload"])
+                    await self.execute(item["action"], item["payload"], accompany=accompany)
 
         # Each question resumes on its own chain; it never waits for an audience
         # turn, a night translation or the month work recovered beside it.
@@ -263,10 +261,8 @@ class Game:
         calendar = facts.calendar if facts is not None else self.court.read.calendar()
         if not failure:
             self.accept(action, payload, calendar, night=night, failures=failures)
-            if action == "month" and facts is not None and "month" not in facts.interactions:
-                self.month.awaiting_draft = True
         self.interaction(action, "accepted", payload, calendar=calendar)
-        task = asyncio.create_task(self.execute(action, payload, starting=action == "month"))
+        task = asyncio.create_task(self.execute(action, payload, starting=action == "month", accompany=not failure and action in {"month", "choose"}))
         if action == "translation":
             self.translation = task
             self.start_background()
@@ -375,11 +371,11 @@ class Game:
             self.court.log.exception("night precomputation failed")
 
     async def execute(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: bool = False,
     ) -> tuple[str | bool | None, bool]:
         """Return output and a failure conclusion when continuation consumes it."""
         try:
-            output = await self.work(action, payload, starting=starting)
+            output = await self.work(action, payload, starting=starting, accompany=accompany)
             if output is False:
                 return None, True
         except Exception as error:
@@ -403,12 +399,12 @@ class Game:
             # The active chain owns continuation; these callers consume no failure result.
             state, failed = None, False
         else:
-            state, failed = self.refresh(present=self.emit is not None)
+            state, failed = self.refresh(present=self.emit is not None, accompany=accompany and action == "choose")
         self.notify("state", state)
         return output, failed
 
     async def work(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: bool = False,
     ) -> str | bool | None:
         if action == "say":
             night = self.court.night(UUID(payload["night_id"]), complete=False)
@@ -427,7 +423,7 @@ class Game:
         calendar = await self.translate(starting=starting)
         if calendar is None:
             return False
-        await self.month.advance(calendar)
+        await self.month.advance(calendar, accompany=accompany)
         return None
 
     async def drain(self) -> None:
@@ -456,4 +452,4 @@ class Game:
         try:
             await self.drain()
         finally:
-            self.month.stop_narration(self.court.close)
+            await self.month.close()

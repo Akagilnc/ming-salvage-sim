@@ -23,6 +23,7 @@ from ming.month_steps.simulation import Simulations
 from ming.month_steps.sources import Sources
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
+from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
@@ -42,6 +43,14 @@ class StepOverrides(UserDict):
     def __init__(self, stack):
         self.stack = stack
         super().__init__()
+
+    def http(self, name, replies):
+        from tests.test_channels import CODEX_MODEL, REPLIES, codex_response, install_codex
+        patch = self.stack.enter_context(pytest.MonkeyPatch.context())
+        patch.setitem(REPLIES, name, replies if callable(replies) else lambda _, script=iter(replies): next(script))
+        install_codex(patch, codex_response)
+        self.stack.enter_context(override_allow_model_requests(True))
+        return configured_model(Settings(model=CODEX_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
         self.stack.enter_context(CALLS[name].override(model=model))

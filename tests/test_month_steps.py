@@ -192,7 +192,7 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
     received = []
     verdict = "deliberation_rejected.txt" if case == "rejected" else "deliberation.txt"
     steps["deliberation"] = replaying(
-        ([TimeoutError()] * 3 if case in {"retry", "reopen"} else [])
+        ([TimeoutError()] if case in {"retry", "reopen"} else [])
         + [(RECORDED / verdict).read_text()], received,
     )
     with reopening(game_db.parent) as reopen:
@@ -295,7 +295,7 @@ def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db,
         assert not [f for f in ledger["facts"] if f["kind"] in {"simulation", "month_draft", "month_final"}]
         assert len({e["id"] for e in ledger["entities"] if e["kind"] == "night"}) == 2
         observed = []
-        steps["gazette"] = replaying(lambda _: observed.append(audit(tmp_path / save)) or (TimeoutError() if interrupt and len(observed) <= 3 else (RECORDED / "gazette.txt").read_text()))
+        steps["gazette"] = replaying(lambda _: observed.append(audit(tmp_path / save)) or (TimeoutError() if interrupt and len(observed) == 1 else (RECORDED / "gazette.txt").read_text()))
         for month in (11, 12):
             client.post("/actions", json={"action": "month"})
             if interrupt and month == 11:
@@ -392,7 +392,7 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
         if case == "invalid_account" else lambda _: json.dumps(declaration, ensure_ascii=False), received,
     )
     if case == "resume":
-        steps["gazette"] = replaying([TimeoutError()] * 3 + [(RECORDED / "gazette.txt").read_text()])
+        steps["gazette"] = replaying([TimeoutError(), (RECORDED / "gazette.txt").read_text()])
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})

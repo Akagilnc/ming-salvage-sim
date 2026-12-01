@@ -3,10 +3,12 @@
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx2
 from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.exceptions import UserError
@@ -65,11 +67,11 @@ class CodexAuthFile(OpenAICodexCredentialSource):
         write_auth(self.path, data)
 
 
-def codex_model(name: str, *, settings: ModelSettings | None = None) -> OpenAICodexModel:
+def codex_model(name: str, http_client: Callable[[], httpx2.AsyncClient], *, settings: ModelSettings | None = None) -> OpenAICodexModel:
     path = auth_path()
     key = (str(path), id(asyncio.get_running_loop()))
     provider = _PROVIDERS.get(key)
     if provider is None:
-        provider = OpenAICodexProvider(credential_source=CodexAuthFile(path))
+        provider = OpenAICodexProvider(credential_source=CodexAuthFile(path), http_client=http_client())
         _PROVIDERS[key] = provider
     return OpenAICodexModel(name, provider=provider, settings=settings)

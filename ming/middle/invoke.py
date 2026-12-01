@@ -1,35 +1,26 @@
-"""One transport retry policy, independent of declaration validation retries."""
+"""Configure the provider and run each agent on its own conversation."""
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
-from contextlib import ExitStack, aclosing
-from dataclasses import replace
+from collections.abc import Awaitable, Callable
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
-from httpx2 import TimeoutException
-from openai import APIConnectionError
+import httpx2
+from httpx2._utils import get_environment_proxies
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai.capabilities import Hooks
-from pydantic_ai.messages import (
-    ModelMessage, ModelResponse, ModelResponseStreamEvent,
-    PartStartEvent,
-    PartDeltaEvent,
-    TextPart,
-    TextPartDelta,
-)
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters
-from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai import Agent, AgentRunResult, AgentRunResultEvent
+from pydantic_ai.messages import PartStartEvent, PartDeltaEvent, PartEndEvent, TextPart, TextPartDelta
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
+from pydantic_ai.retries import AsyncHTTPX2TenacityTransport, RetryConfig
+from tenacity import RetryCallState, retry_if_exception_type, retry_if_result, stop_after_attempt, wait_fixed
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
 from ming.middle.codex_auth import codex_model
@@ -77,6 +68,26 @@ class Configuration(Settings):
 TextUpdate = str | dict[str, str]
 
 
+def http_client() -> httpx2.AsyncClient:
+    # Close discarded 5xx responses, but hand the final response (body included)
+    # to the SDK. Neither agent tools nor reads of an opened stream run here.
+    async def discard(state: RetryCallState) -> None:
+        if state.outcome is not None and not state.outcome.failed:
+            await state.outcome.result().aclose()
+
+    policy: RetryConfig = {
+        "retry": retry_if_exception_type(httpx2.TransportError) | retry_if_result(lambda r: r.is_server_error),
+        "wait": wait_fixed(5), "stop": stop_after_attempt(3), "before_sleep": discard,
+        "retry_error_callback": lambda state: state.outcome.result() if state.outcome else None,
+    }
+    # A custom default transport disables HTTPX's automatic proxy mounts.
+    # Use the same environment map, including its NO_PROXY bypass entries.
+    return httpx2.AsyncClient(transport=AsyncHTTPX2TenacityTransport(policy), mounts={
+        url: AsyncHTTPX2TenacityTransport(policy, httpx2.AsyncHTTPTransport(proxy=proxy)) if proxy else None
+        for url, proxy in get_environment_proxies().items()
+    }, timeout=httpx2.Timeout(600, connect=5))
+
+
 def configured_model(settings: Settings) -> Model:
     if settings.backend == "claude-cli":
         model = ClaudeCliModel(settings.model, effort=settings.effort)
@@ -90,93 +101,20 @@ def configured_model(settings: Settings) -> Model:
             if settings.effort else None
         )
         if settings.backend == "codex":
-            model = codex_model(settings.model, settings=native_settings)
+            model = codex_model(settings.model, http_client, settings=native_settings)
         else:
             model = OpenAIChatModel(
-                settings.model or "gpt-4.1",
-                settings=native_settings,
-                provider=OpenAIProvider(
-                    base_url=settings.base_url, api_key=settings.api_key or "not-configured"
-                ),
+                settings.model or "gpt-4.1", settings=native_settings,
+                provider=OpenAIProvider(base_url=settings.base_url, api_key=settings.api_key or "not-configured", http_client=http_client()),
             )
     if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
         model.client.max_retries = 0
     return model
 
 
-def transient(error: BaseException) -> bool:
-    return (
-        isinstance(error, (TimeoutException, TimeoutError))
-        or (isinstance(error, ModelHTTPError) and 500 <= error.status_code < 600)
-        or (
-            isinstance(error, ModelAPIError)
-            and isinstance(error.__cause__, (APIConnectionError, TimeoutError, TimeoutException))
-        )
-    )
-
-
-async def stream_text(stream: AsyncIterable[ModelResponseStreamEvent]) -> AsyncGenerator[TextUpdate]:
-    """Forward text deltas or an atomic replacement of the live text."""
-    started: set[int] = set()
-    async for event in stream:
-        if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-            if event.index in started:
-                yield {"replace": event.part.content}
-            else:
-                yield event.part.content
-            started.add(event.index)
-        elif isinstance(event, PartDeltaEvent) and isinstance(
-            event.delta, TextPartDelta
-        ):
-            yield event.delta.content_delta
-
-
-class RetryingModel(WrapperModel):
-    """Retry the provider call with the inputs already prepared by the agent."""
-
-    def __init__(self, model: Model, ctx: RunContext[Any], on_delta: Callable[[TextUpdate], str | None] | None, reraise: bool) -> None:
-        super().__init__(model)
-        self.ctx, self.on_delta, self.reraise = ctx, on_delta, reraise
-
-    async def request(
-        self, messages: list[ModelMessage], model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        params = messages, model_settings, model_request_parameters
-        retrying = AsyncRetrying(stop=stop_after_attempt(3), wait=wait_fixed(5), retry=retry_if_exception(transient), reraise=self.reraise)
-        if self.on_delta is None:
-            return await retrying(self.wrapped.request, *params)
-
-        async def responses() -> AsyncGenerator[TextUpdate | ModelResponse]:
-            async with self.wrapped.request_stream(*params, self.ctx) as response:
-                async for update in stream_text(response):
-                    yield update
-                result = response.get()
-            yield result
-
-        async for attempt in retrying:
-            checkpoint = None
-            async with aclosing(responses()) as stream:
-                while True:
-                    try:
-                        update = await anext(stream)
-                    except Exception as error:
-                        attempt.retry_state.set_exception((type(error), error, error.__traceback__))
-                        break
-                    if isinstance(update, ModelResponse):
-                        return update
-                    previous = self.on_delta(update)
-                    if checkpoint is None:
-                        checkpoint = previous
-            if checkpoint is not None:
-                self.on_delta({"replace": checkpoint})
-        raise AssertionError("model request completed without a response")
-
-
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None,
-    reraise: bool = True, **kwargs: Any,
+    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None, **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -187,16 +125,27 @@ async def invoke(
             ]
             model = type(model)(model.cli_name, tools, effort=model.effort, session_id=session_id or "")
             if isinstance(model, PiCliModel) and session_id is None:
-                # Keep the cwd through declaration and transport retries, not beyond this run.
                 model.directory = Path(resources.enter_context(TemporaryDirectory(prefix="ming-pi-")))
         if isinstance(prompt, dict):
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
-
-        async def prepare(ctx: RunContext[D], request: ModelRequestContext) -> ModelRequestContext:
-            return replace(request, model=RetryingModel(request.model, ctx, on_delta, reraise))
-
-        return await agent.run(prompt, model=model, capabilities=[Hooks(before_model_request=prepare)], **kwargs)
+        if on_delta is None:
+            return await agent.run(prompt, model=model, **kwargs)
+        # The screen consumes framework events. Closing the consumer disconnects
+        # delivery even when a provider raises while unwinding cancellation.
+        async with agent.run_stream_events(prompt, model=model, **kwargs) as stream:
+            started: set[int] = set()
+            async for event in stream:
+                if isinstance(event, AgentRunResultEvent):
+                    return event.result
+                if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                    on_delta({"replace": event.part.content} if event.index in started else event.part.content)
+                    started.add(event.index)
+                elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                    on_delta(event.delta.content_delta)
+                elif isinstance(event, PartEndEvent) and event.next_part_kind is None:
+                    started.clear()
+        raise AssertionError("agent stream ended without a result")
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
