@@ -34,7 +34,7 @@ from ming.middle import codex_auth
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
-from tests.conftest import INVALID_NIGHT, RECORDED, RECORDED_REPLIES
+from tests.recorded import INVALID_NIGHT, RECORDED, RECORDED_REPLIES
 from tests.test_web import state_updates
 from tests.test_court import record_objects, record_results
 

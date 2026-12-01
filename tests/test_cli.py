@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ming.web import create_app
 
 from ming.__main__ import main
+from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
 from tests.test_court import replaying
 from tests.test_web import committed, counted, state_updates
 
@@ -83,19 +84,18 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     main(["read", "--db", db, "--identity", "audit"])
     ledger = json.loads(capsys.readouterr().out)
     assert not [f for f in ledger["facts"] if f["kind"] == "interaction" and f["detail"]["status"] == "done"]
-    case = json.loads((RECORDED / "night_invalid.json").read_text())
     steps["Declaration"] = TestModel(
-        call_tools=[], custom_output_text=(RECORDED / "month_empty.txt").read_text()
+        call_tools=[], custom_output_text=RECORDED_REPLIES["Declaration"]
     )
     steps["simulation"] = replaying(
-        [RuntimeError("backend unavailable"), (RECORDED / "simulation.txt").read_text()]
+        [RuntimeError("backend unavailable"), RECORDED_REPLIES["simulation"]]
     )
     monkeypatch.setattr(
         "sys.stdin",
         io.StringIO(
             "\n".join(json.dumps(action) for action in [
                 {"action": "open"},
-                {"action": "say", "words": case["emperor_words"]},
+                {"action": "say", "words": INVALID_RECORDING["emperor_words"]},
                 *({"action": action} for action in (
                     "dismiss", "drain", "state", "month", "drain", "state", "month", "drain", "state",
                 )),
@@ -108,7 +108,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     assert all(set(row) == {"scene", "night", "month_running", "month_error", "petitions", "date"} for row in rows[1:])
     assert (rows[5]["month_error"], rows[5]["month_running"], rows[5]["petitions"]) == (None, False, [])
     assert rows[5]["night"]["closed"] is True
-    assert [turn["emperor_words"] for turn in rows[5]["night"]["turns"]] == [case["emperor_words"]]
+    assert [turn["emperor_words"] for turn in rows[5]["night"]["turns"]] == [INVALID_RECORDING["emperor_words"]]
     assert rows[8]["month_error"]["type"] == "RuntimeError"
     assert set(rows[8]["month_error"]) == {"type", "message", "log"}
     assert rows[-1]["month_error"] is None
@@ -118,7 +118,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     )
     for entry in ("month", "audience"):
         steps["simulation"] = replaying(
-            [RuntimeError("backend unavailable"), (RECORDED / "simulation.txt").read_text()]
+            [RuntimeError("backend unavailable"), RECORDED_REPLIES["simulation"]]
         )
         with pytest.raises(SystemExit) as stopped:
             main(["month", "--db", db, "--backend", "claude-cli"])
@@ -163,7 +163,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     # Preserve the accepted retry and its turn commit, with month still pending.
     snapshots = {entry: Path(db).with_name(f"retry-{entry}.sqlite") for entry in ("accepted", "product")}
     capture = partial(committed, db, "turn", "say", snapshots)
-    steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=case["cases"]["missing_fields"]["scene"])
+    steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=RECORDED_REPLIES["scene"])
     monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"retry"}\n{"action":"drain"}\n{"action":"state"}\n'))
     event.listen(Session, "after_commit", capture)
     try:
@@ -181,7 +181,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         if entry == "accepted":
             assert rows[-1]["date"]["month"] == 10
             assert rows[-1]["month_error"]["type"] == "RuntimeError"
-            steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=case["cases"]["missing_fields"]["scene"])
+            steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=RECORDED_REPLIES["scene"])
             monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"retry"}\n{"action":"drain"}\n{"action":"state"}\n'))
             main(["audience", "--db", str(alternate), "--backend", "claude-cli"])
             rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]

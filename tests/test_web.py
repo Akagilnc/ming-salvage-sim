@@ -26,9 +26,8 @@ from sqlalchemy.orm import Session
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration
 from ming.web import create_app
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import reopening, replaying
-
-RECORDED = Path(__file__).parent / "recorded"
 
 
 def state_updates(events: asyncio.Queue) -> list[dict]:
@@ -127,22 +126,30 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
 
 
 def observe_waiting_month(app, steps, path, requests):
-    """At the draft host, observe what the connected player receives before the month can finish."""
+    """Observe the waiting screen before the draft, or after the gazette while urgent is pending."""
     if path not in {"multiple-petitions", "choice-error", "decree"}:
         return
     queue = asyncio.Queue()
     app.state.web.listeners.add(queue)
-    replies = ([ModelHTTPError(503, "recording")] * 3 if path == "decree" else
-               [ValueError("material unavailable")] if path == "choice-error" else [
-                   ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
-                   json.loads((RECORDED / "night_invalid.json").read_text())["cases"]["missing_fields"]["scene"],
-               ])
-    steps["narration"] = replaying(replies, requests)
+    gazette = asyncio.Event()
 
-    async def draft(messages):
+    async def material_error(messages):
+        await gazette.wait()
+        raise ValueError("material unavailable")
+
+    steps["narration"] = replaying(
+        material_error if path == "decree" else [ModelHTTPError(503, "recording")] * 3 if path == "choice-error" else [
+            ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
+            RECORDED_REPLIES["narration"],
+        ], requests,
+    )
+
+    async def observe(messages):
         async with asyncio.timeout(5):
             while True:
                 frame = await queue.get()
+                if frame["event"] == "gazette" and frame["data"]:
+                    gazette.set()
                 if frame["event"] == "narration" and (text := frame["data"]) and text != {"replace": ""}:
                     break
         app.state.web.listeners.discard(queue)
@@ -157,12 +164,13 @@ def observe_waiting_month(app, steps, path, requests):
                 assert [entity["data"] for entity in page["entities"]] == [game["date"]] and not page["facts"]
                 assert isinstance(text, str)
             else:
-                assert text["error"] and ("log" in text) == (path == "choice-error")
-                assert path != "choice-error" or Path(text["log"]).is_file()
+                assert text["error"] and ("log" in text) == (path == "decree")
+                if path == "decree":
+                    assert game["live"]["gazette"] and not game["petitions"] and Path(text["log"]).is_file()
                 assert (await http.post("/actions", json={"action": "retry"})).status_code == 409
-        return (RECORDED / ("simulation.txt" if path == "decree" else "month_multiple_petitions.txt")).read_text()
+        return RECORDED_REPLIES["urgent"] if path == "decree" else (RECORDED / "month_multiple_petitions.txt").read_text()
 
-    steps["simulation"] = replaying(draft)
+    steps["urgent" if path == "decree" else "simulation"] = replaying(observe)
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -195,7 +203,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
     if path in {"multiple-petitions", "choice-error"}:
         steps["month_final"] = replaying(
             ([RuntimeError("final unavailable")] if path == "choice-error" else [])
-            + [(RECORDED / "simulation.txt").read_text()]
+            + [RECORDED_REPLIES["month_final"]]
         )
     app = create_app(game_db.parent)
     with TestClient(app) as client:
@@ -223,7 +231,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                             else [(RECORDED / "deliberation_invalid.txt").read_text()]
                             * 4
                         ),
-                        (RECORDED / "deliberation.txt").read_text(),
+                        RECORDED_REPLIES["deliberation"],
                     ]
                 )
             for words in case["words"]:
@@ -371,6 +379,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         # Choice completion no longer waits for the shared month action.
         client.portal.call(app.state.web.game.drain)
         if path == "choice-error":
+            assert clock == [5, 5]
             game = client.get("/state").json()["game"]
             assert game["failure"]["action"] == "month"
             assert game["date"]["month"] == 10
@@ -405,7 +414,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             if f["kind"] == "gazette"
         ] == [{"id": "world", "year": 1627, "month": 10}]
         if path == "decree":
-            assert clock == [5, 5]
             decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
             assert {
                 f["kind"] for f in ledger["facts"] if f["entity_id"] == decree["id"]
@@ -455,7 +463,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
 def test_settings_survive_reopening_and_failed_scene_retries_in_place(
     tmp_path: Path, game_db: Path, step: str, failure: type[Exception], steps
 ) -> None:
-    case = json.loads((RECORDED / "night_invalid.json").read_text())
     name = (
         "scene"
         if step == "say"
@@ -472,7 +479,7 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
         working = replaying([
             ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": stale})]),
             ModelHTTPError(503, "recording"),
-            case["cases"]["missing_fields"]["scene"],
+            RECORDED_REPLIES["scene"],
         ])
         setting = None
     steps[name] = replaying([
@@ -500,7 +507,7 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
             client.post("/actions", json={"action": "month"})
         elif step == "say":
             client.post(
-                "/actions", json={"action": "say", "words": case["emperor_words"]}
+                "/actions", json={"action": "say", "words": INVALID_RECORDING["emperor_words"]}
             )
         else:
             client.post("/actions", json={"action": "dismiss"})
@@ -644,13 +651,12 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
     if action == "say":
         # Two declares across a transient failure: books keep the successful run's setting.
         stale = {"time_of_day": "亥时", "location": "便殿"}
-        scene = json.loads((RECORDED / "night_invalid.json").read_text())["cases"]["missing_fields"]["scene"]
         steps["scene"] = replaying([
             ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": stale})]),
             ModelHTTPError(503, "recording"),
             ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting}),
                                  *([ToolCallPart("dismiss", {})] if dismiss else [])]),
-            scene,
+            RECORDED_REPLIES["scene"],
         ] * 2)
     snapshots = {stage: game_db.parent / stage / game_db.name for stage in ("accepted", "product")}
     for path in snapshots.values():
@@ -662,7 +668,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         request = {"action": "dismiss" if action == "translation" else action}
         if action == "say":
-            request["words"] = json.loads((RECORDED / "night_invalid.json").read_text())["emperor_words"]
+            request["words"] = INVALID_RECORDING["emperor_words"]
         if action == "choose":
             request.update(petition=client.get("/state").json()["game"]["petitions"][0]["id"],
                            option=3 if product == "advanced" else 0)
@@ -745,14 +751,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
             for _ in range(failures)
         ]
     )
-    replies = iter(
-        [
-            *bad,
-            (
-                RECORDED / (f"sources_{name}.txt" if source else f"{name}.txt")
-            ).read_text(),
-        ]
-    )
+    replies = iter([*bad, (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]])
 
     def reply(messages):
         if (
@@ -760,7 +759,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
             and json.loads(messages[0].parts[0].content)["context"]["faction"]
             != "阉党"
         ):
-            return (RECORDED / "sources_empty.txt").read_text()
+            return RECORDED_REPLIES[name]
         return next(replies)
 
     steps[name] = replaying(reply)

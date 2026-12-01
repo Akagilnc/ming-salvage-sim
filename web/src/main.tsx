@@ -191,8 +191,8 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && narration && (
-              typeof narration === 'string' ? <aside className="scene-block aside">
+            {game.face === 'month' && game.running && !game.petitions.length && narration && (
+              typeof narration === 'string' ? !monthGazette && <aside className="scene-block aside">
                 <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
                 <MarkdownText streaming>{narration}</MarkdownText>
               </aside> : <div className="system-failure" role="alert">{narration.error}

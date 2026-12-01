@@ -19,6 +19,7 @@ from ming.middle.calendar import CAPITAL
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.web import create_app
+from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
 from tests.test_court import record_results, replaying
 from tests.test_secrets import _declaration_prompt
 from tests.test_web import state_updates
@@ -426,7 +427,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
     else:
         steps["NightDeclaration"] = replaying(recording["replies"])
     steps["deliberation"] = replaying(
-        [(RECORDED / ("deliberation_rejected.txt" if case == "held" else "deliberation.txt")).read_text()], received,
+        [(RECORDED / "deliberation_rejected.txt").read_text() if case == "held" else RECORDED_REPLIES["deliberation"]], received,
     )
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -516,8 +517,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
 def test_failed_night_translation_is_terminal_and_reaches_following_nights(
     tmp_path: Path, game_db: Path, steps, audit
 ) -> None:
-    recording = json.loads((RECORDED / "night_invalid.json").read_text())
-    cases = recording["cases"]
+    cases = INVALID_RECORDING["cases"]
     steps["scene"] = replaying([case["scene"] for case in cases.values()])
     steps["NightDeclaration"] = replaying(
         [case["reply"] for case in cases.values() for _ in range(2)],
@@ -533,7 +533,7 @@ def test_failed_night_translation_is_terminal_and_reaches_following_nights(
             assert (
                 client.post(
                     "/actions",
-                    json={"action": "say", "words": recording["emperor_words"]},
+                    json={"action": "say", "words": INVALID_RECORDING["emperor_words"]},
                 ).status_code
                 == 204
             )

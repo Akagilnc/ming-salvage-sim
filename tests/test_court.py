@@ -15,8 +15,7 @@ from starlette.testclient import TestClient
 
 from ming.web import create_app
 from ming.middle.view import Officials
-
-RECORDED = Path(__file__).parent / "recorded"
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
 def record_objects(contents):
@@ -204,7 +203,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         assert returned["郭允厚"]["entities"][0]["data"]["appointments"] == []
         assert [(e["detail"]["office"], e["detail"]["territory"], e["detail"]["holders"]) for e in returned["郭允厚"]["facts"] if e["kind"] == "displaced"] == [("户部尚书", "", ["徐光启"])]
         urgent = []
-        steps["urgent"] = replaying([(RECORDED / "sources_empty.txt").read_text()], urgent)
+        steps["urgent"] = replaying([RECORDED_REPLIES["urgent"]], urgent)
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["night"]["result"] == "translated"
@@ -258,7 +257,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         for name, expected, month in (("chief_swap", ["施凤来"], 12), ("chief_exit", [], 1), ("chief_join", ["崔呈秀"], 1), ("chief_invalid", ["崔呈秀"], 2), ("chief_vacancy", [], 3)):
             received = []
             urgent = []
-            steps["urgent"] = replaying([(RECORDED / "sources_empty.txt").read_text()], urgent)
+            steps["urgent"] = replaying([RECORDED_REPLIES["urgent"]], urgent)
             if name == "chief_join":
                 steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], **case[name]}, ensure_ascii=False)], received)
                 client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -499,7 +498,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
                                 for i, key in enumerate(["郭允厚", "郭尚书", "毕自严", "南户部", ["郭允厚", "毕自严"], ["郭尚书", "毕尚书"]])),
                               *(ToolCallPart("read_records", {"kind": "incumbency", "key": name}, tool_call_id=name)
                                 for name in dict.fromkeys(offices))]),
-         (RECORDED / "simulation.txt").read_text()], received,
+         RECORDED_REPLIES["simulation"]], received,
     )
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -611,7 +610,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
     }
     steps["scene"] = replaying([
         ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=name) for name, args in queries.items()]),
-        json.loads((RECORDED / "night_invalid.json").read_text())["cases"]["missing_fields"]["scene"],
+        RECORDED_REPLIES["scene"],
     ], received, continuations=continuations)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()

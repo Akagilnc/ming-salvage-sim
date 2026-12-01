@@ -24,9 +24,9 @@ from ming.month_steps.sources import Sources
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
 from ming.web import create_app
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
 
-RECORDED = Path(__file__).parent / "recorded"
 CALLS = {agent.name: agent for agent in (
     scene, Audience.translation, Deliberations.agent, MonthTexts.gazette, MonthTexts.narrator, Landing.agent,
     Secrets.agent, Simulations.draft_agent, Simulations.final_agent,
@@ -35,26 +35,6 @@ CALLS = {agent.name: agent for agent in (
 HISTORY_ACTIONS = {
     "month": ({"action": "month"},),
     "night": ({"action": "open"}, {"action": "dismiss"}),
-}
-
-
-INVALID_NIGHT = json.loads((RECORDED / "night_invalid.json").read_text())["cases"][
-    "missing_fields"
-]
-RECORDED_REPLIES = {
-    "scene": INVALID_NIGHT["scene"],
-    "narration": INVALID_NIGHT["scene"],
-    "NightDeclaration": INVALID_NIGHT["reply"],
-    "Declaration": (RECORDED / "month_empty.txt").read_text(),
-    "month_final": (RECORDED / "simulation.txt").read_text(),
-    **{
-        name: (RECORDED / "sources_empty.txt").read_text()
-        for name in ("urgent", "impeachment")
-    },
-    **{
-        name: (RECORDED / f"{name}.txt").read_text()
-        for name in ("deliberation", "simulation", "gazette", "secret_report")
-    },
 }
 
 
@@ -201,11 +181,10 @@ def shortage_first_night(opening_two_payments_shortage, tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def spoken_night(first_night, tmp_path_factory):
-    case = json.loads((RECORDED / "night_invalid.json").read_text())
     return extend_history(
         first_night,
         tmp_path_factory.mktemp("spoken-night"),
-        ({"action": "say", "words": case["emperor_words"]},),
+        ({"action": "say", "words": INVALID_RECORDING["emperor_words"]},),
     )
 
 
@@ -420,7 +399,7 @@ def pending_histories(request, tmp_path_factory):
             replies["simulation"] = replaying(
                 [
                     petitions,
-                    *[(RECORDED / "simulation.txt").read_text()]
+                    *[RECORDED_REPLIES["simulation"]]
                     * sum(
                         len(p["options"]) for p in json.loads(petitions)["petitions"]
                     ),
