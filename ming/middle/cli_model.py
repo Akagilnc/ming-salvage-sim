@@ -145,35 +145,37 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
 
 @asynccontextmanager
 async def host_stdout(command: list[str], **options: Any):
-    """The native pipe and waitpid outlive the consumer's asyncio runner."""
-    receive, send = socket.socketpair()
-    stdout, client = await asyncio.open_connection(sock=receive, limit=sys.maxsize)
-    finished: Future[int] = Future()
-    try:
-        proc = subprocess.Popen(command, stdout=subprocess.PIPE, bufsize=0, **options)
-    except BaseException:
-        send.close()
-        client.close()
-        raise
+    """Read native stdout directly. Its last writer closes after waitpid, not on UI exit."""
+    if sys.platform == "win32":
+        import msvcrt
+        from asyncio.windows_utils import PipeHandle, pipe
+        read_handle, write_handle = pipe(overlapped=(True, False))
+        source = PipeHandle(read_handle)
+        fd = msvcrt.open_osfhandle(write_handle, os.O_WRONLY)
+    else:
+        read_fd, fd = os.pipe()
+        source = os.fdopen(read_fd, "rb", buffering=0)
+    reader = asyncio.StreamReader(limit=sys.maxsize)
+    with os.fdopen(fd, "wb", buffering=0) as output:
+        transport, _ = await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), source)
+        try:
+            proc = subprocess.Popen(command, stdout=output, **options)
+            # The waiter owns only a descriptor and the child, never the event loop.
+            def reap(writer: int) -> None:
+                try:
+                    proc.wait()
+                finally:
+                    os.close(writer)
 
-    def read_and_wait() -> None:
-        with send:
+            threading.Thread(target=reap, args=(os.dup(fd),), daemon=True).start()
+            output.close()
             try:
-                with proc:
-                    assert proc.stdout is not None
-                    while chunk := proc.stdout.read(64 * 1024):
-                        send.sendall(chunk)
-                finished.set_result(proc.returncode)
-            except Exception as error:
-                finished.set_exception(error)
-
-    threading.Thread(target=read_and_wait, daemon=True).start()
-    try:
-        yield stdout, finished.result
-    finally:
-        client.close()
-        if proc.poll() is None:
-            proc.terminate()
+                yield reader, proc.wait
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+        finally:
+            transport.close()
 
 
 async def stream_process[T](

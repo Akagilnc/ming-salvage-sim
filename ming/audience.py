@@ -3,7 +3,6 @@
 import asyncio
 import json
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -22,7 +21,7 @@ from ming.middle.court import Court
 from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, INTERIM, PEOPLE, SECRET
 from ming.middle.translate import INSTRUCTIONS, declaration_agent
 from ming.middle.declaration import NightDeclaration
-from ming.middle.invoke import TextUpdate, invoke, stream_text
+from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightSetting, NightView
 from ming.middle.opening import CONTENT
 from ming.middle.records import read_records
@@ -144,11 +143,9 @@ class Audience:
             result = await invoke(
                 scene,
                 words,
-                deps=self, model=self.model, session_id=str(self.night_id),
+                deps=self, model=self.model, conversation_id=str(self.night_id),
                 message_history=history,
-                event_stream_handler=partial(stream_text, on_delta)
-                if on_delta
-                else None,
+                on_delta=on_delta,
             )
             declared = (
                 self.turn_setting[1]

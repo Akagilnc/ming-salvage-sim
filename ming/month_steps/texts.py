@@ -10,7 +10,7 @@ from pydantic_ai.models import Model
 from tenacity import AsyncRetrying, RetryError
 
 from ming.middle.court import Court
-from ming.middle.invoke import TextUpdate, invoke, stream_text
+from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.opening import CONTENT
 from ming.month_steps.materials import prompt
 from ming.middle.records import Materials, read_records
@@ -65,7 +65,7 @@ class MonthTexts:
     ) -> str:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(
-            agent, inputs, deps=materials, model=self.model(), event_stream_handler=partial(stream_text, deliver),
+            agent, inputs, deps=materials, model=self.model(), on_delta=deliver,
             retrying=partial(AsyncRetrying, before_sleep=lambda _: deliver({"replace": ""}), reraise=agent is not self.narrator),
         )
         self.court.log.info("model output: %s", result.output)

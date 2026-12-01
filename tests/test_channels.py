@@ -183,8 +183,7 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if mode == "retry" and agent == "NightDeclaration":
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
-            translations[-1]["prompt"] = kwargs["stdin"].read()
-            kwargs["stdin"].seek(0)
+            translations[-1]["step"] = get_current_run_context().run_step
             if len(translations) == 2:
                 raise TimeoutError("transport timeout")
         if mode == "exit" or agent == exit_agent or (
@@ -409,7 +408,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert clock == [5]
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
-        assert translations[0][1]["prompt"] == translations[2][1]["prompt"]
+        assert [info["step"] for _, info in translations] == [1, 2, 2]
     if backend == "grok":
         args, kwargs = next((args, kwargs) for args, kwargs in calls if "--trust" not in args)
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
@@ -722,7 +721,8 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         completed = state_updates(events)[-1]
         assert (completed["save"], completed["game"]["night"]["result"], completed["game"]["running"],
                 completed["game"]["failure"]) == (game_db.name, "translated", False, None)
-        assert models == ["old-model"] * 5
+        # Tool call, validation, failed follow-up, then only that follow-up again.
+        assert models == ["old-model"] * 4
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
         assert clock == [5]
         client.post("/actions", json={"action": "month"}).raise_for_status()
