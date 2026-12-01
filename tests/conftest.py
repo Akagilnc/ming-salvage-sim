@@ -59,7 +59,7 @@ class StepOverrides(UserDict):
 
 @contextmanager
 def recorded_steps(case=None, start=0):
-    with ExitStack() as stack, override_allow_model_requests(False), pytest.MonkeyPatch.context() as patch:
+    with override_allow_model_requests(False), ExitStack() as stack, pytest.MonkeyPatch.context() as patch:
         replies = StepOverrides(stack)
         for name, text in RECORDED_REPLIES.items():
             replies[name] = TestModel(call_tools=[], custom_output_text=text)
