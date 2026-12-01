@@ -2,9 +2,6 @@ import React from 'react';
 import type { Action, Configuration, Panel, Settings, Snapshot } from '../types';
 
 const labels = { model: '模型', base_url: 'API 地址' };
-const saveTime = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
-});
 
 export function SettingsForm({ initial, requiredSettings, onSave }: {
   initial: Configuration; requiredSettings: Snapshot['required_settings']; onSave: (settings: Configuration) => void;
@@ -44,6 +41,13 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
     else if (action === 'load' && !save) setPanel('saves');
     else void onAction({ action, save });
   }
+  let saveButtons: React.ReactNode;
+  if (panel === 'saves') {
+    const saveTime = new Intl.DateTimeFormat(undefined, {
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
+    });
+    saveButtons = snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{saveTime.format(save.saved_at)}</button>);
+  }
   return <main className="menu-screen">
     <img className="menu-poster" src="/steam_assets/主宣传图.jpg" alt="" />
     <div className="menu-panel">
@@ -63,7 +67,7 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
           void onAction({ action: 'settings', settings });
         }} /> : <><h2>读取存档</h2>{snapshot.saves.length === 0 && <p>没有存档</p>}
-          {snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{saveTime.format(save.saved_at)}</button>)}
+          {saveButtons}
         </>}
       </section>}
     </div>
