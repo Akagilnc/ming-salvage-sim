@@ -122,7 +122,7 @@ export function App() {
     }
   }
 
-  if (!snapshot) return <main className="loading">{streamError || error || '正在打开…'}</main>;
+  if (!snapshot) return <main className="loading">{streamError || '正在打开…'}</main>;
   const streamAlert = streamError && <div role="alert">{streamError}</div>;
   const alert = (streamError || error) && <div className="request-error">
     {streamAlert}{error && <div role="alert">{error}</div>}
