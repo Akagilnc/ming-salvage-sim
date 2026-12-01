@@ -51,6 +51,7 @@ class MonthTexts:
     async def issue_gazette(self, calendar: EntityView) -> None:
         if not self.court.read.has_facts(calendar.id, "gazette", date=calendar.data):
             text = await self.write(calendar, self.gazette, Materials(self.court, "public"), lambda update: self.on_delta("gazette", update, None))
+            self.court.log.info("model output: %s", text)
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
@@ -60,6 +61,5 @@ class MonthTexts:
         result = await invoke(
             agent, inputs, deps=materials, model=self.model(), on_delta=deliver,
         )
-        self.court.log.info("model output: %s", result.output)
         deliver({"replace": result.output})
         return result.output
