@@ -383,6 +383,8 @@ class Game:
             match error:
                 case ModelHTTPError(body=str(reason) | {"message": str(reason)}) if reason:
                     message = reason
+                case ModelHTTPError(body={"detail": str(reason)}) if reason:
+                    message = reason
                 case ModelHTTPError(status_code=status):
                     message = f"HTTP {status}"
                 case _:
