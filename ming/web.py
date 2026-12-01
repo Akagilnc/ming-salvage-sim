@@ -87,14 +87,7 @@ class Web:
     async def retire(self, game: Game) -> None:
         save = game.court.db_path.name
         try:
-            while self.departed.get(save) is game:
-                await game.drain()
-                # Menu retirement, unlike month advancement, owns the open
-                # court until its current reader finishes or the player returns.
-                narration = game.month.texts.narration
-                if narration is None or narration.done():
-                    break
-                await narration
+            await game.drain()
         finally:
             del self.retiring[game]
             if self.departed.get(save) is game:
@@ -120,7 +113,7 @@ class Web:
                 raise HTTPException(404, "存档不存在")
         if self.game is not None and self.game.court.db_path.name == save:
             navigation = self.navigation
-            await self.game.drain()
+            await self.game.drain(optional=False)
             return {"save": save, "navigation": navigation}
         model = self.configuration
         game = self.departed.pop(save, None)

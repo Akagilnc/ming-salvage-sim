@@ -66,7 +66,7 @@ class Game:
         self.emit: Callable[[dict[str, Any]], None] | None = None
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
-        self.month = Month(court, self.notify, partial(self.failed, "narration", {}))
+        self.month = Month(court, self.notify, self.start_narration)
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
@@ -81,8 +81,12 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
-    def notify(self, event: str, data: Any) -> None:
+    def notify(self, event: str, data: Any, *, calendar: EntityView | None = None) -> None:
+        if calendar is not None and not self.court.read.in_month(calendar):
+            return
         if event in {"delta", "gazette", "narration"}:
+            if event != "delta" and isinstance(data, dict) and data["replace"] and self.live.get(event) == data["replace"]:
+                return
             self.live[event] = (
                 data["replace"] if isinstance(data, dict)
                 else self.live.get(event, "") + data
@@ -233,12 +237,12 @@ class Game:
         # recovery they just started instead of accepting the same action twice.
         if accepted or action != "choose":
             if self.busy() or self.background:
-                await self.drain()
+                await self.drain(optional=False)
                 facts = None
             if accepted:
                 return
         self.start(action, payload, retry_same=True, facts=facts)
-        await self.drain()
+        await self.drain(optional=False)
 
     def busy(self) -> bool:
         return self.active is not None and not self.active.done()
@@ -266,11 +270,11 @@ class Game:
             if failure:
                 action, payload = failure["action"], dict(failure["payload"])
                 if action == "narration":
-                    calendar = calendar.model_copy(update={"data": failure["date"]})
+                    if failure["date"] != calendar.data:
+                        raise InvalidAction("这次递话已过月，不能重试")
                     self.interaction(action, "accepted", {}, calendar=calendar)
                     self.notify("state", None)
-                    started = facts.calendar if calendar.data != facts.calendar.data else None
-                    return self.month.texts.start_narration(calendar, started=started)
+                    return self.start_narration(calendar)
                 if action == "translation":
                     payload["nights"] = [str(n) for n in pending_nights or ()]
                     if pending := interactions.get("month"):
@@ -342,6 +346,14 @@ class Game:
                 payload.update(night_id=str(night.id), turn_id=str(uuid4()))
             elif opened:
                 raise InvalidAction("请先退朝")
+
+    def start_narration(self, calendar: EntityView) -> asyncio.Task[None]:
+        task = asyncio.create_task(self.month.texts.narrate(
+            calendar, partial(self.notify, "narration", calendar=calendar), partial(self.failed, "narration", {}),
+        ), name="narration")
+        self.track(task)
+        task.add_done_callback(self.background.discard)
+        return task
 
     def track(self, task: asyncio.Task[Any]) -> None:
         self.background.add(task)
@@ -438,26 +450,23 @@ class Game:
         await self.month.advance(calendar)
         return None
 
-    async def drain(self) -> None:
+    async def drain(self, *, optional: bool = True) -> None:
+        # Closing a court joins every reader; an action joins only required work.
         while True:
             if self.active is not None:
                 await asyncio.shield(self.active)
-            while self.background:
-                tasks = list(self.background)
+            if self.translation is not None:
+                await asyncio.shield(self.translation)
+            await self.month.simulations.drain()
+            if tasks := [t for t in self.background if optional or t.get_name() != "narration"]:
                 try:
                     await asyncio.gather(*tasks)
                 finally:
                     # Drain itself retires what it awaited: gather over finished tasks
                     # returns without yielding, so a done callback could never run.
                     self.background.difference_update(t for t in tasks if t.done())
-            if self.translation is not None:
-                await asyncio.shield(self.translation)
-            await self.month.simulations.drain()
             # Reentry can accept work in an earlier lane while a later one waits.
-            # No await separates this completion check from the caller's close.
-            if not self.busy() and not self.background and (
-                self.translation is None or self.translation.done()
-            ):
+            elif not self.busy() and (self.translation is None or self.translation.done()):
                 return
 
     async def close(self) -> None:

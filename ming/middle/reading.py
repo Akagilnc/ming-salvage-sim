@@ -60,6 +60,11 @@ class Records:
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
 
+    def in_month(self, calendar: EntityView) -> bool:
+        # The calendar is already identified. Read the committed aggregate by ID,
+        # without issuing a projection query for every streamed text fragment.
+        return self._ledger.get(calendar.id).data == calendar.data
+
     def catalogue(self) -> dict[str, dict[str, list[str]]]:
         return names_and_aliases(self._ledger.read(queries.CATALOGUE.with_only_columns(E.kind, E.key, ALIASES)))
 

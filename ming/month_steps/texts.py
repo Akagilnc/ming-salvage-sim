@@ -1,6 +1,5 @@
 """The month's streamed texts: private opening narration and public gazette."""
 
-import asyncio
 from collections.abc import Callable
 from functools import partial
 
@@ -31,35 +30,20 @@ class MonthTexts:
 
     def __init__(
         self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate], None],
-        on_failure: Callable[[Exception, EntityView], None],
     ) -> None:
-        self.court, self.model, self.on_delta, self.on_failure = court, model, on_delta, on_failure
-        self.narration: asyncio.Task[None] | None = None
+        self.court, self.model, self.on_delta = court, model, on_delta
 
-    def start_narration(self, calendar: EntityView, *, started: EntityView | None = None) -> asyncio.Task[None]:
-        task = asyncio.create_task(self.narrate(calendar, started=started))
-        if started is None:  # A manual retry of a past month's failed write has no live destination.
-            self.narration = task
-        return task
-
-    async def narrate(self, calendar: EntityView, *, started: EntityView | None = None) -> None:
-        owner = asyncio.current_task()
-
-        def eligible() -> bool:
-            return self.narration is owner if started is None else self.court.read.calendar().data == started.data
-
-        def deliver(update: TextUpdate) -> None:
-            if self.narration is owner:
-                self.on_delta("narration", update)
-
+    async def narrate(
+        self, calendar: EntityView, deliver: Callable[[TextUpdate], None], on_failure: Callable[[Exception, EntityView], None],
+    ) -> None:
         try:
             await self.write(calendar, self.narrator, Materials(
                 self.court, Officials(people=["王承恩"], withhold_month=calendar.data),
-            ), deliver, eligible=eligible)
+            ), deliver)
         except Exception as error:
-            if eligible():
+            if self.court.read.in_month(calendar):
                 deliver({"replace": ""})
-                self.on_failure(error, calendar)
+                on_failure(error, calendar)
             else:
                 self.court.log.exception("expired narration failed")
 
@@ -69,7 +53,6 @@ class MonthTexts:
 
     async def write(
         self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
-        *, eligible: Callable[[], bool] | None = None,
     ) -> None:
         assert agent.name is not None
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
@@ -85,7 +68,7 @@ class MonthTexts:
             self.court.log.exception("narration model failed")
             deliver({"replace": ""})
             return
-        if eligible is not None and not eligible():
+        if agent is self.narrator and not self.court.read.in_month(calendar):
             return
         self.court.log.info("model output: %s", result.output)
         record_product(self.court, calendar.id, agent.name, {"text": result.output, "date": calendar.data})

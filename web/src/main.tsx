@@ -133,7 +133,7 @@ export function App() {
     ...book.facts.filter(fact => fact.kind === 'gazette').map(fact => fact.detail),
   ];
   const gazettes = gazetteRecords.map(record => String(record.text ?? ''));
-  const thisMonth = (record: Record<string, unknown>) => {
+  const thisMonth = (record: { date?: unknown }) => {
     const date = record.date as typeof game.date | undefined;
     return date?.year === game.date.year && date.month === game.date.month;
   };
@@ -147,7 +147,8 @@ export function App() {
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
     此处未能完成。{game.failure.action === 'narration' && game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
-    <button disabled={game.failure.action !== 'narration' && (busy || game.running)} onClick={() => void action({ action: 'retry' })}>重试</button>
+    {(game.failure.action !== 'narration' || thisMonth(game.failure)) &&
+      <button disabled={game.failure.action !== 'narration' && (busy || game.running)} onClick={() => void action({ action: 'retry' })}>重试</button>}
   </div>;
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">

@@ -23,7 +23,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate], None], on_failure: Callable[[Exception, EntityView], None],
+        on_delta: Callable[[str, TextUpdate], None], start_narration: Callable[[EntityView], asyncio.Task[None]],
     ) -> None:
         self.court = court
         self.model: Model
@@ -32,7 +32,8 @@ class Month:
         self.simulations = Simulations(court, model)
         self.inbox = Inbox(court)
         self.landing = Landing(court, model)
-        self.texts = MonthTexts(court, model, on_delta, on_failure)
+        self.texts = MonthTexts(court, model, on_delta)
+        self.start_narration = start_narration
         self.sources = Sources(court, model)
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
@@ -47,7 +48,7 @@ class Month:
                 "date": calendar.data,
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
-            self.texts.start_narration(calendar)
+            self.start_narration(calendar)
 
     def waiting(
         self, calendar: EntityView, *, opened: bool | None = None,
@@ -89,7 +90,7 @@ class Month:
         async with self.lock:
             # translate supplied the current calendar. Only a lock wait could
             # put this invocation on the other side of an advance.
-            if queued and calendar.data != self.court.read.calendar().data:
+            if queued and not self.court.read.in_month(calendar):
                 return
             public = self.court.read.public_decrees(calendar.data)
             verdicts = await self.deliberations.run(
@@ -125,7 +126,6 @@ class Month:
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
-            self.texts.narration = None
             self.texts.on_delta("narration", {"replace": ""})
 
     async def advance(self, calendar: EntityView) -> None:
