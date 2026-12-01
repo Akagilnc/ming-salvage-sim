@@ -224,7 +224,7 @@ class Game:
                 facts = None
             if accepted:
                 return
-        self.start(action, payload, retry_same=True, facts=facts, accompany=lambda: True)
+        self.start(action, payload, retry_same=True, facts=facts)
         await self.drain()
 
     def busy(self) -> bool:

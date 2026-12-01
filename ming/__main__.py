@@ -69,7 +69,6 @@ async def conversation(court: Court, settings: Configuration) -> None:
     if not facts.failures and game.face(facts._replace(night=latest)) != "month":
         game.night_action("open", date=facts.calendar.data)
         night = str(game.audience.night_id)
-    listening = True
     try:
         print(json.dumps({"night": night}), flush=True)
         while line := await asyncio.to_thread(sys.stdin.readline):
@@ -83,7 +82,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 elif request.action != "state":
                     task = game.start(
                         request.action, request.model_dump(mode="json", exclude={"action"}, exclude_unset=True),
-                        retry_same=True, accompany=lambda: listening,
+                        retry_same=True,
                     )
                     if task is not None and request.action != "month":
                         scene, _ = await asyncio.shield(task)
@@ -113,7 +112,6 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 flush=True,
             )
     finally:
-        listening = False
         await game.drain()
 
 

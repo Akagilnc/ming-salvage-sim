@@ -183,8 +183,6 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
             translations[-1]["stdin_bytes"] = kwargs["stdin"].read()
             kwargs["stdin"].seek(0)
-            if len(translations) == 2:
-                raise TimeoutError("transport timeout")
         if mode == "exit" or agent == exit_agent or (
             "--model" in args and args[args.index("--model") + 1] == "rejected-model"
         ):
@@ -403,11 +401,11 @@ def test_process_subscription_scene_lands_and_streams(
     assert translation_args[translation_args.index("--session-id") + 1] != state["game"]["night"]["id"]
     if mode == "retry":
         translations = [(args, info) for args, info in calls if info["agent"] == "NightDeclaration"]
-        assert len(translations) == 3
-        assert clock == [5]
+        assert len(translations) == 2
+        assert clock == []
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
-        assert translations[0][1]["stdin_bytes"] != translations[1][1]["stdin_bytes"] == translations[2][1]["stdin_bytes"]
+        assert translations[0][1]["stdin_bytes"] != translations[1][1]["stdin_bytes"]
     if backend == "grok":
         args, kwargs = next((args, kwargs) for args, kwargs in calls if "--trust" not in args)
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"

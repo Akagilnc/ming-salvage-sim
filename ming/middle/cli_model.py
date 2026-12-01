@@ -23,7 +23,6 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 import uvicorn
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_fixed
 from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -156,15 +155,10 @@ async def stream_process[T](
         if not isinstance(prompt, int):
             prompt.seek(0)
         with TemporaryFile() as errors:
-            try:
-                retry_open = AsyncRetrying(stop=stop_after_attempt(3), wait=wait_fixed(5),
-                                          retry=retry_if_exception_type(TimeoutError), reraise=True)
-                proc = cast(asyncio.subprocess.Process, await retry_open(
-                    asyncio.create_subprocess_exec, *command, stdin=prompt, stderr=errors,
-                    stdout=asyncio.subprocess.PIPE, limit=sys.maxsize, **options,
-                ))
-            except TimeoutError as error:
-                raise ModelAPIError(command[0], str(error)) from error
+            proc = await asyncio.create_subprocess_exec(
+                *command, stdin=prompt, stderr=errors, stdout=asyncio.subprocess.PIPE,
+                limit=sys.maxsize, **options,
+            )
             if started is not None:
                 started(proc)
             assert proc.stdout is not None
@@ -176,8 +170,8 @@ async def stream_process[T](
                         yield text
                 code = await proc.wait()
             finally:
-                if proc.returncode is None:
-                    proc.kill()
+                if os.name == "posix" and proc.returncode is None:
+                    proc.terminate()
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -355,11 +349,7 @@ async def trust_slot(slot: Path) -> None:
         "grok", "--trust", "--cwd", str(slot.resolve()), stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
-    try:
-        _, message = await proc.communicate()
-    finally:
-        if proc.returncode is None:
-            proc.kill()
+    _, message = await proc.communicate()
     if not slot_trusted(slot):
         raise RuntimeError(message.decode() or f"grok --trust exited {proc.returncode}")
 
