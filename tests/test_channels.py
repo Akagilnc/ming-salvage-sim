@@ -11,7 +11,6 @@ import tomllib
 from pathlib import Path
 from functools import partial
 from shutil import copyfile
-from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -176,7 +175,7 @@ async def chunks_for(url: str | None) -> list[str]:
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
 
-def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None, after_month: Event | None = None):
+def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     async def spawn(*args: str, **kwargs: object) -> SimpleNamespace:
@@ -199,8 +198,6 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
         ):
             output.feed_eof()
             return finished(output, 1)
-        if agent == "narration" and after_month is not None:
-            assert await asyncio.to_thread(after_month.wait, 10)
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
         if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
@@ -557,7 +554,7 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     (("claude-cli", "narration"), "secret_night", {"secret_report", "Declaration", "narration"}),
     (("claude-cli", None), "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls, audit) -> None:
+def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls) -> None:
     backend, exit_agent = channel
     tmp_path = game_db.parent
     template = opening_template()
@@ -566,10 +563,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     opening_template().parent.mkdir(parents=True, exist_ok=True)
     copyfile(template, opening_template())
-    # The backed case pauses for a petition; other successful hosts hold the
-    # narration response until the client has observed November.
-    after_month = Event()
-    calls = install_process(monkeypatch, exit_agent=exit_agent, after_month=after_month if backend != "claude-cli" else None)
+    calls = install_process(monkeypatch, exit_agent=exit_agent)
     if "deliberation" in expected_calls:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
@@ -581,12 +575,8 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
         auth_file(home / "auth.json", expired=False)
         monkeypatch.setenv("CODEX_HOME", str(home))
 
-        async def respond(request):
-            if get_current_run_context().agent.name == "narration":
-                assert await asyncio.to_thread(after_month.wait, 10)
-            return codex_response(request, requests=bodies)
-
-        install_codex(monkeypatch, respond, OpenAIProvider if backend == "api" else OpenAICodexProvider)
+        install_codex(monkeypatch, partial(codex_response, requests=bodies),
+                      OpenAIProvider if backend == "api" else OpenAICodexProvider)
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
@@ -605,18 +595,10 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
             client.portal.call(app.state.web.game.drain)
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
-        write_first = backend == "claude-cli" and not exit_agent
-        if write_first:
-            assert state["game"]["petitions"] and state["game"]["date"]["month"] == 10
-            client.portal.call(app.state.web.game.drain)
-        assert write_first or state["game"]["date"]["month"] == 11
-        after_month.set()
         for petition in state["game"]["petitions"]:
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
-        assert [(f["kind"], f["detail"]["date"]["month"]) for f in audit(game_db.parent / state["save"])["facts"]
-                if f["kind"] in {"advanced", "narration"}] == ([("narration", 10)] if write_first else []) + [("advanced", 10)]
         if backend == "grok":
             client.post("/actions", json={"action": "month"}).raise_for_status()
             assert client.get("/state").json()["game"]["failure"] is None

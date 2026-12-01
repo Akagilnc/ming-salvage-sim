@@ -19,7 +19,7 @@ from ming.middle.travel import travel_days
 if TYPE_CHECKING:
     from ming.middle.record_pages import TextPage
 
-OPENING_CONTROLS = {"interaction", "petition", "choice", "gazette", "secret_report", "narration"}
+OPENING_CONTROLS = {"interaction", "petition", "choice", "gazette", "secret_report"}
 # Emperor projection labels (status at person_projection; origin on decrees).
 EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
 EMPTY_ACCOUNTS = select(E.id).where(literal(False)).correlate(None)
@@ -352,7 +352,7 @@ def fact_exposure(
         else []
     )
     if identity == "emperor":
-        rules.append((or_(F.kind == "gazette", (F.kind == "narration") & (F.date == CALENDAR)), "dated"))
+        rules.append((F.kind == "gazette", "dated"))
     rules.append(
         (
             or_(F.kind == "gazette", F.detail["audience"].as_string().in_(audiences)),

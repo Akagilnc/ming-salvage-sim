@@ -14,7 +14,7 @@ export function App() {
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState('');
   const [liveGazette, setLiveGazette] = React.useState('');
-  const [narration, setNarration] = React.useState('');
+  const [narration, setNarration] = React.useState<string | { error: string; log?: string }>('');
   const [reading, setReading] = React.useState<{ navigation: number; page: number | 'latest' } | null>(null);
   const previous = React.useRef<Snapshot | null>(null);
   const refreshing = React.useRef(0);
@@ -34,12 +34,11 @@ export function App() {
       const before = previous.current;
       if (before?.navigation === value.navigation && before?.game && value.game
         && (before.game.date.year !== value.game.date.year || before.game.date.month !== value.game.date.month)) {
-        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null);
+        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null); setNarration('');
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
-      setNarration(value.game?.live.narration ?? '');
       if (before?.navigation !== value.navigation) {
-        setBook({ entities: [], facts: [] });
+        setBook({ entities: [], facts: [] }); setNarration('');
         setPendingWords(''); setBusy(false);
         setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
         choosingNow.current.clear(); setChoosing(new Set());
@@ -70,12 +69,15 @@ export function App() {
         ...value, game: { ...value.game, night: { ...value.game.night, hall } },
       } : value);
     });
-    for (const [channel, setText] of [['gazette', setLiveGazette], ['narration', setNarration]] as const) {
-      events.addEventListener(channel, event => {
-        const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
-        setText(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-      });
-    }
+    events.addEventListener('gazette', event => {
+      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
+      setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
+    });
+    events.addEventListener('narration', event => {
+      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate | { error: string; log?: string };
+      setNarration(text => typeof chunk === 'string' ? (typeof text === 'string' ? text : '') + chunk
+        : 'replace' in chunk ? chunk.replace : chunk);
+    });
     const receive = (event: Event) => {
       const next = JSON.parse((event as MessageEvent).data) as Snapshot;
       void refresh(next);
@@ -90,7 +92,6 @@ export function App() {
 
   async function action(value: Action) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
-    const narrationRetry = value.action === 'retry' && previous.current?.game?.failure?.action === 'narration';
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
     setError('');
@@ -99,7 +100,7 @@ export function App() {
       choosingNow.current.add(value.petition);
       setChoosing(new Set(choosingNow.current));
     }
-    else if (!narrationRetry && value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
+    else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); setLive(''); follow.current = true; }
     try {
       const result = await act(value);
@@ -115,7 +116,7 @@ export function App() {
         choosingNow.current.delete(value.petition!);
         setChoosing(new Set(choosingNow.current));
       }
-      else if (!narrationRetry && value.action !== 'dismiss') setBusy(false);
+      else if (value.action !== 'dismiss') setBusy(false);
     }
   }
 
@@ -133,28 +134,23 @@ export function App() {
     ...book.facts.filter(fact => fact.kind === 'gazette').map(fact => fact.detail),
   ];
   const gazettes = gazetteRecords.map(record => String(record.text ?? ''));
-  const thisMonth = (record: { date?: unknown }) => {
+  const monthGazetteRecord = gazetteRecords.find(record => {
     const date = record.date as typeof game.date | undefined;
     return date?.year === game.date.year && date.month === game.date.month;
-  };
-  const monthGazetteRecord = gazetteRecords.find(thisMonth);
-  const savedNarration = book.facts.find(fact => fact.kind === 'narration' && thisMonth(fact.detail));
-  const whisper = String(savedNarration?.detail.text ?? narration);
+  });
   const monthGazette = String(monthGazetteRecord?.text ?? liveGazette);
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.action === 'narration' && game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
-    {(game.failure.action !== 'narration' || thisMonth(game.failure)) &&
-      <button disabled={game.failure.action !== 'narration' && (busy || game.running)} onClick={() => void action({ action: 'retry' })}>重试</button>}
+    此处未能完成。{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
     <div className="court-layout"><section className="paper"><div className="scroll">
-      {failure}
       <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
         <button onClick={() => setReading(null)}>朕已知悉</button>
       </article>
@@ -195,10 +191,14 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && whisper && <aside className="scene-block aside">
-              <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
-              <MarkdownText streaming={!savedNarration}>{whisper}</MarkdownText>
-            </aside>}
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && narration && (
+              typeof narration === 'string' ? <aside className="scene-block aside">
+                <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
+                <MarkdownText streaming>{narration}</MarkdownText>
+              </aside> : <div className="system-failure" role="alert">{narration.error}
+                {narration.log && <> 错误记录：<code>{narration.log}</code>，请把它发给作者。</>}
+              </div>
+            )}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>

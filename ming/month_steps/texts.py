@@ -33,43 +33,43 @@ class MonthTexts:
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
-    async def narrate(
-        self, calendar: EntityView, deliver: Callable[[TextUpdate], None], on_failure: Callable[[Exception, EntityView], None],
-    ) -> None:
+    async def narrate(self, calendar: EntityView) -> None:
         try:
             await self.write(calendar, self.narrator, Materials(
                 self.court, Officials(people=["王承恩"], withhold_month=calendar.data),
-            ), deliver)
+            ))
         except Exception as error:
-            if self.court.read.in_month(calendar):
-                deliver({"replace": ""})
-                on_failure(error, calendar)
-            else:
-                self.court.log.exception("expired narration failed")
+            self.court.log.exception("narration failed")
+            notice = {"error": str(error) or type(error).__name__}
+            if not isinstance(error, (ModelAPIError, UnexpectedModelBehavior, TimeoutException, TimeoutError)):
+                notice["log"] = str(self.court.error_path)
+            self.on_delta("narration", notice)
 
     async def issue_gazette(self, calendar: EntityView) -> None:
         if not self.court.read.has_facts(calendar.id, "gazette", date=calendar.data):
-            await self.write(calendar, self.gazette, Materials(self.court, "public"), partial(self.on_delta, "gazette"))
+            text = await self.write(calendar, self.gazette, Materials(self.court, "public"))
+            record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
-    ) -> None:
-        assert agent.name is not None
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials,
+    ) -> str:
+        channel = agent.name
+        assert channel is not None
+        fragments: list[str] = []
+
+        def deliver(update: TextUpdate) -> None:
+            if isinstance(update, str):
+                fragments.append(update)
+            else:
+                fragments[:] = [update["replace"]]
+            self.on_delta(channel, update)
+
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
-        model = self.model()
-        try:
-            result = await invoke(
-                agent, inputs, deps=materials, model=model, event_stream_handler=partial(stream_text, deliver),
-                on_retry=partial(deliver, {"replace": ""}),
-            )
-        except (ModelAPIError, UnexpectedModelBehavior, TimeoutException, TimeoutError):
-            if agent is not self.narrator:
-                raise
-            self.court.log.exception("narration model failed")
-            deliver({"replace": ""})
-            return
-        if agent is self.narrator and not self.court.read.in_month(calendar):
-            return
+        result = await invoke(
+            agent, inputs, deps=materials, model=self.model(), event_stream_handler=partial(stream_text, deliver),
+            on_retry=partial(deliver, {"replace": ""}),
+        )
         self.court.log.info("model output: %s", result.output)
-        record_product(self.court, calendar.id, agent.name, {"text": result.output, "date": calendar.data})
-        deliver({"replace": result.output})
+        if result.output != "".join(fragments):
+            self.on_delta(channel, {"replace": result.output})
+        return result.output

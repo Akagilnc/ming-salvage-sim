@@ -1,6 +1,7 @@
 """Month user: fill the first missing durable product on one monthly timeline."""
 
 import asyncio
+from contextlib import suppress
 from collections.abc import Callable
 from typing import Any
 
@@ -23,7 +24,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate], None], start_narration: Callable[[EntityView], asyncio.Task[None]],
+        on_delta: Callable[[str, TextUpdate], None],
     ) -> None:
         self.court = court
         self.model: Model
@@ -33,22 +34,12 @@ class Month:
         self.inbox = Inbox(court)
         self.landing = Landing(court, model)
         self.texts = MonthTexts(court, model, on_delta)
-        self.start_narration = start_narration
         self.sources = Sources(court, model)
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
 
     def opened(self, calendar: EntityView) -> bool:
         return self.court.read.has_facts(calendar.id, "month_open", date=calendar.data)
-
-    def open(self, calendar: EntityView) -> None:
-        snapshot = self.court.read.opening_snapshot()
-        if snapshot is not None:
-            record_product(self.court, calendar.id, "month_open", {
-                "date": calendar.data,
-                "entities": [e.model_dump(mode="json") for e in snapshot],
-            })
-            self.start_narration(calendar)
 
     def waiting(
         self, calendar: EntityView, *, opened: bool | None = None,
@@ -63,7 +54,6 @@ class Month:
         return {
             key: item for key, item in items.items()
             if item["action"] == "month" or (item["action"] == "choose" and item["payload"]["petition"] not in chosen)
-            or (item["action"] == "narration" and item["status"] == "failed")
         }
 
     def choose(self, payload: dict[str, Any], *, accept: bool = False) -> None:
@@ -90,7 +80,7 @@ class Month:
         async with self.lock:
             # translate supplied the current calendar. Only a lock wait could
             # put this invocation on the other side of an advance.
-            if queued and not self.court.read.in_month(calendar):
+            if queued and calendar.data != self.court.read.calendar().data:
                 return
             public = self.court.read.public_decrees(calendar.data)
             verdicts = await self.deliberations.run(
@@ -126,8 +116,20 @@ class Month:
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
-            self.texts.on_delta("narration", {"replace": ""})
 
     async def advance(self, calendar: EntityView) -> None:
-        self.open(calendar)
-        await self.resume(calendar)
+        snapshot = self.court.read.opening_snapshot()
+        narration = None
+        if snapshot is not None:
+            record_product(self.court, calendar.id, "month_open", {
+                "date": calendar.data,
+                "entities": [e.model_dump(mode="json") for e in snapshot],
+            })
+            narration = asyncio.create_task(self.texts.narrate(calendar))
+        try:
+            await self.resume(calendar)
+        finally:
+            if narration is not None:
+                narration.cancel()
+                with suppress(asyncio.CancelledError):
+                    await narration

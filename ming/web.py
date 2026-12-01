@@ -85,11 +85,11 @@ class Web:
                 self.retiring[game] = asyncio.create_task(self.retire(game))
 
     async def retire(self, game: Game) -> None:
-        save = game.court.db_path.name
         try:
             await game.drain()
         finally:
             del self.retiring[game]
+            save = game.court.db_path.name
             if self.departed.get(save) is game:
                 del self.departed[save]
                 game.court.close()
@@ -113,7 +113,7 @@ class Web:
                 raise HTTPException(404, "存档不存在")
         if self.game is not None and self.game.court.db_path.name == save:
             navigation = self.navigation
-            await self.game.drain(optional=False)
+            await self.game.drain()
             return {"save": save, "navigation": navigation}
         model = self.configuration
         game = self.departed.pop(save, None)
