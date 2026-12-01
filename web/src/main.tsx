@@ -12,6 +12,7 @@ export function App() {
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
   const [book, setBook] = React.useState<Records>({ entities: [], facts: [] });
   const [error, setError] = React.useState('');
+  const [streamError, setStreamError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState('');
   const [liveGazette, setLiveGazette] = React.useState('');
@@ -48,6 +49,7 @@ export function App() {
         choosingNow.current.clear(); setChoosing(new Set());
       }
       previous.current = value;
+      setStreamError('');
       // Apply stream state in arrival order; a later hall event must not be
       // overwritten when this state's slower records request finishes.
       setSnapshot(value);
@@ -81,7 +83,7 @@ export function App() {
         }
       },
       onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
-      onerror(reason: Error) { if (!previous.current) setError(reason.message); },
+      onerror(reason: Error) { setStreamError(reason.message); },
     });
     return () => controller.abort();
   }, []);
@@ -120,8 +122,11 @@ export function App() {
     }
   }
 
-  if (!snapshot) return <main className="loading">{error || '正在打开…'}</main>;
-  const alert = error && <p role="alert" className="request-error">{error}</p>;
+  if (!snapshot) return <main className="loading">{streamError || error || '正在打开…'}</main>;
+  const streamAlert = streamError && <div role="alert">{streamError}</div>;
+  const alert = (streamError || error) && <div className="request-error">
+    {streamAlert}{error && <div role="alert">{error}</div>}
+  </div>;
   if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} panel={panel} setPanel={setPanel} />;
 
   const game = snapshot.game;
@@ -152,6 +157,7 @@ export function App() {
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
+    {streamAlert && <div className="request-error">{streamAlert}</div>}
     <div className="court-layout"><section className="paper"><div className="scroll">
       <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
         <button onClick={() => setReading(null)}>朕已知悉</button>

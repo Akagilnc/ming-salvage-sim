@@ -88,7 +88,10 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         stamps = {p: p.stat().st_mtime_ns for p in tmp_path.glob("*.sqlite*")}
         listing = client.get("/state").json()["saves"]
         assert [row["name"] for row in listing] == [second, first]
-        assert listing[0]["saved_at"] >= listing[1]["saved_at"] > 0
+        for row in listing:
+            db = tmp_path / row["name"]
+            latest_ns = max(stamps[p] for p in (db, db.with_suffix(".sqlite-wal")) if p in stamps)
+            assert row["saved_at"] == latest_ns / 1_000_000
         assert {p: p.stat().st_mtime_ns for p in tmp_path.glob("*.sqlite*")} == stamps
         assert (
             client.post("/actions", json={"action": "continue"}).json()["save"]
