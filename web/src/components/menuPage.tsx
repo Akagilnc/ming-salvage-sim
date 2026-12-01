@@ -1,5 +1,7 @@
 import React from 'react';
-import type { Action, Configuration, Settings, Snapshot } from '../types';
+import type { Action, Configuration, Panel, Settings, Snapshot } from '../types';
+
+const labels = { model: '模型', base_url: 'API 地址' };
 
 export function SettingsForm({ initial, requiredSettings, onSave }: {
   initial: Configuration; requiredSettings: Snapshot['required_settings']; onSave: (settings: Configuration) => void;
@@ -18,9 +20,9 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
           {slot === 'month' && <option value="">沿用主模型</option>}
           <option value="api">OpenAI 兼容 API</option><option value="claude-cli">Claude 命令行宿主</option><option value="codex">Codex 订阅</option><option value="grok">Grok 订阅</option><option value="pi">Pi 订阅</option>
         </select></label>
-        <label>模型{required.includes('model') && '（必填）'}<input required={slot === 'main' && required.includes('model')} value={channel.model} onChange={event => update({ model: event.target.value })} /></label>
+        <label>{labels.model}{required.includes('model') && '（必填）'}<input required={slot === 'main' && required.includes('model')} value={channel.model} onChange={event => update({ model: event.target.value })} /></label>
         {channel.backend === 'api' && <>
-          <label>API 地址（必填）<input required={slot === 'main' && required.includes('base_url')} type="url" value={channel.base_url} onChange={event => update({ base_url: event.target.value })} /></label>
+          <label>{labels.base_url}（必填）<input required={slot === 'main' && required.includes('base_url')} type="url" value={channel.base_url} onChange={event => update({ base_url: event.target.value })} /></label>
           <label>API Key<input type="password" autoComplete="off" value={channel.api_key} onChange={event => update({ api_key: event.target.value })} /></label>
         </>}
         <label>档位<input value={channel.effort} placeholder="留空用宿主默认档" onChange={event => update({ effort: event.target.value })} /></label>
@@ -30,28 +32,42 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   </form>;
 }
 
-export function MenuPage({ snapshot, onAction, busy, error }: {
-  snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; error: string;
+export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
+  snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; alert: React.ReactNode;
+  panel: Panel; setPanel: (panel: Panel) => void;
 }) {
-  const [panel, setPanel] = React.useState<'saves' | 'settings' | null>(null);
+  function enter(action: 'new' | 'continue' | 'load', save?: string) {
+    if (snapshot.missing_settings.length) setPanel('settings');
+    else if (action === 'load' && !save) setPanel('saves');
+    else void onAction({ action, save });
+  }
+  let saveButtons: React.ReactNode;
+  if (panel === 'saves') {
+    const saveTime = new Intl.DateTimeFormat(undefined, {
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
+    });
+    saveButtons = snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{saveTime.format(save.saved_at)}</button>);
+  }
   return <main className="menu-screen">
     <img className="menu-poster" src="/steam_assets/主宣传图.jpg" alt="" />
     <div className="menu-panel">
       <h1><img src="/steam_assets/game-logo.png" alt="残明朱批：崇祯" /></h1>
       <p className="menu-subtitle">朕已知悉</p>
-      {error && <p role="alert">{error}</p>}
+      {!panel && alert}
       <nav aria-label="开局菜单">
-        <button disabled={busy} onClick={() => void onAction({ action: 'new' })}>新开一局</button>
-        <button disabled={busy} onClick={() => void onAction({ action: 'continue' })}>继续</button>
-        <button disabled={busy} onClick={() => setPanel('saves')}>读取存档</button>
+        <button disabled={busy} onClick={() => enter('new')}>新开一局</button>
+        <button disabled={busy} onClick={() => enter('continue')}>继续</button>
+        <button disabled={busy} onClick={() => enter('load')}>读取存档</button>
         <button disabled={busy} onClick={() => setPanel('settings')}>设置</button>
       </nav>
       {panel && <section className="menu-sheet">
         <button className="close" onClick={() => setPanel(null)}>关闭</button>
+        {alert}
+        {panel === 'settings' && snapshot.missing_settings.length > 0 && <p role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
-          void onAction({ action: 'settings', settings }).then(() => setPanel(null));
+          void onAction({ action: 'settings', settings });
         }} /> : <><h2>读取存档</h2>{snapshot.saves.length === 0 && <p>没有存档</p>}
-          {snapshot.saves.map(save => <button key={save} onClick={() => void onAction({ action: 'load', save })}>{save}</button>)}
+          {saveButtons}
         </>}
       </section>}
     </div>

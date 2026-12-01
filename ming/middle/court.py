@@ -225,10 +225,10 @@ class Court:
             result.targets[recorded.kind, recorded.key] = recorded
         dispatch(self._ledger, result, monthly)
 
-    def returned_petitions(self, *, date: Item | None = None) -> tuple[FactView, ...]:
+    def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:
         return tuple(
             FactView(**f)
-            for f in self._ledger.read(queries.returned_petitions(date))
+            for f in self._ledger.read(queries.returned_petitions(visible_on))
         )
 
     def returned_petition_ids(self, ids: list[str] | None = None) -> set[str]:

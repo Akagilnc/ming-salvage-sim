@@ -10,7 +10,7 @@ from typing import Any, Literal, TypeVar, cast
 
 from httpx2 import TimeoutException
 from openai import APIConnectionError
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, field_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
 from pydantic_ai.messages import (
     AgentStreamEvent,
@@ -39,18 +39,16 @@ D = TypeVar("D")
 REQUIRED_SETTINGS = {"api": ("model", "base_url"), "codex": ("model",)}
 
 
+def missing_settings(value: dict[str, Any]) -> list[str]:
+    return [key for key in REQUIRED_SETTINGS.get(value["backend"], ()) if not value.get(key, "").strip()]
+
+
 class Settings(BaseModel):
     backend: Literal["api", "claude-cli", "codex", "grok", "pi"] = "api"
     model: str = ""
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     effort: str = ""
-
-    @model_validator(mode="after")
-    def codex_has_model(self) -> "Settings":
-        if self.backend == "codex" and not self.model.strip():
-            raise ValueError("codex requires a model id")
-        return self
 
 
 class Configuration(Settings):
@@ -63,10 +61,7 @@ class Configuration(Settings):
             return None
         if isinstance(value, dict):
             value = cast(dict[str, Any], value)
-            if not value.get("backend") or any(
-                not value.get(key, "").strip()
-                for key in REQUIRED_SETTINGS.get(value["backend"], ())
-            ):
+            if not value.get("backend") or missing_settings(value):
                 return None
         return value
 
@@ -90,7 +85,7 @@ def configured_model(settings: Settings) -> Model:
             model = codex_model(settings.model, settings=native_settings)
         else:
             model = OpenAIChatModel(
-                settings.model or "gpt-4.1",
+                settings.model,
                 settings=native_settings,
                 provider=OpenAIProvider(
                     base_url=settings.base_url, api_key=settings.api_key or "not-configured"

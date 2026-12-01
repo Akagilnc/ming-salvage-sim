@@ -479,7 +479,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
 
 @pytest.mark.parametrize(
     ("channel", "month_options"),
-    [(("grok", ""), None), (("codex", CODEX_MODEL), None),
+    [(("api", ""), None), (("grok", ""), None), (("codex", CODEX_MODEL), None),
      (("pi", f"{PI_MODEL}:high"),
       ["--month-backend", "pi", "--month-model", PI_MODEL, "--month-effort", "high"])]
     + [(("pi", PI_MODEL), flags) for flags in (
@@ -500,15 +500,20 @@ def test_cli_channel_reaches_its_host(
     monkeypatch.setenv("CODEX_HOME", str(home))
     calls = install_process(monkeypatch)
     bodies: list[httpx2.Request] = []
-    install_codex(monkeypatch, partial(codex_response, requests=bodies))
+    backend, name = channel
+    install_codex(monkeypatch, partial(codex_response, requests=bodies, rejected=backend == "api"),
+                  OpenAIProvider if backend == "api" else OpenAICodexProvider)
     actions = [{"action": "say", "words": "宣"}]
     if month_options is not None:
         actions += [{"action": action} for action in ("dismiss", "drain", "month", "drain")]
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(action) for action in actions)))
-    backend, name = channel
     main(["audience", "--db", str(game_db), "--backend", backend, "--model", name,
           "--effort", "medium", *(month_options or [])])
     state = json.loads(capsys.readouterr().out.splitlines()[-1])
+    if backend == "api":
+        assert json.loads(bodies[0].content)["model"] == ""
+        assert state["month_error"]["type"] == "ModelHTTPError"
+        return
     if "rejected-model" in (month_options or []):
         assert state["date"]["month"] == 10
         assert state["month_error"]["type"] == "RuntimeError"
@@ -537,10 +542,12 @@ def test_cli_channel_reaches_its_host(
 
 def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     with TestClient(create_app(tmp_path)) as client:
-        response = client.post(
-            "/actions", json={"action": "settings", "settings": {"backend": "codex"}}
-        )
-    assert response.status_code == 400
+        client.post(
+            "/actions", json={"action": "settings", "settings": {"backend": "codex", "model": "   "}}
+        ).raise_for_status()
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.get("/state").json()["missing_settings"] == ["model"]
+        assert client.post("/actions", json={"action": "new"}).status_code == 409
 
 
 @pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [

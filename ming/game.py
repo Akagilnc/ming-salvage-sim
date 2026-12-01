@@ -7,6 +7,7 @@ from typing import Any, Literal, NamedTuple, Self
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, ValidationError
+from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import Audience
 from ming.middle.court import Court
@@ -379,13 +380,20 @@ class Game:
                 return None, True
         except Exception as error:
             self.court.log.exception("action=%s", action)
+            match error:
+                case ModelHTTPError(body=str(reason) | {"message": str(reason)} | {"detail": str(reason)}) if reason:
+                    message = reason
+                case ModelHTTPError(status_code=status):
+                    message = f"HTTP {status}"
+                case _:
+                    message = str(error)
             self.interaction(
                 action,
                 "failed",
                 {
                     **payload,
                     "type": type(error).__name__,
-                    "message": str(error),
+                    "message": message,
                     "log": str(self.court.error_path),
                 },
             )

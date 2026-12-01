@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle.court import Court
 from ming.web import create_app
+from tests.test_court import configured_directory
 from tests.test_read_budget import measure_reads
 
 CONTENT = Path(__file__).parents[1] / "content"
@@ -26,9 +27,9 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         path = Path(json.loads(capsys.readouterr().out)["db"])
         visible = audit(path, identity="emperor")["entities"]
     else:
-        with TestClient(create_app(tmp_path)) as client:
+        with TestClient(create_app(configured_directory(tmp_path))) as client:
             save = client.post("/actions", json={"action": "new"}).json()["save"]
-            assert client.get("/state").json()["saves"] == [save]
+            assert [item["name"] for item in client.get("/state").json()["saves"]] == [save]
             visible = client.get("/records").json()["entities"]
             path = tmp_path / save
     entities = audit(path)["entities"]
@@ -255,11 +256,13 @@ def test_bad_opening_data_leaves_no_partial_world(
         games = tmp_path / "games"
         with pytest.raises(FileNotFoundError):
             main(["new", "--directory", str(games)])
-        with TestClient(create_app(games), raise_server_exceptions=False) as client:
+        assert not games.exists()
+        games.mkdir()
+        with TestClient(create_app(configured_directory(games)), raise_server_exceptions=False) as client:
             response = client.post("/actions", json={"action": "new"})
             assert response.status_code == 503
             assert client.get("/state").json()["saves"] == []
-        assert not games.exists()
+        assert list(games.iterdir()) == [games / "settings.json"]
         return
     content = tmp_path / "content"
     content.mkdir()

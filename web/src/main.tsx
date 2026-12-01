@@ -1,16 +1,18 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { act, records } from './api';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { act, disconnected, records, request } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 export function App() {
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
   const [book, setBook] = React.useState<Records>({ entities: [], facts: [] });
   const [error, setError] = React.useState('');
+  const [streamError, setStreamError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState('');
   const [liveGazette, setLiveGazette] = React.useState('');
@@ -23,26 +25,31 @@ export function App() {
   const [choosing, setChoosing] = React.useState<Set<string>>(new Set());
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
-  const [panel, setPanel] = React.useState<'roster' | 'orders' | 'history' | 'settings' | null>(null);
+  const [panel, selectPanel] = React.useState<Panel>(null);
+  function setPanel(next: Panel) {
+    setError(''); selectPanel(next);
+  }
   const scroll = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true);
 
-  const refresh = React.useCallback(async (value: Snapshot) => {
+  const refresh = React.useEffectEvent(async (value: Snapshot) => {
     const request = ++refreshing.current;
     try {
       const before = previous.current;
       if (before?.navigation === value.navigation && before?.game && value.game
         && (before.game.date.year !== value.game.date.year || before.game.date.month !== value.game.date.month)) {
-        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null);
+        setReading({ navigation: value.navigation, page: 'latest' });
+        if (panel) setPanel(null);
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
       if (before?.navigation !== value.navigation) {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
-        setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
+        selectPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
         choosingNow.current.clear(); setChoosing(new Set());
       }
       previous.current = value;
+      setStreamError('');
       // Apply stream state in arrival order; a later hall event must not be
       // overwritten when this state's slower records request finishes.
       setSnapshot(value);
@@ -52,33 +59,34 @@ export function App() {
       setBook(contents);
     } catch (reason) {
       // Only the current refresh owns either results or errors on this page.
-      if (request === refreshing.current) setError(String(reason));
+      if (request === refreshing.current) setError((reason as Error).message);
     }
-  }, []);
+  });
 
   React.useEffect(() => {
-    const events = new EventSource('/stream');
-    events.addEventListener('delta', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as { text: TextUpdate };
-      setLive(text => typeof chunk.text === 'string' ? text + chunk.text : chunk.text.replace);
+    const controller = new AbortController();
+    void fetchEventSource('/stream', {
+      fetch: request, signal: controller.signal, openWhenHidden: true,
+      onmessage({ event, data }) {
+        if (event === 'state') void refresh(JSON.parse(data) as Snapshot);
+        else if (event === 'delta') {
+          const { text } = JSON.parse(data) as { text: TextUpdate };
+          setLive(previous => typeof text === 'string' ? previous + text : text.replace);
+        } else if (event === 'gazette') {
+          const chunk = JSON.parse(data) as TextUpdate;
+          setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
+        } else if (event === 'hall') {
+          const hall = JSON.parse(data) as string[];
+          setSnapshot(value => value?.game?.night ? {
+            ...value, game: { ...value.game, night: { ...value.game.night, hall } },
+          } : value);
+        }
+      },
+      onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
+      onerror(reason: Error) { setStreamError(reason.message); },
     });
-    events.addEventListener('hall', event => {
-      const hall = JSON.parse((event as MessageEvent).data) as string[];
-      setSnapshot(value => value?.game?.night ? {
-        ...value, game: { ...value.game, night: { ...value.game.night, hall } },
-      } : value);
-    });
-    events.addEventListener('gazette', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
-      setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-    });
-    const receive = (event: Event) => {
-      const next = JSON.parse((event as MessageEvent).data) as Snapshot;
-      void refresh(next);
-    };
-    events.addEventListener('state', receive);
-    return () => events.close();
-  }, [refresh]);
+    return () => controller.abort();
+  }, []);
 
   React.useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -103,7 +111,7 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
-    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError(String(reason)); }
+    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
       if (value.action === 'choose') {
@@ -114,12 +122,17 @@ export function App() {
     }
   }
 
-  if (!snapshot) return <main className="loading">{error || '正在打开…'}</main>;
-  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} error={error} />;
+  if (!snapshot) return <main className="loading">{streamError || '正在打开…'}</main>;
+  const streamAlert = streamError && <div role="alert">{streamError}</div>;
+  const alert = (streamError || error) && <div className="request-error">
+    {streamAlert}{error && <div role="alert">{error}</div>}
+  </div>;
+  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} panel={panel} setPanel={setPanel} />;
 
   const game = snapshot.game;
   const night = game.night;
   const audience = game.face === 'audience';
+  const deskActionDisabled = busy || game.running || game.face === 'month';
   const turns = night?.turns ?? [];
   const speaker = currentSpeaker(turns, live, night?.hall ?? []);
   const people = book.entities.filter(entity => entity.kind === 'person');
@@ -138,12 +151,13 @@ export function App() {
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    此处未能完成。{game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
     <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
+    {streamAlert && <div className="request-error">{streamAlert}</div>}
     <div className="court-layout"><section className="paper"><div className="scroll">
       <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
         <button onClick={() => setReading(null)}>朕已知悉</button>
@@ -161,9 +175,9 @@ export function App() {
         <button onClick={() => void action({ action: 'menu' })}>回主菜单</button>
       </nav>
       {audience ? <button onClick={() => void action({ action: 'dismiss' })}>退朝</button>
-        : <button disabled={busy || game.running || game.face === 'month'} onClick={() => void action({ action: 'open' })}>召对</button>}
+        : <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>}
     </header>
-    {error && <p role="alert" className="request-error">{error}</p>}
+    {!panel && alert}
     <div className="court-layout">
       {audience && <aside className="portrait">
         {speaker && <><img src={`/portraits/minister_${encodeURIComponent(speaker)}.png`} alt={speaker} /><h2>{speaker}</h2></>}
@@ -186,11 +200,10 @@ export function App() {
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
             {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">正在过月，请稍候。</p>}
-          </>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
           </article>}
-          {!audience && night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
+          {night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
           {game.petitions.map(petition => <article className="petition" key={petition.id}>
             <header>奏疏{petition.signer && <MarkdownText>{petition.signer}</MarkdownText>}</header>
             {petition.target && <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText>}
@@ -202,6 +215,7 @@ export function App() {
             <header>待改票<MarkdownText>{petition.signer ?? ''}</MarkdownText></header><MarkdownText>{petition.text}</MarkdownText>
             <small>{awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
           </article>)}
+          </>}
         </div>
         {audience ? <form className="composer" onSubmit={event => {
           event.preventDefault(); if (!input.trim()) return;
@@ -213,10 +227,11 @@ export function App() {
             }
           }} />
           <button disabled={busy || game.running || !input.trim()}>发送</button>
-        </form> : <footer className="desk-actions"><button disabled={busy || game.running} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
+        </form> : <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
       </section>
       {panel && <aside className="drawer">
         <button className="close" onClick={() => setPanel(null)}>合上</button>
+        {alert}
         {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => { void action({ action: 'settings', settings }); }} /> :
           panel === 'roster' ? <><h2>名册</h2>{people.map(person => <article key={person.id}>
             <header><MarkdownText>{person.key}</MarkdownText></header><MarkdownText>{[

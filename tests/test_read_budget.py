@@ -19,6 +19,7 @@ from sqlalchemy import Engine, event
 from starlette.testclient import TestClient
 
 from ming.web import create_app
+from tests.test_court import configured_directory
 
 RECORDED = Path(__file__).parent / "recorded"
 
@@ -84,7 +85,7 @@ def test_http_read_work_ignores_unrelated_history(
         directory = tmp_path / str(size)
         directory.mkdir()
         save = copyfile(source, directory / source.name).name
-        app = create_app(directory)
+        app = create_app(configured_directory(directory))
         with TestClient(app) as client:
             client.post("/actions", json={"action": "load", "save": save})
             client.portal.call(app.state.web.game.drain)
