@@ -81,12 +81,13 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
-    def notify(self, event: str, data: Any) -> None:
+    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> None:
         if event in {"delta", "gazette"}:
-            self.live[event] = (
-                data["replace"] if isinstance(data, dict)
-                else self.live.get(event, "") + data
-            )
+            live = self.live
+        if live is not None and (isinstance(data, str) or "replace" in data):
+            if event != "delta" and isinstance(data, dict) and data["replace"] and data["replace"] == live.get(event):
+                return
+            live[event] = data["replace"] if isinstance(data, dict) else live.get(event, "") + data
         if self.emit:
             self.emit({"event": event, "data": data})
 
@@ -241,11 +242,9 @@ class Game:
             self.night_action(action)
             return None
         failure, night, failures = None, None, ()
-        if action == "choose":
-            calendar = facts.calendar if facts is not None else self.court.read.calendar()
-        else:
+        if action != "choose":
             facts = self.actions() if facts is None else facts
-            calendar, night, interactions, pending_nights, failures = facts
+            _, night, interactions, pending_nights, failures = facts
             failure = (next(iter(failures), None) if action == "retry" else
                        next((i for i in failures if same_call(i, action, payload)), None) if retry_same else None)
             if action == "retry" and failure is None:
@@ -258,8 +257,11 @@ class Game:
                         action, payload = "month", dict(pending["payload"])
         if action != "choose" and self.busy():
             raise InvalidAction("这一步还在进行")
+        calendar = facts.calendar if facts is not None else self.court.read.calendar()
         if not failure:
             self.accept(action, payload, calendar, night=night, failures=failures)
+            if action == "month" and facts is not None and "month" not in facts.interactions:
+                self.month.awaiting_draft = True
         self.interaction(action, "accepted", payload, calendar=calendar)
         task = asyncio.create_task(self.execute(action, payload, starting=action == "month"))
         if action == "translation":
@@ -451,4 +453,4 @@ class Game:
         try:
             await self.drain()
         finally:
-            self.court.close()
+            self.month.stop_narration(self.court.close)

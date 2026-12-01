@@ -1,7 +1,6 @@
 """Month user: fill the first missing durable product on one monthly timeline."""
 
 import asyncio
-from contextlib import suppress
 from collections.abc import Callable
 from typing import Any
 
@@ -24,7 +23,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate], None],
+        on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
     ) -> None:
         self.court = court
         self.model: Model
@@ -37,6 +36,19 @@ class Month:
         self.sources = Sources(court, model)
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
+        self.awaiting_draft = False
+        self.readers: set[asyncio.Task[None]] = set()
+
+    def stop_narration(self, close: Callable[[], None] | None = None) -> None:
+        self.awaiting_draft = False
+        for reader in self.readers:
+            if not reader.cancelling():
+                reader.cancel()
+        if close is not None:
+            if self.readers:
+                asyncio.gather(*self.readers, return_exceptions=True).add_done_callback(lambda _: close())
+            else:
+                close()
 
     def opened(self, calendar: EntityView) -> bool:
         return self.court.read.has_facts(calendar.id, "month_open", date=calendar.data)
@@ -101,6 +113,11 @@ class Month:
                     return
                 produced = None
                 if not drafted:
+                    if self.awaiting_draft:
+                        self.awaiting_draft = False
+                        reader = asyncio.create_task(self.texts.narrate(calendar))
+                        self.readers.add(reader)
+                        reader.add_done_callback(self.readers.discard)
                     # Reuse only this invocation's already committed complete product.
                     produced = await self.simulations.draft(list(zip(public, verdicts[:len(public)], strict=True)), calendar)
                     pending = produced.petitions
@@ -116,20 +133,13 @@ class Month:
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
+            self.stop_narration()
 
     async def advance(self, calendar: EntityView) -> None:
         snapshot = self.court.read.opening_snapshot()
-        narration = None
         if snapshot is not None:
             record_product(self.court, calendar.id, "month_open", {
                 "date": calendar.data,
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
-            narration = asyncio.create_task(self.texts.narrate(calendar))
-        try:
-            await self.resume(calendar)
-        finally:
-            if narration is not None:
-                narration.cancel()
-                with suppress(asyncio.CancelledError):
-                    await narration
+        await self.resume(calendar)

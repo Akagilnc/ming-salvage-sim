@@ -1,10 +1,12 @@
 """The month's streamed texts: private opening narration and public gazette."""
 
+import asyncio
 from collections.abc import Callable
 from functools import partial
 
 from httpx2 import TimeoutException
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ModelRequestNode, RunContext
+from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
@@ -17,6 +19,12 @@ from ming.middle.view import EntityView, Officials
 from ming.month_steps.products import record_product
 
 
+def node_error(ctx: RunContext[Materials], *, node: object, error: Exception):
+    if isinstance(node, ModelRequestNode) and isinstance(error, (TimeoutException, TimeoutError)):
+        raise ModelAPIError(ctx.model.model_name, str(error) or type(error).__name__) from error
+    raise error
+
+
 class MonthTexts:
     gazette = Agent(
         name="gazette", output_type=str, deps_type=Materials, tools=[read_records],
@@ -24,52 +32,49 @@ class MonthTexts:
     )
     narrator = Agent(
         name="narration", output_type=str, deps_type=Materials, tools=[read_records],
+        capabilities=[Hooks(node_run_error=node_error)],
         instructions=(CONTENT / "prompts/wang_chengen.md").read_text()
         + "\n你是王承恩。核账刚开始，以你本人此刻的见闻低声陪皇帝等候。可按 catalogue 用 read_records 查阅。只交递给皇帝的话，不推演、不预告本月结果。",
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate], None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
     async def narrate(self, calendar: EntityView) -> None:
+        reader = asyncio.current_task()
+        assert reader is not None
+        live: dict[str, str] = {}
+
+        def deliver(update: TextUpdate) -> None:
+            if not reader.cancelling():
+                self.on_delta("narration", update, live)
+
         try:
             await self.write(calendar, self.narrator, Materials(
                 self.court, Officials(people=["王承恩"], withhold_month=calendar.data),
-            ))
+            ), deliver)
         except Exception as error:
             self.court.log.exception("narration failed")
             notice = {"error": str(error) or type(error).__name__}
-            if not isinstance(error, (ModelAPIError, UnexpectedModelBehavior, TimeoutException, TimeoutError)):
+            if not isinstance(error, (ModelAPIError, UnexpectedModelBehavior)):
                 notice["log"] = str(self.court.error_path)
-            self.on_delta("narration", notice)
+            deliver(notice)
 
     async def issue_gazette(self, calendar: EntityView) -> None:
         if not self.court.read.has_facts(calendar.id, "gazette", date=calendar.data):
-            text = await self.write(calendar, self.gazette, Materials(self.court, "public"))
+            text = await self.write(calendar, self.gazette, Materials(self.court, "public"), lambda update: self.on_delta("gazette", update, None))
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials,
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
     ) -> str:
-        channel = agent.name
-        assert channel is not None
-        fragments: list[str] = []
-
-        def deliver(update: TextUpdate) -> None:
-            if isinstance(update, str):
-                fragments.append(update)
-            else:
-                fragments[:] = [update["replace"]]
-            self.on_delta(channel, update)
-
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(
             agent, inputs, deps=materials, model=self.model(), event_stream_handler=partial(stream_text, deliver),
             on_retry=partial(deliver, {"replace": ""}),
         )
         self.court.log.info("model output: %s", result.output)
-        if result.output != "".join(fragments):
-            self.on_delta(channel, {"replace": result.output})
+        deliver({"replace": result.output})
         return result.output

@@ -107,7 +107,7 @@ def transient(error: BaseException) -> bool:
         or (isinstance(error, ModelHTTPError) and 500 <= error.status_code < 600)
         or (
             isinstance(error, ModelAPIError)
-            and isinstance(error.__cause__, APIConnectionError)
+            and isinstance(error.__cause__, (APIConnectionError, TimeoutError, TimeoutException))
         )
     )
 

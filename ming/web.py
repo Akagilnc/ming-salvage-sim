@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 from starlette.applications import Starlette
@@ -78,6 +79,7 @@ class Web:
         game, self.game = self.game, None
         if game is not None:
             game.emit = None
+            game.month.stop_narration()
             self.navigation += 1
             save = game.court.db_path.name
             self.departed[save] = game
@@ -88,11 +90,17 @@ class Web:
         try:
             await game.drain()
         finally:
-            del self.retiring[game]
             save = game.court.db_path.name
             if self.departed.get(save) is game:
                 del self.departed[save]
-                game.court.close()
+                # The retired game owns the readers until they release the court.
+                game.month.stop_narration(partial(self.close_court, game))
+            else:
+                del self.retiring[game]
+
+    def close_court(self, game: Game) -> None:
+        del self.retiring[game]
+        game.court.close()
 
     async def close(self) -> None:
         self.emit({"event": "close", "data": None})

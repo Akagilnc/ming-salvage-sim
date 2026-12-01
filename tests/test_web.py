@@ -30,13 +30,16 @@ from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import reopening, replaying
 
 
-def state_updates(events: asyncio.Queue) -> list[dict]:
-    """Read the state payloads delivered to the existing stream subscriber."""
-    return [
-        event["data"]
-        for event in (events.get_nowait() for _ in range(events.qsize()))
-        if event["event"] == "state"
-    ]
+def state_updates(events: asyncio.Queue, narration: list | None = None) -> list[dict]:
+    """Consume the current batch; never wait for either writer."""
+    states = []
+    while not events.empty():
+        frame = events.get_nowait()
+        if frame["event"] == "state":
+            states.append(frame["data"])
+        elif frame["event"] == "narration" and narration is not None:
+            narration.append(frame["data"])
+    return states
 
 
 def test_menu_creates_distinct_games_and_opens_only_existing_saves(
@@ -125,52 +128,20 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
-def observe_waiting_month(app, steps, path, requests):
-    """Observe the waiting screen before the draft, or after the gazette while urgent is pending."""
-    if path not in {"multiple-petitions", "choice-error", "decree"}:
-        return
-    queue = asyncio.Queue()
-    app.state.web.listeners.add(queue)
-    gazette = asyncio.Event()
-
-    async def material_error(messages):
-        await gazette.wait()
-        raise ValueError("material unavailable")
-
-    steps["narration"] = replaying(
-        material_error if path == "decree" else [ModelHTTPError(503, "recording")] * 3 if path == "choice-error" else [
+def month_replies(steps, path, requests):
+    if path in {"multiple-petitions", "choice-error"}:
+        steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
+        steps["narration"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
             RECORDED_REPLIES["narration"],
-        ], requests,
-    )
-
-    async def observe(messages):
-        async with asyncio.timeout(5):
-            while True:
-                frame = await queue.get()
-                if frame["event"] == "gazette" and frame["data"]:
-                    gazette.set()
-                if frame["event"] == "narration" and (text := frame["data"]) and text != {"replace": ""}:
-                    break
-        app.state.web.listeners.discard(queue)
-        async with AsyncClient(transport=ASGITransport(app), base_url="http://game") as http:
-            game = (await http.get("/state")).json()["game"]
-            assert game["running"] and game["date"]["month"] == 10 and "narration" not in game["live"]
-            if path == "multiple-petitions":
-                inputs = json.loads(requests[0].parts[0].content)
-                assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
-                assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
-                page = requests[-1].parts[0].model_response_object()
-                assert [entity["data"] for entity in page["entities"]] == [game["date"]] and not page["facts"]
-                assert isinstance(text, str)
-            else:
-                assert text["error"] and ("log" in text) == (path == "decree")
-                if path == "decree":
-                    assert game["live"]["gazette"] and not game["petitions"] and Path(text["log"]).is_file()
-                assert (await http.post("/actions", json={"action": "retry"})).status_code == 409
-        return RECORDED_REPLIES["urgent"] if path == "decree" else (RECORDED / "month_multiple_petitions.txt").read_text()
-
-    steps["urgent" if path == "decree" else "simulation"] = replaying(observe)
+        ] if path == "multiple-petitions" else [ModelHTTPError(503, "recording")] * 3, requests)
+        steps["month_final"] = replaying(
+            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
+        )
+    else:
+        steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
+        if path == "decree":
+            steps["narration"] = replaying([ValueError("material unavailable")])
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -197,14 +168,8 @@ def observe_waiting_month(app, steps, path, requests):
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
-    if path not in {"multiple-petitions", "choice-error"}:
-        steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
-    received = {}
-    if path in {"multiple-petitions", "choice-error"}:
-        steps["month_final"] = replaying(
-            ([RuntimeError("final unavailable")] if path == "choice-error" else [])
-            + [RECORDED_REPLIES["month_final"]]
-        )
+    received = {"narration": [], "notices": []}
+    month_replies(steps, path, received["narration"])
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         save = client.post(
@@ -316,14 +281,14 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             } == ({"translation"} if path == "translation-error" else set())
         events = asyncio.Queue()
         app.state.web.listeners.add(events)
-        observe_waiting_month(app, steps, path, received.setdefault("narration", []))
         assert client.post("/actions", json={"action": "month"}).status_code == 204
         game = client.get("/state").json()["game"]
         # One acceptance and one completion, regardless of monthly writes.
+        assert "narration" not in game["live"]
         assert [
             (state["game"]["running"], state["game"]["date"]["month"],
              state["game"]["failure"] and state["game"]["failure"]["action"])
-            for state in state_updates(events)
+            for state in state_updates(events, received["notices"])
         ] == [
             (True, 10, None),
             (False, game["date"]["month"],
@@ -355,8 +320,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 choice = {"action": "choose", "petition": petition["id"], "option": 0}
                 assert client.post("/actions", json=choice).status_code == 204
                 game["petitions"].remove(petition)
-                if game["petitions"]:
-                    assert not [f for f in audit(db)["facts"] if f["kind"] == "month_final"]
+                assert not game["petitions"] or not any(f["kind"] == "month_final" for f in audit(db)["facts"])
                 client.portal.call(app.state.web.game.drain)
                 assert {
                     p["id"] for p in client.get("/state").json()["game"]["petitions"]
@@ -368,7 +332,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                      state["game"]["pending"] and state["game"]["pending"]["action"],
                      state["game"]["date"]["month"],
                      {p["id"] for p in state["game"]["petitions"]})
-                    for state in state_updates(events)
+                    for state in state_updates(events, received["notices"])
                 ] == [
                     (True, "choose", 10, {p["id"] for p in game["petitions"]}),
                     (not game["petitions"], "month" if not game["petitions"] else None,
@@ -379,7 +343,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         # Choice completion no longer waits for the shared month action.
         client.portal.call(app.state.web.game.drain)
         if path == "choice-error":
-            assert clock == [5, 5]
+            assert clock == [5, 5] and set(received["notices"][-1]) == {"error"}
             game = client.get("/state").json()["game"]
             assert game["failure"]["action"] == "month"
             assert game["date"]["month"] == 10
@@ -404,7 +368,14 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert not any(f["kind"] == "narration" or f["detail"].get("action") == "narration" for f in ledger["facts"])
-        assert path != "multiple-petitions" or len({m.run_id for m in received["narration"]}) == 1
+        if path == "multiple-petitions":
+            messages = received["narration"]
+            assert len({m.run_id for m in messages}) == 1
+            inputs = json.loads(messages[0].parts[0].content)
+            assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
+            assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
+            page = messages[-1].parts[0].model_response_object()
+            assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
@@ -414,6 +385,8 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             if f["kind"] == "gazette"
         ] == [{"id": "world", "year": 1627, "month": 10}]
         if path == "decree":
+            assert received["notices"][-1]["error"] and Path(received["notices"][-1]["log"]).is_file()
+            assert client.post("/actions", json={"action": "retry"}).status_code == 409
             decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
             assert {
                 f["kind"] for f in ledger["facts"] if f["entity_id"] == decree["id"]
