@@ -66,7 +66,16 @@ export function App() {
   React.useEffect(() => {
     const controller = new AbortController();
     void fetchEventSource('/stream', {
-      fetch: request, signal: controller.signal, openWhenHidden: true,
+      signal: controller.signal, openWhenHidden: true,
+      async fetch(input, init) {
+        const response = await request(input, init);
+        if (!response.body) return response;
+        // Translate a broken response body before the SSE parser sees it.
+        const stream = new TransformStream<Uint8Array, Uint8Array>();
+        void response.body.pipeTo(stream.writable, { preventAbort: true }).catch(cause =>
+          stream.writable.abort(new Error(disconnected, { cause })));
+        return new Response(stream.readable, response);
+      },
       onmessage({ event, data }) {
         if (event === 'state') void refresh(JSON.parse(data) as Snapshot);
         else if (event === 'delta') {
