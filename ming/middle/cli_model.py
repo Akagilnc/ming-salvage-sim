@@ -27,6 +27,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai._run_context import get_current_run_context
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -179,12 +180,13 @@ async def stream_process[T](
             errors.seek(0)
             try:
                 failure = observer.failure(proc.returncode, errors.read().decode())
-            except SessionNotFound:
-                if index == len(argv) - 1:
-                    raise
-                continue
+            except SessionNotFound as error:
+                if index < len(argv) - 1:
+                    continue
+                failure = str(error)
         if failure is not None:
-            raise RuntimeError(f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
+            ctx = get_current_run_context()
+            raise ModelAPIError(ctx.model.model_name if ctx else command[0], f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
         return
 
 

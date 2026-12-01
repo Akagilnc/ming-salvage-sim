@@ -175,31 +175,32 @@ async def chunks_for(url: str | None) -> list[str]:
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
 
-def install_process(monkeypatch, *, mode: str = "ok"):
+def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     async def spawn(*args: str, **kwargs: object) -> SimpleNamespace:
-        calls.append((args, {**kwargs, "agent": (
-            None if "--trust" in args else get_current_run_context().agent.name
-        )}))
+        agent = None if "--trust" in args else get_current_run_context().agent.name
+        calls.append((args, {**kwargs, "agent": agent}))
         if args[0] == "grok" and "--trust" in args:
             mark_trusted(Path(args[args.index("--cwd") + 1]))
             return finished(asyncio.StreamReader())
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
-        if mode == "retry" and get_current_run_context().agent.name == "NightDeclaration":
+        if mode == "retry" and agent == "NightDeclaration":
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
             translations[-1]["prompt"] = kwargs["stdin"].read()
             kwargs["stdin"].seek(0)
             if len(translations) == 2:
                 raise TimeoutError("transport timeout")
         output = asyncio.StreamReader(limit=kwargs["limit"])
-        if mode == "exit" or ("--model" in args and args[args.index("--model") + 1] == "rejected-model"):
+        if mode == "exit" or agent == exit_agent or (
+            "--model" in args and args[args.index("--model") + 1] == "rejected-model"
+        ):
             output.feed_eof()
             return finished(output, 1)
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
-        if mode == "retry" and get_current_run_context().agent.name == "NightDeclaration" and len(translations) == 1:
+        if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
             chunks = [INVALID_NIGHT["reply"]]
         for line in host_lines(args[0], chunks, mode="ok" if mode == "retry" else mode):
             output.feed_data(line)
@@ -399,7 +400,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert state["game"]["night"]["turns"] == []
         assert state["game"]["failure"]["status"] == "failed"
         assert state["game"]["failure"]["action"] == "say"
-        assert state["game"]["failure"]["payload"]["type"] == "RuntimeError"
+        assert state["game"]["failure"]["payload"]["type"] == "ModelAPIError"
         assert Path(state["game"]["failure"]["payload"]["log"]).is_file()
         return
     assert_scene(state, events)
@@ -515,7 +516,7 @@ def test_cli_channel_reaches_its_host(
     state = json.loads(capsys.readouterr().out.splitlines()[-1])
     if "rejected-model" in (month_options or []):
         assert state["date"]["month"] == 10
-        assert state["month_error"]["type"] == "RuntimeError"
+        assert state["month_error"]["type"] == "ModelAPIError"
         assert set(state["month_error"]) == {"type", "message", "log"}
     else:
         assert state["date"]["month"] == (10 if month_options is None else 11)
@@ -547,13 +548,14 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
-    ("grok", "opening_db", {"Declaration"}), ("pi", "opening_db", {"Declaration"}),
-    ("codex", "opening_db", set()), ("api", "opening_db", set()),
-    ("claude-cli", "secret_night", {"secret_report", "Declaration"}),
-    ("claude-cli", "backed_night", {"deliberation", "Declaration", "month_final"}),
+@pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
+    (("grok", None), "opening_db", {"Declaration"}), (("pi", None), "opening_db", {"Declaration"}),
+    (("codex", None), "opening_db", set()), (("api", None), "opening_db", set()),
+    (("claude-cli", "narration"), "secret_night", {"secret_report", "Declaration", "narration"}),
+    (("claude-cli", None), "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls, audit) -> None:
+def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls, audit) -> None:
+    backend, exit_agent = channel
     tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
@@ -561,7 +563,7 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     opening_template().parent.mkdir(parents=True, exist_ok=True)
     copyfile(template, opening_template())
-    calls = install_process(monkeypatch)
+    calls = install_process(monkeypatch, exit_agent=exit_agent)
     if "deliberation" in expected_calls:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
@@ -598,7 +600,7 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
         assert [f["detail"]["date"]["month"] for f in audit(game_db.parent / state["save"])["facts"]
-                if f["kind"] == "narration"] == [10]
+                if f["kind"] == "narration"] == ([] if exit_agent else [10])
         if backend == "grok":
             client.post("/actions", json={"action": "month"}).raise_for_status()
             assert client.get("/state").json()["game"]["failure"] is None
@@ -835,7 +837,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     assert failure["status"] == "failed"
     assert failure["action"] == "month"
     assert failure["payload"]["type"] == (
-        "FileNotFoundError" if mode == "missing" else "RuntimeError"
+        "FileNotFoundError" if mode == "missing" else "ModelAPIError"
     )
 
 
