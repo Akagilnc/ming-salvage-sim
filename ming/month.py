@@ -23,7 +23,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate], None] | None = None,
+        on_delta: Callable[[str, TextUpdate], None], on_failure: Callable[[Exception, EntityView], None],
     ) -> None:
         self.court = court
         self.model: Model
@@ -32,7 +32,7 @@ class Month:
         self.simulations = Simulations(court, model)
         self.inbox = Inbox(court)
         self.landing = Landing(court, model)
-        self.texts = MonthTexts(court, model, on_delta)
+        self.texts = MonthTexts(court, model, on_delta, on_failure)
         self.sources = Sources(court, model)
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
@@ -61,8 +61,8 @@ class Month:
         chosen = {f.detail["petition_id"] for f in self.court.read.facts("audit", kind="choice", detail={"petition_id": choices})}
         return {
             key: item for key, item in items.items()
-            if item["action"] in {"month", "choose"}
-            and (item["action"] == "month" or item["payload"]["petition"] not in chosen)
+            if item["action"] == "month" or (item["action"] == "choose" and item["payload"]["petition"] not in chosen)
+            or (item["action"] == "narration" and item["status"] == "failed")
         }
 
     def choose(self, payload: dict[str, Any], *, accept: bool = False) -> None:
@@ -83,18 +83,19 @@ class Month:
         }
 
     async def resume(
-        self, *, date: dict[str, Any], speculative: bool = False, opened: bool = False,
+        self, calendar: EntityView, *, speculative: bool = False,
     ) -> None:
+        queued = self.lock.locked()
         async with self.lock:
-            calendar = self.court.read.calendar()
-            # The lock can wait behind a month that advances the calendar.
-            if date != calendar.data:
+            # translate supplied the current calendar. Only a lock wait could
+            # put this invocation on the other side of an advance.
+            if queued and calendar.data != self.court.read.calendar().data:
                 return
             public = self.court.read.public_decrees(calendar.data)
             verdicts = await self.deliberations.run(
                 [(d, None) for d in public] + list(pending_pushes(self.court, calendar.data)), calendar.data,
             )
-            if speculative or not (opened or self.opened(calendar)):
+            if speculative:
                 pending = pending_petitions(self.court)
                 if pending and self.court.read.has_facts(calendar.id, "month_draft", date=calendar.data):
                     self.simulations.speculate(calendar, pending, None)
@@ -124,8 +125,9 @@ class Month:
                 self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", calendar.data), calendar.data),
             )
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
-            self.texts.publish("narration", {"replace": ""})
+            self.texts.narration = None
+            self.texts.on_delta("narration", {"replace": ""})
 
     async def advance(self, calendar: EntityView) -> None:
         self.open(calendar)
-        await self.resume(date=calendar.data, opened=True)
+        await self.resume(calendar)

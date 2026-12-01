@@ -306,8 +306,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 False,
             )
             before = audit(db)
-            assert [f["detail"]["date"] for f in client.get("/records").json()["facts"]
-                    if f["kind"] == "narration"] == [game["date"]]
             inputs = json.loads(narration[0].parts[0].content)
             assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
             assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
@@ -315,7 +313,9 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert [entity["data"] for entity in records["entities"]] == [game["date"]]
             assert not records["facts"]
             client.get("/state")
-            assert not [f for f in client.get("/records").json()["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
+            records = client.get("/records").json()
+            assert [f["detail"]["date"] for f in records["facts"] if f["kind"] == "narration"] == [game["date"]]
+            assert not [f for f in records["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
             assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
             assert audit(db) == before
             for petition in game["petitions"][:]:

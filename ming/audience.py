@@ -201,7 +201,10 @@ async def dismiss(ctx: RunContext[Audience]) -> None:
     ctx.deps.dismiss()
 
 
-SCENE_RULES = "\n".join(((CONTENT / "prompts/scene_agent.md").read_text(), DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM))
+SCENE_RULES = "\n".join((
+    (CONTENT / "prompts/scene_agent.md").read_text(), (CONTENT / "prompts/wang_chengen.md").read_text(),
+    DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM,
+))
 
 scene = Agent(
     name="scene",

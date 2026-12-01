@@ -90,6 +90,7 @@ export function App() {
 
   async function action(value: Action) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
+    const narrationRetry = value.action === 'retry' && previous.current?.game?.failure?.action === 'narration';
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
     setError('');
@@ -98,7 +99,7 @@ export function App() {
       choosingNow.current.add(value.petition);
       setChoosing(new Set(choosingNow.current));
     }
-    else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
+    else if (!narrationRetry && value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); setLive(''); follow.current = true; }
     try {
       const result = await act(value);
@@ -114,7 +115,7 @@ export function App() {
         choosingNow.current.delete(value.petition!);
         setChoosing(new Set(choosingNow.current));
       }
-      else if (value.action !== 'dismiss') setBusy(false);
+      else if (!narrationRetry && value.action !== 'dismiss') setBusy(false);
     }
   }
 
@@ -145,13 +146,14 @@ export function App() {
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
-    <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
+    此处未能完成。{game.failure.action === 'narration' && game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    <button disabled={game.failure.action !== 'narration' && (busy || game.running)} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
     <div className="court-layout"><section className="paper"><div className="scroll">
+      {failure}
       <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
         <button onClick={() => setReading(null)}>朕已知悉</button>
       </article>
@@ -192,7 +194,7 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && whisper && <aside className="scene-block aside">
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && whisper && <aside className="scene-block aside">
               <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
               <MarkdownText streaming={!savedNarration}>{whisper}</MarkdownText>
             </aside>}

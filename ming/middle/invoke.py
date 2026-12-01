@@ -134,7 +134,7 @@ async def stream_text(
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, session_id: str | None = None, **kwargs: Any,
+    *, model: Model, session_id: str | None = None, on_retry: Callable[[], None] | None = None, **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -153,6 +153,7 @@ async def invoke(
             stop=stop_after_attempt(3),
             wait=wait_fixed(5),
             retry=retry_if_exception(transient),
+            before_sleep=lambda _: on_retry() if on_retry is not None else None,
             reraise=True,
         ):
             with attempt:

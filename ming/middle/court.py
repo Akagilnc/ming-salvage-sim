@@ -1,9 +1,7 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
 import logging
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
-from copy import copy
+from collections.abc import Sequence
 from pathlib import Path
 from shutil import copyfileobj
 from uuid import UUID, uuid4
@@ -46,14 +44,6 @@ class Court:
         self.log.propagate = False
         self._ledger = Ledger(db_path)
         self.read = Records(self._ledger)
-
-    @contextmanager
-    def reading_now(self) -> Generator["Court"]:
-        with self._ledger.snapshot() as ledger:
-            frozen = copy(self)
-            frozen._ledger = ledger
-            frozen.read = Records(ledger)
-            yield frozen
 
     @classmethod
     def new_game(

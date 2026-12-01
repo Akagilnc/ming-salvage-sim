@@ -19,7 +19,7 @@ export interface Night {
   date: { year: number; month: number };
   setting: { time_of_day: string; location: string } | null;
 }
-export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; type?: string } }
+export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; type?: string; message?: string } }
 export interface Petition { id: string; text: string; options: string[]; blocking: boolean; signer?: string | null; target?: string | null; revision_of?: string | null }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null }

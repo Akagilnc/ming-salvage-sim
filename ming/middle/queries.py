@@ -100,19 +100,20 @@ def returned_petitions(date: Item | None = None) -> Select[Any]:
 
 
 def interactions(date: Item) -> Select[Any]:
-    """Latest acceptance or failure for each key in this month."""
+    """Current actions plus unresolved narration writes from earlier months."""
     positions = (
         select(
             F.detail["key"].as_string().label("key"),
             func.min(F.position).label("first"),
             func.max(F.position).label("last"),
         )
-        .where(F.kind == "interaction", facts_in_month(date))
-        .group_by(F.detail["key"].as_string())
+        .where(F.kind == "interaction", or_(facts_in_month(date), F.detail["key"].as_string() == "narration"))
+        .group_by(F.detail["key"].as_string(), F.date)
         .subquery()
     )
     return (
         FACT_ROWS.join(positions, F.position == positions.c.last)
+        .where(or_(positions.c.key != "narration", F.detail["status"].as_string() == "failed"))
         .order_by(None)
         .order_by(positions.c.first)
     )
