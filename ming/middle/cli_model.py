@@ -224,8 +224,8 @@ class ClaudeEvents:
         elif message["type"] == "result":
             self.result = message
             final = message.get("result")
-            if not message.get("is_error") and isinstance(final, str) and final != "".join(self.fragments[self.start:]):
-                yield TextPart("".join(self.fragments[:self.start]) + final)
+            if not message.get("is_error") and isinstance(final, str) and final != "".join(self.fragments):
+                yield TextPart(final)
 
     def failure(self, code: int | None, stderr: str) -> str | None:
         result = self.result

@@ -2,35 +2,24 @@
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import ExitStack, aclosing
+from collections.abc import AsyncIterable, Awaitable, Callable
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
-from httpx2 import TransportError
-from openai import APIConnectionError
 from pydantic import BaseModel, field_validator, model_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai import _agent_graph
-from pydantic_ai.capabilities import Hooks, WrapModelRequestHandler
-from pydantic_ai.messages import (
-    ModelResponse,
-    PartStartEvent,
-    PartDeltaEvent,
-    TextPart,
-    TextPartDelta,
-)
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.models import Model, ModelRequestContext
+from pydantic_ai.messages import AgentStreamEvent
+from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
+from ming.middle.client_request import ChatRequest, ClientRequest, TextUpdate as TextUpdate, delivery, present
 from ming.middle.codex_auth import codex_model
 
 T = TypeVar("T")
@@ -73,9 +62,6 @@ class Configuration(Settings):
         return value
 
 
-TextUpdate = str | dict[str, str]
-
-
 def configured_model(settings: Settings) -> Model:
     if settings.backend == "claude-cli":
         model = ClaudeCliModel(settings.model, effort=settings.effort)
@@ -91,7 +77,7 @@ def configured_model(settings: Settings) -> Model:
         if settings.backend == "codex":
             model = codex_model(settings.model, settings=native_settings)
         else:
-            model = OpenAIChatModel(
+            model = ChatRequest(
                 settings.model or "gpt-4.1",
                 settings=native_settings,
                 provider=OpenAIProvider(
@@ -101,66 +87,6 @@ def configured_model(settings: Settings) -> Model:
     if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
         model.client.max_retries = 0
     return model
-
-
-def transient(error: BaseException) -> bool:
-    return (
-        isinstance(error, TransportError)
-        or (isinstance(error, ModelHTTPError) and 500 <= error.status_code < 600)
-        or (
-            isinstance(error, ModelAPIError)
-            and isinstance(error.__cause__, (APIConnectionError, TransportError))
-        )
-    )
-
-
-async def request_parts(ctx: RunContext[Any], request: ModelRequestContext) -> AsyncGenerator[TextUpdate | ModelResponse]:
-    started: set[int] = set()
-    async with _agent_graph.model_request_stream(request.model, request_context=request, run_context=ctx) as stream:
-        async for event in stream:
-            if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-                yield {"replace": event.part.content} if event.index in started else event.part.content
-                started.add(event.index)
-            elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-                yield event.delta.content_delta
-        result = stream.get()
-    yield result
-
-
-def request_policy(on_delta: Callable[[TextUpdate], str | None] | None) -> Hooks[Any]:
-    # A tool turn is a different request. Only the failed request's provisional
-    # text is withdrawn; the agent keeps its successful tool responses.
-    async def send(ctx: RunContext[Any], *, request_context: ModelRequestContext, handler: WrapModelRequestHandler) -> ModelResponse:
-        request = request_context
-        retrying = AsyncRetrying(stop=stop_after_attempt(1 if isinstance(request.model, CliHost) else 3),
-                                 wait=wait_fixed(5), retry=retry_if_exception(transient), reraise=True)
-        async with request.model:
-            if on_delta is None:
-                async for attempt in retrying:
-                    with attempt:
-                        if attempt.retry_state.attempt_number == 1:
-                            return await handler(request)
-                        return await _agent_graph.model_request(request.model, request_context=request, run_context=ctx, on_progress=lambda _: None)
-            else:
-                async for attempt in retrying:
-                    checkpoint = None
-                    async with aclosing(request_parts(ctx, request)) as parts:
-                        while True:
-                            try:
-                                update = await anext(parts)
-                            except Exception as error:
-                                attempt.retry_state.set_exception((type(error), error, error.__traceback__))
-                                break
-                            if isinstance(update, ModelResponse):
-                                return update
-                            previous = on_delta(update)
-                            if checkpoint is None:
-                                checkpoint = previous
-                    if checkpoint is not None:
-                        on_delta({"replace": checkpoint})
-        raise AssertionError("model request ended without a response")
-
-    return Hooks(model_request=send)
 
 
 async def invoke(
@@ -182,7 +108,18 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        return await agent.run(prompt, model=model, capabilities=[request_policy(on_delta)], **kwargs)
+        if on_delta is not None:
+            async def stream_text(ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+                if isinstance(ctx.model, ClientRequest):
+                    return  # Already displayed live; the framework drains the confirmed response.
+                await present(events, on_delta)
+
+            kwargs["event_stream_handler"] = stream_text
+        token = delivery.set(on_delta)
+        try:
+            return await agent.run(prompt, model=model, **kwargs)
+        finally:
+            delivery.reset(token)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
