@@ -2,24 +2,23 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterable, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai.messages import AgentStreamEvent
+from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import ChatRequest, ClientRequest, ClientSettings, TextUpdate as TextUpdate, present
+from ming.middle.client_request import ChatRequest, LiveText, TextUpdate as TextUpdate
 from ming.middle.codex_auth import codex_model
 
 T = TypeVar("T")
@@ -109,21 +108,9 @@ async def invoke(
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
         if on_delta is not None:
-            async def stream_text(ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
-                if isinstance(ctx.model, ClientRequest):
-                    return  # Already displayed live; the framework drains the confirmed response.
-                await present(events, on_delta)
-
-            kwargs["event_stream_handler"] = stream_text
-            overrides: ModelSettings | Callable[[RunContext[D]], ModelSettings] | None = kwargs.get("model_settings")
-            live = ClientSettings(ming_on_delta=on_delta)
-            if callable(overrides):
-                def live_settings(ctx: RunContext[D]) -> ModelSettings | None:
-                    return merge_model_settings(overrides(ctx), live)
-
-                kwargs["model_settings"] = live_settings
-            else:
-                kwargs["model_settings"] = merge_model_settings(overrides, live)
+            live = LiveText(send=on_delta)
+            kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), live]
+            kwargs["event_stream_handler"] = live.stream_text
         return await agent.run(prompt, model=model, **kwargs)
 
 

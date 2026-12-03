@@ -2,8 +2,9 @@
 
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
 from functools import wraps
-from typing import Any, cast
+from typing import Any, Never, cast
 
 from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
 from openai import APIConnectionError, APIError, APIStatusError, AsyncAPIResponse, AsyncStream
@@ -13,6 +14,7 @@ from openai.types.chat import ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import ChoiceDelta
 from openai.types.responses import ResponseStreamEvent
 from pydantic_ai import RunContext
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     AgentStreamEvent, ModelMessage, ModelResponse, ModelResponseStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta,
@@ -23,16 +25,24 @@ from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.settings import ModelSettings
 from tenacity import AsyncRetrying, AttemptManager, retry_if_exception, stop_after_attempt, wait_fixed
 
+LIVE_TEXT_ID = "ming_live_text"
 TRANSIENT_TRANSPORT = (NetworkError, TimeoutException, RemoteProtocolError)
 
 TextUpdate = str | dict[str, str]
 Delivery = Callable[[TextUpdate], str | None]
 
 
-class ClientSettings(ModelSettings, total=False):
-    """In-process options consumed by our adapter, not provider request fields."""
+@dataclass(kw_only=True)
+class LiveText(AbstractCapability[Any]):
+    """The local receiver for this run, independent of provider settings."""
 
-    ming_on_delta: Delivery
+    send: Delivery
+    id: str | None = LIVE_TEXT_ID
+
+    async def stream_text(self, ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+        if isinstance(ctx.model, ClientRequest):
+            return  # The adapter already displayed the response live.
+        await present(events, self.send)
 
 
 async def present(events: AsyncIterable[AgentStreamEvent | ModelResponse], send: Delivery | None,
@@ -138,12 +148,12 @@ class ClientRequest(Model):
     async def request_stream(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                              model_request_parameters: ModelRequestParameters,
                              run_context: RunContext[Any] | None = None) -> AsyncGenerator[StreamedResponse]:
-        settings = cast(ClientSettings, (model_settings or {}).copy())
-        send = settings.pop("ming_on_delta", None)
+        live = run_context.capabilities.get(LIVE_TEXT_ID) if run_context is not None else None
+        send = live.send if isinstance(live, LiveText) else None
         issue = super().request_stream
 
         async def read() -> AsyncGenerator[ModelResponseStreamEvent | ModelResponse]:
-            async with issue(messages, settings, model_request_parameters, run_context) as stream:
+            async with issue(messages, model_settings, model_request_parameters, run_context) as stream:
                 async for event in stream:
                     yield event
                 result = self.completed(stream.get())
@@ -157,6 +167,12 @@ class ClientRequest(Model):
                     # The graph sees only the successful response (including tools).
                     yield CompletedStreamedResponse(result, model_request_parameters=model_request_parameters)
                     return
+
+
+def stream_ended(stream: AsyncStream[Any], reason: str) -> Never:
+    # Use the SDK's connection-failure boundary, retaining the request for retry classification.
+    request = stream.response.request
+    raise APIConnectionError(message=reason, request=request) from RemoteProtocolError(reason, request=request)
 
 
 class ChatStream(AsyncStream[ChatCompletionChunk]):
@@ -184,7 +200,7 @@ class ChatStream(AsyncStream[ChatCompletionChunk]):
         # The SDK stops pulling this iterator at [DONE]. A finish chunk is
         # sufficient too; a socket EOF by itself isn't an SSE completion.
         if not self.finished:
-            raise RemoteProtocolError("Chat stream ended before a finish reason or [DONE].", request=self.response.request)
+            stream_ended(self, "Chat stream ended before a finish reason or [DONE].")
 
 
 class ResponsesStream(AsyncStream[ResponseStreamEvent]):
@@ -195,7 +211,7 @@ class ResponsesStream(AsyncStream[ResponseStreamEvent]):
             # its usage, tool parts or failure detail. No tail read is needed.
             if event.type in ("response.completed", "response.incomplete", "response.failed"):
                 return
-        raise RemoteProtocolError("Responses stream ended before a terminal event.", request=self.response.request)
+        stream_ended(self, "Responses stream ended before a terminal event.")
 
 
 def use_stream[F: Callable[..., Awaitable[Any]]](create: F, stream_type: type[AsyncStream[Any]]) -> F:
