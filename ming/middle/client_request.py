@@ -3,12 +3,13 @@
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal, overload
 
 from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
-from openai import APIConnectionError, APIError, APIStatusError, AsyncStream
+from openai import APIConnectionError, APIError, APIStatusError, AsyncAPIResponse, AsyncStream
+from openai._constants import RAW_RESPONSE_HEADER
 from openai._streaming import ServerSentEvent
-from openai.types.chat import ChatCompletionChunk
+from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import ChoiceDelta
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
@@ -16,10 +17,12 @@ from pydantic_ai.messages import (
     AgentStreamEvent, ModelMessage, ModelResponse, ModelResponseStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta,
 )
 from pydantic_ai.models import CompletedStreamedResponse, Model, ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings, OpenAIStreamedResponse
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.settings import ModelSettings
 from tenacity import AsyncRetrying, AttemptManager, retry_if_exception, stop_after_attempt, wait_fixed
+
+TRANSIENT_TRANSPORT = (NetworkError, TimeoutException, RemoteProtocolError)
 
 TextUpdate = str | dict[str, str]
 Delivery = Callable[[TextUpdate], str | None]
@@ -90,7 +93,7 @@ class ClientRequest(Model):
                 if not 500 <= status < 600:
                     return False
                 request = cause.request
-            elif isinstance(cause, (NetworkError, TimeoutException, RemoteProtocolError)):
+            elif isinstance(cause, TRANSIENT_TRANSPORT):
                 # HTTPX associates the request with real send/body-read failures.
                 # The same exception class from local preparation is not evidence.
                 try:
@@ -163,8 +166,14 @@ class ChatStream(AsyncStream[ChatCompletionChunk]):
             yield chunk
 
     async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
-        async for event in super()._iter_events():
-            yield event
+        try:
+            async for event in super()._iter_events():
+                yield event
+        except APIConnectionError as error:
+            # A failed tail read cannot undo an already decoded finish choice.
+            if self.finished and isinstance(error.__cause__, TRANSIENT_TRANSPORT):
+                return
+            raise
         # The SDK stops pulling this iterator at [DONE]. A finish chunk is
         # sufficient too; a socket EOF by itself isn't an SSE completion.
         if not self.finished:
@@ -174,11 +183,24 @@ class ChatStream(AsyncStream[ChatCompletionChunk]):
 class ChatRequest(ClientRequest, OpenAIChatModel):
     endpoint = "chat/completions"
 
-    async def _process_streamed_response(self, response: AsyncStream[ChatCompletionChunk],
-                                         model_request_parameters: ModelRequestParameters,
-                                         model_settings: OpenAIChatModelSettings | None = None) -> OpenAIStreamedResponse:
-        stream = ChatStream(cast_to=ChatCompletionChunk, response=response.response, client=self.client)
-        return await super()._process_streamed_response(stream, model_request_parameters, model_settings)
+    @overload
+    async def _completions_create(self, messages: list[ModelMessage], stream: Literal[True], model_settings: OpenAIChatModelSettings,
+                                  model_request_parameters: ModelRequestParameters) -> AsyncStream[ChatCompletionChunk]: ...
+
+    @overload
+    async def _completions_create(self, messages: list[ModelMessage], stream: Literal[False], model_settings: OpenAIChatModelSettings,
+                                  model_request_parameters: ModelRequestParameters) -> ChatCompletion | ModelResponse: ...
+
+    async def _completions_create(self, messages: list[ModelMessage], stream: bool, model_settings: OpenAIChatModelSettings,
+                                  model_request_parameters: ModelRequestParameters) -> AsyncStream[ChatCompletionChunk] | ChatCompletion | ModelResponse:
+        if not stream:
+            return await super()._completions_create(messages, False, model_settings, model_request_parameters)
+        # Request the SDK's unparsed streaming response so parse(to=...) creates
+        # the terminal-aware stream as the original stream, with one decoder.
+        headers = {**model_settings.get("extra_headers", {}), RAW_RESPONSE_HEADER: "stream"}
+        raw = await super()._completions_create(messages, True, {**model_settings, "extra_headers": headers}, model_request_parameters)
+        assert isinstance(raw, AsyncAPIResponse)
+        return await raw.parse(to=ChatStream)
 
 
 class CodexRequest(ClientRequest, OpenAICodexModel):
