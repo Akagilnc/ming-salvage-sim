@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import ExitStack, aclosing, asynccontextmanager, suppress
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -24,7 +24,6 @@ from uuid import uuid4
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
-from portalocker import NamedBoundedSemaphore
 from anyio import CancelScope
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -370,11 +369,43 @@ def slot_trusted(slot: Path) -> bool:
     return False
 
 
-async def trust_slot(slot: Path) -> None:
+@asynccontextmanager
+async def grok_slot() -> AsyncGenerator[tuple[Path, int]]:
+    root = Path.home() / ".ming" / "grok-slots"
+    root.mkdir(parents=True, exist_ok=True)
+    while True:
+        for index in range(GROK_SLOT_COUNT):
+            slot = root / str(index)
+            # Grok reads --prompt-file. Its otherwise empty stdin carries the
+            # lease through exec: close the parent's copy, never unlock early.
+            if sys.platform == "win32":
+                try:
+                    fd = os.open(slot.with_suffix(".stdin"), os.O_RDONLY | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY, 0o600)
+                except FileExistsError:
+                    continue
+            else:
+                import fcntl
+
+                fd = os.open(slot.with_suffix(".lock"), os.O_RDONLY | os.O_CREAT, 0o600)
+            try:
+                if sys.platform != "win32":
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                slot.mkdir(exist_ok=True)
+                yield slot, fd
+                return
+            finally:
+                os.close(fd)
+        await asyncio.sleep(0.25)
+
+
+async def trust_slot(slot: Path, stdin: int) -> None:
     if slot_trusted(slot):
         return
     async with owned_process(
-        "grok", "--trust", "--cwd", str(slot.resolve()), stdin=asyncio.subprocess.DEVNULL,
+        "grok", "--trust", "--cwd", str(slot.resolve()), stdin=stdin,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     ) as proc:
         _, message = await proc.communicate()
@@ -562,17 +593,9 @@ class GrokCliModel(CliHost):
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
     ) -> AsyncGenerator[str]:
-        root = Path.home() / ".ming" / "grok-slots"
-        root.mkdir(parents=True, exist_ok=True)
-        leases = NamedBoundedSemaphore(GROK_SLOT_COUNT, name="grok", directory=str(root), filename_pattern="{number}.lock")
-        with ExitStack() as cleanup:
-            while (lock := leases.acquire(timeout=0, fail_when_locked=False)) is None:
-                await asyncio.sleep(0.25)
-            cleanup.callback(leases.release)
-            slot = Path(lock.filename).with_suffix("")
-            slot.mkdir(exist_ok=True)
-            await trust_slot(slot)
-            async with court_server(self.tools) as url:
+        async with grok_slot() as (slot, stdin):
+            await trust_slot(slot, stdin)
+            async with court_server(self.tools) as url, AsyncExitStack() as cleanup:
                 write_grok_config(slot, url)
                 prompt_path = slot / "prompt.txt"
                 with prompt_path.open("wb") as prompt:
@@ -580,7 +603,7 @@ class GrokCliModel(CliHost):
                     prompt.write(content)
                 argv = self.argv(slot, prompt_path, parameters, instructions)
                 async with aclosing(stream_process(
-                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL,
+                    argv, cwd=str(slot), prompt=stdin,
                     events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(),
                 )) as parts:
                     async for text in parts:
