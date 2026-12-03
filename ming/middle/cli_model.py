@@ -40,8 +40,8 @@ from pydantic_ai.messages import (
     TextPart,
     TextPartDelta,
 )
-from pydantic_ai.models import ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ModelSettings
 
 GROK_SLOT_COUNT = 16
@@ -147,7 +147,6 @@ async def stream_process[T](
     *,
     prompt: Any,
     events: Callable[[], HostEvents[T]],
-    exclusive_cwd: bool = False,
     **options: Any,
 ) -> AsyncGenerator[T]:
     """Try the opening command only after an explicit native missing-session error."""
@@ -173,13 +172,12 @@ async def stream_process[T](
                     if os.name == "posix":
                         with suppress(ProcessLookupError):
                             proc.terminate()
-                    # Grok may ignore SIGTERM. Its execution scope still owns
-                    # prompt.txt and cannot leave while the child can read it.
-                    if exclusive_cwd:
-                        with CancelScope(shield=True):
-                            while proc.returncode is None:
-                                with suppress(asyncio.CancelledError):
-                                    await proc.communicate()
+                    # A cancelled reader still owns the host's cwd and Court
+                    # tools until the child exits. The departed UI does not wait.
+                    with CancelScope(shield=True):
+                        while proc.returncode is None:
+                            with suppress(asyncio.CancelledError):
+                                await proc.communicate()
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -197,20 +195,37 @@ class ClaudeEvents:
     def __init__(self, session_id: str) -> None:
         self.session_id = session_id
         self.result: dict[str, Any] | None = None
+        self.fragments: list[str] = []
+        self.start = 0
 
-    def observe(self, message: dict[str, Any]) -> Iterator[str]:
-        if message["type"] == "stream_event":
+    def observe(self, message: dict[str, Any]) -> Iterator[str | TextPart]:
+        if message["type"] == "system" and message.get("subtype") == "api_retry":
+            if self.start < len(self.fragments):
+                del self.fragments[self.start:]
+                yield TextPart("".join(self.fragments))
+        elif message["type"] == "stream_event":
             event = message["event"]
-            if event["type"] == "content_block_start":
+            # A retry before the next message_start must not withdraw a
+            # successful tool round, even if it also contained text.
+            if event["type"] == "message_start" or (
+                event["type"] == "message_delta" and event["delta"].get("stop_reason") == "tool_use"
+            ):
+                self.start = len(self.fragments)
+            elif event["type"] == "content_block_start":
                 block = event["content_block"]
                 if block["type"] == "text" and block["text"]:
+                    self.fragments.append(block["text"])
                     yield block["text"]
             elif event["type"] == "content_block_delta":
                 delta = event["delta"]
                 if delta["type"] == "text_delta":
+                    self.fragments.append(delta["text"])
                     yield delta["text"]
         elif message["type"] == "result":
             self.result = message
+            final = message.get("result")
+            if not message.get("is_error") and isinstance(final, str) and final != "".join(self.fragments[self.start:]):
+                yield TextPart("".join(self.fragments[:self.start]) + final)
 
     def failure(self, code: int | None, stderr: str) -> str | None:
         result = self.result
@@ -367,6 +382,11 @@ def grok_env() -> dict[str, str]:
     for key in GROK_OFF:
         env[key] = "0"
     env["GROK_MAX_MCP_OUTPUT_BYTES"] = str(GROK_MAX_OUTPUT)
+    # This native overlay merges with user TOML. Don't shadow an explicit
+    # overlay (including one supplied by path) or rewrite the player's config.
+    if not env.get("GROK_CONFIG") and not env.get("GROK_CONFIG_PATH"):
+        # Grok 1.0.89 counts the first send in this inference budget.
+        env["GROK_CONFIG"] = json.dumps({"models": {"max_retries": 3}})
     return env
 
 
@@ -436,7 +456,7 @@ def slots() -> SlotPool:
     return pool
 
 
-class CliHost(FunctionModel):
+class CliHost(Model):
     host = "cli"
 
     def __init__(
@@ -446,10 +466,11 @@ class CliHost(FunctionModel):
         self.cli_name = name
         self.effort = effort
         self.session_id = session_id
-        super().__init__(
-            stream_function=self._stream,
-            model_name=name or self.host,
-        )
+        super().__init__(profile=ModelProfile(supports_json_schema_output=True, supports_json_object_output=True))
+
+    @property
+    def model_name(self) -> str:
+        return self.cli_name or self.host
 
     @property
     def system(self) -> str:
@@ -475,9 +496,19 @@ class CliHost(FunctionModel):
                 pass
             return response.get()
 
+    @asynccontextmanager
+    async def request_stream(
+        self, messages: list[ModelMessage], model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters, run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        _, parameters = self.prepare_request(model_settings, model_request_parameters)
+        instructions, content = cli_input(messages, get_instructions(messages, parameters))
+        async with aclosing(self._stream(instructions, content, parameters)) as parts:
+            yield HostStreamedResponse(parameters, self.model_name, parts)
+
     async def _stream(
-        self, messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str]:
+        self, instructions: str, content: bytes, parameters: ModelRequestParameters,
+    ) -> AsyncGenerator[str | TextPart]:
         raise NotImplementedError
         yield ""
 
@@ -515,9 +546,8 @@ class ClaudeCliModel(CliHost):
         return self.commands(argv, instructions)
 
     async def _stream(
-        self, messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str]:
-        instructions, content = cli_input(messages, info.instructions)
+        self, instructions: str, content: bytes, parameters: ModelRequestParameters,
+    ) -> AsyncGenerator[str | TextPart]:
         async with court_server(self.tools) as url:
             config: dict[str, Any] = {"mcpServers": {}}
             if url is not None:
@@ -529,7 +559,11 @@ class ClaudeCliModel(CliHost):
                 prompt.write(content)
                 async with aclosing(stream_process(
                     self.argv(config, instructions), cwd=directory, prompt=prompt,
-                    events=partial(ClaudeEvents, self.session_id), env={**os.environ, "DISABLE_COMPACT": "1"},
+                    events=partial(ClaudeEvents, self.session_id), env={
+                        **os.environ, "DISABLE_COMPACT": "1", "CLAUDE_CODE_MAX_RETRIES": "2",
+                        "CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS": "5000",
+                        "CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS": "5000",
+                    },
                 )) as parts:
                     async for text in parts:
                         yield text
@@ -538,7 +572,7 @@ class ClaudeCliModel(CliHost):
 class GrokCliModel(CliHost):
     host = "grok"
 
-    def argv(self, slot: Path, prompt_path: Path, info: AgentInfo, instructions: str) -> list[list[str]]:
+    def argv(self, slot: Path, prompt_path: Path, parameters: ModelRequestParameters, instructions: str) -> list[list[str]]:
         argv = [
             "grok",
             *(["--reasoning-effort", self.effort] if self.effort else []),
@@ -557,15 +591,14 @@ class GrokCliModel(CliHost):
         ]
         if self.cli_name:
             argv.extend(["--model", self.cli_name])
-        output = info.model_request_parameters.output_object
+        output = parameters.output_object
         if output is not None:
             argv.extend(["--json-schema", json.dumps(output.json_schema)])
         return self.commands(argv, instructions)
 
     async def _stream(
-        self, messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str]:
-        instructions, content = cli_input(messages, info.instructions)
+        self, instructions: str, content: bytes, parameters: ModelRequestParameters,
+    ) -> AsyncGenerator[str]:
         pool = slots()
         slot = await pool.acquire()
         prompt_path = slot / "prompt.txt"
@@ -573,9 +606,9 @@ class GrokCliModel(CliHost):
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
                 prompt_path.write_bytes(content)
-                argv = self.argv(slot, prompt_path, info, instructions)
+                argv = self.argv(slot, prompt_path, parameters, instructions)
                 async with aclosing(stream_process(
-                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL, exclusive_cwd=True,
+                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL,
                     events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(),
                 )) as parts:
                     async for text in parts:
@@ -585,7 +618,7 @@ class GrokCliModel(CliHost):
 
 
 @dataclass
-class PiStreamedResponse(StreamedResponse):
+class HostStreamedResponse(StreamedResponse):
     _model_name: str
     _iter: AsyncIterator[str | TextPart]
     _timestamp: datetime = field(default_factory=partial(datetime.now, UTC))
@@ -645,16 +678,9 @@ class PiCliModel(CliHost):
             argv.extend(["--model", self.cli_name])
         return self.commands(argv, instructions)
 
-    @asynccontextmanager
-    async def request_stream(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-        run_context: RunContext[Any] | None = None,
-    ) -> AsyncGenerator[StreamedResponse]:
-        _, parameters = self.prepare_request(model_settings, model_request_parameters)
-        instructions, content = cli_input(messages, get_instructions(messages, parameters))
+    async def _stream(
+        self, instructions: str, content: bytes, parameters: ModelRequestParameters,
+    ) -> AsyncGenerator[str | TextPart]:
         directory = self.directory or Path.home() / ".ming" / "pi" / self.session_id
         config = directory / ".pi"
         config.mkdir(parents=True, exist_ok=True)
@@ -676,4 +702,5 @@ class PiCliModel(CliHost):
                         events=PiEvents,
                     )
                 ) as parts:
-                    yield PiStreamedResponse(parameters, self.model_name, parts)
+                    async for part in parts:
+                        yield part
