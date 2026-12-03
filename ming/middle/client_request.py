@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
-from contextvars import ContextVar
 from functools import wraps
 from typing import Any, cast
 
@@ -28,7 +27,12 @@ TRANSIENT_TRANSPORT = (NetworkError, TimeoutException, RemoteProtocolError)
 
 TextUpdate = str | dict[str, str]
 Delivery = Callable[[TextUpdate], str | None]
-delivery: ContextVar[Delivery | None] = ContextVar("delivery", default=None)
+
+
+class ClientSettings(ModelSettings, total=False):
+    """In-process options consumed by our adapter, not provider request fields."""
+
+    ming_on_delta: Delivery
 
 
 async def present(events: AsyncIterable[AgentStreamEvent | ModelResponse], send: Delivery | None,
@@ -134,11 +138,12 @@ class ClientRequest(Model):
     async def request_stream(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                              model_request_parameters: ModelRequestParameters,
                              run_context: RunContext[Any] | None = None) -> AsyncGenerator[StreamedResponse]:
-        send = delivery.get()
+        settings = cast(ClientSettings, (model_settings or {}).copy())
+        send = settings.pop("ming_on_delta", None)
         issue = super().request_stream
 
         async def read() -> AsyncGenerator[ModelResponseStreamEvent | ModelResponse]:
-            async with issue(messages, model_settings, model_request_parameters, run_context) as stream:
+            async with issue(messages, settings, model_request_parameters, run_context) as stream:
                 async for event in stream:
                     yield event
                 result = self.completed(stream.get())
@@ -190,6 +195,7 @@ class ResponsesStream(AsyncStream[ResponseStreamEvent]):
             # its usage, tool parts or failure detail. No tail read is needed.
             if event.type in ("response.completed", "response.incomplete", "response.failed"):
                 return
+        raise RemoteProtocolError("Responses stream ended before a terminal event.", request=self.response.request)
 
 
 def use_stream[F: Callable[..., Awaitable[Any]]](create: F, stream_type: type[AsyncStream[Any]]) -> F:

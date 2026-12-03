@@ -12,14 +12,14 @@ from pydantic import BaseModel, field_validator, model_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
 from pydantic_ai.messages import AgentStreamEvent
 from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.settings import ModelSettings, merge_model_settings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import ChatRequest, ClientRequest, TextUpdate as TextUpdate, delivery, present
+from ming.middle.client_request import ChatRequest, ClientRequest, ClientSettings, TextUpdate as TextUpdate, present
 from ming.middle.codex_auth import codex_model
 
 T = TypeVar("T")
@@ -115,9 +115,15 @@ async def invoke(
                 await present(events, on_delta)
 
             kwargs["event_stream_handler"] = stream_text
-        # An Agent.override(model=...) takes precedence over the requested host.
-        if not isinstance(agent._pick_raw_model(model), CliHost):  # pyright: ignore[reportPrivateUsage]
-            resources.callback(delivery.reset, delivery.set(on_delta))
+            overrides: ModelSettings | Callable[[RunContext[D]], ModelSettings] | None = kwargs.get("model_settings")
+            live = ClientSettings(ming_on_delta=on_delta)
+            if callable(overrides):
+                def live_settings(ctx: RunContext[D]) -> ModelSettings | None:
+                    return merge_model_settings(overrides(ctx), live)
+
+                kwargs["model_settings"] = live_settings
+            else:
+                kwargs["model_settings"] = merge_model_settings(overrides, live)
         return await agent.run(prompt, model=model, **kwargs)
 
 
