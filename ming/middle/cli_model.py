@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -24,6 +24,7 @@ from uuid import uuid4
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from anyio import CancelScope
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai._run_context import get_current_run_context
@@ -146,7 +147,7 @@ async def stream_process[T](
     *,
     prompt: Any,
     events: Callable[[], HostEvents[T]],
-    started: Callable[[asyncio.subprocess.Process], None] | None = None,
+    exclusive_cwd: bool = False,
     **options: Any,
 ) -> AsyncGenerator[T]:
     """Try the opening command only after an explicit native missing-session error."""
@@ -159,8 +160,6 @@ async def stream_process[T](
                 *command, stdin=prompt, stderr=errors, stdout=asyncio.subprocess.PIPE,
                 limit=sys.maxsize, **options,
             )
-            if started is not None:
-                started(proc)
             assert proc.stdout is not None
             message: dict[str, Any] | None = None
             try:
@@ -170,8 +169,17 @@ async def stream_process[T](
                         yield text
                 code = await proc.wait()
             finally:
-                if os.name == "posix" and proc.returncode is None:
-                    proc.terminate()
+                if proc.returncode is None:
+                    if os.name == "posix":
+                        with suppress(ProcessLookupError):
+                            proc.terminate()
+                    # Grok may ignore SIGTERM. Its execution scope still owns
+                    # prompt.txt and cannot leave while the child can read it.
+                    if exclusive_cwd:
+                        with CancelScope(shield=True):
+                            while proc.returncode is None:
+                                with suppress(asyncio.CancelledError):
+                                    await proc.communicate()
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -412,13 +420,7 @@ class SlotPool:
                 queue.put_nowait(path)
             self._queue = queue
 
-    def release(self, slot: Path, proc: asyncio.subprocess.Process | None = None) -> None:
-        if proc is not None and proc.returncode is None:
-            # Only this exclusive cwd needs an exit notification. Cancellation
-            # of a wait (e.g. loop shutdown) is not evidence of a free slot.
-            wait = asyncio.create_task(proc.wait())
-            wait.add_done_callback(lambda done: self.release(slot) if not done.cancelled() and proc.returncode is not None else None)
-            return
+    def release(self, slot: Path) -> None:
         (slot / "prompt.txt").unlink(missing_ok=True)
         assert self._queue is not None
         self._queue.put_nowait(slot)
@@ -567,20 +569,19 @@ class GrokCliModel(CliHost):
         pool = slots()
         slot = await pool.acquire()
         prompt_path = slot / "prompt.txt"
-        hosts: list[asyncio.subprocess.Process] = []
         try:
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
                 prompt_path.write_bytes(content)
                 argv = self.argv(slot, prompt_path, info, instructions)
                 async with aclosing(stream_process(
-                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL, started=hosts.append,
+                    argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL, exclusive_cwd=True,
                     events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(),
                 )) as parts:
                     async for text in parts:
                         yield text
         finally:
-            pool.release(slot, hosts[-1] if hosts else None)
+            pool.release(slot)
 
 
 @dataclass
@@ -657,7 +658,11 @@ class PiCliModel(CliHost):
         directory = self.directory or Path.home() / ".ming" / "pi" / self.session_id
         config = directory / ".pi"
         config.mkdir(parents=True, exist_ok=True)
-        (config / "settings.json").write_text(json.dumps({"compaction": {"enabled": False}}))
+        (config / "settings.json").write_text(json.dumps({
+            "compaction": {"enabled": False},
+            "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 5000, "maxAgentDelayMs": 5000,
+                      "provider": {"maxRetries": 0}},
+        }))
         async with court_server(self.tools) as url:
             with TemporaryFile() as prompt:
                 if url is not None:

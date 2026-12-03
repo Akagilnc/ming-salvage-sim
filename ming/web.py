@@ -90,12 +90,23 @@ class Web:
             await game.drain()
         finally:
             save = game.court.db_path.name
-            try:
-                if self.departed.get(save) is game:
-                    del self.departed[save]
-                    await game.month.close()
-            finally:
+            if self.departed.get(save) is not game:
                 del self.retiring[game]
+            else:
+                del self.departed[save]
+
+                def release(_: object = None) -> None:
+                    try:
+                        game.court.close()
+                    finally:
+                        del self.retiring[game]
+
+                # drain() has settled government work. A cancelled optional
+                # reader still owns the Court, not the player's close response.
+                if game.background:
+                    asyncio.gather(*game.background, return_exceptions=True).add_done_callback(release)
+                else:
+                    release()
 
     async def close(self) -> None:
         self.emit({"event": "close", "data": None})
@@ -185,13 +196,13 @@ class Web:
             return self.configure(action)
         if self.game is None:
             raise HTTPException(409, "请先打开一局")
-        navigation = self.navigation
         try:
             task = self.game.start(
                 action.action,
                 action.model_dump(mode="json", include={"words", "petition", "option"}),
-                accompany=lambda: self.navigation == navigation,
             )
+            if action.action == "month":
+                self.game.month.on_draft = self.game.accompany
         except InvalidAction as error:
             raise HTTPException(error.status, str(error)) from error
         if task is not None:

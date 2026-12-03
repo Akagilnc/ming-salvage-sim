@@ -1,5 +1,6 @@
 """The month's streamed texts: private opening narration and public gazette."""
 
+import asyncio
 from collections.abc import Callable
 
 from pydantic_ai import Agent
@@ -27,15 +28,19 @@ class MonthTexts:
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], str | None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
     async def narrate(self, calendar: EntityView) -> None:
+        reader = asyncio.current_task()
+        assert reader is not None
         live: dict[str, str] = {}
 
-        def deliver(update: TextUpdate) -> None:
-            self.on_delta("narration", update, live)
+        def deliver(update: TextUpdate) -> str | None:
+            if not reader.cancelling():
+                return self.on_delta("narration", update, live)
+            return None
 
         try:
             await self.write(calendar, self.narrator, Materials(
@@ -55,7 +60,7 @@ class MonthTexts:
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], str | None],
     ) -> str:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(

@@ -20,13 +20,10 @@ from ming.month_steps.products import record_product
 from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, next_month, pending_petitions, pending_pushes
 
 
-type WaitCheck = Callable[[], bool] | None
-
-
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
+        on_delta: Callable[[str, TextUpdate, dict[str, str] | None], str | None],
     ) -> None:
         self.court = court
         self.model: Model
@@ -40,16 +37,12 @@ class Month:
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
         self.narration: asyncio.Task[None] | None = None
+        self.on_draft: Callable[[EntityView], None] | None = None
 
     def stop_narration(self) -> None:
+        self.on_draft = None
         if self.narration is not None and not self.narration.cancelling():
             self.narration.cancel()
-
-    async def close(self) -> None:
-        self.stop_narration()
-        if self.narration is not None:
-            await asyncio.gather(self.narration, return_exceptions=True)
-        self.court.close()
 
     def opened(self, calendar: EntityView) -> bool:
         return self.court.read.has_facts(calendar.id, "month_open", date=calendar.data)
@@ -87,7 +80,7 @@ class Month:
         }
 
     async def resume(
-        self, calendar: EntityView, *, speculative: bool = False, accompany: WaitCheck = None,
+        self, calendar: EntityView, *, speculative: bool = False,
     ) -> None:
         queued = self.lock.locked()
         async with self.lock:
@@ -114,10 +107,9 @@ class Month:
                     return
                 produced = None
                 if not drafted:
-                    # Never replace a reader still unwinding against this Court.
-                    # The draft does not queue behind a previous optional call.
-                    if accompany is not None and accompany() and (self.narration is None or self.narration.done()):
-                        self.narration = asyncio.create_task(self.texts.narrate(calendar))
+                    if self.on_draft is not None:
+                        self.on_draft(calendar)
+                        self.on_draft = None
                     # Reuse only this invocation's already committed complete product.
                     produced = await self.simulations.draft(list(zip(public, verdicts[:len(public)], strict=True)), calendar)
                     pending = produced.petitions
@@ -135,11 +127,11 @@ class Month:
             self.court.record(calendar.id, [("advanced", {"date": calendar.data})], next_month(calendar.data))
             self.stop_narration()
 
-    async def advance(self, calendar: EntityView, *, accompany: WaitCheck = None) -> None:
+    async def advance(self, calendar: EntityView) -> None:
         snapshot = self.court.read.opening_snapshot()
         if snapshot is not None:
             record_product(self.court, calendar.id, "month_open", {
                 "date": calendar.data,
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
-        await self.resume(calendar, accompany=accompany)
+        await self.resume(calendar)

@@ -13,7 +13,7 @@ from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
 from ming.middle.view import EntityView
 from ming.middle.night import NightHeader
-from ming.month import Month, WaitCheck
+from ming.month import Month
 from ming.month_steps.materials import has_pending_petitions
 
 
@@ -69,7 +69,7 @@ class Game:
         self.month = Month(court, self.notify)
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
-        self.background: set[asyncio.Task[Any]] = set()
+        self.background: dict[asyncio.Task[Any], bool] = {}
         self.translation: asyncio.Task[Any] | None = None
 
     def configure(
@@ -81,16 +81,18 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
-    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> None:
+    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> str | None:
         if event in {"delta", "gazette"}:
             live = self.live
+        previous = None
         if live is not None and (isinstance(data, str) or "replace" in data):
             previous = live.get(event, "")
             if event != "delta" and isinstance(data, dict) and data["replace"] and data["replace"] == previous:
-                return
+                return previous
             live[event] = data["replace"] if isinstance(data, dict) else previous + data
         if self.emit:
             self.emit({"event": event, "data": data})
+        return previous
 
     def interaction(
         self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView | None = None,
@@ -161,12 +163,12 @@ class Game:
             "petitions": [p for p in monthly["petitions"] if f"choose:{p['id']}" not in interactions],
         }
 
-    def refresh(self, *, reopening: bool = False, present: bool = False, accompany: WaitCheck = None) -> tuple[dict[str, Any] | None, bool]:
+    def refresh(self, *, reopening: bool = False, present: bool = False) -> tuple[dict[str, Any] | None, bool]:
         """Resume, optionally present, and report failure from one synchronous read."""
         facts = self.actions(full_night=present)
         monthly = self.month.presentation(facts.calendar) if present else None
         opened = self.month.opened(facts.calendar) if present else None
-        resume = self.reopen if reopening else partial(self.resume, accompany=accompany)
+        resume = self.reopen if reopening else self.resume
         resume(facts, has_petitions=bool(monthly["petitions"]) if monthly is not None else None, opened=opened)
         return self.presentation(facts, monthly, opened=opened) if present else None, bool(facts.failures)
 
@@ -176,7 +178,7 @@ class Game:
         if has_petitions or (facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights()):
             self.start_background()
 
-    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None, accompany: WaitCheck = None) -> None:
+    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None, opened: bool | None = None) -> None:
         if self.busy():
             return
         facts = self.actions() if facts is None else facts
@@ -184,9 +186,9 @@ class Game:
         waiting = "month" in interactions and self.month.waiting(calendar, has_petitions=has_petitions, opened=opened)
         pending = [i for i in self.running(interactions, waiting=waiting) if not failures or i["action"] == "choose"]
         if pending:
-            self.active = asyncio.create_task(self._resume(pending, accompany))
+            self.active = asyncio.create_task(self._resume(pending))
 
-    async def _resume(self, pending: list[dict[str, Any]], accompany: WaitCheck) -> None:
+    async def _resume(self, pending: list[dict[str, Any]]) -> None:
         async def ordered() -> None:
             for item in pending:
                 if item["action"] not in {"month", "choose"}:
@@ -196,7 +198,7 @@ class Game:
                         return
             for item in pending:
                 if item["action"] == "month":
-                    await self.execute(item["action"], item["payload"], accompany=accompany)
+                    await self.execute(item["action"], item["payload"])
 
         # Each question resumes on its own chain; it never waits for an audience
         # turn, a night translation or the month work recovered beside it.
@@ -237,7 +239,6 @@ class Game:
         *,
         retry_same: bool = False,
         facts: ActionFacts | None = None,
-        accompany: WaitCheck = None,
     ) -> asyncio.Task[Any] | None:
         payload = dict(payload or {})
         if action in {"open", "dismiss"}:
@@ -265,7 +266,6 @@ class Game:
         self.interaction(action, "accepted", payload, calendar=calendar)
         task = asyncio.create_task(self.execute(
             action, payload, starting=action == "month",
-            accompany=accompany if not failure and action in {"month", "choose"} else None,
         ))
         if action == "translation":
             self.translation = task
@@ -325,8 +325,15 @@ class Game:
             elif opened:
                 raise InvalidAction("请先退朝")
 
-    def track(self, task: asyncio.Task[Any]) -> None:
-        self.background.add(task)
+    def track(self, task: asyncio.Task[Any], *, required: bool = True) -> None:
+        self.background[task] = required
+        if not required:
+            task.add_done_callback(self.background.pop)
+
+    def accompany(self, calendar: EntityView) -> None:
+        task = asyncio.create_task(self.month.texts.narrate(calendar))
+        self.month.narration = task
+        self.track(task, required=False)
 
     def start_background(self) -> None:
         task = asyncio.create_task(self.precompute())
@@ -375,14 +382,18 @@ class Game:
             self.court.log.exception("night precomputation failed")
 
     async def execute(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: WaitCheck = None,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False,
     ) -> tuple[str | bool | None, bool]:
         """Return output and a failure conclusion when continuation consumes it."""
         try:
-            output = await self.work(action, payload, starting=starting, accompany=accompany)
+            output = await self.work(action, payload, starting=starting)
             if output is False:
+                if action == "month":
+                    self.month.on_draft = None
                 return None, True
         except Exception as error:
+            if action == "month":
+                self.month.on_draft = None
             self.court.log.exception("action=%s", action)
             self.interaction(
                 action,
@@ -403,12 +414,12 @@ class Game:
             # The active chain owns continuation; these callers consume no failure result.
             state, failed = None, False
         else:
-            state, failed = self.refresh(present=self.emit is not None, accompany=accompany if action == "choose" else None)
+            state, failed = self.refresh(present=self.emit is not None)
         self.notify("state", state)
         return output, failed
 
     async def work(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False, accompany: WaitCheck = None,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False,
     ) -> str | bool | None:
         if action == "say":
             night = self.court.night(UUID(payload["night_id"]), complete=False)
@@ -427,33 +438,28 @@ class Game:
         calendar = await self.translate(starting=starting)
         if calendar is None:
             return False
-        await self.month.advance(calendar, accompany=accompany)
+        await self.month.advance(calendar)
         return None
 
     async def drain(self) -> None:
         while True:
             if self.active is not None:
                 await asyncio.shield(self.active)
-            while self.background:
-                tasks = list(self.background)
+            while tasks := [task for task, required in self.background.items() if required]:
                 try:
                     await asyncio.gather(*tasks)
                 finally:
                     # Drain itself retires what it awaited: gather over finished tasks
                     # returns without yielding, so a done callback could never run.
-                    self.background.difference_update(t for t in tasks if t.done())
+                    for task in tasks:
+                        if task.done():
+                            self.background.pop(task, None)
             if self.translation is not None:
                 await asyncio.shield(self.translation)
             await self.month.simulations.drain()
             # Reentry can accept work in an earlier lane while a later one waits.
             # No await separates this completion check from the caller's close.
-            if not self.busy() and not self.background and (
+            if not self.busy() and not any(self.background.values()) and (
                 self.translation is None or self.translation.done()
             ):
                 return
-
-    async def close(self) -> None:
-        try:
-            await self.drain()
-        finally:
-            await self.month.close()

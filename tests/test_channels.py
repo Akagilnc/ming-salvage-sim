@@ -29,7 +29,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
-from ming.middle import codex_auth, invoke
+from ming.middle import codex_auth
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
@@ -280,9 +280,11 @@ def codex_response(
 
 def install_codex(monkeypatch, handler):
     codex_auth._PROVIDERS.clear()
-    transport = httpx2.MockTransport(handler)
-    retry_transport = invoke.AsyncHTTPX2TenacityTransport
-    monkeypatch.setattr(invoke, "AsyncHTTPX2TenacityTransport", lambda policy, wrapped=None: retry_transport(policy, transport))
+    for provider in ("_openai_compatible", "openai_codex"):
+        monkeypatch.setattr(
+            f"pydantic_ai.providers.{provider}.create_async_httpx2_client",
+            lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        )
 
 
 def chat_response(body, reply):
