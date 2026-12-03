@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import aclosing, asynccontextmanager, suppress
+from contextlib import ExitStack, aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -576,13 +576,16 @@ class GrokCliModel(CliHost):
     ) -> AsyncGenerator[str]:
         pool = slots()
         slot = await pool.get()
-        prompt_path = slot / "prompt.txt"
-        try:
+        with ExitStack() as cleanup:
+            cleanup.callback(pool.put_nowait, slot)
             slot.mkdir(parents=True, exist_ok=True)
             await trust_slot(slot)
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
-                prompt_path.write_bytes(content)
+                prompt_path = slot / "prompt.txt"
+                with prompt_path.open("wb") as prompt:
+                    cleanup.callback(prompt_path.unlink, missing_ok=True)
+                    prompt.write(content)
                 argv = self.argv(slot, prompt_path, parameters, instructions)
                 async with aclosing(stream_process(
                     argv, cwd=str(slot), prompt=asyncio.subprocess.DEVNULL,
@@ -590,9 +593,6 @@ class GrokCliModel(CliHost):
                 )) as parts:
                     async for text in parts:
                         yield text
-        finally:
-            prompt_path.unlink(missing_ok=True)
-            pool.put_nowait(slot)
 
 
 @dataclass

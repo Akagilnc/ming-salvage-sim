@@ -3,7 +3,6 @@
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
-from functools import partial
 from typing import Any
 from weakref import proxy
 
@@ -97,14 +96,22 @@ class ClientRequest(Model):
     def completed(self, result: ModelResponse) -> ModelResponse:
         if result.state == "incomplete":
             raise IncompleteResponse(self.model_name, "Provider stream ended with an incomplete response.")
+        # A fully received response can still be a provider-declared truncation.
+        # Responses reports a successful terminal status even for tool rounds;
+        # compatible Chat endpoints may instead finish with just [DONE].
+        if result.finish_reason in ("length", "content_filter", "error") or (
+            isinstance(self, OpenAICodexModel) and result.finish_reason is None
+        ):
+            reason = (result.provider_details or {}).get("finish_reason") or result.finish_reason or "incomplete"
+            raise ModelAPIError(self.model_name, f"Provider did not complete the response: {reason}.")
         return result
 
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                       model_request_parameters: ModelRequestParameters) -> ModelResponse:
-        issue = partial(super().request, messages, model_settings, model_request_parameters)
+        provider = super()
 
         async def read() -> ModelResponse:
-            return self.completed(await issue())
+            return self.completed(await provider.request(messages, model_settings, model_request_parameters))
 
         async with self:
             return await self.attempts()(read)
