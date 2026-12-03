@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import os
+from string import Template
 import time
 import tomllib
 from types import SimpleNamespace
@@ -97,7 +98,9 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
         if not config.is_file():
             return None
         servers = tomllib.loads(config.read_text(encoding="utf-8")).get("mcp_servers", {})
-        return servers.get("court", {}).get("url")
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        return Template(servers.get("court", {}).get("url", "")).substitute(env) or None
     listed = cwd / ".pi" / "mcp.json"
     if not listed.is_file():
         return None

@@ -413,11 +413,12 @@ async def trust_slot(slot: Path, stdin: int) -> None:
         raise RuntimeError(message.decode() or f"grok --trust exited {proc.returncode}")
 
 
-def grok_env() -> dict[str, str]:
+def grok_env(url: str | None) -> dict[str, str]:
     env = dict(os.environ)
     for key in GROK_OFF:
         env[key] = "0"
     env["GROK_MAX_MCP_OUTPUT_BYTES"] = str(GROK_MAX_OUTPUT)
+    env["MING_COURT_URL"] = url or ""
     # This native overlay merges with user TOML. Don't shadow an explicit
     # overlay (including one supplied by path) or rewrite the player's config.
     if not env.get("GROK_CONFIG") and not env.get("GROK_CONFIG_PATH"):
@@ -426,17 +427,18 @@ def grok_env() -> dict[str, str]:
     return env
 
 
-def write_grok_config(slot: Path, url: str | None) -> None:
+def write_grok_config(slot: Path) -> None:
     path = slot / ".grok" / "config.toml"
+    # Shared by invocations; only the host's own environment supplies a URL.
+    body = (f"[mcp]\nmax_output_bytes = {GROK_MAX_OUTPUT}\n".encode()
+            + b'\n[mcp_servers.court]\nurl = "${MING_COURT_URL}"\n')
+    if path.exists() and path.read_bytes() == body:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = f"[mcp]\nmax_output_bytes = {GROK_MAX_OUTPUT}\n"
-    if url is not None:
-        body += (
-            "\n[mcp_servers.court]\n"
-            f"url = {json.dumps(url)}\n"
-            "enabled = true\n"
-        )
-    path.write_text(body, encoding="utf-8")
+    with TemporaryDirectory(dir=path.parent) as directory:
+        prepared = Path(directory) / path.name
+        prepared.write_bytes(body)
+        prepared.replace(path)
 
 
 def write_pi_mcp(directory: Path, url: str) -> None:
@@ -596,7 +598,7 @@ class GrokCliModel(CliHost):
         async with grok_slot() as (slot, stdin):
             await trust_slot(slot, stdin)
             async with court_server(self.tools) as url, AsyncExitStack() as cleanup:
-                write_grok_config(slot, url)
+                write_grok_config(slot)
                 prompt_path = slot / "prompt.txt"
                 with prompt_path.open("wb") as prompt:
                     cleanup.callback(prompt_path.unlink, missing_ok=True)
@@ -604,7 +606,7 @@ class GrokCliModel(CliHost):
                 argv = self.argv(slot, prompt_path, parameters, instructions)
                 async with aclosing(stream_process(
                     argv, cwd=str(slot), prompt=stdin,
-                    events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(),
+                    events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(url),
                 )) as parts:
                     async for text in parts:
                         yield text
