@@ -115,11 +115,10 @@ async def invoke(
                 await present(events, on_delta)
 
             kwargs["event_stream_handler"] = stream_text
-        token = delivery.set(on_delta)
-        try:
-            return await agent.run(prompt, model=model, **kwargs)
-        finally:
-            delivery.reset(token)
+        # An Agent.override(model=...) takes precedence over the requested host.
+        if not isinstance(agent._pick_raw_model(model), CliHost):  # pyright: ignore[reportPrivateUsage]
+            resources.callback(delivery.reset, delivery.set(on_delta))
+        return await agent.run(prompt, model=model, **kwargs)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
