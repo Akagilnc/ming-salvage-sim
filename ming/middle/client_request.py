@@ -64,10 +64,11 @@ class ClientRequest(Model):
             cause = error.__cause__ if isinstance(error, ModelAPIError) else error
             if isinstance(cause, APIConnectionError):
                 cause = cause.__cause__
-                if isinstance(cause, (UnsupportedProtocol, LocalProtocolError)):
-                    # LocalProtocolError may include the rejected Authorization header.
-                    detail = str(cause) if isinstance(cause, UnsupportedProtocol) else "LocalProtocolError: invalid HTTP request."
-                    raise ModelAPIError(self.model_name, detail) from error
+                if isinstance(cause, LocalProtocolError):
+                    # The rejected Authorization header can appear in the chained traceback.
+                    raise ModelAPIError(self.model_name, "LocalProtocolError: invalid HTTP request.") from None
+                if isinstance(cause, UnsupportedProtocol):
+                    raise ModelAPIError(self.model_name, str(cause)) from error
             if isinstance(cause, APIStatusError) and 500 <= cause.status_code < 600:
                 request = cause.request
             elif isinstance(cause, (NetworkError, TimeoutException, RemoteProtocolError)):
