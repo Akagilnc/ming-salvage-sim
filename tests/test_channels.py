@@ -406,13 +406,11 @@ def test_process_subscription_scene_lands_and_streams(
         assert "--verbatim" in args
         assert "--always-approve" in args and "--no-subagents" in args
         assert "--json-schema" not in args
-        args, _ = calls[-1]
-        assert "decree_events" in json.loads(args[args.index("--json-schema") + 1])["properties"]
+        assert "decree_events" in json.loads(translation_args[translation_args.index("--json-schema") + 1])["properties"]
         env = scene_info["env"]
         assert isinstance(env, dict)
         assert all(env[key] == "0" for key in GROK_OFF)
     elif backend == "pi":
-        args, _ = calls[0]
         assert "--approve" in args and "--no-mcp" not in args
         assert args[args.index("--tools") + 1] == "mcp__court__*"
         assert "-e" in args and args[args.index("-e") + 1] == "builtin:mcp"
