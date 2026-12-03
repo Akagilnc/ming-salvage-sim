@@ -4,7 +4,6 @@ from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callab
 from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
-from weakref import proxy
 
 from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
 from openai import APIConnectionError, APIStatusError, AsyncStream
@@ -63,6 +62,11 @@ class IncompleteResponse(ModelAPIError):
     """The inference stream ended before the response completed."""
 
 
+def check_finish(model: str, reason: str | None, detail: str | None = None) -> None:
+    if reason in ("length", "content_filter", "error", "incomplete"):
+        raise ModelAPIError(model, f"Provider did not complete the response: {detail or reason}.")
+
+
 class ClientRequest(Model):
     endpoint: str
 
@@ -99,11 +103,8 @@ class ClientRequest(Model):
         # A fully received response can still be a provider-declared truncation.
         # Responses reports a successful terminal status even for tool rounds;
         # compatible Chat endpoints may instead finish with just [DONE].
-        if result.finish_reason in ("length", "content_filter", "error") or (
-            isinstance(self, OpenAICodexModel) and result.finish_reason is None
-        ):
-            reason = (result.provider_details or {}).get("finish_reason") or result.finish_reason or "incomplete"
-            raise ModelAPIError(self.model_name, f"Provider did not complete the response: {reason}.")
+        reason = result.finish_reason or ("incomplete" if isinstance(self, OpenAICodexModel) else None)
+        check_finish(self.model_name, reason, (result.provider_details or {}).get("finish_reason"))
         return result
 
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
@@ -141,14 +142,24 @@ class ClientRequest(Model):
 
 
 class ChatStream(AsyncStream[ChatCompletionChunk]):
-    reply: OpenAIStreamedResponse | None = None
+    finished = False
+
+    async def __aiter__(self) -> AsyncIterator[ChatCompletionChunk]:
+        async for chunk in super().__aiter__():
+            # The finish choice need not carry a delta. It can also share the
+            # last text chunk, so let that text reach the normal delivery path.
+            reason = chunk.choices[0].finish_reason if chunk.choices else None
+            yield chunk
+            if reason:
+                self.finished = True
+                check_finish(chunk.model, reason)
 
     async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
         async for event in super()._iter_events():
             yield event
         # The SDK stops pulling this iterator at [DONE]. A finish chunk is
         # sufficient too; a socket EOF by itself isn't an SSE completion.
-        if self.reply is None or not (self.reply.finish_reason or (self.reply.provider_details or {}).get("finish_reason")):
+        if not self.finished:
             raise RemoteProtocolError("Chat stream ended before a finish reason or [DONE].", request=self.response.request)
 
 
@@ -159,9 +170,7 @@ class ChatRequest(ClientRequest, OpenAIChatModel):
                                          model_request_parameters: ModelRequestParameters,
                                          model_settings: OpenAIChatModelSettings | None = None) -> OpenAIStreamedResponse:
         stream = ChatStream(cast_to=ChatCompletionChunk, response=response.response, client=self.client)
-        reply = await super()._process_streamed_response(stream, model_request_parameters, model_settings)
-        stream.reply = proxy(reply)
-        return reply
+        return await super()._process_streamed_response(stream, model_request_parameters, model_settings)
 
 
 class CodexRequest(ClientRequest, OpenAICodexModel):
