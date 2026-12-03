@@ -5,7 +5,7 @@ from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from httpx2 import TransportError
+from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
 from openai import APIConnectionError, APIStatusError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
@@ -64,9 +64,13 @@ class ClientRequest(Model):
             cause = error.__cause__ if isinstance(error, ModelAPIError) else error
             if isinstance(cause, APIConnectionError):
                 cause = cause.__cause__
+                if isinstance(cause, (UnsupportedProtocol, LocalProtocolError)):
+                    # LocalProtocolError may include the rejected Authorization header.
+                    detail = str(cause) if isinstance(cause, UnsupportedProtocol) else "LocalProtocolError: invalid HTTP request."
+                    raise ModelAPIError(self.model_name, detail) from error
             if isinstance(cause, APIStatusError) and 500 <= cause.status_code < 600:
                 request = cause.request
-            elif isinstance(cause, TransportError):
+            elif isinstance(cause, (NetworkError, TimeoutException, RemoteProtocolError)):
                 # HTTPX associates the request with real send/body-read failures.
                 # The same exception class from local preparation is not evidence.
                 try:
@@ -104,8 +108,7 @@ class ClientRequest(Model):
                     result = await present(parts, send, attempt)
                 if result is not None:
                     # The graph sees only the successful response (including tools).
-                    yield CompletedStreamedResponse(result, model_request_parameters=model_request_parameters,
-                                                    replay_events=True)
+                    yield CompletedStreamedResponse(result, model_request_parameters=model_request_parameters)
                     return
 
 
