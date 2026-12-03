@@ -10,16 +10,15 @@ import json
 import os
 import socket
 import sys
-import tomllib
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import AsyncExitStack, aclosing, asynccontextmanager, suppress
+from contextlib import aclosing, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory, TemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 import uvicorn
@@ -44,7 +43,6 @@ from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ModelSettings
 
-GROK_SLOT_COUNT = 16
 GROK_MAX_OUTPUT = 256 * 1024 * 1024
 # Compat scans are the CLI's own switches. User MCP under ~/.grok has no
 # switch that does not rewrite that file, so it stays; the trust list is the
@@ -151,7 +149,7 @@ async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio
             if os.name == "posix":
                 with suppress(ProcessLookupError):
                     proc.terminate()
-            # Keep the leased cwd until its process exits, even on repeated cancel.
+            # Reap the child even if the departing reader is cancelled again.
             with CancelScope(shield=True):
                 while proc.returncode is None:
                     with suppress(asyncio.CancelledError):
@@ -344,75 +342,6 @@ class PiEvents:
         return None
 
 
-def grok_home() -> Path:
-    return Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
-
-
-def slot_trusted(slot: Path) -> bool:
-    store = grok_home() / "trusted_folders.toml"
-    if not store.is_file():
-        return False
-    folders = as_dict(tomllib.loads(store.read_text(encoding="utf-8")).get("folders"))
-    if folders is None:
-        return False
-    target = slot.resolve()
-    for key, value in folders.items():
-        body = as_dict(value)
-        if body is None:
-            continue
-        try:
-            same = Path(key).resolve() == target
-        except OSError:
-            same = False
-        if same and body.get("trusted") is True:
-            return True
-    return False
-
-
-@asynccontextmanager
-async def grok_slot() -> AsyncGenerator[tuple[Path, int]]:
-    root = Path.home() / ".ming" / "grok-slots"
-    root.mkdir(parents=True, exist_ok=True)
-    while True:
-        for index in range(GROK_SLOT_COUNT):
-            slot = root / str(index)
-            # Grok reads --prompt-file. Its otherwise empty stdin carries the
-            # lease through exec: close the parent's copy, never unlock early.
-            if sys.platform == "win32":
-                try:
-                    fd = os.open(slot.with_suffix(".stdin"), os.O_RDONLY | os.O_CREAT | os.O_EXCL | os.O_TEMPORARY, 0o600)
-                except FileExistsError:
-                    continue
-            else:
-                import fcntl
-
-                fd = os.open(slot.with_suffix(".lock"), os.O_RDONLY | os.O_CREAT, 0o600)
-            try:
-                if sys.platform != "win32":
-                    try:
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        continue
-                slot.mkdir(exist_ok=True)
-                yield slot, fd
-                return
-            finally:
-                os.close(fd)
-        await asyncio.sleep(0.25)
-
-
-async def trust_slot(slot: Path, stdin: int) -> None:
-    if slot_trusted(slot):
-        return
-    async with owned_process(
-        "grok", "--trust", "--cwd", str(slot.resolve()), stdin=stdin,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-    ) as proc:
-        _, message = await proc.communicate()
-    if not slot_trusted(slot):
-        raise RuntimeError(message.decode() or f"grok --trust exited {proc.returncode}")
-
-
 def grok_env(url: str | None) -> dict[str, str]:
     env = dict(os.environ)
     for key in GROK_OFF:
@@ -425,20 +354,6 @@ def grok_env(url: str | None) -> dict[str, str]:
         # Grok 1.0.89 counts the first send in this inference budget.
         env["GROK_CONFIG"] = json.dumps({"models": {"max_retries": 3}})
     return env
-
-
-def write_grok_config(slot: Path) -> None:
-    path = slot / ".grok" / "config.toml"
-    # Shared by invocations; only the host's own environment supplies a URL.
-    body = (f"[mcp]\nmax_output_bytes = {GROK_MAX_OUTPUT}\n".encode()
-            + b'\n[mcp_servers.court]\nurl = "${MING_COURT_URL}"\n')
-    if path.exists() and path.read_bytes() == body:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=path.parent) as directory:
-        prepared = Path(directory) / path.name
-        prepared.write_bytes(body)
-        prepared.replace(path)
 
 
 def write_pi_mcp(directory: Path, url: str) -> None:
@@ -568,14 +483,13 @@ class ClaudeCliModel(CliHost):
 class GrokCliModel(CliHost):
     host = "grok"
 
-    def argv(self, slot: Path, prompt_path: Path, parameters: ModelRequestParameters, instructions: str) -> list[list[str]]:
+    def argv(self, prompt_path: str, parameters: ModelRequestParameters, instructions: str) -> list[list[str]]:
         argv = [
             "grok",
             *(["--reasoning-effort", self.effort] if self.effort else []),
-            "--cwd",
-            str(slot),
+            "--trust",
             "--prompt-file",
-            str(prompt_path),
+            prompt_path,
             "--verbatim",
             "--output-format",
             "streaming-json",
@@ -595,21 +509,21 @@ class GrokCliModel(CliHost):
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
     ) -> AsyncGenerator[str]:
-        async with grok_slot() as (slot, stdin):
-            await trust_slot(slot, stdin)
-            async with court_server(self.tools) as url, AsyncExitStack() as cleanup:
-                write_grok_config(slot)
-                prompt_path = slot / "prompt.txt"
-                with prompt_path.open("wb") as prompt:
-                    cleanup.callback(prompt_path.unlink, missing_ok=True)
-                    prompt.write(content)
-                argv = self.argv(slot, prompt_path, parameters, instructions)
-                async with aclosing(stream_process(
-                    argv, cwd=str(slot), prompt=stdin,
-                    events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(url),
-                )) as parts:
-                    async for text in parts:
-                        yield text
+        project = Path.home() / ".ming" / "grok"
+        config = project / ".grok" / "config.toml"
+        if not config.is_file():
+            config.parent.mkdir(parents=True, exist_ok=True)
+            config.write_text('[mcp_servers.court]\nurl = "${MING_COURT_URL}"\n', encoding="utf-8")
+        with NamedTemporaryFile(delete_on_close=False) as prompt:
+            prompt.write(content)
+            prompt.close()
+            argv = self.argv(prompt.name, parameters, instructions)
+            async with court_server(self.tools) as url, aclosing(stream_process(
+                argv, cwd=str(project), prompt=asyncio.subprocess.DEVNULL,
+                events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(url),
+            )) as parts:
+                async for text in parts:
+                    yield text
 
 
 @dataclass

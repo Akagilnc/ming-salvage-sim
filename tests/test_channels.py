@@ -108,18 +108,6 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
     return next(iter(servers.values()))["url"]
 
 
-def mark_trusted(slot: Path) -> None:
-    store = Path(os.environ["GROK_HOME"]) / "trusted_folders.toml"
-    store.parent.mkdir(parents=True, exist_ok=True)
-    existing = store.read_text() if store.is_file() else ""
-    key = json.dumps(str(slot))
-    if key in existing:
-        return
-    if "[folders]" not in existing:
-        existing = "[folders]\n" + existing
-    store.write_text(existing + f"{key} = {{ trusted = true }}\n")
-
-
 def recorded_stream(binary: str, name: str) -> bytes:
     # Both are free-text streams; replay the native scene envelope for narration.
     sample = "scene" if name == "narration" else name
@@ -179,12 +167,8 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
     async def spawn(*args, **kwargs):
         output = asyncio.StreamReader(limit=kwargs.get("limit", 65536))
         proc = SimpleNamespace(stdout=output, returncode=0, wait=AsyncMock(return_value=0), communicate=AsyncMock(return_value=(b"", b"")))
-        agent = None if "--trust" in args else get_current_run_context().agent.name
+        agent = get_current_run_context().agent.name
         calls.append((args, {**kwargs, "agent": agent}))
-        if args[0] == "grok" and "--trust" in args:
-            mark_trusted(Path(args[args.index("--cwd") + 1]))
-            output.feed_eof()
-            return proc
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if mode == "retry" and agent == "NightDeclaration":
@@ -380,9 +364,8 @@ def test_process_subscription_scene_lands_and_streams(
     assert {path: stamp(path) for path in USER_FILES} == before
     assert state["settings"]["backend"] == backend
     assert state["settings"]["model"] == model
-    model_calls = [args for args, _kwargs in calls if "--trust" not in args]
-    assert model_calls
-    for args in model_calls:
+    assert calls
+    for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         if model:
             assert args[args.index("--model") + 1] == model
@@ -396,7 +379,7 @@ def test_process_subscription_scene_lands_and_streams(
     args = next(args for args, kwargs in calls if kwargs["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
     if mode in {"exit", "error"}:
-        assert len(model_calls) == 1
+        assert len(calls) == 1
         assert "--session-id" not in args
         assert state["game"]["night"]["turns"] == []
         assert state["game"]["failure"]["status"] == "failed"
@@ -417,19 +400,19 @@ def test_process_subscription_scene_lands_and_streams(
                    for args, _ in translations[1:])
         assert translations[0][1]["stdin_bytes"] != translations[1][1]["stdin_bytes"]
     if backend == "grok":
-        args, kwargs = next((args, kwargs) for args, kwargs in calls if "--trust" not in args)
+        args, kwargs = calls[0]
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
         assert Path(args[args.index("--prompt-file") + 1]).suffix != ".json"
         assert "--verbatim" in args
         assert "--always-approve" in args and "--no-subagents" in args
         assert "--json-schema" not in args
-        args = model_calls[-1]
+        args, _ = calls[-1]
         assert "decree_events" in json.loads(args[args.index("--json-schema") + 1])["properties"]
         env = kwargs["env"]
         assert isinstance(env, dict)
         assert all(env[key] == "0" for key in GROK_OFF)
     elif backend == "pi":
-        args = model_calls[0]
+        args, _ = calls[0]
         assert "--approve" in args and "--no-mcp" not in args
         assert args[args.index("--tools") + 1] == "mcp__court__*"
         assert "-e" in args and args[args.index("-e") + 1] == "builtin:mcp"
@@ -523,7 +506,7 @@ def test_cli_channel_reaches_its_host(
         assert state["date"]["month"] == (10 if month_options is None else 11)
         assert state["month_error"] is None
     for args, info in calls:
-        if "--trust" not in args and info["agent"] not in {"scene", "NightDeclaration"}:
+        if info["agent"] not in {"scene", "NightDeclaration"}:
             assert args[0] == "pi"
             assert args[args.index("--thinking") + 1] == (
                 "high" if "--month-effort" in month_options else "medium"
@@ -533,7 +516,7 @@ def test_cli_channel_reaches_its_host(
         assert all(json.loads(request.content)["reasoning"]["effort"] == "medium" for request in bodies)
         assert not [args for args, _kwargs in calls if args and args[0] == "codex"]
         return
-    model_calls = [args for args, _kwargs in calls if args[0] == backend and "--trust" not in args]
+    model_calls = [args for args, _kwargs in calls if args[0] == backend]
     assert model_calls
     if name:
         assert model_calls[0][model_calls[0].index("--model") + 1] == name
@@ -599,9 +582,6 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
-        if backend == "grok":
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            assert client.get("/state").json()["game"]["failure"] is None
     assert state["game"]["failure"] is None
     assert state["game"]["date"]["month"] == 11
     assert state["settings"]["month_model"] == settings["month_model"]
@@ -615,8 +595,6 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
             and request.headers["authorization"] == "Bearer month-key"
         )
     for args, info in calls:
-        if "--trust" in args:
-            continue
         if info["agent"] in {"scene", "NightDeclaration"}:
             assert args[0] == ("claude" if backend == "claude-cli" else "pi")
             flag = "--effort" if backend == "claude-cli" else "--thinking"
@@ -626,9 +604,6 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
     assert {info["agent"] for _, info in calls} >= expected_calls
-    trust = [args for args, _kwargs in calls if "--trust" in args]
-    assert bool(trust) == (backend == "grok")
-    assert len(trust) == len({args[args.index("--cwd") + 1] for args in trust})
 
 
 @pytest.mark.parametrize("optional", [
@@ -819,9 +794,8 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         calls = install_process(monkeypatch, mode=mode)
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
-    model_calls = [args for args, _ in calls if "--trust" not in args]
-    assert model_calls
-    for args in model_calls:
+    assert calls
+    for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"
         assert "--session-id" in args
