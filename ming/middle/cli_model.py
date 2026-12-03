@@ -61,7 +61,7 @@ GROK_OFF = (
     "GROK_CURSOR_HOOKS_ENABLED",
     "GROK_CURSOR_RULES_ENABLED",
 )
-_SLOT_POOLS: dict[tuple[str, int], "SlotPool"] = {}
+_SLOT_POOLS: dict[tuple[str, int], asyncio.Queue[Path]] = {}
 
 
 class SessionNotFound(RuntimeError):
@@ -142,6 +142,23 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
     return "\n".join(system), "\n".join(parts).encode("utf-8")
 
 
+@asynccontextmanager
+async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio.subprocess.Process]:
+    proc = await asyncio.create_subprocess_exec(*command, **options)
+    try:
+        yield proc
+    finally:
+        if proc.returncode is None:
+            if os.name == "posix":
+                with suppress(ProcessLookupError):
+                    proc.terminate()
+            # Keep the leased cwd until its process exits, even on repeated cancel.
+            with CancelScope(shield=True):
+                while proc.returncode is None:
+                    with suppress(asyncio.CancelledError):
+                        await proc.communicate()
+
+
 async def stream_process[T](
     argv: Sequence[list[str]],
     *,
@@ -155,29 +172,17 @@ async def stream_process[T](
         if not isinstance(prompt, int):
             prompt.seek(0)
         with TemporaryFile() as errors:
-            proc = await asyncio.create_subprocess_exec(
+            async with owned_process(
                 *command, stdin=prompt, stderr=errors, stdout=asyncio.subprocess.PIPE,
                 limit=sys.maxsize, **options,
-            )
-            assert proc.stdout is not None
-            message: dict[str, Any] | None = None
-            try:
+            ) as proc:
+                assert proc.stdout is not None
+                message: dict[str, Any] | None = None
                 async for line in proc.stdout:
                     message = cast(dict[str, Any], json.loads(line))
                     for text in observer.observe(message):
                         yield text
                 code = await proc.wait()
-            finally:
-                if proc.returncode is None:
-                    if os.name == "posix":
-                        with suppress(ProcessLookupError):
-                            proc.terminate()
-                    # A cancelled reader still owns the host's cwd and Court
-                    # tools until the child exits. The departed UI does not wait.
-                    with CancelScope(shield=True):
-                        while proc.returncode is None:
-                            with suppress(asyncio.CancelledError):
-                                await proc.communicate()
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -368,11 +373,11 @@ def slot_trusted(slot: Path) -> bool:
 async def trust_slot(slot: Path) -> None:
     if slot_trusted(slot):
         return
-    proc = await asyncio.create_subprocess_exec(
+    async with owned_process(
         "grok", "--trust", "--cwd", str(slot.resolve()), stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-    )
-    _, message = await proc.communicate()
+    ) as proc:
+        _, message = await proc.communicate()
     if not slot_trusted(slot):
         raise RuntimeError(message.decode() or f"grok --trust exited {proc.returncode}")
 
@@ -414,44 +419,14 @@ def write_pi_mcp(directory: Path, url: str) -> None:
     )
 
 
-class SlotPool:
-    def __init__(self, root: Path, count: int) -> None:
-        self.root = root
-        self.count = count
-        self._queue: asyncio.Queue[Path] | None = None
-        self._lock = asyncio.Lock()
-
-    async def acquire(self) -> Path:
-        await self._ensure()
-        assert self._queue is not None
-        return await self._queue.get()
-
-    async def _ensure(self) -> None:
-        async with self._lock:
-            if self._queue is not None:
-                return
-            paths = [self.root / str(index) for index in range(self.count)]
-            for path in paths:
-                path.mkdir(parents=True, exist_ok=True)
-            for path in paths:
-                await trust_slot(path)
-            queue: asyncio.Queue[Path] = asyncio.Queue()
-            for path in paths:
-                queue.put_nowait(path)
-            self._queue = queue
-
-    def release(self, slot: Path) -> None:
-        (slot / "prompt.txt").unlink(missing_ok=True)
-        assert self._queue is not None
-        self._queue.put_nowait(slot)
-
-
-def slots() -> SlotPool:
+def slots() -> asyncio.Queue[Path]:
     root = Path.home() / ".ming" / "grok-slots"
     key = (str(root), id(asyncio.get_running_loop()))
     pool = _SLOT_POOLS.get(key)
     if pool is None:
-        pool = SlotPool(root, GROK_SLOT_COUNT)
+        pool = asyncio.Queue[Path]()
+        for index in range(GROK_SLOT_COUNT):
+            pool.put_nowait(root / str(index))
         _SLOT_POOLS[key] = pool
     return pool
 
@@ -600,9 +575,11 @@ class GrokCliModel(CliHost):
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
     ) -> AsyncGenerator[str]:
         pool = slots()
-        slot = await pool.acquire()
+        slot = await pool.get()
         prompt_path = slot / "prompt.txt"
         try:
+            slot.mkdir(parents=True, exist_ok=True)
+            await trust_slot(slot)
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
                 prompt_path.write_bytes(content)
@@ -614,7 +591,8 @@ class GrokCliModel(CliHost):
                     async for text in parts:
                         yield text
         finally:
-            pool.release(slot)
+            prompt_path.unlink(missing_ok=True)
+            pool.put_nowait(slot)
 
 
 @dataclass

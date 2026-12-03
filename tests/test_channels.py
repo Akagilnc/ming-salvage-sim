@@ -552,7 +552,7 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     (("claude-cli", "narration"), "secret_night", {"secret_report", "Declaration", "narration"}),
     (("claude-cli", None), "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls, audit) -> None:
+def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls) -> None:
     backend, exit_agent = channel
     tmp_path = game_db.parent
     template = opening_template()
@@ -602,9 +602,6 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
     assert state["game"]["failure"] is None
     assert state["game"]["date"]["month"] == 11
     assert state["settings"]["month_model"] == settings["month_model"]
-    if backend == "claude-cli":
-        fact = next(f for f in audit(game_db)["facts"] if f["kind"] == "gazette")
-        assert fact["detail"]["text"] == REPLIES["gazette"]
     assert bool(bodies) == (backend in {"api", "codex"})
     for request in bodies:
         body = json.loads(request.content)

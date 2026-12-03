@@ -1,19 +1,23 @@
 """One inference request, below the agent's message, tool and result hooks."""
 
-from collections.abc import AsyncGenerator, AsyncIterable, Callable
+from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
+from functools import partial
 from typing import Any
+from weakref import proxy
 
 from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
-from openai import APIConnectionError, APIStatusError
+from openai import APIConnectionError, APIStatusError, AsyncStream
+from openai._streaming import ServerSentEvent
+from openai.types.chat import ChatCompletionChunk
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     AgentStreamEvent, ModelMessage, ModelResponse, ModelResponseStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta,
 )
 from pydantic_ai.models import CompletedStreamedResponse, Model, ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings, OpenAIStreamedResponse
 from pydantic_ai.models.openai_codex import OpenAICodexModel
 from pydantic_ai.settings import ModelSettings
 from tenacity import AsyncRetrying, AttemptManager, retry_if_exception, stop_after_attempt, wait_fixed
@@ -56,11 +60,17 @@ async def present(events: AsyncIterable[AgentStreamEvent | ModelResponse], send:
                 checkpoint = previous
 
 
+class IncompleteResponse(ModelAPIError):
+    """The inference stream ended before the response completed."""
+
+
 class ClientRequest(Model):
     endpoint: str
 
     def attempts(self) -> AsyncRetrying:
         def wire_failure(error: BaseException) -> bool:
+            if isinstance(error, IncompleteResponse):
+                return True
             cause = error.__cause__ if isinstance(error, ModelAPIError) else error
             if isinstance(cause, APIConnectionError):
                 cause = cause.__cause__
@@ -84,10 +94,20 @@ class ClientRequest(Model):
 
         return AsyncRetrying(stop=stop_after_attempt(3), wait=wait_fixed(5), retry=retry_if_exception(wire_failure), reraise=True)
 
+    def completed(self, result: ModelResponse) -> ModelResponse:
+        if result.state == "incomplete":
+            raise IncompleteResponse(self.model_name, "Provider stream ended with an incomplete response.")
+        return result
+
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
                       model_request_parameters: ModelRequestParameters) -> ModelResponse:
+        issue = partial(super().request, messages, model_settings, model_request_parameters)
+
+        async def read() -> ModelResponse:
+            return self.completed(await issue())
+
         async with self:
-            return await self.attempts()(super().request, messages, model_settings, model_request_parameters)
+            return await self.attempts()(read)
 
     @asynccontextmanager
     async def request_stream(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
@@ -100,7 +120,7 @@ class ClientRequest(Model):
             async with issue(messages, model_settings, model_request_parameters, run_context) as stream:
                 async for event in stream:
                     yield event
-                result = stream.get()
+                result = self.completed(stream.get())
             yield result
 
         async with self:
@@ -113,8 +133,28 @@ class ClientRequest(Model):
                     return
 
 
+class ChatStream(AsyncStream[ChatCompletionChunk]):
+    reply: OpenAIStreamedResponse | None = None
+
+    async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
+        async for event in super()._iter_events():
+            yield event
+        # The SDK stops pulling this iterator at [DONE]. A finish chunk is
+        # sufficient too; a socket EOF by itself isn't an SSE completion.
+        if self.reply is None or not (self.reply.finish_reason or (self.reply.provider_details or {}).get("finish_reason")):
+            raise RemoteProtocolError("Chat stream ended before a finish reason or [DONE].", request=self.response.request)
+
+
 class ChatRequest(ClientRequest, OpenAIChatModel):
     endpoint = "chat/completions"
+
+    async def _process_streamed_response(self, response: AsyncStream[ChatCompletionChunk],
+                                         model_request_parameters: ModelRequestParameters,
+                                         model_settings: OpenAIChatModelSettings | None = None) -> OpenAIStreamedResponse:
+        stream = ChatStream(cast_to=ChatCompletionChunk, response=response.response, client=self.client)
+        reply = await super()._process_streamed_response(stream, model_request_parameters, model_settings)
+        stream.reply = proxy(reply)
+        return reply
 
 
 class CodexRequest(ClientRequest, OpenAICodexModel):

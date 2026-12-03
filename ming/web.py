@@ -82,7 +82,7 @@ class Web:
             self.navigation += 1
             save = game.court.db_path.name
             self.departed[save] = game
-            if game not in self.retiring:
+            if game not in self.retiring or self.retiring[game].done():
                 self.retiring[game] = asyncio.create_task(self.retire(game))
 
     async def retire(self, game: Game) -> None:
@@ -90,23 +90,21 @@ class Web:
             await game.drain()
         finally:
             save = game.court.db_path.name
-            if self.departed.get(save) is not game:
-                del self.retiring[game]
-            else:
-                del self.departed[save]
+            owner = self.retiring[game]
 
-                def release(_: object = None) -> None:
-                    try:
+            def release(_: object = None) -> None:
+                if self.retiring.get(game) is owner:
+                    del self.retiring[game]
+                    if self.departed.get(save) is game:
+                        del self.departed[save]
                         game.court.close()
-                    finally:
-                        del self.retiring[game]
 
-                # drain() has settled government work. A cancelled optional
-                # reader still owns the Court, not the player's close response.
-                if game.background:
-                    asyncio.gather(*game.background, return_exceptions=True).add_done_callback(release)
-                else:
-                    release()
+            # Until actual close, the same save can reclaim this Court. A later
+            # departure owns its own drain, not this reader's callback.
+            if self.departed.get(save) is game and game.background:
+                asyncio.gather(*game.background, return_exceptions=True).add_done_callback(release)
+            else:
+                release()
 
     async def close(self) -> None:
         self.emit({"event": "close", "data": None})
