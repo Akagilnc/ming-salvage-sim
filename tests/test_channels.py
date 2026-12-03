@@ -376,7 +376,7 @@ def test_process_subscription_scene_lands_and_streams(
             assert args[args.index(flag) + 1] == effort
         else:
             assert flag not in args
-    args = next(args for args, kwargs in calls if kwargs["agent"] == "scene")
+    args, scene_info = next(call for call in calls if call[1]["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
     if mode in {"exit", "error"}:
         assert len(calls) == 1
@@ -400,7 +400,7 @@ def test_process_subscription_scene_lands_and_streams(
                    for args, _ in translations[1:])
         assert translations[0][1]["stdin_bytes"] != translations[1][1]["stdin_bytes"]
     if backend == "grok":
-        args, kwargs = calls[0]
+        assert "--trust" in args
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
         assert Path(args[args.index("--prompt-file") + 1]).suffix != ".json"
         assert "--verbatim" in args
@@ -408,7 +408,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert "--json-schema" not in args
         args, _ = calls[-1]
         assert "decree_events" in json.loads(args[args.index("--json-schema") + 1])["properties"]
-        env = kwargs["env"]
+        env = scene_info["env"]
         assert isinstance(env, dict)
         assert all(env[key] == "0" for key in GROK_OFF)
     elif backend == "pi":
