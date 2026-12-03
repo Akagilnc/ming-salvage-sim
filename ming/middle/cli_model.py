@@ -24,6 +24,7 @@ from uuid import uuid4
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
+from portalocker import NamedBoundedSemaphore
 from anyio import CancelScope
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -61,7 +62,6 @@ GROK_OFF = (
     "GROK_CURSOR_HOOKS_ENABLED",
     "GROK_CURSOR_RULES_ENABLED",
 )
-_SLOT_POOLS: dict[tuple[str, int], asyncio.Queue[Path]] = {}
 
 
 class SessionNotFound(RuntimeError):
@@ -419,18 +419,6 @@ def write_pi_mcp(directory: Path, url: str) -> None:
     )
 
 
-def slots() -> asyncio.Queue[Path]:
-    root = Path.home() / ".ming" / "grok-slots"
-    key = (str(root), id(asyncio.get_running_loop()))
-    pool = _SLOT_POOLS.get(key)
-    if pool is None:
-        pool = asyncio.Queue[Path]()
-        for index in range(GROK_SLOT_COUNT):
-            pool.put_nowait(root / str(index))
-        _SLOT_POOLS[key] = pool
-    return pool
-
-
 class CliHost(Model):
     host = "cli"
 
@@ -574,11 +562,15 @@ class GrokCliModel(CliHost):
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
     ) -> AsyncGenerator[str]:
-        pool = slots()
-        slot = await pool.get()
+        root = Path.home() / ".ming" / "grok-slots"
+        root.mkdir(parents=True, exist_ok=True)
+        leases = NamedBoundedSemaphore(GROK_SLOT_COUNT, name="grok", directory=str(root), filename_pattern="{number}.lock")
         with ExitStack() as cleanup:
-            cleanup.callback(pool.put_nowait, slot)
-            slot.mkdir(parents=True, exist_ok=True)
+            while (lock := leases.acquire(timeout=0, fail_when_locked=False)) is None:
+                await asyncio.sleep(0.25)
+            cleanup.callback(leases.release)
+            slot = Path(lock.filename).with_suffix("")
+            slot.mkdir(exist_ok=True)
             await trust_slot(slot)
             async with court_server(self.tools) as url:
                 write_grok_config(slot, url)
