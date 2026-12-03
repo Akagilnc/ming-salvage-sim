@@ -6,9 +6,10 @@ from contextvars import ContextVar
 from typing import Any
 
 from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException, UnsupportedProtocol
-from openai import APIConnectionError, APIStatusError, AsyncStream
+from openai import APIConnectionError, APIError, APIStatusError, AsyncStream
 from openai._streaming import ServerSentEvent
 from openai.types.chat import ChatCompletionChunk
+from openai.types.chat.chat_completion_chunk import ChoiceDelta
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
@@ -62,11 +63,6 @@ class IncompleteResponse(ModelAPIError):
     """The inference stream ended before the response completed."""
 
 
-def check_finish(model: str, reason: str | None, detail: str | None = None) -> None:
-    if reason in ("length", "content_filter", "error", "incomplete"):
-        raise ModelAPIError(model, f"Provider did not complete the response: {detail or reason}.")
-
-
 class ClientRequest(Model):
     endpoint: str
 
@@ -82,7 +78,17 @@ class ClientRequest(Model):
                     raise ModelAPIError(self.model_name, "LocalProtocolError: invalid HTTP request.") from None
                 if isinstance(cause, UnsupportedProtocol):
                     raise ModelAPIError(self.model_name, str(cause)) from error
-            if isinstance(cause, APIStatusError) and 500 <= cause.status_code < 600:
+            if isinstance(cause, APIError):
+                match cause:
+                    case APIStatusError():
+                        status = cause.status_code
+                    # After HTTP 200, the SDK raises plain APIError for an error event.
+                    case APIError(body={"code": int() as code}) if type(cause) is APIError:
+                        status = code
+                    case _:
+                        return False
+                if not 500 <= status < 600:
+                    return False
                 request = cause.request
             elif isinstance(cause, (NetworkError, TimeoutException, RemoteProtocolError)):
                 # HTTPX associates the request with real send/body-read failures.
@@ -103,8 +109,10 @@ class ClientRequest(Model):
         # A fully received response can still be a provider-declared truncation.
         # Responses reports a successful terminal status even for tool rounds;
         # compatible Chat endpoints may instead finish with just [DONE].
-        reason = result.finish_reason or ("incomplete" if isinstance(self, OpenAICodexModel) else None)
-        check_finish(self.model_name, reason, (result.provider_details or {}).get("finish_reason"))
+        detail = (result.provider_details or {}).get("finish_reason")
+        reason = result.finish_reason or ("incomplete" if isinstance(self, OpenAICodexModel) else detail)
+        if reason in ("length", "content_filter", "error", "incomplete"):
+            raise ModelAPIError(self.model_name, f"Provider did not complete the response: {detail or reason}.")
         return result
 
     async def request(self, messages: list[ModelMessage], model_settings: ModelSettings | None,
@@ -146,13 +154,13 @@ class ChatStream(AsyncStream[ChatCompletionChunk]):
 
     async def __aiter__(self) -> AsyncIterator[ChatCompletionChunk]:
         async for chunk in super().__aiter__():
-            # The finish choice need not carry a delta. It can also share the
-            # last text chunk, so let that text reach the normal delivery path.
-            reason = chunk.choices[0].finish_reason if chunk.choices else None
-            yield chunk
-            if reason:
+            if chunk.choices and (choice := chunk.choices[0]).finish_reason:
                 self.finished = True
-                check_finish(chunk.model, reason)
+                # A finish-only choice has no new parts. Let the framework carry
+                # its reason into the ModelResponse instead of skipping a null delta.
+                if not choice.delta:
+                    choice.delta = ChoiceDelta()
+            yield chunk
 
     async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
         async for event in super()._iter_events():
