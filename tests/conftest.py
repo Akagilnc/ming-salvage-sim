@@ -6,8 +6,8 @@ from collections import UserDict
 from pathlib import Path
 from shutil import copyfile, copytree
 
-import anyio
 import pytest
+from pydantic_ai import Agent
 from pydantic_ai.models import override_allow_model_requests
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models.test import TestModel
@@ -453,16 +453,11 @@ def audit(capsys):
 
 
 @pytest.fixture
-def clock(monkeypatch):
+def clock():
     waits = []
-    real_sleep = anyio.sleep
 
     async def sleep(delay):
-        if delay > 0:
-            assert 2.5 <= delay <= 5  # Official backoff without a Retry-After header.
-            waits.append(delay)
-            delay = 0
-        await real_sleep(delay)
+        waits.append(delay)
 
-    monkeypatch.setattr(anyio, "sleep", sleep)
-    return waits
+    with Agent.using_sleep(sleep):
+        yield waits

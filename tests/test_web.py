@@ -758,6 +758,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         client.post("/actions", json={"action": "month"})
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
+        assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
         if failures == 3 or status in (429, "structure", "name"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"

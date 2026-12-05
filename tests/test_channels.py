@@ -676,7 +676,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
             if len(models) == 3:
                 if failure == "timeout":
                     raise httpx2.ReadTimeout("recorded timeout", request=request)
-                return httpx2.Response(500, json={"error": {"message": "recorded failure"}})
+                return httpx2.Response(500, headers={"Retry-After": "1"}, json={"error": {"message": "recorded failure"}})
             with monkeypatch.context() as patch:
                 if len(models) == 2:
                     patch.setitem(REPLIES, name, INVALID_NIGHT["reply"])
@@ -707,7 +707,8 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         # Tool call, validation, failed follow-up, then only that follow-up again.
         assert models == ["old-model"] * 4
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
-        assert len(clock) == 1
+        (delay,) = clock
+        assert delay == 1 if failure == 500 else 2.5 <= delay <= 5
         client.post("/actions", json={"action": "month"}).raise_for_status()
         updates = state_updates(events)
         assert updates

@@ -10,7 +10,7 @@ from openai import APIConnectionError, APIError, APIStatusError
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, CombinedCapability, RetryOnModelErrors
 from pydantic_ai.capabilities.abstract import WrapModelRequestHandler
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.exceptions import ModelAPIError, ModelEmptyResponseError, ModelServerError
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -66,6 +66,7 @@ def wire_failure(model: Model, error: Exception) -> bool:
             return False
         request = cause.request
     else:
-        return False
+        # Early stream failures can be classified by the framework without an SDK cause.
+        return cause is None and isinstance(error, (ModelServerError, ModelEmptyResponseError))
     endpoint = "responses" if isinstance(model.provider, OpenAICodexProvider) else "chat/completions"
     return request.method == "POST" and str(request.url) == f"{model.base_url}{endpoint}"
