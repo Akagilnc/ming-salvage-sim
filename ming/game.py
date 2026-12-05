@@ -388,12 +388,8 @@ class Game:
         try:
             output = await self.work(action, payload, starting=starting)
             if output is False:
-                if action == "month":
-                    self.month.on_draft = None
                 return None, True
         except Exception as error:
-            if action == "month":
-                self.month.on_draft = None
             self.court.log.exception("action=%s", action)
             self.interaction(
                 action,
