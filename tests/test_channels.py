@@ -26,10 +26,12 @@ from openai.types.responses import (
 )
 from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers.openai_codex import OpenAICodexProvider
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
-from ming.middle import codex_auth
+from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
@@ -272,7 +274,10 @@ def codex_response(
 
 def install_codex(monkeypatch, handler):
     codex_auth._PROVIDERS.clear()
-    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", httpx2.MockTransport(handler).handle_async_request)
+    for module, provider in ((invoke, OpenAIProvider), (codex_auth, OpenAICodexProvider)):
+        monkeypatch.setattr(module, provider.__name__, lambda *, factory=provider, **kwargs: factory(
+            **kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        ))
 
 
 def chat_response(body, reply):
