@@ -95,7 +95,7 @@ def configured_model(settings: Settings) -> Model:
     return model
 
 
-async def stream_text(send: Callable[[TextUpdate], str | None], ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+async def stream_text(send: Callable[[TextUpdate], None], ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
     started: set[int] = set()
     source = aiter(events)
     while True:
@@ -122,7 +122,7 @@ async def stream_text(send: Callable[[TextUpdate], str | None], ctx: RunContext[
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None,
+    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
     **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:

@@ -82,18 +82,16 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
-    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> str | None:
+    def notify(self, event: str, data: Any, live: dict[str, str] | None = None) -> None:
         if event in {"delta", "gazette"}:
             live = self.live
-        previous = None
         if live is not None and (isinstance(data, str) or "replace" in data):
             previous = live.get(event, "")
             if event != "delta" and isinstance(data, dict) and data["replace"] and data["replace"] == previous:
-                return previous
+                return
             live[event] = data["replace"] if isinstance(data, dict) else previous + data
         if self.emit:
             self.emit({"event": event, "data": data})
-        return previous
 
     def interaction(
         self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView | None = None,

@@ -28,7 +28,7 @@ class MonthTexts:
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], str | None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
@@ -37,10 +37,9 @@ class MonthTexts:
         assert reader is not None
         live: dict[str, str] = {}
 
-        def deliver(update: TextUpdate) -> str | None:
+        def deliver(update: TextUpdate) -> None:
             if not reader.cancelling():
-                return self.on_delta("narration", update, live)
-            return None
+                self.on_delta("narration", update, live)
 
         try:
             await self.write(calendar, self.narrator, Materials(
@@ -60,7 +59,7 @@ class MonthTexts:
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
     async def write(
-        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], str | None],
+        self, calendar: EntityView, agent: Agent[Materials, str], materials: Materials, deliver: Callable[[TextUpdate], None],
     ) -> str:
         inputs = prompt(self.court, materials.identity, calendar.model_dump(mode="json"), date=calendar.data)
         result = await invoke(

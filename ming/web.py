@@ -86,25 +86,20 @@ class Web:
                 self.retiring[game] = asyncio.create_task(self.retire(game))
 
     async def retire(self, game: Game) -> None:
+        save = game.court.db_path.name
         try:
-            await game.drain()
+            while self.departed.get(save) is game:
+                if game.readers:
+                    await asyncio.gather(*game.readers, return_exceptions=True)
+                await game.drain()
+                # The player may have returned, started work and left again during either await.
+                if not game.readers:
+                    break
         finally:
-            save = game.court.db_path.name
-            owner = self.retiring[game]
-
-            def release(_: object = None) -> None:
-                if self.retiring.get(game) is owner:
-                    del self.retiring[game]
-                    if self.departed.get(save) is game:
-                        del self.departed[save]
-                        game.court.close()
-
-            # Until actual close, the same save can reclaim this Court. A later
-            # departure owns its own drain, not this reader's callback.
-            if self.departed.get(save) is game and game.readers:
-                asyncio.gather(*game.readers, return_exceptions=True).add_done_callback(release)
-            else:
-                release()
+            del self.retiring[game]
+            if self.departed.get(save) is game:
+                del self.departed[save]
+                game.court.close()
 
     async def close(self) -> None:
         self.emit({"event": "close", "data": None})

@@ -116,7 +116,7 @@ class Audience:
             self.court.land(result)
 
     async def say(
-        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], str | None] | None = None
+        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None = None
     ) -> str:
         for turn in night.turns:
             if turn.id == turn_id:
@@ -128,7 +128,7 @@ class Audience:
         return await self._turn
 
     async def _generate(
-        self, words: str, turn_id: str, on_delta: Callable[[TextUpdate], str | None] | None,
+        self, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None,
         night: NightView,
     ) -> str:
         assert self._system is not None
