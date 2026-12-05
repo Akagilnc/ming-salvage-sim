@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import gzip
 import io
 import json
 import os
@@ -34,7 +33,7 @@ from ming.middle import codex_auth
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
-from tests.recorded import INVALID_NIGHT, RECORDED, RECORDED_REPLIES
+from tests.recorded import INVALID_NIGHT, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
 from tests.test_court import record_objects, record_results
 
@@ -112,7 +111,7 @@ def recorded_stream(binary: str, name: str) -> bytes:
     # Both are free-text streams; replay the native scene envelope for narration.
     sample = "scene" if name == "narration" else name
     format_ = "sse" if binary == "codex" else "jsonl"
-    return gzip.decompress((RECORDED / "channels" / binary / f"{sample}.{format_}.gz").read_bytes())
+    return stream_bytes(RECORDED / "channels" / binary / f"{sample}.{format_}.gz")
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:

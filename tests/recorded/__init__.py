@@ -1,6 +1,8 @@
 """Shared, read-only replies from the recorded hosts."""
 
+import gzip
 import json
+from functools import cache
 from pathlib import Path
 
 RECORDED = Path(__file__).parent
@@ -19,3 +21,8 @@ RECORDED_REPLIES = {
     },
 }
 RECORDED_REPLIES["simulation"] = RECORDED_REPLIES["month_final"]
+
+
+@cache
+def stream_bytes(path: Path) -> bytes:
+    return gzip.decompress(path.read_bytes())

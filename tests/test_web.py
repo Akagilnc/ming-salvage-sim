@@ -140,16 +140,21 @@ def check_narration(received, path):
         elif part.part_kind == "tool-return":
             page = part.model_response_object()
             assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
-    for notice in received["notices"]:
-        if path == "decree":
-            assert notice["error"] and Path(notice["log"]).is_file()
-        elif path == "choice-error":
-            assert set(notice) == {"error"}
+    if path in {"decree", "choice-error"}:
+        errors = [n for n in received["notices"] if isinstance(n, dict) and "error" in n]
+        assert errors
+        for notice in errors:
+            assert notice["error"]
+            if path == "decree":
+                assert Path(notice["log"]).is_file()
+            else:
+                assert set(notice) == {"error"}
 
 
-def month_replies(steps, path, requests):
+def month_replies(steps, path, requests, web):
+    draft = RECORDED_REPLIES["simulation"]
     if path in {"multiple-petitions", "choice-error"}:
-        steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
+        draft = (RECORDED / "month_multiple_petitions.txt").read_text()
         steps["narration"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
             RECORDED_REPLIES["narration"],
@@ -161,6 +166,16 @@ def month_replies(steps, path, requests):
         steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
         if path == "decree":
             steps["narration"] = replaying([ValueError("material unavailable")])
+
+    if path in {"choice-error", "decree"}:
+        async def delayed_draft(_messages):
+            # In these two recordings the narrator fails while the player is still waiting.
+            await web.game.month.narration
+            return draft
+
+        steps["simulation"] = replaying(delayed_draft)
+    elif path == "multiple-petitions":
+        steps["simulation"] = replaying([draft])
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -188,8 +203,8 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
     received = {"narration": [], "notices": []}
-    month_replies(steps, path, received["narration"])
     app = create_app(game_db.parent)
+    month_replies(steps, path, received["narration"], app.state.web)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}
