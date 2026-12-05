@@ -22,13 +22,12 @@ TRANSIENT_TRANSPORT = (NetworkError, TimeoutException, RemoteProtocolError)
 
 @dataclass
 class ClientRequest(AbstractCapability[Any]):
-    model: Model
     failures: int = 0
 
     @classmethod
     def for_client(cls, ctx: RunContext[Any]) -> ClientRequest | None:
         model = cast(Model, ctx.model)  # Agent runs here use request/response models, not realtime sessions.
-        return cls(model=model) if isinstance(model.provider, (OpenAIProvider, OpenAICodexProvider)) else None
+        return cls() if isinstance(model.provider, (OpenAIProvider, OpenAICodexProvider)) else None
 
     async def wrap_model_request(self, ctx: RunContext[Any], *, request_context: ModelRequestContext,
                                  handler: WrapModelRequestHandler) -> ModelResponse:
@@ -42,7 +41,8 @@ class ClientRequest(AbstractCapability[Any]):
         return response
 
     async def on_node_run_error(self, ctx: RunContext[Any], *, node: AgentNode[Any], error: Exception) -> NodeResult[Any]:
-        if not Agent.is_model_request_node(node) or not isinstance(error, ModelAPIError) or not wire_failure(self.model, error):
+        if (not Agent.is_model_request_node(node) or not isinstance(error, ModelAPIError)
+                or not wire_failure(cast(Model, ctx.model), error)):
             raise error
         self.failures += 1
         if self.failures >= 3:
