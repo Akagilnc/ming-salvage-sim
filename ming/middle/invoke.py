@@ -3,9 +3,8 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterable, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
@@ -15,15 +14,14 @@ from openai import APIConnectionError
 from pydantic_ai.exceptions import ModelAPIError, ModelConnectionError
 from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai import Agent, AgentRunResult
+from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.models.openai_codex import OpenAICodexModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
 from ming.middle.client_request import ClientRequest
@@ -95,7 +93,7 @@ def configured_model(settings: Settings) -> Model:
     return model
 
 
-async def stream_text(send: Callable[[TextUpdate], None] | None, ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, events: AgentStream[Any, Any]) -> None:
     started: set[int] = set()
     source = aiter(events)
     while True:
@@ -105,11 +103,11 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, ctx: RunContext
             return
         except ModelAPIError as error:
             cause = error.__cause__
-            if not (isinstance(events, AgentStream) and isinstance(cause, APIConnectionError)
+            if not (isinstance(cause, APIConnectionError)
                     and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
                     and events.response.finish_reason is not None):
                 raise
-            court = getattr(ctx.deps, "court", None)
+            court = getattr(deps, "court", None)
             log = court.log if court is not None else logging.getLogger(__name__)
             log.warning("Connection failed after provider termination: %s", cause.__cause__)
             return  # The normal response hook still checks success versus truncation.
@@ -143,11 +141,17 @@ async def invoke(
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
-        # Codex uses a response stream even for background work with no display.
-        if on_delta is not None or isinstance(model, OpenAICodexModel):
-            kwargs["event_stream_handler"] = partial(stream_text, on_delta)
         try:
-            return await agent.run(prompt, model=model, **kwargs)
+            async with agent.iter(prompt, model=model, **kwargs) as run:
+                deps = run.ctx.deps
+                stream = on_delta is not None or deps.model.profile.get("openai_responses_requires_streaming", False)
+                async for node in run:
+                    if stream and Agent.is_model_request_node(node):
+                        async with node.stream(run.ctx) as events:
+                            await stream_text(on_delta, deps.user_deps, events)
+            result = run.result
+            assert result is not None
+            return result
         except ModelConnectionError as error:
             cause = error.__cause__
             if not isinstance(cause, APIConnectionError) or not isinstance(cause.__cause__, LocalProtocolError):
