@@ -129,17 +129,8 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
 
 
 def check_narration(received, path, error_path):
-    # Validate what reached this boundary, not whether narration beat rollover.
-    messages = received["narration"]
-    assert len({m.run_id for m in messages}) <= 1
-    for part in (p for m in messages for p in m.parts):
-        if part.part_kind == "user-prompt":
-            inputs = json.loads(part.content)
-            assert [person["key"] for person in inputs["speakers"]] == ["王承恩"]
-            assert inputs["catalogue"] and inputs["speakers"][0]["data"]["dossier"]
-        elif part.part_kind == "tool-return":
-            page = part.model_response_object()
-            assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
+    # Each narrated month makes one direct model call and offers it no tools.
+    assert received["narration_tools"] == ([[]] if path in {"multiple-petitions", "choice-error", "decree"} else [])
     if path in {"choice-error", "decree"}:
         errors = [n for n in received["notices"] if isinstance(n, dict) and "error" in n]
         assert errors
@@ -152,7 +143,7 @@ def check_narration(received, path, error_path):
                     assert error_path.samefile(bundle.name)
 
 
-def month_replies(steps, path, requests, web):
+def month_replies(steps, path, web, toolsets):
     draft = RECORDED_REPLIES["simulation"]
     if path in {"multiple-petitions", "choice-error"}:
         draft = (RECORDED / "month_multiple_petitions.txt").read_text()
@@ -164,7 +155,7 @@ def month_replies(steps, path, requests, web):
 
     if path in {"choice-error", "decree"}:
         failure = ModelHTTPError(503, "recording") if path == "choice-error" else ValueError("material unavailable")
-        steps["narration"] = replaying([failure], requests)
+        steps["narration"] = replaying([failure], toolsets=toolsets)
 
         async def delayed_draft(_messages):
             # In these two recordings the narrator fails while the player is still waiting.
@@ -174,10 +165,7 @@ def month_replies(steps, path, requests, web):
         steps["simulation"] = replaying(delayed_draft)
     elif path == "multiple-petitions":
         steps["simulation"] = replaying([draft])
-        steps["narration"] = replaying([
-            ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
-            RECORDED_REPLIES["narration"],
-        ], requests)
+        steps["narration"] = replaying([RECORDED_REPLIES["narration"]], toolsets=toolsets)
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -204,9 +192,9 @@ def month_replies(steps, path, requests, web):
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
-    received = {"narration": [], "notices": []}
+    received = {"notices": [], "narration_tools": []}
     app = create_app(game_db.parent)
-    month_replies(steps, path, received["narration"], app.state.web)
+    month_replies(steps, path, app.state.web, received["narration_tools"])
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}

@@ -322,8 +322,8 @@ class Game:
             elif opened:
                 raise InvalidAction("请先退朝")
 
-    def accompany(self, calendar: EntityView) -> None:
-        task = asyncio.create_task(self.month.texts.narrate(calendar))
+    def accompany(self) -> None:
+        task = asyncio.create_task(self.month.texts.narrate())
         self.month.narration = task
         self.readers.add(task)
         task.add_done_callback(self.readers.discard)

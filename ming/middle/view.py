@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import Select, bindparam, case, func, literal, or_, select, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
-from ming.ledger import Item, Ledger, facts_in_month
+from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, FACT_ROWS, ENTITY_ORDER
 from ming.middle.queries import CALENDAR, available_on, public_decree
 from ming.middle.appointments import APPOINTMENT_ROLES, CATALOGUE_KINDS, held_by
@@ -38,7 +38,6 @@ PublicIdentity = Literal["emperor", "audit", "world", "public"]
 class Officials(BaseModel):
     people: list[str]
     exclude_secrets: bool = False
-    withhold_month: Item | None = None
 
 
 Identity = PublicIdentity | Officials
@@ -404,11 +403,6 @@ def fact_sources(
     query = FACT_ROWS.add_columns(exposure.label("exposure")).where(exposure.is_not(None))
     if identity != "audit":
         query = query.where(AVAILABLE)
-    if isinstance(identity, Officials) and identity.withhold_month is not None:
-        query = query.where(or_(
-            facts_in_month(identity.withhold_month).is_not(True),
-            F.kind.not_in(("gazette", "secret_report", "petition", "choice")),
-        ))
     if identity == "emperor" and cutoff is not None:
         live = F.kind.in_(OPENING_CONTROLS)
         query = query.where(or_(live, F.position < cutoff)).order_by(None).order_by(

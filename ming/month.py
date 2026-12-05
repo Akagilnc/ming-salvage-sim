@@ -37,7 +37,7 @@ class Month:
         self.secrets = Secrets(court, model)
         self.lock = asyncio.Lock()
         self.narration: asyncio.Task[None] | None = None
-        self.on_draft: Callable[[EntityView], None] | None = None
+        self.on_draft: Callable[[], None] | None = None
 
     def stop_narration(self) -> None:
         self.on_draft = None
@@ -108,7 +108,7 @@ class Month:
                 produced = None
                 if not drafted:
                     if self.on_draft is not None:
-                        self.on_draft(calendar)
+                        self.on_draft()
                         self.on_draft = None
                     # Reuse only this invocation's already committed complete product.
                     produced = await self.simulations.draft(list(zip(public, verdicts[:len(public)], strict=True)), calendar)
