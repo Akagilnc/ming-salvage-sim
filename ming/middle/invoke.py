@@ -2,14 +2,20 @@
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+import logging
+from collections.abc import AsyncIterable, Awaitable, Callable
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
+from openai import APIConnectionError
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult
+from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -18,9 +24,10 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import ChatRequest, LiveText, TextUpdate as TextUpdate
+from ming.middle.client_request import TRANSIENT_TRANSPORT, ChatRequest, client_results
 from ming.middle.codex_auth import codex_model
 
+TextUpdate = str | dict[str, str]
 T = TypeVar("T")
 D = TypeVar("D")
 
@@ -88,6 +95,31 @@ def configured_model(settings: Settings) -> Model:
     return model
 
 
+async def stream_text(send: Callable[[TextUpdate], str | None], ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+    started: set[int] = set()
+    source = aiter(events)
+    while True:
+        try:
+            event = await anext(source)
+        except StopAsyncIteration:
+            return
+        except ModelAPIError as error:
+            cause = error.__cause__
+            if not (isinstance(events, AgentStream) and isinstance(cause, APIConnectionError)
+                    and isinstance(cause.__cause__, TRANSIENT_TRANSPORT)
+                    and events.response.finish_reason is not None):
+                raise
+            court = getattr(ctx.deps, "court", None)
+            log = court.log if court is not None else logging.getLogger(__name__)
+            log.warning("Connection failed after provider termination: %s", cause.__cause__)
+            return  # The normal response hook still checks success versus truncation.
+        if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+            send({"replace": event.part.content} if event.index in started else event.part.content)
+            started.add(event.index)
+        elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+            send(event.delta.content_delta)
+
+
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
     *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None, **kwargs: Any,
@@ -107,10 +139,9 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_results]
         if on_delta is not None:
-            live = LiveText(send=on_delta)
-            kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), live]
-            kwargs["event_stream_handler"] = live.stream_text
+            kwargs["event_stream_handler"] = partial(stream_text, on_delta)
         return await agent.run(prompt, model=model, **kwargs)
 
 
