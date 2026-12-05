@@ -11,12 +11,11 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
 from openai import APIConnectionError
-from tenacity import AsyncRetrying, retry_if_exception, wait_fixed
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext, capture_run_messages
-from pydantic_ai.messages import AgentStreamEvent, ModelMessage, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -124,7 +123,7 @@ async def stream_text(send: Callable[[TextUpdate], str | None], ctx: RunContext[
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
     *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None,
-    failed_messages: list[ModelMessage] | None = None, **kwargs: Any,
+    **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -141,25 +140,10 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        request = ClientRequest()
-        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), request]
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
         if on_delta is not None:
             kwargs["event_stream_handler"] = partial(stream_text, on_delta)
-        async def run() -> AgentRunResult[T]:
-            user_prompt = prompt
-            if request.history is not None:
-                user_prompt = None
-                kwargs["message_history"] = request.history
-            with capture_run_messages() as history:
-                request.history = history
-                try:
-                    return await agent.run(user_prompt, model=model, **kwargs)
-                except UnexpectedModelBehavior:
-                    if failed_messages is not None:
-                        failed_messages.extend(history)
-                    raise
-
-        return await AsyncRetrying(retry=retry_if_exception(request.retry), wait=wait_fixed(5), reraise=True)(run)
+        return await agent.run(prompt, model=model, **kwargs)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
