@@ -10,9 +10,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
-from httpx2 import NetworkError, RemoteProtocolError, TimeoutException
+from httpx2 import LocalProtocolError, NetworkError, RemoteProtocolError, TimeoutException
 from openai import APIConnectionError
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.exceptions import ModelAPIError, ModelConnectionError
 from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator, model_validator
 from pydantic_ai import Agent, AgentRunResult, RunContext
@@ -142,7 +142,15 @@ async def invoke(
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
         if on_delta is not None:
             kwargs["event_stream_handler"] = partial(stream_text, on_delta)
-        return await agent.run(prompt, model=model, **kwargs)
+        try:
+            return await agent.run(prompt, model=model, **kwargs)
+        except ModelConnectionError as error:
+            cause = error.__cause__
+            if not isinstance(cause, APIConnectionError) or not isinstance(cause.__cause__, LocalProtocolError):
+                raise
+            # A rejected header can appear verbatim in the transport's message. Keep its stack, not its value.
+            safe = LocalProtocolError("Invalid local HTTP request (header values omitted).")
+            raise error from safe.with_traceback(cause.__cause__.__traceback__)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
