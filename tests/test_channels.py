@@ -273,7 +273,7 @@ def codex_response(
 
 
 def install_codex(monkeypatch, handler):
-    codex_auth._PROVIDERS.clear()
+    monkeypatch.setattr(codex_auth, "_PROVIDERS", {})
     for module, provider in ((invoke, OpenAIProvider), (codex_auth, OpenAICodexProvider)):
         monkeypatch.setattr(module, provider.__name__, lambda *, factory=provider, **kwargs: factory(
             **kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),

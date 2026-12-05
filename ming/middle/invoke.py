@@ -21,7 +21,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.models.openai import OpenAIChatModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
 from ming.middle.client_request import TRANSIENT_TRANSPORT, ClientRequest
@@ -90,8 +90,6 @@ def configured_model(settings: Settings) -> Model:
                     base_url=settings.base_url, api_key=settings.api_key or "not-configured"
                 ),
             )
-    if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
-        model.client.max_retries = 0
     return model
 
 
