@@ -271,11 +271,7 @@ def codex_response(
 
 def install_codex(monkeypatch, handler):
     codex_auth._PROVIDERS.clear()
-    for provider in ("_openai_compatible", "openai_codex"):
-        monkeypatch.setattr(
-            f"pydantic_ai.providers.{provider}.create_async_httpx2_client",
-            lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
-        )
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", httpx2.MockTransport(handler).handle_async_request)
 
 
 def chat_response(body, reply):
