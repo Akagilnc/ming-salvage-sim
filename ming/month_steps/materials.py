@@ -129,9 +129,16 @@ def prepare(
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
-    speakers = {e.key: e.model_dump(mode="json") for e in court.read.entities(
-        identity, kind="person", key=identity.people,
-    )} if isinstance(identity, Officials) and identity.people else {}
+    speakers: dict[str, Any] = {}
+    if isinstance(identity, Officials) and identity.people:
+        if identity.withhold_month is not None:
+            # Opening narration shares the same bounded person page as read_records.
+            page = court.read.query(identity, "person", identity.people)
+            speakers = {person["key"]: person for person in page.get("entities", [])}
+        else:
+            speakers = {e.key: e.model_dump(mode="json") for e in court.read.entities(
+                identity, kind="person", key=identity.people,
+            )}
     return character_input({
         "date": date,
         "context": context,

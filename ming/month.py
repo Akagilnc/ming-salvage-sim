@@ -23,7 +23,7 @@ from ming.month_steps.materials import PETITION_OFFICES, has_pending_petitions, 
 class Month:
     def __init__(
         self, court: Court,
-        on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
+        on_delta: Callable[[str, TextUpdate], None],
     ) -> None:
         self.court = court
         self.model: Model

@@ -144,7 +144,7 @@ export function App() {
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    {game.failure.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
     <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 

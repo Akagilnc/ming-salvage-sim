@@ -23,6 +23,7 @@ from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai_codex import OpenAICodexModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
 from ming.middle.client_request import ClientRequest
@@ -94,7 +95,7 @@ def configured_model(settings: Settings) -> Model:
     return model
 
 
-async def stream_text(send: Callable[[TextUpdate], None], ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+async def stream_text(send: Callable[[TextUpdate], None] | None, ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
     started: set[int] = set()
     source = aiter(events)
     while True:
@@ -112,6 +113,8 @@ async def stream_text(send: Callable[[TextUpdate], None], ctx: RunContext[Any], 
             log = court.log if court is not None else logging.getLogger(__name__)
             log.warning("Connection failed after provider termination: %s", cause.__cause__)
             return  # The normal response hook still checks success versus truncation.
+        if send is None:
+            continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
             send({"replace": event.part.content} if event.index in started else event.part.content)
             started.add(event.index)
@@ -140,7 +143,8 @@ async def invoke(
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
-        if on_delta is not None:
+        # Codex uses a response stream even for background work with no display.
+        if on_delta is not None or isinstance(model, OpenAICodexModel):
             kwargs["event_stream_handler"] = partial(stream_text, on_delta)
         try:
             return await agent.run(prompt, model=model, **kwargs)

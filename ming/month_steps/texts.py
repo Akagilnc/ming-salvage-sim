@@ -28,18 +28,17 @@ class MonthTexts:
     )
 
     def __init__(
-        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate, dict[str, str] | None], None],
+        self, court: Court, model: Callable[[], Model], on_delta: Callable[[str, TextUpdate], None],
     ) -> None:
         self.court, self.model, self.on_delta = court, model, on_delta
 
     async def narrate(self, calendar: EntityView) -> None:
         reader = asyncio.current_task()
         assert reader is not None
-        live: dict[str, str] = {}
 
         def deliver(update: TextUpdate) -> None:
             if not reader.cancelling():
-                self.on_delta("narration", update, live)
+                self.on_delta("narration", update)
 
         try:
             await self.write(calendar, self.narrator, Materials(
@@ -54,7 +53,7 @@ class MonthTexts:
 
     async def issue_gazette(self, calendar: EntityView) -> None:
         if not self.court.read.has_facts(calendar.id, "gazette", date=calendar.data):
-            text = await self.write(calendar, self.gazette, Materials(self.court, "public"), lambda update: self.on_delta("gazette", update, None))
+            text = await self.write(calendar, self.gazette, Materials(self.court, "public"), lambda update: self.on_delta("gazette", update))
             self.court.log.info("model output: %s", text)
             record_product(self.court, calendar.id, "gazette", {"text": text, "date": calendar.data})
 
