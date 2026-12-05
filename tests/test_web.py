@@ -128,7 +128,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
-def check_narration(received, path):
+def check_narration(received, failure, error_path):
     # Validate what reached this boundary, not whether narration beat rollover.
     messages = received["narration"]
     assert len({m.run_id for m in messages}) <= 1
@@ -140,42 +140,45 @@ def check_narration(received, path):
         elif part.part_kind == "tool-return":
             page = part.model_response_object()
             assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
-    if path in {"decree", "choice-error"}:
+    if failure is not None:
         errors = [n for n in received["notices"] if isinstance(n, dict) and "error" in n]
         assert errors
         for notice in errors:
-            assert notice["error"]
-            if path == "decree":
-                assert Path(notice["log"]).is_file()
-            else:
+            assert notice["error"] == str(failure)
+            if isinstance(failure, ModelHTTPError):
                 assert set(notice) == {"error"}
+            else:
+                with Path(notice["log"]).open("rb") as bundle:
+                    assert error_path.samefile(bundle.name)
 
 
 def month_replies(steps, path, requests, web):
     draft = RECORDED_REPLIES["simulation"]
     if path in {"multiple-petitions", "choice-error"}:
         draft = (RECORDED / "month_multiple_petitions.txt").read_text()
-        steps["narration"] = replaying([
-            ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
-            RECORDED_REPLIES["narration"],
-        ] if path == "multiple-petitions" else [ModelHTTPError(503, "recording")], requests)
         steps["month_final"] = replaying(
             ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
         )
     else:
         steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
-        if path == "decree":
-            steps["narration"] = replaying([ValueError("material unavailable")])
 
     if path in {"choice-error", "decree"}:
+        failure = ModelHTTPError(503, "recording") if path == "choice-error" else ValueError("material unavailable")
+        steps["narration"] = replaying([failure], requests)
+
         async def delayed_draft(_messages):
             # In these two recordings the narrator fails while the player is still waiting.
             await web.game.month.narration
             return draft
 
         steps["simulation"] = replaying(delayed_draft)
-    elif path == "multiple-petitions":
+        return failure
+    if path == "multiple-petitions":
         steps["simulation"] = replaying([draft])
+        steps["narration"] = replaying([
+            ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
+            RECORDED_REPLIES["narration"],
+        ], requests)
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -204,7 +207,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
 ) -> None:
     received = {"narration": [], "notices": []}
     app = create_app(game_db.parent)
-    month_replies(steps, path, received["narration"], app.state.web)
+    narration_failure = month_replies(steps, path, received["narration"], app.state.web)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}
@@ -393,7 +396,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert not any(f["kind"] == "narration" or f["detail"].get("action") == "narration" for f in ledger["facts"])
-        check_narration(received, path)
+        check_narration(received, narration_failure, app.state.web.game.court.error_path)
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
