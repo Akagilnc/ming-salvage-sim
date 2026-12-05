@@ -11,11 +11,12 @@ from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
 from openai import APIConnectionError
-from pydantic_ai.exceptions import ModelAPIError
+from tenacity import AsyncRetrying, retry_if_exception, wait_fixed
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator, model_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai import Agent, AgentRunResult, RunContext, capture_run_messages
+from pydantic_ai.messages import AgentStreamEvent, ModelMessage, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
@@ -24,7 +25,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import TRANSIENT_TRANSPORT, ChatRequest, client_results
+from ming.middle.client_request import TRANSIENT_TRANSPORT, ClientRequest
 from ming.middle.codex_auth import codex_model
 
 TextUpdate = str | dict[str, str]
@@ -83,7 +84,7 @@ def configured_model(settings: Settings) -> Model:
         if settings.backend == "codex":
             model = codex_model(settings.model, settings=native_settings)
         else:
-            model = ChatRequest(
+            model = OpenAIChatModel(
                 settings.model or "gpt-4.1",
                 settings=native_settings,
                 provider=OpenAIProvider(
@@ -122,7 +123,8 @@ async def stream_text(send: Callable[[TextUpdate], str | None], ctx: RunContext[
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None, **kwargs: Any,
+    *, model: Model, on_delta: Callable[[TextUpdate], str | None] | None = None,
+    failed_messages: list[ModelMessage] | None = None, **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
@@ -139,10 +141,25 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_results]
+        request = ClientRequest()
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), request]
         if on_delta is not None:
             kwargs["event_stream_handler"] = partial(stream_text, on_delta)
-        return await agent.run(prompt, model=model, **kwargs)
+        async def run() -> AgentRunResult[T]:
+            user_prompt = prompt
+            if request.history is not None:
+                user_prompt = None
+                kwargs["message_history"] = request.history
+            with capture_run_messages() as history:
+                request.history = history
+                try:
+                    return await agent.run(user_prompt, model=model, **kwargs)
+                except UnexpectedModelBehavior:
+                    if failed_messages is not None:
+                        failed_messages.extend(history)
+                    raise
+
+        return await AsyncRetrying(retry=retry_if_exception(request.retry), wait=wait_fixed(5), reraise=True)(run)
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:

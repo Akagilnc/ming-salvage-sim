@@ -42,8 +42,7 @@ class Audience:
         self._night_id: UUID | None = None
         self._system: ModelRequest | None = None
         self._turn: asyncio.Task[str] | None = None
-        # (run_id, setting) from the in-flight agent.run; only that run's success may book it.
-        self.turn_setting: tuple[str, NightSetting] | None = None
+        self.turn_setting: NightSetting | None = None
         self._dismiss_requested: UUID | None = None
 
     @property
@@ -139,6 +138,7 @@ class Audience:
                 ModelRequest(parts=[UserPromptPart(turn.emperor_words)]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
+        self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
@@ -147,11 +147,7 @@ class Audience:
                 message_history=history,
                 on_delta=on_delta,
             )
-            declared = (
-                self.turn_setting[1]
-                if self.turn_setting is not None and self.turn_setting[0] == result.run_id
-                else None
-            )
+            declared = self.turn_setting
             self.court.record(
                 self.night_id,
                 [("turn", {"id": turn_id, "scene": result.output})],
@@ -165,9 +161,7 @@ class Audience:
 
 async def declare_setting(ctx: RunContext[Audience], setting: NightSetting) -> NightSetting:
     """首轮回话前声明本夜实际时辰、地点；随成功回话落账。已定的本夜时地保持不变。"""
-    # Last declaration in this agent.run wins; booking keeps night.setting and matches run_id.
-    assert ctx.run_id is not None
-    ctx.deps.turn_setting = (ctx.run_id, setting)
+    ctx.deps.turn_setting = setting
     return setting
 
 

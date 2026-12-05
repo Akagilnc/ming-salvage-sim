@@ -12,10 +12,9 @@ from pydantic_ai import (
     Agent,
     PromptedOutput,
     RunContext,
-    capture_run_messages,
 )
 from pydantic_ai.exceptions import ToolRetryError, UnexpectedModelBehavior
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 from ming.middle.fiscal import OUTPUT_METRICS, levers, payable_army, settling
@@ -370,19 +369,19 @@ async def translate(
         },
         ensure_ascii=False,
     )
-    with capture_run_messages() as messages:
-        try:
-            return (
-                await invoke(
-                    agent, "请按 JSON schema 提交完整声明。\n" + prompt,
-                    deps=materials, model=model, instructions=inputs,
-                )
-            ).output
-        except UnexpectedModelBehavior as exhausted:
-            if not isinstance(exhausted.__cause__, ToolRetryError):
-                raise
-            last = [m for m in messages if isinstance(m, ModelResponse)][-1]
-            return Unhandled(
-                model_text=last.text or "",
-                failure_point=exhausted.__cause__.tool_retry.model_response(),
+    messages: list[ModelMessage] = []
+    try:
+        return (
+            await invoke(
+                agent, "请按 JSON schema 提交完整声明。\n" + prompt,
+                deps=materials, model=model, instructions=inputs, failed_messages=messages,
             )
+        ).output
+    except UnexpectedModelBehavior as exhausted:
+        if not isinstance(exhausted.__cause__, ToolRetryError):
+            raise
+        last = next(m for m in reversed(messages) if isinstance(m, ModelResponse))
+        return Unhandled(
+            model_text=last.text or "",
+            failure_point=exhausted.__cause__.tool_retry.model_response(),
+        )
