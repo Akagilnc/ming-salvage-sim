@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
+from httpx2 import NetworkError, RemoteProtocolError, TimeoutException
 from openai import APIConnectionError
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.result import AgentStream
@@ -24,7 +25,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import TRANSIENT_TRANSPORT, ClientRequest
+from ming.middle.client_request import ClientRequest
 from ming.middle.codex_auth import codex_model
 
 TextUpdate = str | dict[str, str]
@@ -104,7 +105,7 @@ async def stream_text(send: Callable[[TextUpdate], None], ctx: RunContext[Any], 
         except ModelAPIError as error:
             cause = error.__cause__
             if not (isinstance(events, AgentStream) and isinstance(cause, APIConnectionError)
-                    and isinstance(cause.__cause__, TRANSIENT_TRANSPORT)
+                    and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
                     and events.response.finish_reason is not None):
                 raise
             court = getattr(ctx.deps, "court", None)
