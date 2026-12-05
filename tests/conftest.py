@@ -1,12 +1,12 @@
 """Recorded model boundary: native overrides selected only by the declared call name."""
 
-import asyncio
 import json
 from contextlib import ExitStack, contextmanager
 from collections import UserDict
 from pathlib import Path
 from shutil import copyfile, copytree
 
+import anyio
 import pytest
 from pydantic_ai.models import override_allow_model_requests
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
@@ -45,12 +45,12 @@ class StepOverrides(UserDict):
         super().__init__()
 
     def http(self, name, replies):
-        from tests.test_channels import CODEX_MODEL, REPLIES, codex_response, install_codex
+        from tests.test_channels import CHAT_MODEL, REPLIES, codex_response, install_codex
         patch = self.stack.enter_context(pytest.MonkeyPatch.context())
         patch.setitem(REPLIES, name, replies if callable(replies) else lambda _, script=iter(replies): next(script))
         install_codex(patch, codex_response)
         self.stack.enter_context(override_allow_model_requests(True))
-        return configured_model(Settings(model=CODEX_MODEL, base_url="https://recording.test/v1"))
+        return configured_model(Settings(model=CHAT_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
         self.stack.enter_context(CALLS[name].override(model=model))
@@ -455,13 +455,14 @@ def audit(capsys):
 @pytest.fixture
 def clock(monkeypatch):
     waits = []
-    real_sleep = asyncio.sleep
+    real_sleep = anyio.sleep
 
     async def sleep(delay):
-        if delay == 5:
+        if delay > 0:
+            assert 2.5 <= delay <= 5  # Official backoff without a Retry-After header.
             waits.append(delay)
             delay = 0
         await real_sleep(delay)
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(anyio, "sleep", sleep)
     return waits

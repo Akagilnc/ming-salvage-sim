@@ -37,6 +37,7 @@ from tests.recorded import INVALID_NIGHT, RECORDED, RECORDED_REPLIES, stream_byt
 from tests.test_web import state_updates
 from tests.test_court import record_objects, record_results
 
+CHAT_MODEL = "gpt-5.2"
 CODEX_MODEL = "gpt-6.1-sol"
 PI_MODEL = f"openai-codex/{CODEX_MODEL}"
 REPLIES = RECORDED_REPLIES | {
@@ -287,7 +288,7 @@ def chat_response(body, reply):
     else:
         message["content"] = reply
     completion = {"id": "chatcmpl-recorded", "object": "chat.completion.chunk" if stream else "chat.completion",
-                  "created": 1, "model": CODEX_MODEL, "choices": [{"index": 0, "delta" if stream else "message": message,
+                  "created": 1, "model": body["model"], "choices": [{"index": 0, "delta" if stream else "message": message,
                   "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}]}
     if stream:
         return httpx2.Response(200, headers={"content-type": "text/event-stream"},
@@ -428,8 +429,9 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
+    model = CHAT_MODEL if channel[0] == "api" else CODEX_MODEL
     with TestClient(app) as client:
-        open_game(client, {"backend": channel[0], "model": CODEX_MODEL, "effort": channel[1],
+        open_game(client, {"backend": channel[0], "model": model, "effort": channel[1],
                            "base_url": "https://api.example.test/v1", "api_key": "test-key"}, game_db)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
@@ -439,10 +441,12 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     assert bodies
     for request in bodies:
         body = json.loads(request.content)
+        assert body["model"] == model
+        assert request.url.path.endswith("/responses" if channel[0] == "codex" else "/chat/completions")
         effort = body.get("reasoning", {}).get("effort") if channel[0] == "codex" else body.get("reasoning_effort")
         assert effort == (channel[1] or None)
     if channel[1] == "native-unknown":
-        assert state["game"]["failure"]["payload"]["type"] == "ModelHTTPError"
+        assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
     elif channel[0] == "codex":
         assert_scene(state, events)
         data = json.loads((home / "auth.json").read_text())
@@ -466,7 +470,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
       ["--month-backend", "pi", "--month-model", PI_MODEL, "--month-effort", "high"])]
     + [(("pi", PI_MODEL), flags) for flags in (
         [], ["--month-backend", ""], ["--month-model", "ignored"],
-        ["--month-backend", "api", "--month-model", CODEX_MODEL, "--month-base-url", ""],
+        ["--month-backend", "api", "--month-model", CHAT_MODEL, "--month-base-url", ""],
         ["--month-backend", "pi", "--month-model", "rejected-model", "--month-effort", "high"],
     )],
 )
@@ -558,7 +562,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
         settings = {
             "backend": "claude-cli" if backend == "claude-cli" else "pi",
             "model": PI_MODEL, "effort": "medium",
-            "month_model": {"backend": backend, "model": CODEX_MODEL if backend in {"api", "codex"} else PI_MODEL,
+            "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
         open_game(client, {"backend": "claude-cli", "model": "stale-model"}, None if backend == "pi" else game_db)
@@ -581,7 +585,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
     assert bool(bodies) == (backend in {"api", "codex"})
     for request in bodies:
         body = json.loads(request.content)
-        assert body["model"] == CODEX_MODEL
+        assert body["model"] == settings["month_model"]["model"]
         assert (body["reasoning"]["effort"] if backend == "codex" else body["reasoning_effort"]) == "high"
         assert backend != "api" or (
             request.url.host == "month.example.test"
@@ -602,7 +606,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
 @pytest.mark.parametrize("optional", [
     {}, {"month_model": ""},
     {"month_model": {"model": PI_MODEL}},
-    {"month_model": {"backend": "api", "model": CODEX_MODEL, "base_url": ""}},
+    {"month_model": {"backend": "api", "model": CHAT_MODEL, "base_url": ""}},
 ])
 def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch, optional):
     calls = install_process(monkeypatch)
@@ -698,7 +702,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         # Tool call, validation, failed follow-up, then only that follow-up again.
         assert models == ["old-model"] * 4
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
-        assert clock == [5]
+        assert len(clock) == 1
         client.post("/actions", json={"action": "month"}).raise_for_status()
         updates = state_updates(events)
         assert updates

@@ -301,7 +301,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 f["entity_id"] for f in ledger["facts"] if f["kind"] == "simulation"
             } == set()
             assert client.get("/state").json()["game"]["date"]["month"] == 10
-            assert clock == ([5, 5] if path == "precompute-error" else [])
+            assert len(clock) == (2 if path == "precompute-error" else 0)
             assert {
                 f["detail"]["action"]
                 for f in audit(db)["facts"]
@@ -710,18 +710,18 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
 @pytest.mark.parametrize(
     "case",
     [
-        (500, 1, [5], "simulation"),
-        (500, 3, [5, 5], "simulation"),
-        (429, 1, [], "simulation"),
-        (500, 3, [5, 5], "gazette"),
-        ("structure", 2, [], "simulation"),
+        (500, 1, 1, "simulation"),
+        (500, 3, 2, "simulation"),
+        (429, 1, 0, "simulation"),
+        (500, 3, 2, "gazette"),
+        ("structure", 2, 0, "simulation"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
             for status, attempts, waits in (
-                (500, 3, [5, 5]),
-                ("structure", 2, []),
-                ("name", 2, []),
+                (500, 3, 2),
+                ("structure", 2, 0),
+                ("name", 2, 0),
             )
         ],
     ],
@@ -757,12 +757,12 @@ def test_month_transport_retry_is_bounded_and_persistent(
         client.post("/actions", json={"action": "load", "save": game_db.name})
         client.post("/actions", json={"action": "month"})
         state = client.get("/state").json()["game"]
-        assert clock == waits
+        assert len(clock) == waits
         if failures == 3 or status in (429, "structure", "name"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
-                else "ModelHTTPError"
+                else "ModelRateLimitError" if status == 429 else "ModelServerError"
             )
             before = audit(game_db)
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
