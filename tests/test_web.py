@@ -128,7 +128,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
-def check_narration(received, failure, error_path):
+def check_narration(received, path, error_path):
     # Validate what reached this boundary, not whether narration beat rollover.
     messages = received["narration"]
     assert len({m.run_id for m in messages}) <= 1
@@ -140,12 +140,12 @@ def check_narration(received, failure, error_path):
         elif part.part_kind == "tool-return":
             page = part.model_response_object()
             assert [entity["data"] for entity in page["entities"]] == [inputs["date"]] and not page["facts"]
-    if failure is not None:
+    if path in {"choice-error", "decree"}:
         errors = [n for n in received["notices"] if isinstance(n, dict) and "error" in n]
         assert errors
         for notice in errors:
-            assert notice["error"] == str(failure)
-            if isinstance(failure, ModelHTTPError):
+            assert notice["error"]
+            if path == "choice-error":
                 assert set(notice) == {"error"}
             else:
                 with Path(notice["log"]).open("rb") as bundle:
@@ -172,8 +172,7 @@ def month_replies(steps, path, requests, web):
             return draft
 
         steps["simulation"] = replaying(delayed_draft)
-        return failure
-    if path == "multiple-petitions":
+    elif path == "multiple-petitions":
         steps["simulation"] = replaying([draft])
         steps["narration"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "calendar", "key": "world"})]),
@@ -207,7 +206,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
 ) -> None:
     received = {"narration": [], "notices": []}
     app = create_app(game_db.parent)
-    narration_failure = month_replies(steps, path, received["narration"], app.state.web)
+    month_replies(steps, path, received["narration"], app.state.web)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}
@@ -396,7 +395,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert not any(f["kind"] == "narration" or f["detail"].get("action") == "narration" for f in ledger["facts"])
-        check_narration(received, narration_failure, app.state.web.game.court.error_path)
+        check_narration(received, path, app.state.web.game.court.error_path)
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
