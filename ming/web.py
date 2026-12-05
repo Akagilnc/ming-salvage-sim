@@ -101,8 +101,8 @@ class Web:
 
             # Until actual close, the same save can reclaim this Court. A later
             # departure owns its own drain, not this reader's callback.
-            if self.departed.get(save) is game and game.background:
-                asyncio.gather(*game.background, return_exceptions=True).add_done_callback(release)
+            if self.departed.get(save) is game and game.readers:
+                asyncio.gather(*game.readers, return_exceptions=True).add_done_callback(release)
             else:
                 release()
 

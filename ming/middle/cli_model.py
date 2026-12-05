@@ -61,6 +61,10 @@ GROK_OFF = (
 )
 
 
+# Native host updates: append text, replace it, or withdraw a provisional suffix.
+HostText = str | TextPart | slice
+
+
 class SessionNotFound(RuntimeError):
     """The native host explicitly reported the requested session absent."""
 
@@ -151,9 +155,11 @@ async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio
                     proc.terminate()
             # Reap the child even if the departing reader is cancelled again.
             with CancelScope(shield=True):
-                while proc.returncode is None:
+                reaping = asyncio.create_task(proc.communicate())
+                while not reaping.done():
                     with suppress(asyncio.CancelledError):
-                        await proc.communicate()
+                        await asyncio.shield(reaping)
+                reaping.result()
 
 
 async def stream_process[T](
@@ -197,14 +203,13 @@ class ClaudeEvents:
     def __init__(self, session_id: str) -> None:
         self.session_id = session_id
         self.result: dict[str, Any] | None = None
-        self.fragments: list[str] = []
-        self.start = 0
+        self.provisional = 0
 
-    def observe(self, message: dict[str, Any]) -> Iterator[str | TextPart]:
+    def observe(self, message: dict[str, Any]) -> Iterator[HostText]:
         if message["type"] == "system" and message.get("subtype") == "api_retry":
-            if self.start < len(self.fragments):
-                del self.fragments[self.start:]
-                yield TextPart("".join(self.fragments))
+            if self.provisional:
+                yield slice(None, -self.provisional)
+                self.provisional = 0
         elif message["type"] == "stream_event":
             event = message["event"]
             # A retry before the next message_start must not withdraw a
@@ -212,21 +217,21 @@ class ClaudeEvents:
             if event["type"] == "message_start" or (
                 event["type"] == "message_delta" and event["delta"].get("stop_reason") == "tool_use"
             ):
-                self.start = len(self.fragments)
+                self.provisional = 0
             elif event["type"] == "content_block_start":
                 block = event["content_block"]
                 if block["type"] == "text" and block["text"]:
-                    self.fragments.append(block["text"])
+                    self.provisional += len(block["text"])
                     yield block["text"]
             elif event["type"] == "content_block_delta":
                 delta = event["delta"]
                 if delta["type"] == "text_delta":
-                    self.fragments.append(delta["text"])
+                    self.provisional += len(delta["text"])
                     yield delta["text"]
         elif message["type"] == "result":
             self.result = message
             final = message.get("result")
-            if not message.get("is_error") and isinstance(final, str) and final != "".join(self.fragments):
+            if not message.get("is_error") and isinstance(final, str):
                 yield TextPart(final)
 
     def failure(self, code: int | None, stderr: str) -> str | None:
@@ -419,7 +424,7 @@ class CliHost(Model):
 
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
-    ) -> AsyncGenerator[str | TextPart]:
+    ) -> AsyncGenerator[HostText]:
         raise NotImplementedError
         yield ""
 
@@ -458,7 +463,7 @@ class ClaudeCliModel(CliHost):
 
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
-    ) -> AsyncGenerator[str | TextPart]:
+    ) -> AsyncGenerator[HostText]:
         async with court_server(self.tools) as url:
             config: dict[str, Any] = {"mcpServers": {}}
             if url is not None:
@@ -529,13 +534,18 @@ class GrokCliModel(CliHost):
 @dataclass
 class HostStreamedResponse(StreamedResponse):
     _model_name: str
-    _iter: AsyncIterator[str | TextPart]
+    _iter: AsyncIterator[HostText]
     _timestamp: datetime = field(default_factory=partial(datetime.now, UTC))
 
     async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
         async for item in self._iter:
-            if isinstance(item, TextPart):
-                yield self._parts_manager.handle_part(vendor_part_id="content", part=item)
+            if not isinstance(item, str):
+                current = self._parts_manager.get_part_by_vendor_id("content")
+                if isinstance(item, slice):
+                    assert isinstance(current, TextPart)
+                    item = TextPart(current.content[item])
+                if item != current:
+                    yield self._parts_manager.handle_part(vendor_part_id="content", part=item)
             else:
                 for event in self._parts_manager.handle_text_delta(
                     vendor_part_id="content", content=item

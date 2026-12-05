@@ -69,7 +69,8 @@ class Game:
         self.month = Month(court, self.notify)
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
-        self.background: dict[asyncio.Task[Any], bool] = {}
+        self.background: set[asyncio.Task[Any]] = set()
+        self.readers: set[asyncio.Task[None]] = set()
         self.translation: asyncio.Task[Any] | None = None
 
     def configure(
@@ -271,7 +272,7 @@ class Game:
             self.translation = task
             self.start_background()
         if action == "translation" or (action == "choose" and self.busy()):
-            self.track(task)
+            self.background.add(task)
             self.notify("state", None)
             return None if action == "translation" else task
         self.active = task
@@ -325,19 +326,15 @@ class Game:
             elif opened:
                 raise InvalidAction("请先退朝")
 
-    def track(self, task: asyncio.Task[Any], *, required: bool = True) -> None:
-        self.background[task] = required
-        if not required:
-            task.add_done_callback(self.background.pop)
-
     def accompany(self, calendar: EntityView) -> None:
         task = asyncio.create_task(self.month.texts.narrate(calendar))
         self.month.narration = task
-        self.track(task, required=False)
+        self.readers.add(task)
+        task.add_done_callback(self.readers.discard)
 
     def start_background(self) -> None:
         task = asyncio.create_task(self.precompute())
-        self.track(task)
+        self.background.add(task)
 
     async def translate(
         self, *, starting: bool = False, calendar: EntityView | None = None,
@@ -441,21 +438,20 @@ class Game:
         while True:
             if self.active is not None:
                 await asyncio.shield(self.active)
-            while tasks := [task for task, required in self.background.items() if required]:
+            while self.background:
+                tasks = self.background.copy()
                 try:
                     await asyncio.gather(*tasks)
                 finally:
                     # Drain itself retires what it awaited: gather over finished tasks
                     # returns without yielding, so a done callback could never run.
-                    for task in tasks:
-                        if task.done():
-                            self.background.pop(task, None)
+                    self.background.difference_update(task for task in tasks if task.done())
             if self.translation is not None:
                 await asyncio.shield(self.translation)
             await self.month.simulations.drain()
             # Reentry can accept work in an earlier lane while a later one waits.
             # No await separates this completion check from the caller's close.
-            if not self.busy() and not any(self.background.values()) and (
+            if not self.busy() and not self.background and (
                 self.translation is None or self.translation.done()
             ):
                 return
