@@ -450,7 +450,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                 )
                 assert any(
                     item["type"] == "literal_error"
-                    and item["loc"] == ("decrees", 0, "endorsements", 0, "form")
+                    and item["loc"] == ["decrees", 0, "endorsements", 0, "form"]
                     and item["input"] == "力保"
                     for item in errors
                 )
