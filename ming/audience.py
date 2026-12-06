@@ -45,6 +45,7 @@ class Audience:
         self.turn_setting: NightSetting | None = None
         self.turn_id: str | None = None
         self._dismiss_requested: UUID | None = None
+        self._dismissed_turn: str | None = None
 
     @property
     def identity(self) -> Officials:
@@ -92,16 +93,21 @@ class Audience:
 
     def dismiss(self, turn_id: str | None = None) -> None:
         """turn_id names the turn whose scene model dismissed the night; the button passes none."""
-        if self._turn is not None and not self._turn.done() and (turn_id or self._dismiss_requested is None):
-            self.court.record(self.night_id, [("dismiss_requested", {"turn_id": turn_id} if turn_id else {})])
+        if (
+            self._turn is not None
+            and not self._turn.done()
+            and self._dismiss_requested is None
+        ):
+            self.court.record(self.night_id, [("dismiss_requested", {})])
         self._dismiss_requested = self.night_id
+        self._dismissed_turn = turn_id or self._dismissed_turn
         if self._turn is None or self._turn.done():
             self._finish_dismiss()
 
     def _finish_dismiss(self) -> None:
         if self._dismiss_requested is not None:
-            self.court.record(self._dismiss_requested, [("dismissed", {})], {"closed": True})
-            self._dismiss_requested = None
+            self.court.record(self._dismiss_requested, [("dismissed", {})], {"closed": True, "dismissed_turn": self._dismissed_turn})
+            self._dismiss_requested = self._dismissed_turn = None
             self.on_dismiss()
 
     async def translate_pending(self) -> None:

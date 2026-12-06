@@ -42,6 +42,8 @@ class NightHeader(BaseModel):
     hall: tuple[str, ...]
     date: dict[str, int]
     setting: NightSetting | None
+    # The turn whose scene model dismissed this night; the desk report's source, never model input (ADR 0158, 2026-12-07).
+    dismissed_turn: str | None = Field(default=None, exclude=True)
 
 
 class NightView(NightHeader):

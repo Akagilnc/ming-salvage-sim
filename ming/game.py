@@ -126,8 +126,7 @@ class Game:
         ) | self.month.pending_actions(items)
         said = items.get("say")
         reported = said if (
-            said and said["status"] == "failed" and night and night.closed and str(night.id) == said["payload"]["night_id"]
-            and self.court.read.has_facts(night.id, "dismiss_requested", date=None, detail={"turn_id": said["payload"]["turn_id"]})
+            said and said["status"] == "failed" and night and night.dismissed_turn == said["payload"]["turn_id"]
         ) else None
         items = {key: item for key, item in items.items() if key in pending}
         failures = tuple(sorted((i for i in items.values() if i["status"] == "failed"),

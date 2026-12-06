@@ -354,25 +354,28 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
 @pytest.mark.parametrize("case", [
     "retry", "dismiss_tool", "dismiss_tool_translation", "dismiss_button", "button_in_flight", "next_night",
+    "button_then_tool", "tool_then_button", "retry_tool",
 ])
 def test_continuation_failure_after_a_successful_tool(
     tmp_path: Path, game_db: Path, steps, case,
 ) -> None:
     first_calls: list[list] = []
-    tool_dismissed = case in {"dismiss_tool", "dismiss_tool_translation", "next_night"}
-    tool = "dismiss" if tool_dismissed else "set_hall"
+    first_tool_dismisses = case in {"dismiss_tool", "dismiss_tool_translation", "next_night", "button_then_tool", "tool_then_button"}
+    tool = "dismiss" if first_tool_dismisses else "set_hall"
+    # Model calls before which the player presses the dismiss button through the HTTP entry, the turn still in flight.
+    presses = {"button_then_tool": 0, "button_in_flight": 1, "tool_then_button": 1}
 
-    async def continuation_failure() -> ModelHTTPError:
-        if case == "button_in_flight":
-            # The player presses the dismiss button through the HTTP entry while this turn is still in flight.
+    async def reply(call: int, response):
+        if presses.get(case) == call:
             async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as live:
                 (await live.post("/actions", json={"action": "dismiss"})).raise_for_status()
-        return ModelHTTPError(429, "recording")
+        return response
 
     def first_replies():
-        yield ModelResponse(parts=[ToolCallPart(tool, {"add": ["杨嗣昌"], "remove": []} if tool == "set_hall" else {},
-                                                tool_call_id="first")])
-        yield continuation_failure()
+        yield reply(0, ModelResponse(parts=[ToolCallPart(
+            tool, {"add": ["杨嗣昌"], "remove": []} if tool == "set_hall" else {}, tool_call_id="first",
+        )]))
+        yield reply(1, ModelHTTPError(429, "recording"))
 
     replies = first_replies()
     steps["scene"] = replaying(lambda messages: first_calls.append(list(messages)) or next(replies))
@@ -383,6 +386,13 @@ def test_continuation_failure_after_a_successful_tool(
         client.post("/actions", json={"action": "load", "save": game_db.name})
         client.post("/actions", json={"action": "say", "words": "宣杨嗣昌。"})
         client.portal.call(client.app.state.web.game.drain)
+        if case == "retry_tool":
+            # The first attempt failed without dismissing; the retried turn dismisses the night, then fails.
+            steps["scene"] = replaying([
+                ModelResponse(parts=[ToolCallPart("dismiss", {}, tool_call_id="retry")]), ModelHTTPError(429, "recording"),
+            ])
+            client.post("/actions", json={"action": "retry"}).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
         if case == "dismiss_button":
             # The turn failed first; the player then closes the night. That failure is not a dismissal's last turn.
             client.post("/actions", json={"action": "dismiss"}).raise_for_status()
@@ -392,7 +402,7 @@ def test_continuation_failure_after_a_successful_tool(
         if case != "retry":
             assert (game["face"], game["night"]["closed"]) == ("desk", True)
             assert (game["reported"] and (game["reported"]["action"], game["reported"]["payload"]["type"])) == (
-                ("say", "ModelHTTPError") if tool_dismissed else None
+                ("say", "ModelHTTPError") if first_tool_dismisses or case == "retry_tool" else None
             )
             if case == "dismiss_tool_translation":
                 assert game["failure"]["action"] == "translation"
