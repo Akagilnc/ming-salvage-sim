@@ -52,7 +52,7 @@ class ActionFacts(NamedTuple):
     interactions: dict[str, Any]
     pending_nights: tuple[UUID, ...] | None
     failures: tuple[dict[str, Any], ...]
-    # The desk night's failed last turn after its scene model dismissed it: reported, never retried (ADR 0158, 2026-12-07).
+    # The last turn that failed on the closed desk night, whoever closed it: reported, never retried (ADR 0158, 2026-12-07).
     reported: dict[str, Any] | None
 
 
@@ -125,9 +125,8 @@ class Game:
             items, night, pending_nights=pending_nights or (),
         ) | self.month.pending_actions(items)
         said = items.get("say")
-        reported = said if (
-            said and said["status"] == "failed" and night and night.dismissed_turn == said["payload"]["turn_id"]
-        ) else None
+        reported = said if (said and said["status"] == "failed" and night and night.closed
+                            and said["payload"]["night_id"] == str(night.id)) else None
         items = {key: item for key, item in items.items() if key in pending}
         failures = tuple(sorted((i for i in items.values() if i["status"] == "failed"),
                                 key=lambda i: i["action"] == "translation"))

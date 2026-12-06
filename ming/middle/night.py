@@ -42,9 +42,6 @@ class NightHeader(BaseModel):
     hall: tuple[str, ...]
     date: dict[str, int]
     setting: NightSetting | None
-    # The turn whose scene model dismissed this night: the desk report's source (ADR 0158, 2026-12-07). Left out of
-    # NightView dumps, so a failed turn's id never enters night material; world reads of the raw night row still carry it.
-    dismissed_turn: str | None = Field(default=None, exclude=True)
 
 
 class NightView(NightHeader):
