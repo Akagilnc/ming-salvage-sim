@@ -637,7 +637,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
             assert len([f for f in after["facts"] if f["kind"] == product]) == 1
             assert all(f in after["facts"] for f in before["facts"])
             if dismiss:
-                assert state["night"]["closed"] is True
+                assert (state["night"]["closed"], state["reported"]) == (True, None)
                 assert state["night"]["result"] == "unhandled"
                 assert stage != "product" or not model_invocations["scene"]
             elif stage == "product" and action != "choose" and product != "month_draft":

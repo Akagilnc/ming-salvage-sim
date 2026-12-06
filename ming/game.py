@@ -52,6 +52,8 @@ class ActionFacts(NamedTuple):
     interactions: dict[str, Any]
     pending_nights: tuple[UUID, ...] | None
     failures: tuple[dict[str, Any], ...]
+    # A turn that failed after its night was dismissed: reported, never retried (ADR 0158, 2026-12-07).
+    reported: dict[str, Any] | None = None
 
 
 class Game:
@@ -122,10 +124,13 @@ class Game:
         pending = self.audience.pending_actions(
             items, night, pending_nights=pending_nights or (),
         ) | self.month.pending_actions(items)
+        said = items.get("say")
+        reported = said if (said and said["status"] == "failed" and night and night.closed
+                            and said["payload"]["night_id"] == str(night.id)) else None
         items = {key: item for key, item in items.items() if key in pending}
         failures = tuple(sorted((i for i in items.values() if i["status"] == "failed"),
                                 key=lambda i: i["action"] == "translation"))
-        return ActionFacts(calendar, night, items, pending_nights, failures)
+        return ActionFacts(calendar, night, items, pending_nights, failures, reported)
 
     def running(self, interactions: dict[str, Any], *, waiting: bool) -> tuple[dict[str, Any], ...]:
         return tuple(i for i in interactions.values()
@@ -144,7 +149,7 @@ class Game:
         *, opened: bool | None = None,
     ) -> dict[str, Any]:
         facts = self.actions(full_night=True) if facts is None else facts
-        calendar, latest, interactions, _, failures = facts
+        calendar, latest, interactions, _, failures, reported = facts
         night = latest.model_dump(mode="json") if latest else None
         monthly = self.month.presentation(calendar) if monthly is None else monthly
         opened = self.month.opened(calendar) if opened is None else opened
@@ -155,7 +160,7 @@ class Game:
             "face": self.face(facts, opened=opened),
             "night": night, "date": calendar.data,
             "running": pending is not None and failure is None,
-            "failure": failure, "pending": pending, **monthly,
+            "failure": failure, "reported": reported, "pending": pending, **monthly,
             "petitions": [p for p in monthly["petitions"] if f"choose:{p['id']}" not in interactions],
         }
 
@@ -178,7 +183,7 @@ class Game:
         if self.busy():
             return
         facts = self.actions() if facts is None else facts
-        calendar, _, interactions, _, failures = facts
+        calendar, _, interactions, _, failures, _ = facts
         waiting = "month" in interactions and self.month.waiting(calendar, has_petitions=has_petitions, opened=opened)
         pending = [i for i in self.running(interactions, waiting=waiting) if not failures or i["action"] == "choose"]
         if pending:
@@ -245,7 +250,7 @@ class Game:
             calendar = facts.calendar if facts is not None else self.court.read.calendar()
         else:
             facts = self.actions() if facts is None else facts
-            calendar, night, interactions, pending_nights, failures = facts
+            calendar, night, interactions, pending_nights, failures, _ = facts
             failure = (next(iter(failures), None) if action == "retry" else
                        next((i for i in failures if same_call(i, action, payload)), None) if retry_same else None)
             if action == "retry" and failure is None:

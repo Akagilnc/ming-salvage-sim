@@ -36,6 +36,7 @@ export interface Snapshot {
     night: Night | null;
     running: boolean;
     failure: Interaction | null;
+    reported: Interaction | null;
     pending: Interaction | null;
     unhandled_monthly: { entity_id: string }[];
     petitions: Petition[];

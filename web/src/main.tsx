@@ -4,7 +4,7 @@ import { act, records } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Interaction, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 export function App() {
@@ -137,8 +137,11 @@ export function App() {
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
+  const failed = (item: Interaction) => <>
+    {item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
+  </>;
   const failure = game.failure && <div className="system-failure" role="alert">
-    {game.failure.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
+    {failed(game.failure)}
     <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
   </div>;
 
@@ -185,6 +188,7 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
+            {game.face === 'desk' && game.reported && !failure && <div className="system-failure" role="alert">{failed(game.reported)}</div>}
             {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">

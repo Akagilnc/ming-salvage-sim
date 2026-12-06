@@ -351,12 +351,14 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-def test_set_hall_retry_after_model_failure_still_attaches_records(
-    tmp_path: Path, game_db: Path, steps,
+@pytest.mark.parametrize("tool", ["set_hall", "dismiss"])
+def test_continuation_failure_after_a_successful_tool(
+    tmp_path: Path, game_db: Path, steps, tool,
 ) -> None:
     first_calls: list[list] = []
     first_replies = iter([
-        ModelResponse(parts=[ToolCallPart("set_hall", {"add": ["杨嗣昌"], "remove": []}, tool_call_id="first")]),
+        ModelResponse(parts=[ToolCallPart(tool, {"add": ["杨嗣昌"], "remove": []} if tool == "set_hall" else {},
+                                          tool_call_id="first")]),
         ModelHTTPError(429, "recording"),
     ])
     steps["scene"] = replaying(
@@ -367,8 +369,15 @@ def test_set_hall_retry_after_model_failure_still_attaches_records(
         client.post("/actions", json={"action": "say", "words": "宣杨嗣昌。"})
         client.portal.call(client.app.state.web.game.drain)
         game = client.get("/state").json()["game"]
-        assert game["failure"]["action"] == "say"
         assert game["night"]["turns"] == []
+        if tool == "dismiss":
+            # The night is closed: the desk reports the real error and offers nothing to retry.
+            assert (game["face"], game["night"]["closed"], game["failure"]) == ("desk", True, None)
+            assert (game["reported"]["action"], game["reported"]["payload"]["type"]) == ("say", "ModelHTTPError")
+            assert client.post("/actions", json={"action": "retry"}).status_code >= 400
+            return
+        assert game["failure"]["action"] == "say"
+        assert game["reported"] is None
         assert "杨嗣昌" in game["night"]["hall"]
 
         retry_calls: list[list] = []
