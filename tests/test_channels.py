@@ -35,7 +35,7 @@ from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
-from tests.recorded import INVALID_NIGHT, RECORDED, RECORDED_REPLIES, stream_bytes
+from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
 from tests.test_court import record_objects, record_results
 
@@ -183,7 +183,7 @@ def install_process(monkeypatch, *, mode: str = "ok"):
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
         if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
-            chunks = [INVALID_NIGHT["reply"]]
+            chunks = [INVALID_RECORDING["cases"]["unknown_entity"]["reply"]]
         for line in host_lines(args[0], chunks, mode="ok" if mode == "retry" else mode):
             output.feed_data(line)
         output.feed_eof()
@@ -395,9 +395,10 @@ def test_process_subscription_scene_lands_and_streams(
         assert clock == []
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
-        # The second turn hands the host the framework's validation errors for the recorded invalid reply.
-        errors = "[" + translations[1][1]["stdin_bytes"].decode().partition("[")[2]
-        assert [(error["type"], error["loc"]) for error in json.JSONDecoder().raw_decode(errors)[0]] == [("missing", ["decrees"])]
+        # The second turn hands the host the rule the recorded reply broke and what to do about it.
+        feedback = json.JSONDecoder().raw_decode("{" + translations[1][1]["stdin_bytes"].decode().partition("{")[2])[0]
+        assert set(feedback) == {"field", "current", "expected", "action"}
+        assert (feedback["field"], feedback["expected"]) == ("facts[0].entity", {"create": True, "catalogue": "person"})
     if backend == "grok":
         assert "--trust" in args
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
