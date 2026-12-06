@@ -137,13 +137,13 @@ export function App() {
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
-  const failed = (item: Interaction) => <>
-    {item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
-  </>;
-  const failure = game.failure && <div className="system-failure" role="alert">
-    {failed(game.failure)}
-    <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
+  // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
+  const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
+    {retryable ? (item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。') : <>退朝前的末轮回话没有落下（{item.payload.type}）。</>}
+    {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
+    {retryable && <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>}
   </div>;
+  const failure = game.failure && failureRow(game.failure, true);
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
@@ -188,7 +188,7 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'desk' && game.reported && !failure && <div className="system-failure" role="alert">{failed(game.reported)}</div>}
+            {game.face === 'desk' && game.reported && failureRow(game.reported, false)}
             {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">

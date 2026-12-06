@@ -351,11 +351,12 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-@pytest.mark.parametrize("tool", ["set_hall", "dismiss"])
+@pytest.mark.parametrize("case", ["retry", "dismiss_tool", "dismiss_tool_translation", "dismiss_button"])
 def test_continuation_failure_after_a_successful_tool(
-    tmp_path: Path, game_db: Path, steps, tool,
+    tmp_path: Path, game_db: Path, steps, case,
 ) -> None:
     first_calls: list[list] = []
+    tool = "set_hall" if case in {"retry", "dismiss_button"} else "dismiss"
     first_replies = iter([
         ModelResponse(parts=[ToolCallPart(tool, {"add": ["杨嗣昌"], "remove": []} if tool == "set_hall" else {},
                                           tool_call_id="first")]),
@@ -364,17 +365,29 @@ def test_continuation_failure_after_a_successful_tool(
     steps["scene"] = replaying(
         lambda messages: first_calls.append(list(messages)) or next(first_replies),
     )
+    if case == "dismiss_tool_translation":
+        # The night's translation also fails: both failures stay on the desk, each with its own action.
+        steps["NightDeclaration"] = replaying([ModelHTTPError(429, "recording")])
     with TestClient(create_app(tmp_path)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
         client.post("/actions", json={"action": "say", "words": "宣杨嗣昌。"})
         client.portal.call(client.app.state.web.game.drain)
+        if case == "dismiss_button":
+            # The turn failed first; the player then closes the night. That failure is not a dismissal's last turn.
+            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
         game = client.get("/state").json()["game"]
         assert game["night"]["turns"] == []
-        if tool == "dismiss":
-            # The night is closed: the desk reports the real error and offers nothing to retry.
-            assert (game["face"], game["night"]["closed"], game["failure"]) == ("desk", True, None)
-            assert (game["reported"]["action"], game["reported"]["payload"]["type"]) == ("say", "ModelHTTPError")
-            assert client.post("/actions", json={"action": "retry"}).status_code >= 400
+        if case != "retry":
+            assert (game["face"], game["night"]["closed"]) == ("desk", True)
+            assert (game["reported"] and (game["reported"]["action"], game["reported"]["payload"]["type"])) == (
+                None if case == "dismiss_button" else ("say", "ModelHTTPError")
+            )
+            if case == "dismiss_tool_translation":
+                assert game["failure"]["action"] == "translation"
+            else:
+                assert game["failure"] is None
+                assert client.post("/actions", json={"action": "retry"}).status_code == 409
             return
         assert game["failure"]["action"] == "say"
         assert game["reported"] is None
