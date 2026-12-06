@@ -241,9 +241,11 @@ class Game:
             self.night_action(action)
             return None
         failure, night, failures = None, None, ()
-        if action != "choose":
+        if action == "choose":
+            calendar = facts.calendar if facts is not None else self.court.read.calendar()
+        else:
             facts = self.actions() if facts is None else facts
-            _, night, interactions, pending_nights, failures = facts
+            calendar, night, interactions, pending_nights, failures = facts
             failure = (next(iter(failures), None) if action == "retry" else
                        next((i for i in failures if same_call(i, action, payload)), None) if retry_same else None)
             if action == "retry" and failure is None:
@@ -256,7 +258,6 @@ class Game:
                         action, payload = "month", dict(pending["payload"])
         if action != "choose" and self.busy():
             raise InvalidAction("这一步还在进行")
-        calendar = facts.calendar if facts is not None else self.court.read.calendar()
         if not failure:
             self.accept(action, payload, calendar, night=night, failures=failures)
         self.interaction(action, "accepted", payload, calendar=calendar)
@@ -363,7 +364,7 @@ class Game:
         if calendar is None:
             return
         try:
-            await self.month.resume(calendar, speculative=True)
+            await self.month.resume(speculative=True, date=calendar.data)
         except Exception:
             # Night speculation has a documented non-blocking failure contract.
             self.court.log.exception("night precomputation failed")
