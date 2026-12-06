@@ -260,14 +260,12 @@ class Game:
         if not failure:
             self.accept(action, payload, calendar, night=night, failures=failures)
         self.interaction(action, "accepted", payload, calendar=calendar)
-        task = asyncio.create_task(self.execute(
-            action, payload, starting=action == "month",
-        ))
+        task = asyncio.create_task(self.execute(action, payload, starting=action == "month"))
         if action == "translation":
             self.translation = task
             self.start_background()
         if action == "translation" or (action == "choose" and self.busy()):
-            self.background.add(task)
+            self.track(task)
             self.notify("state", None)
             return None if action == "translation" else task
         self.active = task
@@ -321,9 +319,12 @@ class Game:
             elif opened:
                 raise InvalidAction("请先退朝")
 
+    def track(self, task: asyncio.Task[Any]) -> None:
+        self.background.add(task)
+
     def start_background(self) -> None:
         task = asyncio.create_task(self.precompute())
-        self.background.add(task)
+        self.track(task)
 
     async def translate(
         self, *, starting: bool = False, calendar: EntityView | None = None,
@@ -428,13 +429,13 @@ class Game:
             if self.active is not None:
                 await asyncio.shield(self.active)
             while self.background:
-                tasks = self.background.copy()
+                tasks = list(self.background)
                 try:
                     await asyncio.gather(*tasks)
                 finally:
                     # Drain itself retires what it awaited: gather over finished tasks
                     # returns without yielding, so a done callback could never run.
-                    self.background.difference_update(task for task in tasks if task.done())
+                    self.background.difference_update(t for t in tasks if t.done())
             if self.translation is not None:
                 await asyncio.shield(self.translation)
             await self.month.simulations.drain()

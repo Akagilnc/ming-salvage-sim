@@ -161,7 +161,7 @@ async def chunks_for(url: str | None) -> list[str]:
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
 
-def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = None):
+def install_process(monkeypatch, *, mode: str = "ok"):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     async def spawn(*args, **kwargs):
@@ -175,9 +175,7 @@ def install_process(monkeypatch, *, mode: str = "ok", exit_agent: str | None = N
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
             translations[-1]["stdin_bytes"] = kwargs["stdin"].read()
             kwargs["stdin"].seek(0)
-        if mode == "exit" or agent == exit_agent or (
-            "--model" in args and args[args.index("--model") + 1] == "rejected-model"
-        ):
+        if mode == "exit" or ("--model" in args and args[args.index("--model") + 1] == "rejected-model"):
             output.feed_eof()
             proc.returncode = 1
             proc.wait.return_value = 1
@@ -532,13 +530,13 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     assert response.status_code == 400
 
 
-@pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
-    (("grok", None), "opening_db", {"Declaration"}), (("pi", None), "opening_db", {"Declaration"}),
-    (("codex", None), "opening_db", set()), (("api", None), "opening_db", set()),
-    (("claude-cli", None), "backed_night", {"deliberation", "Declaration", "month_final"}),
+@pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
+    ("grok", "opening_db", {"Declaration"}), ("pi", "opening_db", {"Declaration"}),
+    ("codex", "opening_db", set()), ("api", "opening_db", set()),
+    ("claude-cli", "secret_night", {"secret_report", "Declaration"}),
+    ("claude-cli", "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls) -> None:
-    backend, exit_agent = channel
+def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
     tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
@@ -546,7 +544,7 @@ def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expec
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     opening_template().parent.mkdir(parents=True, exist_ok=True)
     copyfile(template, opening_template())
-    calls = install_process(monkeypatch, exit_agent=exit_agent)
+    calls = install_process(monkeypatch)
     if "deliberation" in expected_calls:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
