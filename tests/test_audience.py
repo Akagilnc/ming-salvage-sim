@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -354,18 +356,27 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
 @pytest.mark.parametrize("case", [
     "retry", "dismiss_tool", "dismiss_tool_translation", "dismiss_button", "button_in_flight", "next_night",
-    "button_then_tool", "tool_then_button", "retry_tool",
+    "button_then_tool", "tool_then_button", "retry_tool", "reopen", "reopen_button_then_tool",
 ])
 def test_continuation_failure_after_a_successful_tool(
     tmp_path: Path, game_db: Path, steps, case,
 ) -> None:
     first_calls: list[list] = []
-    first_tool_dismisses = case in {"dismiss_tool", "dismiss_tool_translation", "next_night", "button_then_tool", "tool_then_button"}
+    first_tool_dismisses = case in {
+        "dismiss_tool", "dismiss_tool_translation", "next_night", "button_then_tool", "tool_then_button", "reopen",
+        "reopen_button_then_tool",
+    }
+    frozen = tmp_path / "frozen" / game_db.name
     tool = "dismiss" if first_tool_dismisses else "set_hall"
     # Model calls before which the player presses the dismiss button through the HTTP entry, the turn still in flight.
-    presses = {"button_then_tool": 0, "button_in_flight": 1, "tool_then_button": 1}
+    presses = {"button_then_tool": 0, "reopen_button_then_tool": 0, "button_in_flight": 1, "tool_then_button": 1}
 
     async def reply(call: int, response):
+        if case.startswith("reopen") and call == 1:
+            # The save as committed when the tool's dismissal request has landed and this turn is still in flight.
+            frozen.parent.mkdir()
+            with closing(sqlite3.connect(game_db)) as source, closing(sqlite3.connect(frozen)) as target:
+                source.backup(target)
         if presses.get(case) == call:
             async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as live:
                 (await live.post("/actions", json={"action": "dismiss"})).raise_for_status()
@@ -409,6 +420,16 @@ def test_continuation_failure_after_a_successful_tool(
             else:
                 assert game["failure"] is None
                 assert client.post("/actions", json={"action": "retry"}).status_code == 409
+            if case.startswith("reopen"):
+                # Reopened from that commit, the resumed turn fails again: the report survives the restart.
+                steps["scene"] = replaying(lambda _: ModelHTTPError(429, "recording"))
+                with TestClient(create_app(frozen.parent)) as reopened:
+                    reopened.post("/actions", json={"action": "load", "save": frozen.name}).raise_for_status()
+                    reopened.portal.call(reopened.app.state.web.game.drain)
+                    state = reopened.get("/state").json()["game"]
+                    assert (state["night"]["closed"], state["failure"], state["reported"]["action"],
+                            state["reported"]["payload"]["type"]) == (True, None, "say", "ModelHTTPError")
+                    assert reopened.post("/actions", json={"action": "retry"}).status_code == 409
             if case == "next_night":
                 # The report belongs to its own night; a later night closed normally does not inherit it.
                 client.post("/actions", json={"action": "open"}).raise_for_status()
