@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+from collections import Counter
 import os
 from string import Template
 import time
@@ -210,12 +211,13 @@ def codex_response(
             "access_token": jwt({"exp": int(time.time()) + 3600, "account_id": "acct"}),
             "refresh_token": "new-refresh",
         })
+    name = get_current_run_context().agent.name
     if requests is not None:
+        request.extensions["agent"] = name
         requests.append(request)
     if rejected:
         return httpx2.Response(400, json={"error": {"message": "unsupported effort"}})
     body = json.loads(request.content)
-    name = get_current_run_context().agent.name
     if request.url.path.endswith("/chat/completions"):
         reply = REPLIES[name]
         if read_args is not None and not any(m["role"] == "tool" for m in body["messages"]):
@@ -533,15 +535,15 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     assert response.status_code == 400
 
 
-# Every model call a month makes on a process host; the waiting tip is fixed text and adds none.
-MONTH_CALLS = {"Declaration", "urgent", "impeachment", "simulation", "gazette"}
+# Model calls a month makes, by agent (impeachment asks each of the seven factions); the waiting tip adds none.
+MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulation": 1, "gazette": 1})
 
 
 @pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
-    ("grok", "opening_db", MONTH_CALLS), ("pi", "opening_db", MONTH_CALLS | {"scene", "NightDeclaration"}),
-    ("codex", "opening_db", set()), ("api", "opening_db", set()),
-    ("claude-cli", "secret_night", MONTH_CALLS | {"secret_report"}),
-    ("claude-cli", "backed_night", MONTH_CALLS | {"NightDeclaration", "deliberation", "month_final"}),
+    ("grok", "opening_db", MONTH_CALLS), ("pi", "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
+    ("codex", "opening_db", MONTH_CALLS), ("api", "opening_db", MONTH_CALLS),
+    ("claude-cli", "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
+    ("claude-cli", "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
     tmp_path = game_db.parent
@@ -552,7 +554,7 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
     opening_template().parent.mkdir(parents=True, exist_ok=True)
     copyfile(template, opening_template())
     calls = install_process(monkeypatch)
-    if "deliberation" in expected_calls:
+    if expected_calls["deliberation"]:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
         )["replies"][0])
@@ -607,7 +609,12 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
-    assert {info["agent"] for _, info in calls} == expected_calls
+    # Process hosts spawn once per call; over HTTP a request carrying a tool result continues the same call.
+    assert Counter(info["agent"] for _, info in calls) + Counter(
+        request.extensions["agent"] for request in bodies
+        if not any(isinstance(item, dict) and (item.get("type") == "function_call_output" or item.get("role") == "tool")
+                   for body in [json.loads(request.content)] for item in body.get("input") or body.get("messages") or [])
+    ) == expected_calls
 
 
 @pytest.mark.parametrize("optional", [

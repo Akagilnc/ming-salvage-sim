@@ -5,12 +5,12 @@ from pathlib import Path
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import ExitStack, contextmanager
 from inspect import isawaitable
-from itertools import groupby
+from itertools import groupby, pairwise
 
 import pytest
 from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.messages import (
-    ModelMessage, ModelMessagesTypeAdapter, ModelResponse, RetryFeedbackPart, TextPart, ToolCallPart, ToolReturnPart,
+    ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel, DeltaToolCall
 from starlette.testclient import TestClient
@@ -20,10 +20,14 @@ from ming.middle.view import Officials
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
-def retried(messages: list[ModelMessage]) -> list:
-    """Feedback the framework sent back for a rejected response or tool call."""
-    return [p.content for m in messages for p in m.parts
-            if isinstance(p, RetryFeedbackPart) or (isinstance(p, ToolReturnPart) and p.outcome == "retried")]
+def retried(received: list[ModelMessage]) -> list:
+    """Rejection feedback as the model received it: retried tool returns, and user turns that answer a response."""
+    contents = [p.content for previous, m in pairwise(received) for p in m.parts
+                if (isinstance(p, ToolReturnPart) and p.outcome == "retried")
+                or (isinstance(p, UserPromptPart) and isinstance(previous, ModelResponse))]
+    # Each turn carries the application's JSON payload inside the framework's wrapper.
+    return [json.JSONDecoder().raw_decode(c, c.index(next(ch for ch in c if ch in "{[")))[0] if isinstance(c, str) else c
+            for c in contents]
 
 
 def record_objects(contents):
@@ -46,10 +50,7 @@ def replaying(
         if identities is not None:
             identities.append(get_current_run_context().deps.identity)
         if received is not None:
-            # The wire renders RetryFeedbackPart as fenced user text; record those requests as the run typed them.
-            typed = {m.timestamp: m for m in get_current_run_context().messages
-                     if any(isinstance(p, RetryFeedbackPart) for p in m.parts)}
-            received.extend(typed.get(m.timestamp, m) for m in _messages)
+            received.extend(_messages)
         if toolsets is not None:
             toolsets.append([tool.name for tool in _info.function_tools])
         if continuations is not None:
@@ -296,7 +297,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 assert "崔呈秀" in held[("内阁大学士", "")]
                 assert held[("兵部尚书", "")] == ["崔呈秀"]
             elif name == "chief_invalid":
-                assert json.loads(retried(received)[0])["field"] == "facts[0].changes[0].value[0]"
+                assert retried(received)[0]["field"] == "facts[0].changes[0].value[0]"
             assert len([f for f in ledger["facts"] if f["kind"] == "unhandled"]) == int(name in {"chief_invalid", "chief_vacancy"})
         # Border appointments and replacement have ordering, but no month clock.
         case = json.loads((RECORDED / "border_appointments.json").read_text())["cases"]
@@ -410,13 +411,13 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
                     for f in donations] == [(123456, 123456, None)]
             assert not [f for f in ledger["facts"] if f["kind"] == "received"]
         elif case in numeric_cases and case.endswith("invalid"):
-            assert json.loads(retried(received)[0])["field"] == "facts[0].changes[0].value"
+            assert retried(received)[0]["field"] == "facts[0].changes[0].value"
             assert not [f for f in ledger["facts"] if f["kind"] == "changed"]
         elif case.startswith("acting"):
             appointment = next(e["data"] for e in ledger["entities"] if e["kind"] == "incumbency" and e["data"]["office"] == "巡抚" and e["data"]["territory"] == "陕西")
             assert appointment["holders"] == (["洪承畴"] if case == "acting_coexist" else [])
             assert appointment["acting"] == ([] if case == "acting_withdraw" else ["毕自严"])
-            assert [json.loads(content)["expected"] for content in retried(received)] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
+            assert [content["expected"] for content in retried(received)] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
             assert [f["detail"]["role"] for f in ledger["facts"]
                     if f["kind"] == "displaced"] == (["acting"] if case == "acting_withdraw" else [])
             shown = next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "person" and e["key"] == "毕自严")
@@ -431,7 +432,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert result["appointments"][0]["holders"] == appointment["holders"]
             ledger = audit(game_db)
         elif case in {"unqualified", "capital_territory"}:
-            failure = json.loads(retried(received)[0])
+            failure = retried(received)[0]
             assert failure["expected"] == {
                 "unqualified": {"status": "territory_required", "territories": ["北直隶保定六府"], "pairs": []},
                 "capital_territory": {"status": "office_not_found", "territories": [], "pairs": []},
@@ -452,7 +453,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert not retried(received)
         elif case == "bad_territory_retry":
             assert [f["entity_id"] for f in ledger["facts"] if f["kind"] == "changed"] == [rows["territory", "保定府新城县"]["id"]]
-            assert set(json.loads(retried(received)[0])["expected"]["territory"]) == {
+            assert set(retried(received)[0]["expected"]["territory"]) == {
                 "保定府新城县", "济南府新城县", "建昌府新城县", "杭州府新城县",
             }
         elif case == "purpose_region":

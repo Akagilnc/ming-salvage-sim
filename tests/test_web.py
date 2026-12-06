@@ -126,20 +126,6 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
-def month_replies(steps, path):
-    draft = RECORDED_REPLIES["simulation"]
-    if path in {"multiple-petitions", "choice-error"}:
-        draft = (RECORDED / "month_multiple_petitions.txt").read_text()
-        steps["month_final"] = replaying(
-            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
-        )
-    else:
-        steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
-
-    if path in {"choice-error", "decree", "multiple-petitions"}:
-        steps["simulation"] = replaying([draft])
-
-
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
 @pytest.mark.parametrize(
     ("path", "game_db"),
@@ -164,9 +150,15 @@ def month_replies(steps, path):
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
+    if path in {"multiple-petitions", "choice-error"}:
+        steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
+        steps["month_final"] = replaying(
+            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
+        )
+    else:
+        steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
     received: dict = {}
     app = create_app(game_db.parent)
-    month_replies(steps, path)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}

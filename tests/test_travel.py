@@ -71,7 +71,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
         if case not in {"journeys", "restart", "retry"}:
-            assert json.loads(retried(received)[0])["field"] == {
+            assert retried(received)[0]["field"] == {
                 "missing_day_month": "facts[0].departure_day", "missing_day_night": "facts[0].departure_day",
                 "invalid_speed": "facts[0].changes[2].value", "missing_distance": "facts[0].location",
             }[case]
@@ -80,7 +80,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
             return
         assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
         assert len([f for f in ledger["facts"] if f["kind"] == "departed"]) == (8 if case == "restart" else 7)
-        assert [json.loads(content)["field"] for content in retried(received)] == (
+        assert [content["field"] for content in retried(received)] == (
             ["facts[8].departure_day"] if case == "retry" else []
         )
         data = {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"}

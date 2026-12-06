@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from itertools import pairwise
 from collections import Counter
 from functools import partial
 from pathlib import Path
@@ -28,8 +29,7 @@ def _declaration_prompt(messages):
 def declaration_reply(messages, response_file, quiet_month=None):
     prompt = _declaration_prompt(messages)
     secret = any(item["decree"]["data"]["secret"] for item in prompt["decrees"])
-    name = response_file if secret and prompt["date"]["month"] != quiet_month else "month_empty.txt"
-    return (RECORDED / name).read_text()
+    return (RECORDED / response_file).read_text() if secret and prompt["date"]["month"] != quiet_month else RECORDED_REPLIES["Declaration"]
 
 
 def record_queries(catalogue):
@@ -173,7 +173,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         }]}),
         "urgent": RECORDED_REPLIES["urgent"],
         "impeachment": RECORDED_REPLIES["impeachment"],
-        **{name: (RECORDED / f"{name}.txt").read_text() for name in ("simulation", "deliberation", "secret_report", "gazette")},
+        **{name: RECORDED_REPLIES[name] for name in ("simulation", "deliberation", "secret_report", "gazette")},
     }
     continuations = {}
     running = Counter()
@@ -279,9 +279,8 @@ def test_month_retries_only_failed_source(game_db, steps, audit):
     factions = sum(e["kind"] == "faction" for e in before["entities"])
     calls = {name: [] for name in ("urgent", "impeachment", "secret_report", "gazette")}
     for name in calls:
-        reply = (RECORDED / ("sources_empty.txt" if name in {"urgent", "impeachment"} else f"{name}.txt")).read_text()
         steps[name] = replaying(
-            [ModelHTTPError(429, "recorded"), *[reply] * factions] if name == "impeachment" else [reply] * 2,
+            [ModelHTTPError(429, "recorded"), *[RECORDED_REPLIES[name]] * factions] if name == "impeachment" else [RECORDED_REPLIES[name]] * 2,
             identities=calls[name],
         )
     with reopening(game_db.parent) as reopen:
@@ -467,8 +466,9 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 {court.calendar().id} if failure == "declaration" else set()
             )
             world = next(
-                prompt for r in declarations
-                if r.kind == "request" and r.parts[0].part_kind == "user-prompt"
+                prompt for previous, r in pairwise([None, *declarations])
+                # A request after a response is a retry turn, not the declaration input.
+                if r.kind == "request" and not isinstance(previous, ModelResponse) and r.parts[0].part_kind == "user-prompt"
                 and (prompt := _declaration_prompt([r]))["scope"] == "month"
                 and prompt["date"] == court.facts("emperor", kind="secret_report")[-1].detail["date"]
             )

@@ -83,7 +83,7 @@ def test_returned_urgent_waits_through_vacancy(
                     original["id"]
                 ]
                 assert [
-                    (json.loads(content)["field"], json.loads(content)["expected"])
+                    (content["field"], content["expected"])
                     for content in retried(drafting)
                 ] == [("petitions[0].revision_of", [original["id"]])]
             else:
@@ -188,10 +188,9 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
 @pytest.mark.parametrize("case", ["approved", "rejected", "retry", "reopen"])
 def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit, clock, case):
     received = []
-    verdict = "deliberation_rejected.txt" if case == "rejected" else "deliberation.txt"
     steps["deliberation"] = replaying(
         ([TimeoutError()] if case in {"retry", "reopen"} else [])
-        + [(RECORDED / verdict).read_text()], received,
+        + [(RECORDED / "deliberation_rejected.txt").read_text() if case == "rejected" else RECORDED_REPLIES["deliberation"]], received,
     )
     with reopening(game_db.parent) as reopen:
         client = reopen()
@@ -244,7 +243,10 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
     rejected = case != "approved"
     replies = json.loads((RECORDED / "night_interim.json").read_text())["replies"]
     steps["NightDeclaration"] = replaying(replies)
-    steps["deliberation"] = replaying([(RECORDED / ("deliberation_vital.txt" if case == "vital" else "deliberation_rejected.txt" if rejected else "deliberation.txt")).read_text()])
+    steps["deliberation"] = replaying([
+        (RECORDED / "deliberation_vital.txt").read_text() if case == "vital"
+        else (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"]
+    ])
     steps["Declaration"] = replaying(json.loads((RECORDED / f"month_interim_{'rejected' if rejected else 'approved'}.json").read_text())["replies"])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -429,7 +431,7 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
             assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
             assert not [f for f in ledger["facts"] if f["kind"] == "received" and case != "shortage"]
             if case == "invalid_account" and index == 0:
-                assert [json.loads(content)["field"] for content in retried(received)] == ["facts[0].changes[0].value.account"]
+                assert [content["field"] for content in retried(received)] == ["facts[0].changes[0].value.account"]
             recipient = {"entity_type": "affair", "entity": name}
             original = list(reversed(GUOKU_ORDER)) if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
             assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])

@@ -442,7 +442,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                 errors = retries[0]
                 assert any(
                     item["type"] == "missing"
-                    and item["loc"] == ("decrees", 0, "endorsements", 0, "endorser")
+                    and item["loc"] == ["decrees", 0, "endorsements", 0, "endorser"]
                     and item["input"] == {
                         "form": "力保", "source_chat_turn_id": declared[0]["source_chat_turn_id"],
                     }
@@ -455,7 +455,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                     for item in errors
                 )
             if case in {"name", "person"}:
-                failure = json.loads(retries[0])
+                failure = retries[0]
                 assert failure["field"] == ("decrees[0].endorsements[0].endorser" if case == "name" else "decrees[0].people[0]")
                 assert failure["current"] == ("不存在的担名人" if case == "name" else "不存在的领旨者")
                 assert failure["expected"] == {"catalogue": "person"}
