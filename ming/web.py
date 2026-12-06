@@ -78,25 +78,18 @@ class Web:
         game, self.game = self.game, None
         if game is not None:
             game.emit = None
-            game.month.stop_narration()
             self.navigation += 1
             save = game.court.db_path.name
             self.departed[save] = game
-            if game not in self.retiring or self.retiring[game].done():
+            if game not in self.retiring:
                 self.retiring[game] = asyncio.create_task(self.retire(game))
 
     async def retire(self, game: Game) -> None:
-        save = game.court.db_path.name
         try:
-            while self.departed.get(save) is game:
-                if game.readers:
-                    await asyncio.gather(*game.readers, return_exceptions=True)
-                await game.drain()
-                # The player may have returned, started work and left again during either await.
-                if not game.readers:
-                    break
+            await game.drain()
         finally:
             del self.retiring[game]
+            save = game.court.db_path.name
             if self.departed.get(save) is game:
                 del self.departed[save]
                 game.court.close()
@@ -194,8 +187,6 @@ class Web:
                 action.action,
                 action.model_dump(mode="json", include={"words", "petition", "option"}),
             )
-            if action.action == "month":
-                self.game.month.on_draft = self.game.accompany
         except InvalidAction as error:
             raise HTTPException(error.status, str(error)) from error
         if task is not None:

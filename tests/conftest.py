@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.audience import Audience, scene
 from ming.month_steps.deliberation import Deliberations
-from ming.month_steps.texts import MonthTexts
+from ming.month_steps.gazette import Gazette
 from ming.month_steps.landing import Landing
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.simulation import Simulations
@@ -29,7 +29,7 @@ from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
 
 CALLS = {agent.name: agent for agent in (
-    scene, Audience.translation, Deliberations.agent, MonthTexts.gazette, MonthTexts.narrator, Landing.agent,
+    scene, Audience.translation, Deliberations.agent, Gazette.agent, Landing.agent,
     Secrets.agent, Simulations.draft_agent, Simulations.final_agent,
     Sources.urgent, Sources.impeachment,
 )}

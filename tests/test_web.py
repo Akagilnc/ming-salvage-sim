@@ -30,15 +30,13 @@ from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import reopening, replaying
 
 
-def state_updates(events: asyncio.Queue, narration: list | None = None) -> list[dict]:
-    """Consume the current batch; never wait for either writer."""
+def state_updates(events: asyncio.Queue) -> list[dict]:
+    """Consume the current batch; never wait for the writer."""
     states = []
     while not events.empty():
         frame = events.get_nowait()
         if frame["event"] == "state":
             states.append(frame["data"])
-        elif frame["event"] == "narration" and narration is not None:
-            narration.append(frame["data"])
     return states
 
 
@@ -128,22 +126,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         )
 
 
-def check_narration(received, path, error_path):
-    # Each narrated month makes one direct model call and offers it no tools.
-    assert received["narration_tools"] == ([[]] if path in {"multiple-petitions", "choice-error", "decree"} else [])
-    if path in {"choice-error", "decree"}:
-        errors = [n for n in received["notices"] if isinstance(n, dict) and "error" in n]
-        assert errors
-        for notice in errors:
-            assert notice["error"]
-            if path == "choice-error":
-                assert set(notice) == {"error"}
-            else:
-                with Path(notice["log"]).open("rb") as bundle:
-                    assert error_path.samefile(bundle.name)
-
-
-def month_replies(steps, path, web, toolsets):
+def month_replies(steps, path):
     draft = RECORDED_REPLIES["simulation"]
     if path in {"multiple-petitions", "choice-error"}:
         draft = (RECORDED / "month_multiple_petitions.txt").read_text()
@@ -153,19 +136,8 @@ def month_replies(steps, path, web, toolsets):
     else:
         steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
 
-    if path in {"choice-error", "decree"}:
-        failure = ModelHTTPError(503, "recording") if path == "choice-error" else ValueError("material unavailable")
-        steps["narration"] = replaying([failure], toolsets=toolsets)
-
-        async def delayed_draft(_messages):
-            # In these two recordings the narrator fails while the player is still waiting.
-            await web.game.month.narration
-            return draft
-
-        steps["simulation"] = replaying(delayed_draft)
-    elif path == "multiple-petitions":
+    if path in {"choice-error", "decree", "multiple-petitions"}:
         steps["simulation"] = replaying([draft])
-        steps["narration"] = replaying([RECORDED_REPLIES["narration"]], toolsets=toolsets)
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
@@ -192,9 +164,9 @@ def month_replies(steps, path, web, toolsets):
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
-    received = {"notices": [], "narration_tools": []}
+    received: dict = {}
     app = create_app(game_db.parent)
-    month_replies(steps, path, app.state.web, received["narration_tools"])
+    month_replies(steps, path)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}
@@ -300,11 +272,10 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         assert client.post("/actions", json={"action": "month"}).status_code == 204
         game = client.get("/state").json()["game"]
         # One acceptance and one completion, regardless of monthly writes.
-        assert "narration" not in game["live"]
         assert [
             (state["game"]["running"], state["game"]["date"]["month"],
              state["game"]["failure"] and state["game"]["failure"]["action"])
-            for state in state_updates(events, received["notices"])
+            for state in state_updates(events)
         ] == [
             (True, 10, None),
             (False, game["date"]["month"],
@@ -348,7 +319,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                      state["game"]["pending"] and state["game"]["pending"]["action"],
                      state["game"]["date"]["month"],
                      {p["id"] for p in state["game"]["petitions"]})
-                    for state in state_updates(events, received["notices"])
+                    for state in state_updates(events)
                 ] == [
                     (True, "choose", 10, {p["id"] for p in game["petitions"]}),
                     (not game["petitions"], "month" if not game["petitions"] else None,
@@ -382,8 +353,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ) == (11, "desk", False, None, [])
         ledger = audit(db)
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
-        assert not any(f["kind"] == "narration" or f["detail"].get("action") == "narration" for f in ledger["facts"])
-        check_narration(received, path, app.state.web.game.court.error_path)
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1

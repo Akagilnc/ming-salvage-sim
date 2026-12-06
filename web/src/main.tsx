@@ -14,7 +14,6 @@ export function App() {
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState('');
   const [liveGazette, setLiveGazette] = React.useState('');
-  const [narration, setNarration] = React.useState<string | { error: string; log?: string }>('');
   const [reading, setReading] = React.useState<{ navigation: number; page: number | 'latest' } | null>(null);
   const previous = React.useRef<Snapshot | null>(null);
   const refreshing = React.useRef(0);
@@ -34,11 +33,11 @@ export function App() {
       const before = previous.current;
       if (before?.navigation === value.navigation && before?.game && value.game
         && (before.game.date.year !== value.game.date.year || before.game.date.month !== value.game.date.month)) {
-        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null); setNarration('');
+        setReading({ navigation: value.navigation, page: 'latest' }); setPanel(null);
       }
       setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
       if (before?.navigation !== value.navigation) {
-        setBook({ entities: [], facts: [] }); setNarration('');
+        setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
         setPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
         choosingNow.current.clear(); setChoosing(new Set());
@@ -72,11 +71,6 @@ export function App() {
     events.addEventListener('gazette', event => {
       const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate;
       setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-    });
-    events.addEventListener('narration', event => {
-      const chunk = JSON.parse((event as MessageEvent).data) as TextUpdate | { error: string; log?: string };
-      setNarration(text => typeof chunk === 'string' ? (typeof text === 'string' ? text : '') + chunk
-        : 'replace' in chunk ? chunk.replace : chunk);
     });
     const receive = (event: Event) => {
       const next = JSON.parse((event as MessageEvent).data) as Snapshot;
@@ -191,13 +185,11 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && narration && (
-              typeof narration === 'string' ? !monthGazette && <aside className="scene-block aside">
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && (
+              <aside className="scene-block aside" role="status">
                 <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
-                <MarkdownText streaming>{narration}</MarkdownText>
-              </aside> : <div className="system-failure" role="alert">{narration.error}
-                {narration.log && <> 错误记录：<code>{narration.log}</code>，请把它发给作者。</>}
-              </div>
+                <p>史官正在记录。户部正在拨款。内阁正在票拟。</p>
+              </aside>
             )}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">

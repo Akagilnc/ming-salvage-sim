@@ -111,10 +111,8 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
 
 
 def recorded_stream(binary: str, name: str) -> bytes:
-    # Both are free-text streams; replay the native scene envelope for narration.
-    sample = "scene" if name == "narration" else name
     format_ = "sse" if binary == "codex" else "jsonl"
-    return stream_bytes(RECORDED / "channels" / binary / f"{sample}.{format_}.gz")
+    return stream_bytes(RECORDED / "channels" / binary / f"{name}.{format_}.gz")
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
@@ -537,7 +535,6 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
     (("grok", None), "opening_db", {"Declaration"}), (("pi", None), "opening_db", {"Declaration"}),
     (("codex", None), "opening_db", set()), (("api", None), "opening_db", set()),
-    (("claude-cli", "narration"), "secret_night", {"secret_report", "Declaration", "narration"}),
     (("claude-cli", None), "backed_night", {"deliberation", "Declaration", "month_final"}),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, channel, game_db: Path, expected_calls) -> None:

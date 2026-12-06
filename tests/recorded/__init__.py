@@ -10,7 +10,6 @@ INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())
 INVALID_NIGHT = INVALID_RECORDING["cases"]["missing_fields"]
 RECORDED_REPLIES = {
     "scene": INVALID_NIGHT["scene"],
-    "narration": INVALID_NIGHT["scene"],
     "NightDeclaration": INVALID_NIGHT["reply"],
     "Declaration": (RECORDED / "month_empty.txt").read_text(),
     "month_final": (RECORDED / "simulation.txt").read_text(),

@@ -66,11 +66,10 @@ class Game:
         self.emit: Callable[[dict[str, Any]], None] | None = None
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
-        self.month = Month(court, self.notify)
+        self.month = Month(court, partial(self.notify, "gazette"))
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
-        self.readers: set[asyncio.Task[None]] = set()
         self.translation: asyncio.Task[Any] | None = None
 
     def configure(
@@ -83,7 +82,7 @@ class Game:
         )
 
     def notify(self, event: str, data: Any) -> None:
-        if event in {"delta", "gazette"} and (isinstance(data, str) or "replace" in data):
+        if event in {"delta", "gazette"}:
             previous = self.live.get(event, "")
             if event == "gazette" and isinstance(data, dict) and data["replace"] and data["replace"] == previous:
                 return
@@ -321,12 +320,6 @@ class Game:
                 payload.update(night_id=str(night.id), turn_id=str(uuid4()))
             elif opened:
                 raise InvalidAction("请先退朝")
-
-    def accompany(self) -> None:
-        task = asyncio.create_task(self.month.texts.narrate())
-        self.month.narration = task
-        self.readers.add(task)
-        task.add_done_callback(self.readers.discard)
 
     def start_background(self) -> None:
         task = asyncio.create_task(self.precompute())
