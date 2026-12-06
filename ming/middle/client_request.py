@@ -1,4 +1,4 @@
-"""Request lifetime and recovery for the two configured HTTP clients."""
+"""Completion check and recovery for the two configured HTTP clients."""
 
 from __future__ import annotations
 
@@ -28,10 +28,8 @@ class ClientRequest(AbstractCapability[Any]):
 
     async def wrap_model_request(self, ctx: RunContext[Any], *, request_context: ModelRequestContext,
                                  handler: WrapModelRequestHandler) -> ModelResponse:
-        model = request_context.model
-        async with model:
-            response = await handler(request_context)
+        response = await handler(request_context)
         reason = (response.provider_details or {}).get("finish_reason")
         if reason not in ("stop", "tool_calls", "function_call", "completed") or response.finish_reason == "content_filter":
-            raise ModelAPIError(model.model_name, f"Provider did not complete the response: {reason or 'missing finish reason'}.")
+            raise ModelAPIError(request_context.model.model_name, f"Provider did not complete the response: {reason or 'missing finish reason'}.")
         return response

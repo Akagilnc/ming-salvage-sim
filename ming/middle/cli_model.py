@@ -473,7 +473,6 @@ class ClaudeCliModel(CliHost):
                     events=partial(ClaudeEvents, self.session_id), env={
                         **os.environ, "DISABLE_COMPACT": "1", "CLAUDE_CODE_MAX_RETRIES": "2",
                         "CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS": "5000",
-                        "CLAUDE_CODE_OVERLOADED_RETRY_MAX_DELAY_MS": "5000",
                     },
                 )) as parts:
                     async for text in parts:
