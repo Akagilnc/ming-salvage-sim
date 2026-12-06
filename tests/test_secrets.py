@@ -17,8 +17,8 @@ from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import reopening, replaying
 from tests.test_read_budget import measure_reads
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 
 
 def _declaration_prompt(messages):
@@ -171,8 +171,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
             "entity_type": "incumbency", "entity": "户部尚书",
             "text": "官报：户部实存银若干。", "audience": "official",
         }]}),
-        "urgent": (RECORDED / "sources_empty.txt").read_text(),
-        "impeachment": (RECORDED / "sources_empty.txt").read_text(),
+        "urgent": RECORDED_REPLIES["urgent"],
+        "impeachment": RECORDED_REPLIES["impeachment"],
         **{name: (RECORDED / f"{name}.txt").read_text() for name in ("simulation", "deliberation", "secret_report", "gazette")},
     }
     continuations = {}
@@ -337,7 +337,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
     else:
         steps["secret_report"] = replaying(
             ([ModelResponse(parts=[ToolCallPart("read_records", {"kind": "person", "key": ["毕自严", "徐光启"]})])]
-             if failure is None else []) + [(RECORDED / "secret_report.txt").read_text()] * 2, material
+             if failure is None else []) + [RECORDED_REPLIES["secret_report"]] * 2, material
         )
     with reopening(game_db.parent) as reopen:
         client = reopen()
@@ -354,7 +354,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         gazettes = []
         steps["gazette"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "decree", "key": secret.key}, tool_call_id="secret")]),
-            (RECORDED / "gazette.txt").read_text(),
+            RECORDED_REPLIES["gazette"],
         ] * 2, gazettes)
         assert (secret.data["turn"], public.data["turn"]) == (3, 6)
         assert secret.data["handler"] == handler
@@ -422,7 +422,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
             )
             assert audit(game_db) == before
             steps["secret_report"] = replaying(
-                [(RECORDED / "secret_report.txt").read_text()] * 2, material
+                [RECORDED_REPLIES["secret_report"]] * 2, material
             )
             client.post("/actions", json={"action": "retry"}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
@@ -524,7 +524,7 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
     )
     simulations = []
     steps["simulation"] = replaying(
-        [(RECORDED / "simulation.txt").read_text()] * 3, simulations
+        [RECORDED_REPLIES["simulation"]] * 3, simulations
     )
     with reopening(tmp_path) as reopen:
         client = reopen()

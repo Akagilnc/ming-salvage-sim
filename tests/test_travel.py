@@ -7,7 +7,8 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from starlette.testclient import TestClient
 
 from ming.web import create_app
-from tests.test_court import RECORDED, replaying
+from tests.recorded import RECORDED_REPLIES
+from tests.test_court import replaying, retried
 
 
 @pytest.mark.parametrize("case", ["journeys", "restart", "retry", "missing_day_month", "missing_day_night", "invalid_speed", "missing_distance"])
@@ -70,7 +71,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
         if case not in {"journeys", "restart", "retry"}:
-            assert json.loads(next(p.content for m in received for p in m.parts if p.part_kind == "retry-prompt"))["field"] == {
+            assert json.loads(retried(received)[0])["field"] == {
                 "missing_day_month": "facts[0].departure_day", "missing_day_night": "facts[0].departure_day",
                 "invalid_speed": "facts[0].changes[2].value", "missing_distance": "facts[0].location",
             }[case]
@@ -79,7 +80,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
             return
         assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
         assert len([f for f in ledger["facts"] if f["kind"] == "departed"]) == (8 if case == "restart" else 7)
-        assert [json.loads(p.content)["field"] for m in received for p in m.parts if p.part_kind == "retry-prompt"] == (
+        assert [json.loads(content)["field"] for content in retried(received)] == (
             ["facts[8].departure_day"] if case == "retry" else []
         )
         data = {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"}
@@ -93,7 +94,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "distance", "key": "北直隶 / 京师"}, tool_call_id="distance"),
                                  ToolCallPart("read_records", {"kind": "person", "key": "黄立极"}, tool_call_id="person"),
                                  ToolCallPart("read_records", {"kind": "person", "key": "张瑞图"}, tool_call_id="due_person")]),
-            (RECORDED / "simulation.txt").read_text(),
+            RECORDED_REPLIES["simulation"],
         ], received)
         # A second location declaration while travelling cannot change this journey.
         steps["Declaration"] = replaying([json.dumps({"facts": [{"entity_type": "person", "entity": "黄立极", "create": False,

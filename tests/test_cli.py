@@ -19,8 +19,8 @@ from ming.__main__ import main
 from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
 from tests.test_court import replaying
 from tests.test_web import committed, counted, state_updates
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)

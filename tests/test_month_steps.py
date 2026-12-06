@@ -6,16 +6,16 @@ from shutil import copyfile
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
 from ming.web import create_app
-from tests.test_court import reopening, replaying
+from tests.test_court import reopening, replaying, retried
 from tests.test_month import GUOKU_ORDER
 from tests.test_secrets import _declaration_prompt
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 FUNDED_AFFAIRS = (
     ("陕西专款", "国库", "funded_affair"), ("军饷", "国库", "funded_army"),
     ("官俸_base", "国库", "funded_salary"), ("官俸_base", "内库", "funded_private_salary"),
@@ -31,7 +31,7 @@ def test_returned_urgent_waits_through_vacancy(
     copyfile(game_db, other_save)
     received = []
     steps["simulation"] = replaying(
-        [(RECORDED / "simulation.txt").read_text()] * 5, received
+        [RECORDED_REPLIES["simulation"]] * 5, received
     )
     steps["urgent"] = replaying([(RECORDED / "sources_urgent.txt").read_text()])
     drafting = []
@@ -83,10 +83,8 @@ def test_returned_urgent_waits_through_vacancy(
                     original["id"]
                 ]
                 assert [
-                    (json.loads(p.content)["field"], json.loads(p.content)["expected"])
-                    for m in drafting
-                    for p in m.parts
-                    if isinstance(p, RetryPromptPart)
+                    (json.loads(content)["field"], json.loads(content)["expected"])
+                    for content in retried(drafting)
                 ] == [("petitions[0].revision_of", [original["id"]])]
             else:
                 assert state["failure"] is None
@@ -138,8 +136,8 @@ def test_returned_urgent_waits_through_vacancy(
 def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, option, forecast_failure):
     received = []
     if forecast_failure:
-        steps["month_final"] = replaying([RuntimeError("candidate unavailable")] * 5 + [(RECORDED / "simulation.txt").read_text()] * 4, received)
-        steps["gazette"] = replaying([RuntimeError("gazette unavailable"), *[(RECORDED / "gazette.txt").read_text()] * 2])
+        steps["month_final"] = replaying([RuntimeError("candidate unavailable")] * 5 + [RECORDED_REPLIES["simulation"]] * 4, received)
+        steps["gazette"] = replaying([RuntimeError("gazette unavailable"), *[RECORDED_REPLIES["gazette"]] * 2])
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -275,7 +273,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         assert len({f["entity_id"] for f in effects if "satisfaction" in f["detail"]["actual"]}) == len([f for f in effects if "satisfaction" in f["detail"]["actual"]])
         if rejected:
             assert not [f for f in effects if "taels" in f["detail"]["actual"]]
-        steps["Declaration"] = replaying([(RECORDED / "month_empty.txt").read_text()])
+        steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]])
         client.post("/actions", json={"action": "month"}).raise_for_status()
         assert len([f for f in audit(game_db)["facts"] if f["kind"] == "interim"]) == 1
 
@@ -285,7 +283,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db, steps, audit, interrupt):
     received = []
-    steps["simulation"] = replaying([(RECORDED / "simulation.txt").read_text()] * 2, received)
+    steps["simulation"] = replaying([RECORDED_REPLIES["simulation"]] * 2, received)
     declarations = []
     steps["Declaration"] = replaying([(RECORDED / "month_journey_dates.json").read_text(), (RECORDED / "month_decree_money.txt").read_text()], declarations)
     with reopening(tmp_path) as reopen:
@@ -295,7 +293,7 @@ def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db,
         assert not [f for f in ledger["facts"] if f["kind"] in {"simulation", "month_draft", "month_final"}]
         assert len({e["id"] for e in ledger["entities"] if e["kind"] == "night"}) == 2
         observed = []
-        steps["gazette"] = replaying(lambda _: observed.append(audit(tmp_path / save)) or (TimeoutError() if interrupt and len(observed) == 1 else (RECORDED / "gazette.txt").read_text()))
+        steps["gazette"] = replaying(lambda _: observed.append(audit(tmp_path / save)) or (TimeoutError() if interrupt and len(observed) == 1 else RECORDED_REPLIES["gazette"]))
         for month in (11, 12):
             client.post("/actions", json={"action": "month"})
             if interrupt and month == 11:
@@ -392,7 +390,7 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
         if case == "invalid_account" else lambda _: json.dumps(declaration, ensure_ascii=False), received,
     )
     if case == "resume":
-        steps["gazette"] = replaying([TimeoutError(), (RECORDED / "gazette.txt").read_text()])
+        steps["gazette"] = replaying([TimeoutError(), RECORDED_REPLIES["gazette"]])
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -408,7 +406,7 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
                 client = reopen()
                 client.post("/actions", json={"action": "load", "save": game_db.name})
                 client.post("/actions", json={"action": "retry"})
-                steps["gazette"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "gazette.txt").read_text())
+                steps["gazette"] = TestModel(call_tools=[], custom_output_text=RECORDED_REPLIES["gazette"])
             assert client.get("/state").json()["game"]["failure"] is None
             ledger = audit(game_db)
             rows = {(e["kind"], e["key"]): e["data"] for e in ledger["entities"]}
@@ -431,7 +429,7 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
             assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
             assert not [f for f in ledger["facts"] if f["kind"] == "received" and case != "shortage"]
             if case == "invalid_account" and index == 0:
-                assert [json.loads(p.content)["field"] for m in received for p in m.parts if p.part_kind == "retry-prompt"] == ["facts[0].changes[0].value.account"]
+                assert [json.loads(content)["field"] for content in retried(received)] == ["facts[0].changes[0].value.account"]
             recipient = {"entity_type": "affair", "entity": name}
             original = list(reversed(GUOKU_ORDER)) if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
             assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])

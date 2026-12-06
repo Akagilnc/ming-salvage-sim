@@ -23,7 +23,6 @@ from uuid import uuid4
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
-from anyio import CancelScope
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
 from pydantic_ai._run_context import get_current_run_context
@@ -31,7 +30,6 @@ from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
-    RetryPromptPart,
     SystemPromptPart,
     UserPromptPart,
     ModelResponse,
@@ -138,8 +136,6 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
         if isinstance(part, UserPromptPart):
             assert isinstance(part.content, str)
             parts.append(part.content)
-        elif isinstance(part, RetryPromptPart):
-            parts.append(part.model_response())
     return "\n".join(system), "\n".join(parts).encode("utf-8")
 
 
@@ -154,12 +150,11 @@ async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio
                 with suppress(ProcessLookupError):
                     proc.terminate()
             # Reap the child even if the departing reader is cancelled again.
-            with CancelScope(shield=True):
-                reaping = asyncio.create_task(proc.communicate())
-                while not reaping.done():
-                    with suppress(asyncio.CancelledError):
-                        await asyncio.shield(reaping)
-                reaping.result()
+            reaping = asyncio.create_task(proc.communicate())
+            while not reaping.done():
+                with suppress(asyncio.CancelledError):
+                    await asyncio.shield(reaping)
+            reaping.result()
 
 
 async def stream_process[T](

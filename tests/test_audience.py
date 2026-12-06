@@ -10,7 +10,6 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelResponse,
     ToolCallPart,
-    RetryPromptPart,
     ToolReturnPart,
 )
 from starlette.testclient import TestClient
@@ -20,11 +19,11 @@ from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.web import create_app
 from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
-from tests.test_court import record_results, replaying
+from tests.test_court import record_results, replaying, retried
 from tests.test_secrets import _declaration_prompt
 from tests.test_web import state_updates
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 ATTACH_META = frozenset({"ok", "kind", "key"})
 
 
@@ -437,10 +436,10 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         assert state["failure"] is None
         if case not in {"approved", "held"}:
             assert state["night"]["result"] == "unhandled"
-            retries = [p for m in received for p in m.parts if isinstance(p, RetryPromptPart)]
+            retries = retried(received)
             assert len(retries) == 1
             if case == "form":
-                errors = retries[0].content
+                errors = retries[0]
                 assert any(
                     item["type"] == "missing"
                     and item["loc"] == ("decrees", 0, "endorsements", 0, "endorser")
@@ -456,7 +455,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                     for item in errors
                 )
             if case in {"name", "person"}:
-                failure = json.loads(retries[0].content)
+                failure = json.loads(retries[0])
                 assert failure["field"] == ("decrees[0].endorsements[0].endorser" if case == "name" else "decrees[0].people[0]")
                 assert failure["current"] == ("不存在的担名人" if case == "name" else "不存在的领旨者")
                 assert failure["expected"] == {"catalogue": "person"}

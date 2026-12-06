@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelMessagesTypeAdapter, RetryPromptPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models.test import TestModel
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
@@ -13,10 +13,10 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials
 from ming.web import create_app
-from tests.test_court import reopening, replaying
+from tests.test_court import reopening, replaying, retried
 from tests.test_secrets import _declaration_prompt
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 GUOKU_ORDER = [
     "军饷",
     "官俸_base",
@@ -83,7 +83,7 @@ def test_month_advances_after_reopening(
     received = []
     declarations = []
     steps["Declaration"] = replaying(
-        [(RECORDED / "month_empty.txt").read_text()] * 6,
+        [RECORDED_REPLIES["Declaration"]] * 6,
         declarations,
     )
     if first == "sources-write":
@@ -94,7 +94,7 @@ def test_month_advances_after_reopening(
             )
     steps["simulation"] = replaying(
         [
-            *[(RECORDED / "simulation.txt").read_text()] * 3,
+            *[RECORDED_REPLIES["simulation"]] * 3,
         ],
         received,
     )
@@ -637,7 +637,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 )
             steps["Declaration"] = TestModel(
                 call_tools=[],
-                custom_output_text=(RECORDED / "month_empty.txt").read_text(),
+                custom_output_text=RECORDED_REPLIES["Declaration"],
             )
 
 
@@ -955,7 +955,7 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
         settled = [f for f in ledger["facts"] if f["kind"] == "month_accounts"]
         assert [f["detail"]["date"] for f in settled] == ([{"id": "world", "year": 1627, "month": 10}] if monthly else [])
         if isinstance(declared, tuple):
-            failure = json.loads(next(p.content for m in received for p in m.parts if isinstance(p, RetryPromptPart)))
+            failure = json.loads(retried(received)[0])
             assert failure["field"] == declared[1]
             assert set(failure) == {"field", "current", "expected", "action"}
             if declared[0] == "ambiguous":
@@ -966,6 +966,6 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
             if declared[0] == "duplicate_state":
-                steps["Declaration"] = replaying([(RECORDED / "month_empty.txt").read_text()])
+                steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]])
                 client.post("/actions", json={"action": "month"}).raise_for_status()
                 assert client.get("/state").json()["game"]["unhandled_monthly"] == []

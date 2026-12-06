@@ -395,7 +395,9 @@ def test_process_subscription_scene_lands_and_streams(
         assert clock == []
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
-        assert translations[0][1]["stdin_bytes"] != translations[1][1]["stdin_bytes"]
+        # The second turn hands the host the framework's validation errors for the recorded invalid reply.
+        errors = "[" + translations[1][1]["stdin_bytes"].decode().partition("[")[2]
+        assert [(error["type"], error["loc"]) for error in json.JSONDecoder().raw_decode(errors)[0]] == [("missing", ["decrees"])]
     if backend == "grok":
         assert "--trust" in args
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
@@ -530,11 +532,15 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
     assert response.status_code == 400
 
 
+# Every model call a month makes on a process host; the waiting tip is fixed text and adds none.
+MONTH_CALLS = {"Declaration", "urgent", "impeachment", "simulation", "gazette"}
+
+
 @pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
-    ("grok", "opening_db", {"Declaration"}), ("pi", "opening_db", {"Declaration"}),
+    ("grok", "opening_db", MONTH_CALLS), ("pi", "opening_db", MONTH_CALLS | {"scene", "NightDeclaration"}),
     ("codex", "opening_db", set()), ("api", "opening_db", set()),
-    ("claude-cli", "secret_night", {"secret_report", "Declaration"}),
-    ("claude-cli", "backed_night", {"deliberation", "Declaration", "month_final"}),
+    ("claude-cli", "secret_night", MONTH_CALLS | {"secret_report"}),
+    ("claude-cli", "backed_night", MONTH_CALLS | {"NightDeclaration", "deliberation", "month_final"}),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
     tmp_path = game_db.parent
@@ -600,7 +606,7 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
-    assert {info["agent"] for _, info in calls} >= expected_calls
+    assert {info["agent"] for _, info in calls} == expected_calls
 
 
 @pytest.mark.parametrize("optional", [
