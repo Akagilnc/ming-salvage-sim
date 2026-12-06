@@ -38,7 +38,7 @@ from ming.middle.opening import opening_template
 from ming.web import create_app
 from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
-from tests.test_court import record_objects, record_results
+from tests.test_court import feedback_payload, record_objects, record_results
 
 CHAT_MODEL = "gpt-5.2"
 CODEX_MODEL = "gpt-6.1-sol"
@@ -211,9 +211,10 @@ def codex_response(
             "access_token": jwt({"exp": int(time.time()) + 3600, "account_id": "acct"}),
             "refresh_token": "new-refresh",
         })
-    name = get_current_run_context().agent.name
+    context = get_current_run_context()
+    name = context.agent.name
     if requests is not None:
-        request.extensions["agent"] = name
+        request.extensions["run"] = (name, context.run_id)
         requests.append(request)
     if rejected:
         return httpx2.Response(400, json={"error": {"message": "unsupported effort"}})
@@ -398,7 +399,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
         # The second turn hands the host the rule the recorded reply broke and what to do about it.
-        feedback = json.JSONDecoder().raw_decode("{" + translations[1][1]["stdin_bytes"].decode().partition("{")[2])[0]
+        feedback = feedback_payload(translations[1][1]["stdin_bytes"].decode())
         assert set(feedback) == {"field", "current", "expected", "action"}
         assert (feedback["field"], feedback["expected"]) == ("facts[0].entity", {"create": True, "catalogue": "person"})
     if backend == "grok":
@@ -609,11 +610,9 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
-    # Process hosts spawn once per call; over HTTP a request carrying a tool result continues the same call.
+    # Process hosts spawn once per call; over HTTP every request of one agent run shares its run_id.
     assert Counter(info["agent"] for _, info in calls) + Counter(
-        request.extensions["agent"] for request in bodies
-        if not any(isinstance(item, dict) and (item.get("type") == "function_call_output" or item.get("role") == "tool")
-                   for body in [json.loads(request.content)] for item in body.get("input") or body.get("messages") or [])
+        agent for agent, _ in {request.extensions["run"] for request in bodies}
     ) == expected_calls
 
 

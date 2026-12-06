@@ -20,14 +20,17 @@ from ming.middle.view import Officials
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
+def feedback_payload(text: str):
+    """The application's JSON payload inside the framework's retry wrapper."""
+    return json.JSONDecoder().raw_decode(text, text.index(next(ch for ch in text if ch in "{[")))[0]
+
+
 def retried(received: list[ModelMessage]) -> list:
     """Rejection feedback as the model received it: retried tool returns, and user turns that answer a response."""
-    contents = [p.content for previous, m in pairwise(received) for p in m.parts
-                if (isinstance(p, ToolReturnPart) and p.outcome == "retried")
-                or (isinstance(p, UserPromptPart) and isinstance(previous, ModelResponse))]
-    # Each turn carries the application's JSON payload inside the framework's wrapper.
-    return [json.JSONDecoder().raw_decode(c, c.index(next(ch for ch in c if ch in "{[")))[0] if isinstance(c, str) else c
-            for c in contents]
+    return [feedback_payload(p.content) if isinstance(p.content, str) else p.content
+            for previous, m in pairwise(received) for p in m.parts
+            if (isinstance(p, ToolReturnPart) and p.outcome == "retried")
+            or (isinstance(p, UserPromptPart) and isinstance(previous, ModelResponse))]
 
 
 def record_objects(contents):
