@@ -185,12 +185,7 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && (
-              <aside className="scene-block aside" role="status">
-                <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
-                <p>史官正在记录。户部正在拨款。内阁正在票拟。</p>
-              </aside>
-            )}
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           </>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>

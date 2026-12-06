@@ -36,7 +36,5 @@ class Gazette:
             deps=Materials(self.court, "public"), model=self.model(),
             on_delta=self.on_delta,
         )
-        if self.on_delta is not None:
-            self.on_delta({"replace": result.output})
         self.court.log.info("model output: %s", result.output)
         record_product(self.court, calendar.id, "gazette", {"text": result.output, "date": calendar.data})

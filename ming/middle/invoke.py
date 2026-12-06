@@ -143,12 +143,11 @@ async def invoke(
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
         try:
             async with agent.iter(prompt, model=model, **kwargs) as run:
-                deps = run.ctx.deps
-                stream = on_delta is not None or deps.model.profile.get("openai_responses_requires_streaming", False)
+                stream = on_delta is not None or model.profile.get("openai_responses_requires_streaming", False)
                 async for node in run:
                     if stream and Agent.is_model_request_node(node):
                         async with node.stream(run.ctx) as events:
-                            await stream_text(on_delta, deps.user_deps, events)
+                            await stream_text(on_delta, kwargs.get("deps"), events)
             result = run.result
             assert result is not None
             return result

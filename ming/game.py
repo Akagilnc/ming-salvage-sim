@@ -83,10 +83,10 @@ class Game:
 
     def notify(self, event: str, data: Any) -> None:
         if event in {"delta", "gazette"}:
-            previous = self.live.get(event, "")
-            if event == "gazette" and isinstance(data, dict) and data["replace"] and data["replace"] == previous:
-                return
-            self.live[event] = data["replace"] if isinstance(data, dict) else previous + data
+            self.live[event] = (
+                data["replace"] if isinstance(data, dict)
+                else self.live.get(event, "") + data
+            )
         if self.emit:
             self.emit({"event": event, "data": data})
 
