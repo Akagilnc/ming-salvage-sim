@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from starlette.testclient import TestClient
 
 from ming.web import create_app
-from tests.recorded import RECORDED_REPLIES
+from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying, retried
 
 
