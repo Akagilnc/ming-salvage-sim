@@ -43,6 +43,7 @@ class Audience:
         self._system: ModelRequest | None = None
         self._turn: asyncio.Task[str] | None = None
         self.turn_setting: NightSetting | None = None
+        self.turn_id: str | None = None
         self._dismiss_requested: UUID | None = None
 
     @property
@@ -89,13 +90,10 @@ class Audience:
             self._dismiss_requested = self.night_id
         return created
 
-    def dismiss(self) -> None:
-        if (
-            self._turn is not None
-            and not self._turn.done()
-            and self._dismiss_requested is None
-        ):
-            self.court.record(self.night_id, [("dismiss_requested", {})])
+    def dismiss(self, turn_id: str | None = None) -> None:
+        """turn_id names the turn whose scene model dismissed the night; the button passes none."""
+        if self._turn is not None and not self._turn.done() and (turn_id or self._dismiss_requested is None):
+            self.court.record(self.night_id, [("dismiss_requested", {"turn_id": turn_id} if turn_id else {})])
         self._dismiss_requested = self.night_id
         if self._turn is None or self._turn.done():
             self._finish_dismiss()
@@ -138,7 +136,7 @@ class Audience:
                 ModelRequest(parts=[UserPromptPart(turn.emperor_words)]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
-        self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
+        self.turn_setting, self.turn_id = None, turn_id  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
@@ -189,7 +187,7 @@ async def set_hall(
 
 async def dismiss(ctx: RunContext[Audience]) -> None:
     """退朝：结束今夜召对。"""
-    ctx.deps.dismiss()
+    ctx.deps.dismiss(ctx.deps.turn_id)
 
 
 SCENE_RULES = "\n".join(((CONTENT / "prompts/scene_agent.md").read_text(), DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM))

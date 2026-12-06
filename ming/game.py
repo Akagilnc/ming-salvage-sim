@@ -52,7 +52,7 @@ class ActionFacts(NamedTuple):
     interactions: dict[str, Any]
     pending_nights: tuple[UUID, ...] | None
     failures: tuple[dict[str, Any], ...]
-    # The failed turn that closed its night on a dismissal: reported, never retried (ADR 0158, 2026-12-07).
+    # The desk night's failed last turn after its scene model dismissed it: reported, never retried (ADR 0158, 2026-12-07).
     reported: dict[str, Any] | None
 
 
@@ -125,7 +125,10 @@ class Game:
             items, night, pending_nights=pending_nights or (),
         ) | self.month.pending_actions(items)
         said = items.get("say")
-        reported = said if said and said["status"] == "failed" and said["payload"].get("dismissed") else None
+        reported = said if (
+            said and said["status"] == "failed" and night and night.closed and str(night.id) == said["payload"]["night_id"]
+            and self.court.read.has_facts(night.id, "dismiss_requested", date=None, detail={"turn_id": said["payload"]["turn_id"]})
+        ) else None
         items = {key: item for key, item in items.items() if key in pending}
         failures = tuple(sorted((i for i in items.values() if i["status"] == "failed"),
                                 key=lambda i: i["action"] == "translation"))
@@ -383,14 +386,11 @@ class Game:
                 return None, True
         except Exception as error:
             self.court.log.exception("action=%s", action)
-            # A dismissal requested during this turn closed its night as the turn failed.
-            dismissed = action == "say" and self.court.read.has_facts(UUID(payload["night_id"]), "dismissed", date=None)
             self.interaction(
                 action,
                 "failed",
                 {
                     **payload,
-                    **({"dismissed": True} if dismissed else {}),
                     "type": type(error).__name__,
                     "message": str(error),
                     "log": str(self.court.error_path),
