@@ -283,14 +283,28 @@ class TailBreak(httpx2.AsyncByteStream):
 
 
 def tail_broken(handler, drop: str, seen: set[bytes], request: httpx2.Request) -> httpx2.Response:
-    """Break each distinct request's stream once, before or after its completed event; a repeat is answered whole."""
+    """Break each distinct request's stream once; a repeat is answered whole.
+
+    `drop` is the last thing the provider said: "after" is its success ending, "length" an ending
+    that says the answer was cut short, "before" (Codex) no ending at all.
+    """
     response = handler(request)
     if response.headers.get("content-type") != "text/event-stream" or request.content in seen:
         return response
     seen.add(request.content)
-    body = response.content
-    if drop == "before":
-        body = body[:body.index(b"event: response.completed")]
+    if request.url.path.endswith("/chat/completions"):
+        # A Chat stream ends at [DONE]; the connection drops before it.
+        body = response.content.replace(b"data: [DONE]\n\n", b"")
+        if drop != "after":
+            body = body.replace(b'"finish_reason": "stop"', b'"finish_reason": "%s"' % drop.encode())
+    else:
+        body, _, completed = response.content.partition(b"event: response.completed\ndata: ")
+        if drop == "after":
+            body = response.content
+        elif drop == "length":
+            event = json.loads(completed)
+            event["response"] |= {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}
+            body += f"event: response.incomplete\ndata: {json.dumps(event | {'type': 'response.incomplete'})}\n\n".encode()
     headers = {"content-type": "text/event-stream"}
     return httpx2.Response(response.status_code, headers=headers, stream=TailBreak(body))
 
@@ -448,8 +462,12 @@ def test_process_subscription_scene_lands_and_streams(
     ("api", "", "test key"), ("api", "native-unknown", "test key"),
     # Pasted with surrounding whitespace: used without it, its middle untouched. A wrong key simply fails.
     ("api", "", " test key\n"), ("api", "", "test ke"),
+    # The connection drops while each reply's tail is read, after a tool call and after the final answer:
+    # both arrived once the provider said so; an answer the provider cut short did not.
+    ("api", "", "test key", "after"), ("api", "", "test key", "length"),
 ])
 def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Path, channel) -> None:
+    drop = channel[3] if len(channel) > 3 else None
     before = {path: stamp(path) for path in USER_FILES}
     home = tmp_path / "codex"
     auth_file(home / "auth.json", expired=channel[:2] == ("codex", ""))
@@ -457,13 +475,14 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     bodies = []
 
     def provider(request: httpx2.Request) -> httpx2.Response:
-        response = codex_response(request, requests=bodies, rejected=channel[1] == "native-unknown")
+        response = codex_response(request, requests=bodies, rejected=channel[1] == "native-unknown",
+                                  read_args={"kind": "person", "key": "王承恩"} if drop else None)
         # The API provider accepts exactly one key.
         if request.url.host == "api.example.test" and request.headers["authorization"] != "Bearer test key":
             return httpx2.Response(401, json={"error": {"message": "Incorrect API key provided."}})
         return response
 
-    install_codex(monkeypatch, provider)
+    install_codex(monkeypatch, partial(tail_broken, provider, drop, set()) if drop else provider)
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
@@ -485,10 +504,11 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert effort == (channel[1] or None)
     if channel[1] == "native-unknown":
         assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
-    elif channel[2] == "test ke":
+    elif channel[2] == "test ke" or drop == "length":
         # The night was dismissed after the failed turn, so the desk reports it (ADR 0158, 2026-12-07).
         failed = state["game"]["reported"]
-        assert (failed["action"], failed["payload"]["type"]) == ("say", "ModelAuthenticationError")
+        assert (failed["action"], failed["payload"]["type"]) == (
+            "say", "ModelConnectionError" if drop else "ModelAuthenticationError")
     elif channel[0] == "codex":
         assert_scene(state, events)
         data = json.loads((home / "auth.json").read_text())
@@ -499,7 +519,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert data["OPENAI_API_KEY"] is None
         assert data["last_refresh"]
     else:
-        assert state["game"]["failure"] is None
+        assert state["game"]["failure"] is None and state["game"]["reported"] is None
         assert state["game"]["night"]["result"] == "translated"
     assert {path: stamp(path) for path in USER_FILES} == before
     assert not (home / "config.toml").exists()
@@ -583,6 +603,8 @@ MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulat
     (("codex", "after"), "opening_db", MONTH_CALLS),
     # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
     (("codex", "before"), "opening_db", Counter({"simulation": 1})),
+    # The provider ended the answer as cut short, then the stream drops: the same failure.
+    (("codex", "length"), "opening_db", Counter({"simulation": 1})),
     (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
     (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
 ], indirect=["game_db"])
@@ -633,7 +655,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
         state = client.get("/state").json()
     failure = state["game"]["failure"]
     assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
-        (("month", "ModelConnectionError"), 10) if drop == "before" else (None, 11)
+        (None, 11) if drop in {None, "after"} else (("month", "ModelConnectionError"), 10)
     )
     assert state["settings"]["month_model"] == settings["month_model"]
     assert bool(bodies) == (backend in {"api", "codex"})

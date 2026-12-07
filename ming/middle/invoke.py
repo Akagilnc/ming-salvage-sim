@@ -105,12 +105,12 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
             cause = error.__cause__
             if not (isinstance(cause, APIConnectionError)
                     and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
-                    and events.response.finish_reason is not None):
+                    and events.response.finish_reason in ("stop", "tool_call")):
                 raise
             court = getattr(deps, "court", None)
             log = court.log if court is not None else logging.getLogger(__name__)
-            log.warning("Connection failed after provider termination: %s", cause.__cause__)
-            return  # The answer already ended; the framework judges it from here.
+            log.warning("Connection failed after provider success: %s", cause.__cause__)
+            return  # The provider had already said the answer succeeded; only the tail of the stream was lost.
         if send is None:
             continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
