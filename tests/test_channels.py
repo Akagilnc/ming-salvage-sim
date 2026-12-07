@@ -502,6 +502,9 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert request.url.path.endswith("/responses" if channel[0] == "codex" else "/chat/completions")
         effort = body.get("reasoning", {}).get("effort") if channel[0] == "codex" else body.get("reasoning_effort")
         assert effort == (channel[1] or None)
+    # Nothing is asked again: every agent ran once (each request carries its run).
+    runs = {request.extensions["run"] for request in bodies}
+    assert len(runs) == len({agent for agent, _ in runs})
     if channel[1] == "native-unknown":
         assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
     elif channel[2] == "test ke" or drop == "length":
