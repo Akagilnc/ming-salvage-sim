@@ -2,17 +2,18 @@
 
 import asyncio
 import base64
-import gzip
 import io
 import json
+from collections import Counter
 import os
+from string import Template
 import time
 import tomllib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from pathlib import Path
 from functools import partial
 from shutil import copyfile
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
@@ -25,19 +26,21 @@ from openai.types.responses import (
     ResponseOutputItemDoneEvent,
 )
 from pydantic_ai._run_context import get_current_run_context
-from pydantic_ai.providers.openai_codex import OpenAICodexProvider
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers.openai_codex import OpenAICodexProvider
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
-from ming.middle import codex_auth
+from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
 from ming.web import create_app
-from tests.conftest import INVALID_NIGHT, RECORDED, RECORDED_REPLIES
+from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
-from tests.test_court import record_objects, record_results
+from tests.test_court import feedback_payload, record_objects, record_results
 
+CHAT_MODEL = "gpt-5.2"
 CODEX_MODEL = "gpt-6.1-sol"
 PI_MODEL = f"openai-codex/{CODEX_MODEL}"
 REPLIES = RECORDED_REPLIES | {
@@ -98,7 +101,9 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
         if not config.is_file():
             return None
         servers = tomllib.loads(config.read_text(encoding="utf-8")).get("mcp_servers", {})
-        return servers.get("court", {}).get("url")
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        return Template(servers.get("court", {}).get("url", "")).substitute(env) or None
     listed = cwd / ".pi" / "mcp.json"
     if not listed.is_file():
         return None
@@ -106,24 +111,14 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
     return next(iter(servers.values()))["url"]
 
 
-def mark_trusted(slot: Path) -> None:
-    store = Path(os.environ["GROK_HOME"]) / "trusted_folders.toml"
-    store.parent.mkdir(parents=True, exist_ok=True)
-    existing = store.read_text() if store.is_file() else ""
-    key = json.dumps(str(slot))
-    if key in existing:
-        return
-    if "[folders]" not in existing:
-        existing = "[folders]\n" + existing
-    store.write_text(existing + f"{key} = {{ trusted = true }}\n")
+def recorded_stream(binary: str, name: str) -> bytes:
+    format_ = "sse" if binary == "codex" else "jsonl"
+    return stream_bytes(RECORDED / "channels" / binary / f"{name}.{format_}.gz")
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
     if (binary in {"grok", "pi"} and mode == "ok") or (binary == "pi" and mode == "empty"):
-        name = get_current_run_context().agent.name if mode == "ok" else "empty"
-        return [gzip.decompress(
-            (RECORDED / "channels" / binary / f"{name}.jsonl.gz").read_bytes()
-        )]
+        return [recorded_stream(binary, get_current_run_context().agent.name if mode == "ok" else "empty")]
     error = "down" if mode == "error" else None
     events: list[dict[str, object]]
     if binary == "claude":
@@ -134,7 +129,12 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
             }}
             for chunk in chunks
         ]
-        events.append({"type": "result", "is_error": bool(error)})
+        if chunks and get_current_run_context().agent.name == "gazette":
+            # A completed tool round can stream prose which the final result omits.
+            events[:0] = [events[0], {"type": "stream_event", "event": {
+                "type": "message_delta", "delta": {"stop_reason": "tool_use"},
+            }}]
+        events.append({"type": "result", "is_error": bool(error), "result": error or "".join(chunks)})
     else:
         # Semantic host errors still await a native recording.
         events = [
@@ -147,15 +147,6 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
             {"type": "agent_settled", "aborted": False},
         ]
     return [json.dumps(item).encode() + b"\n" for item in events]
-
-
-def finished(output: asyncio.StreamReader, code: int = 0) -> SimpleNamespace:
-    return SimpleNamespace(
-        stdout=output,
-        returncode=code,
-        communicate=AsyncMock(return_value=(b"", b"")),
-        terminate=lambda: None,
-    )
 
 
 async def chunks_for(url: str | None) -> list[str]:
@@ -174,42 +165,39 @@ async def chunks_for(url: str | None) -> list[str]:
 def install_process(monkeypatch, *, mode: str = "ok"):
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    async def spawn(*args: str, **kwargs: object) -> SimpleNamespace:
-        calls.append((args, {**kwargs, "agent": (
-            None if "--trust" in args else get_current_run_context().agent.name
-        )}))
-        if args[0] == "grok" and "--trust" in args:
-            mark_trusted(Path(args[args.index("--cwd") + 1]))
-            return finished(asyncio.StreamReader())
+    async def spawn(*args, **kwargs):
+        output = asyncio.StreamReader(limit=kwargs.get("limit", 65536))
+        proc = SimpleNamespace(stdout=output, returncode=0, wait=AsyncMock(return_value=0), communicate=AsyncMock(return_value=(b"", b"")))
+        agent = get_current_run_context().agent.name
+        calls.append((args, {**kwargs, "agent": agent}))
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
-        if mode == "retry" and get_current_run_context().agent.name == "NightDeclaration":
+        if mode == "retry" and agent == "NightDeclaration":
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
-            translations[-1]["prompt"] = kwargs["stdin"].read()
+            translations[-1]["stdin_bytes"] = kwargs["stdin"].read()
             kwargs["stdin"].seek(0)
-            if len(translations) == 2:
-                raise TimeoutError("transport timeout")
-        output = asyncio.StreamReader(limit=kwargs["limit"])
         if mode == "exit" or ("--model" in args and args[args.index("--model") + 1] == "rejected-model"):
             output.feed_eof()
-            return finished(output, 1)
+            proc.returncode = 1
+            proc.wait.return_value = 1
+            return proc
         url = mcp_url(args, kwargs)
         chunks = await chunks_for(url) if mode in {"ok", "retry"} else []
-        if mode == "retry" and get_current_run_context().agent.name == "NightDeclaration" and len(translations) == 1:
-            chunks = [INVALID_NIGHT["reply"]]
+        if mode == "retry" and agent == "NightDeclaration" and len(translations) == 1:
+            chunks = [INVALID_RECORDING["cases"]["unknown_entity"]["reply"]]
         for line in host_lines(args[0], chunks, mode="ok" if mode == "retry" else mode):
             output.feed_data(line)
         output.feed_eof()
         if args[0] == "grok" and mode == "ok":
             kwargs["stderr"].write(b"warning: plugin slow\n")
-        return finished(output)
+        return proc
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
     return calls
 
 
 def codex_stream(name: str) -> httpx2.Response:
-    body = gzip.decompress((RECORDED / "channels" / "codex" / f"{name}.sse.gz").read_bytes())
+    body = recorded_stream("codex", name)
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
 
@@ -223,34 +211,19 @@ def codex_response(
             "access_token": jwt({"exp": int(time.time()) + 3600, "account_id": "acct"}),
             "refresh_token": "new-refresh",
         })
+    context = get_current_run_context()
+    name = context.agent.name
     if requests is not None:
+        request.extensions["run"] = (name, context.run_id)
         requests.append(request)
     if rejected:
         return httpx2.Response(400, json={"error": {"message": "unsupported effort"}})
     body = json.loads(request.content)
-    name = get_current_run_context().agent.name
     if request.url.path.endswith("/chat/completions"):
         reply = REPLIES[name]
-        completion = {
-            "id": "chatcmpl-recorded", "object": "chat.completion", "created": 1,
-            "model": CODEX_MODEL,
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": reply},
-                         "finish_reason": "stop"}],
-        }
         if read_args is not None and not any(m["role"] == "tool" for m in body["messages"]):
-            completion["choices"] = [{"index": 0, "finish_reason": "tool_calls", "message": {
-                "role": "assistant", "tool_calls": [{"id": "call_ledger", "type": "function",
-                    "function": {"name": "read_records", "arguments": json.dumps(read_args)}}],
-            }}]
-        if body.get("stream"):
-            completion["object"] = "chat.completion.chunk"
-            completion["choices"] = [{"index": 0, "delta": {"role": "assistant", "content": reply},
-                                       "finish_reason": "stop"}]
-            response = httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                                       content=f"data: {json.dumps(completion)}\n\ndata: [DONE]\n\n".encode())
-        else:
-            response = httpx2.Response(200, json=completion)
-        return response
+            reply = ModelResponse(parts=[ToolCallPart("read_records", read_args, tool_call_id="call_ledger")])
+        return chat_response(body, reply(body["messages"]) if callable(reply) else reply)
     called = any(
         isinstance(item, dict) and item.get("type") == "function_call"
         for item in body.get("input") or []
@@ -298,16 +271,71 @@ def codex_response(
     return codex_stream(name)
 
 
-def install_codex(monkeypatch, handler, provider=OpenAICodexProvider):
-    codex_auth._PROVIDERS.clear()
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    real = provider.__init__
+class TailBreak(httpx2.AsyncByteStream):
+    """The given part of a recorded stream, then the connection drops while the client still reads."""
 
-    def init(self, *args, **kwargs):
-        kwargs["http_client"] = client
-        real(self, *args, **kwargs)
+    def __init__(self, body: bytes) -> None:
+        self.body = body
 
-    monkeypatch.setattr(provider, "__init__", init)
+    async def __aiter__(self):
+        yield self.body
+        raise httpx2.ReadError("recorded tail break")
+
+
+def tail_broken(handler, drop: str, seen: set[bytes], request: httpx2.Request) -> httpx2.Response:
+    """Break each distinct request's stream once; a repeat is answered whole.
+
+    `drop` is the last thing the provider said: "after" is its success ending, "length" an ending
+    that says the answer was cut short, "before" (Codex) no ending at all.
+    """
+    response = handler(request)
+    if response.headers.get("content-type") != "text/event-stream" or request.content in seen:
+        return response
+    seen.add(request.content)
+    if request.url.path.endswith("/chat/completions"):
+        # A Chat stream ends at [DONE]; the connection drops before it.
+        body = response.content.replace(b"data: [DONE]\n\n", b"")
+        if drop != "after":
+            body = body.replace(b'"finish_reason": "stop"', b'"finish_reason": "%s"' % drop.encode())
+    else:
+        body, _, completed = response.content.partition(b"event: response.completed\ndata: ")
+        if drop == "after":
+            body = response.content
+        elif drop == "length":
+            event = json.loads(completed)
+            event["response"] |= {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}
+            body += f"event: response.incomplete\ndata: {json.dumps(event | {'type': 'response.incomplete'})}\n\n".encode()
+    headers = {"content-type": "text/event-stream"}
+    return httpx2.Response(response.status_code, headers=headers, stream=TailBreak(body))
+
+
+def install_codex(monkeypatch, handler):
+    monkeypatch.setattr(codex_auth, "_PROVIDERS", {})
+    for module, provider in ((invoke, OpenAIProvider), (codex_auth, OpenAICodexProvider)):
+        monkeypatch.setattr(module, provider.__name__, lambda *, factory=provider, **kwargs: factory(
+            **kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        ))
+
+
+def chat_response(body, reply):
+    if isinstance(reply, int):
+        return httpx2.Response(reply, json={"error": {"message": "recorded failure"}})
+    stream = body.get("stream")
+    message = {"role": "assistant"}
+    if isinstance(reply, ModelResponse):
+        message["tool_calls"] = [
+            {"id": p.tool_call_id, "type": "function", "function": {"name": p.tool_name, "arguments": p.args_as_json_str()},
+             **({"index": index} if stream else {})} for index, p in enumerate(reply.parts)
+        ]
+    else:
+        message["content"] = reply
+    completion = {"id": "chatcmpl-recorded", "object": "chat.completion.chunk" if stream else "chat.completion",
+                  "created": 1, "model": body["model"], "choices": [{"index": 0, "delta" if stream else "message": message,
+                  "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}]}
+    if stream:
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                               content=f"data: {json.dumps(completion)}\n\ndata: [DONE]\n\n".encode())
+    return httpx2.Response(200, json=completion)
 
 
 def open_game(client: TestClient, settings: dict[str, object], game_db: Path | None) -> None:
@@ -374,9 +402,8 @@ def test_process_subscription_scene_lands_and_streams(
     assert {path: stamp(path) for path in USER_FILES} == before
     assert state["settings"]["backend"] == backend
     assert state["settings"]["model"] == model
-    model_calls = [args for args, _kwargs in calls if "--trust" not in args]
-    assert model_calls
-    for args in model_calls:
+    assert calls
+    for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         if model:
             assert args[args.index("--model") + 1] == model
@@ -387,15 +414,15 @@ def test_process_subscription_scene_lands_and_streams(
             assert args[args.index(flag) + 1] == effort
         else:
             assert flag not in args
-    args = next(args for args, kwargs in calls if kwargs["agent"] == "scene")
+    args, scene_info = next(call for call in calls if call[1]["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
     if mode in {"exit", "error"}:
-        assert len(model_calls) == 1
+        assert len(calls) == 1
         assert "--session-id" not in args
         assert state["game"]["night"]["turns"] == []
         assert state["game"]["failure"]["status"] == "failed"
         assert state["game"]["failure"]["action"] == "say"
-        assert state["game"]["failure"]["payload"]["type"] == "RuntimeError"
+        assert state["game"]["failure"]["payload"]["type"] == "ModelAPIError"
         assert Path(state["game"]["failure"]["payload"]["log"]).is_file()
         return
     assert_scene(state, events)
@@ -405,50 +432,64 @@ def test_process_subscription_scene_lands_and_streams(
     assert translation_args[translation_args.index("--session-id") + 1] != state["game"]["night"]["id"]
     if mode == "retry":
         translations = [(args, info) for args, info in calls if info["agent"] == "NightDeclaration"]
-        assert len(translations) == 3
-        assert clock == [5]
+        assert len(translations) == 2
+        assert clock == []
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
-        assert translations[0][1]["prompt"] == translations[2][1]["prompt"]
+        # The second turn hands the host the rule the recorded reply broke and what to do about it.
+        feedback = feedback_payload(translations[1][1]["stdin_bytes"].decode())
+        assert set(feedback) == {"field", "current", "expected", "action"}
+        assert (feedback["field"], feedback["expected"]) == ("facts[0].entity", {"create": True, "catalogue": "person"})
     if backend == "grok":
-        args, kwargs = next((args, kwargs) for args, kwargs in calls if "--trust" not in args)
+        assert "--trust" in args
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
         assert Path(args[args.index("--prompt-file") + 1]).suffix != ".json"
         assert "--verbatim" in args
         assert "--always-approve" in args and "--no-subagents" in args
         assert "--json-schema" not in args
-        args = model_calls[-1]
-        assert "decree_events" in json.loads(args[args.index("--json-schema") + 1])["properties"]
-        env = kwargs["env"]
+        assert "decree_events" in json.loads(translation_args[translation_args.index("--json-schema") + 1])["properties"]
+        env = scene_info["env"]
         assert isinstance(env, dict)
         assert all(env[key] == "0" for key in GROK_OFF)
     elif backend == "pi":
-        args = model_calls[0]
         assert "--approve" in args and "--no-mcp" not in args
         assert args[args.index("--tools") + 1] == "mcp__court__*"
         assert "-e" in args and args[args.index("-e") + 1] == "builtin:mcp"
 
 
 @pytest.mark.parametrize("channel", [
-    ("codex", ""), ("codex", "native-unknown"),
-    ("api", ""), ("api", "native-unknown"),
+    ("codex", "", "test key"), ("codex", "native-unknown", "test key"),
+    ("api", "", "test key"), ("api", "native-unknown", "test key"),
+    # Pasted with surrounding whitespace: used without it, its middle untouched. A wrong key simply fails.
+    ("api", "", " test key\n"), ("api", "", "test ke"),
+    # The connection drops while each reply's tail is read, after a tool call and after the final answer:
+    # both arrived once the provider said so; an answer the provider cut short did not.
+    ("api", "", "test key", "after"), ("api", "", "test key", "length"),
 ])
 def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Path, channel) -> None:
+    drop = channel[3] if len(channel) > 3 else None
     before = {path: stamp(path) for path in USER_FILES}
     home = tmp_path / "codex"
-    auth_file(home / "auth.json", expired=channel == ("codex", ""))
+    auth_file(home / "auth.json", expired=channel[:2] == ("codex", ""))
     monkeypatch.setenv("CODEX_HOME", str(home))
     bodies = []
 
-    install_codex(monkeypatch, partial(codex_response, requests=bodies,
-                                      rejected=channel[1] == "native-unknown"),
-                  OpenAICodexProvider if channel[0] == "codex" else OpenAIProvider)
+    def provider(request: httpx2.Request) -> httpx2.Response:
+        response = codex_response(request, requests=bodies, rejected=channel[1] == "native-unknown",
+                                  read_args={"kind": "person", "key": "王承恩"} if drop else None)
+        # The API provider accepts exactly one key.
+        if request.url.host == "api.example.test" and request.headers["authorization"] != "Bearer test key":
+            return httpx2.Response(401, json={"error": {"message": "Incorrect API key provided."}})
+        return response
+
+    install_codex(monkeypatch, partial(tail_broken, provider, drop, set()) if drop else provider)
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
+    model = CHAT_MODEL if channel[0] == "api" else CODEX_MODEL
     with TestClient(app) as client:
-        open_game(client, {"backend": channel[0], "model": CODEX_MODEL, "effort": channel[1],
-                           "base_url": "https://api.example.test/v1", "api_key": "test-key"}, game_db)
+        open_game(client, {"backend": channel[0], "model": model, "effort": channel[1],
+                           "base_url": "https://api.example.test/v1", "api_key": channel[2]}, game_db)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
@@ -457,10 +498,20 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     assert bodies
     for request in bodies:
         body = json.loads(request.content)
+        assert body["model"] == model
+        assert request.url.path.endswith("/responses" if channel[0] == "codex" else "/chat/completions")
         effort = body.get("reasoning", {}).get("effort") if channel[0] == "codex" else body.get("reasoning_effort")
         assert effort == (channel[1] or None)
+    # Nothing is asked again: every agent ran once (each request carries its run).
+    runs = {request.extensions["run"] for request in bodies}
+    assert len(runs) == len({agent for agent, _ in runs})
     if channel[1] == "native-unknown":
-        assert state["game"]["failure"]["payload"]["type"] == "ModelHTTPError"
+        assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
+    elif channel[2] == "test ke" or drop == "length":
+        # The night was dismissed after the failed turn, so the desk reports it (ADR 0158, 2026-12-07).
+        failed = state["game"]["reported"]
+        assert (failed["action"], failed["payload"]["type"]) == (
+            "say", "ModelConnectionError" if drop else "ModelAuthenticationError")
     elif channel[0] == "codex":
         assert_scene(state, events)
         data = json.loads((home / "auth.json").read_text())
@@ -471,7 +522,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert data["OPENAI_API_KEY"] is None
         assert data["last_refresh"]
     else:
-        assert state["game"]["failure"] is None
+        assert state["game"]["failure"] is None and state["game"]["reported"] is None
         assert state["game"]["night"]["result"] == "translated"
     assert {path: stamp(path) for path in USER_FILES} == before
     assert not (home / "config.toml").exists()
@@ -484,7 +535,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
       ["--month-backend", "pi", "--month-model", PI_MODEL, "--month-effort", "high"])]
     + [(("pi", PI_MODEL), flags) for flags in (
         [], ["--month-backend", ""], ["--month-model", "ignored"],
-        ["--month-backend", "api", "--month-model", CODEX_MODEL, "--month-base-url", ""],
+        ["--month-backend", "api", "--month-model", CHAT_MODEL, "--month-base-url", ""],
         ["--month-backend", "pi", "--month-model", "rejected-model", "--month-effort", "high"],
     )],
 )
@@ -501,8 +552,7 @@ def test_cli_channel_reaches_its_host(
     calls = install_process(monkeypatch)
     bodies: list[httpx2.Request] = []
     backend, name = channel
-    install_codex(monkeypatch, partial(codex_response, requests=bodies, rejected=backend == "api"),
-                  OpenAIProvider if backend == "api" else OpenAICodexProvider)
+    install_codex(monkeypatch, partial(codex_response, requests=bodies, rejected=backend == "api"))
     actions = [{"action": "say", "words": "宣"}]
     if month_options is not None:
         actions += [{"action": action} for action in ("dismiss", "drain", "month", "drain")]
@@ -512,17 +562,17 @@ def test_cli_channel_reaches_its_host(
     state = json.loads(capsys.readouterr().out.splitlines()[-1])
     if backend == "api":
         assert json.loads(bodies[0].content)["model"] == ""
-        assert state["month_error"]["type"] == "ModelHTTPError"
+        assert state["month_error"]["type"] == "ModelRequestRejectedError"
         return
     if "rejected-model" in (month_options or []):
         assert state["date"]["month"] == 10
-        assert state["month_error"]["type"] == "RuntimeError"
+        assert state["month_error"]["type"] == "ModelAPIError"
         assert set(state["month_error"]) == {"type", "message", "log"}
     else:
         assert state["date"]["month"] == (10 if month_options is None else 11)
         assert state["month_error"] is None
     for args, info in calls:
-        if "--trust" not in args and info["agent"] not in {"scene", "NightDeclaration"}:
+        if info["agent"] not in {"scene", "NightDeclaration"}:
             assert args[0] == "pi"
             assert args[args.index("--thinking") + 1] == (
                 "high" if "--month-effort" in month_options else "medium"
@@ -532,7 +582,7 @@ def test_cli_channel_reaches_its_host(
         assert all(json.loads(request.content)["reasoning"]["effort"] == "medium" for request in bodies)
         assert not [args for args, _kwargs in calls if args and args[0] == "codex"]
         return
-    model_calls = [args for args, _kwargs in calls if args[0] == backend and "--trust" not in args]
+    model_calls = [args for args, _kwargs in calls if args[0] == backend]
     assert model_calls
     if name:
         assert model_calls[0][model_calls[0].index("--model") + 1] == name
@@ -550,13 +600,26 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
         assert client.post("/actions", json={"action": "new"}).status_code == 409
 
 
-@pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
-    ("grok", "opening_db", {"Declaration"}), ("pi", "opening_db", {"Declaration"}),
-    ("codex", "opening_db", set()), ("api", "opening_db", set()),
-    ("claude-cli", "secret_night", {"secret_report", "Declaration"}),
-    ("claude-cli", "backed_night", {"deliberation", "Declaration", "month_final"}),
+# Model calls a month makes, by agent (impeachment asks each of the seven factions); the waiting tip adds none.
+MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulation": 1, "gazette": 1})
+
+
+@pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
+    (("grok", None), "opening_db", MONTH_CALLS),
+    (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
+    (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
+    # Every stream drops after the provider's completed answer: same month, nothing asked again.
+    (("codex", "after"), "opening_db", MONTH_CALLS),
+    # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
+    (("codex", "before"), "opening_db", Counter({"simulation": 1})),
+    # The provider ended the answer as cut short, then the stream drops: the same failure.
+    (("codex", "length"), "opening_db", Counter({"simulation": 1})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
 ], indirect=["game_db"])
-def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
+def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
+    backend, drop = channel
+    tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -564,7 +627,7 @@ def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str,
     opening_template().parent.mkdir(parents=True, exist_ok=True)
     copyfile(template, opening_template())
     calls = install_process(monkeypatch)
-    if "deliberation" in expected_calls:
+    if expected_calls["deliberation"]:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
         )["replies"][0])
@@ -575,14 +638,14 @@ def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str,
         auth_file(home / "auth.json", expired=False)
         monkeypatch.setenv("CODEX_HOME", str(home))
 
-        install_codex(monkeypatch, partial(codex_response, requests=bodies),
-                      OpenAIProvider if backend == "api" else OpenAICodexProvider)
+        respond = partial(codex_response, requests=bodies)
+        install_codex(monkeypatch, partial(tail_broken, respond, drop, set()) if drop else respond)
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
             "backend": "claude-cli" if backend == "claude-cli" else "pi",
             "model": PI_MODEL, "effort": "medium",
-            "month_model": {"backend": backend, "model": CODEX_MODEL if backend in {"api", "codex"} else PI_MODEL,
+            "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
         open_game(client, {"backend": "claude-cli", "model": "stale-model"}, None if backend == "pi" else game_db)
@@ -599,25 +662,21 @@ def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str,
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
-        if backend == "grok":
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            assert client.get("/state").json()["game"]["failure"] is None
-    assert state["game"]["failure"] is None
-    assert state["game"]["date"]["month"] == 11
+    failure = state["game"]["failure"]
+    assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
+        (None, 11) if drop in {None, "after"} else (("month", "ModelConnectionError"), 10)
+    )
     assert state["settings"]["month_model"] == settings["month_model"]
-    if backend in {"api", "codex"}:
-        assert bodies
-        for request in bodies:
-            body = json.loads(request.content)
-            assert body["model"] == CODEX_MODEL
-            assert (body["reasoning"]["effort"] if backend == "codex" else body["reasoning_effort"]) == "high"
-            assert backend != "api" or (
-                request.url.host == "month.example.test"
-                and request.headers["authorization"] == "Bearer month-key"
-            )
+    assert bool(bodies) == (backend in {"api", "codex"})
+    for request in bodies:
+        body = json.loads(request.content)
+        assert body["model"] == settings["month_model"]["model"]
+        assert (body["reasoning"]["effort"] if backend == "codex" else body["reasoning_effort"]) == "high"
+        assert backend != "api" or (
+            request.url.host == "month.example.test"
+            and request.headers["authorization"] == "Bearer month-key"
+        )
     for args, info in calls:
-        if "--trust" in args:
-            continue
         if info["agent"] in {"scene", "NightDeclaration"}:
             assert args[0] == ("claude" if backend == "claude-cli" else "pi")
             flag = "--effort" if backend == "claude-cli" else "--thinking"
@@ -626,16 +685,20 @@ def test_subscription_month_completes(tmp_path: Path, monkeypatch, backend: str,
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
-    assert {info["agent"] for _, info in calls} >= expected_calls
-    trust = [args for args, _kwargs in calls if "--trust" in args]
-    assert bool(trust) == (backend == "grok")
-    assert len(trust) == len({args[args.index("--cwd") + 1] for args in trust})
+    # A completed answer is never asked for again: no request of a run repeats an earlier one.
+    assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
+    # Only a drop after completion is logged as one; the player sees neither it nor a retry.
+    assert any(isinstance(arg, httpx2.ReadError) for record in caplog.records for arg in record.args or ()) == (drop == "after")
+    # Process hosts spawn once per call; over HTTP every request of one agent run shares its run_id.
+    assert Counter(info["agent"] for _, info in calls) + Counter(
+        agent for agent, _ in {request.extensions["run"] for request in bodies}
+    ) == expected_calls
 
 
 @pytest.mark.parametrize("optional", [
     {}, {"month_model": ""},
     {"month_model": {"model": PI_MODEL}},
-    {"month_model": {"backend": "api", "model": CODEX_MODEL, "base_url": ""}},
+    {"month_model": {"backend": "api", "model": CHAT_MODEL, "base_url": ""}},
 ])
 def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch, optional):
     calls = install_process(monkeypatch)
@@ -700,7 +763,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
             if len(models) == 3:
                 if failure == "timeout":
                     raise httpx2.ReadTimeout("recorded timeout", request=request)
-                return httpx2.Response(500, json={"error": {"message": "recorded failure"}})
+                return httpx2.Response(500, headers={"Retry-After": "1"}, json={"error": {"message": "recorded failure"}})
             with monkeypatch.context() as patch:
                 if len(models) == 2:
                     patch.setitem(REPLIES, name, INVALID_NIGHT["reply"])
@@ -716,7 +779,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
                 (await http.post("/actions", json={"action": "load", "save": target.name})).raise_for_status()
         return codex_response(request)
 
-    install_codex(monkeypatch, exchange, OpenAIProvider)
+    install_codex(monkeypatch, exchange)
     with TestClient(app) as client:
         app.state.web.listeners.add(events)
         open_game(client, {"backend": "api", "model": "old-model", "effort": "low"}, game_db)
@@ -728,9 +791,11 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         completed = state_updates(events)[-1]
         assert (completed["save"], completed["game"]["night"]["result"], completed["game"]["running"],
                 completed["game"]["failure"]) == (game_db.name, "translated", False, None)
-        assert models == ["old-model"] * 5
+        # Tool call, validation, failed follow-up, then only that follow-up again.
+        assert models == ["old-model"] * 4
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
-        assert clock == [5]
+        (delay,) = clock
+        assert delay == 1 if failure == 500 else 2.5 <= delay <= 5
         client.post("/actions", json={"action": "month"}).raise_for_status()
         updates = state_updates(events)
         assert updates
@@ -819,9 +884,8 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         calls = install_process(monkeypatch, mode=mode)
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
-    model_calls = [args for args, _ in calls if "--trust" not in args]
-    assert model_calls
-    for args in model_calls:
+    assert calls
+    for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"
         assert "--session-id" in args
@@ -835,7 +899,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     assert failure["status"] == "failed"
     assert failure["action"] == "month"
     assert failure["payload"]["type"] == (
-        "FileNotFoundError" if mode == "missing" else "RuntimeError"
+        "FileNotFoundError" if mode == "missing" else "ModelAPIError"
     )
 
 

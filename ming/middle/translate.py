@@ -15,7 +15,7 @@ from pydantic_ai import (
     capture_run_messages,
 )
 from pydantic_ai.exceptions import ToolRetryError, UnexpectedModelBehavior
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import ModelResponse, RetryFeedbackPart
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 from ming.middle.fiscal import OUTPUT_METRICS, levers, payable_army, settling
@@ -381,8 +381,8 @@ async def translate(
         except UnexpectedModelBehavior as exhausted:
             if not isinstance(exhausted.__cause__, ToolRetryError):
                 raise
-            last = [m for m in messages if isinstance(m, ModelResponse)][-1]
-            return Unhandled(
-                model_text=last.text or "",
-                failure_point=exhausted.__cause__.tool_retry.model_response(),
-            )
+            last = next(m for m in reversed(messages) if isinstance(m, ModelResponse))
+            # The prompted output function is the only ToolRetryError source here; tools raise their own errors.
+            retry = exhausted.__cause__.tool_retry
+            assert isinstance(retry, RetryFeedbackPart)
+            return Unhandled(model_text=last.text or "", failure_point=retry.model_response())

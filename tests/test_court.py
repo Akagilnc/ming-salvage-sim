@@ -5,18 +5,32 @@ from pathlib import Path
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import ExitStack, contextmanager
 from inspect import isawaitable
-from itertools import groupby
+from itertools import groupby, pairwise
 
 import pytest
 from pydantic_ai._run_context import get_current_run_context
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel, DeltaToolCall
 from starlette.testclient import TestClient
 
 from ming.web import create_app
 from ming.middle.view import Officials
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
+
+def feedback_payload(text: str):
+    """The application's JSON payload inside the framework's retry wrapper."""
+    return json.JSONDecoder().raw_decode(text, text.index(next(ch for ch in text if ch in "{[")))[0]
+
+
+def retried(received: list[ModelMessage]) -> list:
+    """Rejection feedback as the model received it: retried tool returns, and user turns that answer a response."""
+    return [feedback_payload(p.content) if isinstance(p.content, str) else p.content
+            for previous, m in pairwise(received) for p in m.parts
+            if (isinstance(p, ToolReturnPart) and p.outcome == "retried")
+            or (isinstance(p, UserPromptPart) and isinstance(previous, ModelResponse))]
 
 
 def record_objects(contents):
@@ -210,7 +224,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         assert returned["郭允厚"]["entities"][0]["data"]["appointments"] == []
         assert [(e["detail"]["office"], e["detail"]["territory"], e["detail"]["holders"]) for e in returned["郭允厚"]["facts"] if e["kind"] == "displaced"] == [("户部尚书", "", ["徐光启"])]
         urgent = []
-        steps["urgent"] = replaying([(RECORDED / "sources_empty.txt").read_text()], urgent)
+        steps["urgent"] = replaying([RECORDED_REPLIES["urgent"]], urgent)
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["night"]["result"] == "translated"
@@ -264,7 +278,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         for name, expected, month in (("chief_swap", ["施凤来"], 12), ("chief_exit", [], 1), ("chief_join", ["崔呈秀"], 1), ("chief_invalid", ["崔呈秀"], 2), ("chief_vacancy", [], 3)):
             received = []
             urgent = []
-            steps["urgent"] = replaying([(RECORDED / "sources_empty.txt").read_text()], urgent)
+            steps["urgent"] = replaying([RECORDED_REPLIES["urgent"]], urgent)
             if name == "chief_join":
                 steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], **case[name]}, ensure_ascii=False)], received)
                 client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -292,7 +306,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 assert "崔呈秀" in held[("内阁大学士", "")]
                 assert held[("兵部尚书", "")] == ["崔呈秀"]
             elif name == "chief_invalid":
-                assert json.loads(next(p.content for m in received for p in m.parts if p.part_kind == "retry-prompt"))["field"] == "facts[0].changes[0].value[0]"
+                assert retried(received)[0]["field"] == "facts[0].changes[0].value[0]"
             assert len([f for f in ledger["facts"] if f["kind"] == "unhandled"]) == int(name in {"chief_invalid", "chief_vacancy"})
         # Border appointments and replacement have ordering, but no month clock.
         case = json.loads((RECORDED / "border_appointments.json").read_text())["cases"]
@@ -406,14 +420,13 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
                     for f in donations] == [(123456, 123456, None)]
             assert not [f for f in ledger["facts"] if f["kind"] == "received"]
         elif case in numeric_cases and case.endswith("invalid"):
-            assert json.loads(next(p.content for m in received for p in m.parts if p.part_kind == "retry-prompt"))["field"] == "facts[0].changes[0].value"
+            assert retried(received)[0]["field"] == "facts[0].changes[0].value"
             assert not [f for f in ledger["facts"] if f["kind"] == "changed"]
         elif case.startswith("acting"):
             appointment = next(e["data"] for e in ledger["entities"] if e["kind"] == "incumbency" and e["data"]["office"] == "巡抚" and e["data"]["territory"] == "陕西")
             assert appointment["holders"] == (["洪承畴"] if case == "acting_coexist" else [])
             assert appointment["acting"] == ([] if case == "acting_withdraw" else ["毕自严"])
-            assert [json.loads(p.content)["expected"] for m in received for p in m.parts
-                    if p.part_kind == "retry-prompt"] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
+            assert [content["expected"] for content in retried(received)] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
             assert [f["detail"]["role"] for f in ledger["facts"]
                     if f["kind"] == "displaced"] == (["acting"] if case == "acting_withdraw" else [])
             shown = next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "person" and e["key"] == "毕自严")
@@ -428,7 +441,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert result["appointments"][0]["holders"] == appointment["holders"]
             ledger = audit(game_db)
         elif case in {"unqualified", "capital_territory"}:
-            failure = json.loads(next(p.content for m in received for p in m.parts if p.part_kind == "retry-prompt"))
+            failure = retried(received)[0]
             assert failure["expected"] == {
                 "unqualified": {"status": "territory_required", "territories": ["北直隶保定六府"], "pairs": []},
                 "capital_territory": {"status": "office_not_found", "territories": [], "pairs": []},
@@ -446,10 +459,10 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             }
             assert next(e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"
                         and e["data"]["office"] == "知县" and e["data"]["territory"] == "保定府新城县") == ["徐应秋"]
-            assert not [p for m in received for p in m.parts if p.part_kind == "retry-prompt"]
+            assert not retried(received)
         elif case == "bad_territory_retry":
             assert [f["entity_id"] for f in ledger["facts"] if f["kind"] == "changed"] == [rows["territory", "保定府新城县"]["id"]]
-            assert set(json.loads(next(p.content for m in received for p in m.parts if p.part_kind == "retry-prompt"))["expected"]["territory"]) == {
+            assert set(retried(received)[0]["expected"]["territory"]) == {
                 "保定府新城县", "济南府新城县", "建昌府新城县", "杭州府新城县",
             }
         elif case == "purpose_region":
@@ -505,7 +518,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
                                 for i, key in enumerate(["郭允厚", "郭尚书", "毕自严", "南户部", ["郭允厚", "毕自严"], ["郭尚书", "毕尚书"]])),
                               *(ToolCallPart("read_records", {"kind": "incumbency", "key": name}, tool_call_id=name)
                                 for name in dict.fromkeys(offices))]),
-         (RECORDED / "simulation.txt").read_text()], received,
+         RECORDED_REPLIES["simulation"]], received,
     )
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -617,7 +630,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
     }
     steps["scene"] = replaying([
         ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=name) for name, args in queries.items()]),
-        json.loads((RECORDED / "night_invalid.json").read_text())["cases"]["missing_fields"]["scene"],
+        RECORDED_REPLIES["scene"],
     ], received, continuations=continuations)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()

@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -10,20 +12,20 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelResponse,
     ToolCallPart,
-    RetryPromptPart,
     ToolReturnPart,
 )
+from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
 
 from ming.middle.calendar import CAPITAL
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.web import create_app
-from tests.test_court import record_results, replaying
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
+from tests.test_court import configured_directory, record_results, replaying, retried
 from tests.test_secrets import _declaration_prompt
 from tests.test_web import state_updates
 
-RECORDED = Path(__file__).parent / "recorded"
 ATTACH_META = frozenset({"ok", "kind", "key"})
 
 
@@ -351,24 +353,80 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-def test_set_hall_retry_after_model_failure_still_attaches_records(
-    tmp_path: Path, game_db: Path, steps,
+@pytest.mark.parametrize("case", [
+    "retry", "dismiss_tool", "dismiss_tool_translation", "dismiss_button", "button_in_flight", "next_night", "reopen",
+])
+def test_continuation_failure_after_a_successful_tool(
+    tmp_path: Path, game_db: Path, steps, case,
 ) -> None:
     first_calls: list[list] = []
-    first_replies = iter([
-        ModelResponse(parts=[ToolCallPart("set_hall", {"add": ["杨嗣昌"], "remove": []}, tool_call_id="first")]),
-        ModelHTTPError(429, "recording"),
-    ])
-    steps["scene"] = replaying(
-        lambda messages: first_calls.append(list(messages)) or next(first_replies),
-    )
+    tool = "dismiss" if case in {"dismiss_tool", "dismiss_tool_translation", "next_night", "reopen"} else "set_hall"
+    frozen = tmp_path / "frozen" / game_db.name
+
+    async def continuation_failure() -> ModelHTTPError:
+        if case == "reopen":
+            # The save as committed when the tool's dismissal request has landed and this turn is still in flight.
+            frozen.parent.mkdir()
+            with closing(sqlite3.connect(game_db)) as source, closing(sqlite3.connect(frozen)) as target:
+                source.backup(target)
+        if case == "button_in_flight":
+            # The player presses the dismiss button through the HTTP entry while this turn is still in flight.
+            async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as live:
+                (await live.post("/actions", json={"action": "dismiss"})).raise_for_status()
+        return ModelHTTPError(429, "recording")
+
+    def first_replies():
+        yield ModelResponse(parts=[ToolCallPart(
+            tool, {"add": ["杨嗣昌"], "remove": []} if tool == "set_hall" else {}, tool_call_id="first",
+        )])
+        yield continuation_failure()
+
+    replies = first_replies()
+    steps["scene"] = replaying(lambda messages: first_calls.append(list(messages)) or next(replies))
+    if case == "dismiss_tool_translation":
+        # The night's translation also fails: both failures stay on the desk, each with its own action.
+        steps["NightDeclaration"] = replaying([ModelHTTPError(429, "recording")])
     with TestClient(create_app(tmp_path)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
         client.post("/actions", json={"action": "say", "words": "宣杨嗣昌。"})
         client.portal.call(client.app.state.web.game.drain)
+        if case == "dismiss_button":
+            # The turn failed first; the player then closes the night, and the retryable failure becomes the report.
+            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
         game = client.get("/state").json()["game"]
-        assert game["failure"]["action"] == "say"
         assert game["night"]["turns"] == []
+        if case != "retry":
+            # Whoever closed the night, its failed last turn is reported and never retried.
+            assert (game["face"], game["night"]["closed"]) == ("desk", True)
+            assert (game["reported"]["action"], game["reported"]["payload"]["type"]) == ("say", "ModelHTTPError")
+            if case == "dismiss_tool_translation":
+                assert game["failure"]["action"] == "translation"
+            else:
+                assert game["failure"] is None
+                assert client.post("/actions", json={"action": "retry"}).status_code == 409
+            if case == "reopen":
+                # Reopened from that commit, the resumed turn fails again: the report survives the restart.
+                steps["scene"] = replaying(lambda _: ModelHTTPError(429, "recording"))
+                with TestClient(create_app(configured_directory(frozen.parent))) as reopened:
+                    reopened.post("/actions", json={"action": "load", "save": frozen.name}).raise_for_status()
+                    reopened.portal.call(reopened.app.state.web.game.drain)
+                    state = reopened.get("/state").json()["game"]
+                    assert (state["night"]["closed"], state["failure"], state["reported"]["action"],
+                            state["reported"]["payload"]["type"]) == (True, None, "say", "ModelHTTPError")
+                    assert reopened.post("/actions", json={"action": "retry"}).status_code == 409
+            if case == "next_night":
+                # The report belongs to its own night; a later night closed normally does not inherit it.
+                client.post("/actions", json={"action": "open"}).raise_for_status()
+                client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+                client.portal.call(client.app.state.web.game.drain)
+                later = client.get("/state").json()["game"]
+                assert (later["night"]["id"] != game["night"]["id"], later["night"]["turns"], later["reported"]) == (
+                    True, [], None,
+                )
+            return
+        assert game["failure"]["action"] == "say"
+        assert game["reported"] is None
         assert "杨嗣昌" in game["night"]["hall"]
 
         retry_calls: list[list] = []
@@ -426,7 +484,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
     else:
         steps["NightDeclaration"] = replaying(recording["replies"])
     steps["deliberation"] = replaying(
-        [(RECORDED / ("deliberation_rejected.txt" if case == "held" else "deliberation.txt")).read_text()], received,
+        [(RECORDED / "deliberation_rejected.txt").read_text() if case == "held" else RECORDED_REPLIES["deliberation"]], received,
     )
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -436,13 +494,13 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         assert state["failure"] is None
         if case not in {"approved", "held"}:
             assert state["night"]["result"] == "unhandled"
-            retries = [p for m in received for p in m.parts if isinstance(p, RetryPromptPart)]
+            retries = retried(received)
             assert len(retries) == 1
             if case == "form":
-                errors = retries[0].content
+                errors = retries[0]
                 assert any(
                     item["type"] == "missing"
-                    and item["loc"] == ("decrees", 0, "endorsements", 0, "endorser")
+                    and item["loc"] == ["decrees", 0, "endorsements", 0, "endorser"]
                     and item["input"] == {
                         "form": "力保", "source_chat_turn_id": declared[0]["source_chat_turn_id"],
                     }
@@ -450,12 +508,12 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                 )
                 assert any(
                     item["type"] == "literal_error"
-                    and item["loc"] == ("decrees", 0, "endorsements", 0, "form")
+                    and item["loc"] == ["decrees", 0, "endorsements", 0, "form"]
                     and item["input"] == "力保"
                     for item in errors
                 )
             if case in {"name", "person"}:
-                failure = json.loads(retries[0].content)
+                failure = retries[0]
                 assert failure["field"] == ("decrees[0].endorsements[0].endorser" if case == "name" else "decrees[0].people[0]")
                 assert failure["current"] == ("不存在的担名人" if case == "name" else "不存在的领旨者")
                 assert failure["expected"] == {"catalogue": "person"}
@@ -516,8 +574,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
 def test_failed_night_translation_is_terminal_and_reaches_following_nights(
     tmp_path: Path, game_db: Path, steps, audit
 ) -> None:
-    recording = json.loads((RECORDED / "night_invalid.json").read_text())
-    cases = recording["cases"]
+    cases = INVALID_RECORDING["cases"]
     steps["scene"] = replaying([case["scene"] for case in cases.values()])
     steps["NightDeclaration"] = replaying(
         [case["reply"] for case in cases.values() for _ in range(2)],
@@ -533,7 +590,7 @@ def test_failed_night_translation_is_terminal_and_reaches_following_nights(
             assert (
                 client.post(
                     "/actions",
-                    json={"action": "say", "words": recording["emperor_words"]},
+                    json={"action": "say", "words": INVALID_RECORDING["emperor_words"]},
                 ).status_code
                 == 204
             )

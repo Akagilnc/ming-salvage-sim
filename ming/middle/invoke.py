@@ -2,35 +2,32 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterable, Awaitable, Callable
+import logging
+from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal, TypeVar, cast
 
-from httpx2 import TimeoutException
+from httpx2 import NetworkError, RemoteProtocolError, TimeoutException
 from openai import APIConnectionError
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.result import AgentStream
 from pydantic import BaseModel, field_validator
-from pydantic_ai import Agent, AgentRunResult, RunContext
-from pydantic_ai.messages import (
-    AgentStreamEvent,
-    PartStartEvent,
-    PartDeltaEvent,
-    TextPart,
-    TextPartDelta,
-)
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
+from pydantic_ai import Agent, AgentRunResult
+from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
+from pydantic_ai.models.openai import OpenAIChatModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
+from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
 
+TextUpdate = str | dict[str, str]
 T = TypeVar("T")
 D = TypeVar("D")
 
@@ -66,9 +63,6 @@ class Configuration(Settings):
         return value
 
 
-TextUpdate = str | dict[str, str]
-
-
 def configured_model(settings: Settings) -> Model:
     if settings.backend == "claude-cli":
         model = ClaudeCliModel(settings.model, effort=settings.effort)
@@ -88,51 +82,47 @@ def configured_model(settings: Settings) -> Model:
                 settings.model,
                 settings=native_settings,
                 provider=OpenAIProvider(
-                    base_url=settings.base_url, api_key=settings.api_key or "not-configured"
+                    base_url=settings.base_url, api_key=settings.api_key.strip() or "not-configured"
                 ),
             )
-    if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
-        model.client.max_retries = 0
     return model
 
 
-def transient(error: BaseException) -> bool:
-    return (
-        isinstance(error, (TimeoutException, TimeoutError))
-        or (isinstance(error, ModelHTTPError) and 500 <= error.status_code < 600)
-        or (
-            isinstance(error, ModelAPIError)
-            and isinstance(error.__cause__, APIConnectionError)
-        )
-    )
-
-
-async def stream_text(
-    on_delta: Callable[[TextUpdate], None],
-    _ctx: RunContext[Any],
-    stream: AsyncIterable[AgentStreamEvent],
-) -> None:
-    """Forward text deltas or an atomic replacement of the live text."""
+async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, events: AgentStream[Any, Any]) -> None:
     started: set[int] = set()
-    async for event in stream:
+    source = aiter(events)
+    while True:
+        try:
+            event = await anext(source)
+        except StopAsyncIteration:
+            return
+        except ModelAPIError as error:
+            cause = error.__cause__
+            if not (isinstance(cause, APIConnectionError)
+                    and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
+                    and events.response.finish_reason in ("stop", "tool_call")):
+                raise
+            court = getattr(deps, "court", None)
+            log = court.log if court is not None else logging.getLogger(__name__)
+            log.warning("Connection failed after provider success: %s", cause.__cause__)
+            return  # The provider had already said the answer succeeded; only the tail of the stream was lost.
+        if send is None:
+            continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-            if event.index in started:
-                on_delta({"replace": event.part.content})
-            else:
-                on_delta(event.part.content)
+            send({"replace": event.part.content} if event.index in started else event.part.content)
             started.add(event.index)
-        elif isinstance(event, PartDeltaEvent) and isinstance(
-            event.delta, TextPartDelta
-        ):
-            on_delta(event.delta.content_delta)
+        elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+            send(event.delta.content_delta)
 
 
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
-    *, model: Model, session_id: str | None = None, **kwargs: Any,
+    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
+    **kwargs: Any,
 ) -> AgentRunResult[T]:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
+            session_id = kwargs.get("conversation_id")
             tools = [
                 tool for toolset in agent.toolsets if isinstance(toolset, FunctionToolset)
                 for tool in toolset.tools.values()
@@ -144,15 +134,17 @@ async def invoke(
         if isinstance(prompt, dict):
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
-        async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(3),
-            wait=wait_fixed(5),
-            retry=retry_if_exception(transient),
-            reraise=True,
-        ):
-            with attempt:
-                return await agent.run(prompt, model=model, **kwargs)
-        raise AssertionError("tenacity completed without a result")
+
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
+        async with agent.iter(prompt, model=model, **kwargs) as run:
+            stream = on_delta is not None or model.profile.get("openai_responses_requires_streaming", False)
+            async for node in run:
+                if stream and Agent.is_model_request_node(node):
+                    async with node.stream(run.ctx) as events:
+                        await stream_text(on_delta, kwargs.get("deps"), events)
+        result = run.result
+        assert result is not None
+        return result
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:

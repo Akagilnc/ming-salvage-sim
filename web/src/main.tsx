@@ -5,7 +5,7 @@ import { act, disconnected, records, request } from './api';
 import { MenuPage, SettingsForm } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Interaction, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 export function App() {
@@ -150,10 +150,13 @@ export function App() {
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
-  const failure = game.failure && <div className="system-failure" role="alert">
-    此处未能完成。{game.failure.payload.message} {game.failure.payload.log && <>错误记录：<code>{game.failure.payload.log}</code>，请把它发给作者。</>}
-    <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>
+  // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
+  const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
+    {retryable ? (item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。') : '退朝前的末轮回话没有落下。'}{item.payload.message}{' '}
+    {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
+    {retryable && <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>}
   </div>;
+  const failure = game.failure && failureRow(game.failure, true);
 
   if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
@@ -199,7 +202,8 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">正在过月，请稍候。</p>}
+            {game.face === 'desk' && game.reported && failureRow(game.reported, false)}
+            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
           </article>}

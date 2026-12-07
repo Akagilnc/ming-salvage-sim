@@ -1,6 +1,5 @@
 """Recorded model boundary: native overrides selected only by the declared call name."""
 
-import asyncio
 import json
 from contextlib import ExitStack, contextmanager
 from collections import UserDict
@@ -8,6 +7,7 @@ from pathlib import Path
 from shutil import copyfile, copytree
 
 import pytest
+from pydantic_ai import Agent
 from pydantic_ai.models import override_allow_model_requests
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models.test import TestModel
@@ -23,10 +23,11 @@ from ming.month_steps.simulation import Simulations
 from ming.month_steps.sources import Sources
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
+from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
-RECORDED = Path(__file__).parent / "recorded"
 CALLS = {agent.name: agent for agent in (
     scene, Audience.translation, Deliberations.agent, Gazette.agent, Landing.agent,
     Secrets.agent, Simulations.draft_agent, Simulations.final_agent,
@@ -38,29 +39,18 @@ HISTORY_ACTIONS = {
 }
 
 
-INVALID_NIGHT = json.loads((RECORDED / "night_invalid.json").read_text())["cases"][
-    "missing_fields"
-]
-RECORDED_REPLIES = {
-    "scene": INVALID_NIGHT["scene"],
-    "NightDeclaration": INVALID_NIGHT["reply"],
-    "Declaration": (RECORDED / "month_empty.txt").read_text(),
-    "month_final": (RECORDED / "simulation.txt").read_text(),
-    **{
-        name: (RECORDED / "sources_empty.txt").read_text()
-        for name in ("urgent", "impeachment")
-    },
-    **{
-        name: (RECORDED / f"{name}.txt").read_text()
-        for name in ("deliberation", "simulation", "gazette", "secret_report")
-    },
-}
-
-
 class StepOverrides(UserDict):
     def __init__(self, stack):
         self.stack = stack
         super().__init__()
+
+    def http(self, name, replies):
+        from tests.test_channels import CHAT_MODEL, REPLIES, codex_response, install_codex
+        patch = self.stack.enter_context(pytest.MonkeyPatch.context())
+        patch.setitem(REPLIES, name, replies if callable(replies) else lambda _, script=iter(replies): next(script))
+        install_codex(patch, codex_response)
+        self.stack.enter_context(override_allow_model_requests(True))
+        return configured_model(Settings(model=CHAT_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
         self.stack.enter_context(CALLS[name].override(model=model))
@@ -69,7 +59,7 @@ class StepOverrides(UserDict):
 
 @contextmanager
 def recorded_steps(case=None, start=0):
-    with ExitStack() as stack, override_allow_model_requests(False), pytest.MonkeyPatch.context() as patch:
+    with override_allow_model_requests(False), ExitStack() as stack, pytest.MonkeyPatch.context() as patch:
         replies = StepOverrides(stack)
         for name, text in RECORDED_REPLIES.items():
             replies[name] = TestModel(call_tools=[], custom_output_text=text)
@@ -200,11 +190,10 @@ def shortage_first_night(opening_two_payments_shortage, tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def spoken_night(first_night, tmp_path_factory):
-    case = json.loads((RECORDED / "night_invalid.json").read_text())
     return extend_history(
         first_night,
         tmp_path_factory.mktemp("spoken-night"),
-        ({"action": "say", "words": case["emperor_words"]},),
+        ({"action": "say", "words": INVALID_RECORDING["emperor_words"]},),
     )
 
 
@@ -419,7 +408,7 @@ def pending_histories(request, tmp_path_factory):
             replies["simulation"] = replaying(
                 [
                     petitions,
-                    *[(RECORDED / "simulation.txt").read_text()]
+                    *[RECORDED_REPLIES["simulation"]]
                     * sum(
                         len(p["options"]) for p in json.loads(petitions)["petitions"]
                     ),
@@ -464,15 +453,11 @@ def audit(capsys):
 
 
 @pytest.fixture
-def clock(monkeypatch):
+def clock():
     waits = []
-    real_sleep = asyncio.sleep
 
     async def sleep(delay):
-        if delay == 5:
-            waits.append(delay)
-            delay = 0
-        await real_sleep(delay)
+        waits.append(delay)
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
-    return waits
+    with Agent.using_sleep(sleep):
+        yield waits

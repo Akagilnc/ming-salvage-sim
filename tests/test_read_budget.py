@@ -19,9 +19,9 @@ from sqlalchemy import Engine, event
 from starlette.testclient import TestClient
 
 from ming.web import create_app
+from tests.recorded import RECORDED
 from tests.test_court import configured_directory
 
-RECORDED = Path(__file__).parent / "recorded"
 
 
 @contextmanager

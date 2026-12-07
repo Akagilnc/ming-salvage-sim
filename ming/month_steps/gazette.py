@@ -1,13 +1,12 @@
 """Public gazette after landing (and, when added, the fiscal month's product)."""
 
 from collections.abc import Callable
-from functools import partial
 
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from ming.middle.court import Court
-from ming.middle.invoke import TextUpdate, invoke, stream_text
+from ming.middle.invoke import TextUpdate, invoke
 from ming.month_steps.materials import prompt
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView
@@ -35,9 +34,7 @@ class Gazette:
             self.agent,
             prompt(self.court, "public", calendar.model_dump(mode="json"), date=calendar.data),
             deps=Materials(self.court, "public"), model=self.model(),
-            event_stream_handler=partial(stream_text, self.on_delta)
-            if self.on_delta
-            else None,
+            on_delta=self.on_delta,
         )
         self.court.log.info("model output: %s", result.output)
         record_product(self.court, calendar.id, "gazette", {"text": result.output, "date": calendar.data})

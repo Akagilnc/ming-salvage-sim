@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from itertools import pairwise
 from collections import Counter
 from functools import partial
 from pathlib import Path
@@ -17,8 +18,8 @@ from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import reopening, replaying
 from tests.test_read_budget import measure_reads
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 
 
 def _declaration_prompt(messages):
@@ -28,8 +29,7 @@ def _declaration_prompt(messages):
 def declaration_reply(messages, response_file, quiet_month=None):
     prompt = _declaration_prompt(messages)
     secret = any(item["decree"]["data"]["secret"] for item in prompt["decrees"])
-    name = response_file if secret and prompt["date"]["month"] != quiet_month else "month_empty.txt"
-    return (RECORDED / name).read_text()
+    return (RECORDED / response_file).read_text() if secret and prompt["date"]["month"] != quiet_month else RECORDED_REPLIES["Declaration"]
 
 
 def record_queries(catalogue):
@@ -171,9 +171,9 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
             "entity_type": "incumbency", "entity": "户部尚书",
             "text": "官报：户部实存银若干。", "audience": "official",
         }]}),
-        "urgent": (RECORDED / "sources_empty.txt").read_text(),
-        "impeachment": (RECORDED / "sources_empty.txt").read_text(),
-        **{name: (RECORDED / f"{name}.txt").read_text() for name in ("simulation", "deliberation", "secret_report", "gazette")},
+        "urgent": RECORDED_REPLIES["urgent"],
+        "impeachment": RECORDED_REPLIES["impeachment"],
+        **{name: RECORDED_REPLIES[name] for name in ("simulation", "deliberation", "secret_report", "gazette")},
     }
     continuations = {}
     running = Counter()
@@ -279,9 +279,8 @@ def test_month_retries_only_failed_source(game_db, steps, audit):
     factions = sum(e["kind"] == "faction" for e in before["entities"])
     calls = {name: [] for name in ("urgent", "impeachment", "secret_report", "gazette")}
     for name in calls:
-        reply = (RECORDED / ("sources_empty.txt" if name in {"urgent", "impeachment"} else f"{name}.txt")).read_text()
         steps[name] = replaying(
-            [ModelHTTPError(429, "recorded"), *[reply] * factions] if name == "impeachment" else [reply] * 2,
+            [ModelHTTPError(429, "recorded"), *[RECORDED_REPLIES[name]] * factions] if name == "impeachment" else [RECORDED_REPLIES[name]] * 2,
             identities=calls[name],
         )
     with reopening(game_db.parent) as reopen:
@@ -337,7 +336,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
     else:
         steps["secret_report"] = replaying(
             ([ModelResponse(parts=[ToolCallPart("read_records", {"kind": "person", "key": ["毕自严", "徐光启"]})])]
-             if failure is None else []) + [(RECORDED / "secret_report.txt").read_text()] * 2, material
+             if failure is None else []) + [RECORDED_REPLIES["secret_report"]] * 2, material
         )
     with reopening(game_db.parent) as reopen:
         client = reopen()
@@ -354,7 +353,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         gazettes = []
         steps["gazette"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "decree", "key": secret.key}, tool_call_id="secret")]),
-            (RECORDED / "gazette.txt").read_text(),
+            RECORDED_REPLIES["gazette"],
         ] * 2, gazettes)
         assert (secret.data["turn"], public.data["turn"]) == (3, 6)
         assert secret.data["handler"] == handler
@@ -422,7 +421,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
             )
             assert audit(game_db) == before
             steps["secret_report"] = replaying(
-                [(RECORDED / "secret_report.txt").read_text()] * 2, material
+                [RECORDED_REPLIES["secret_report"]] * 2, material
             )
             client.post("/actions", json={"action": "retry"}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
@@ -467,8 +466,9 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 {court.calendar().id} if failure == "declaration" else set()
             )
             world = next(
-                prompt for r in declarations
-                if r.kind == "request" and r.parts[0].part_kind == "user-prompt"
+                prompt for previous, r in pairwise([None, *declarations])
+                # A request after a response is a retry turn, not the declaration input.
+                if r.kind == "request" and not isinstance(previous, ModelResponse) and r.parts[0].part_kind == "user-prompt"
                 and (prompt := _declaration_prompt([r]))["scope"] == "month"
                 and prompt["date"] == court.facts("emperor", kind="secret_report")[-1].detail["date"]
             )
@@ -524,7 +524,7 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
     )
     simulations = []
     steps["simulation"] = replaying(
-        [(RECORDED / "simulation.txt").read_text()] * 3, simulations
+        [RECORDED_REPLIES["simulation"]] * 3, simulations
     )
     with reopening(tmp_path) as reopen:
         client = reopen()

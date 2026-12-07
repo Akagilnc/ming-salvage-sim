@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelMessagesTypeAdapter, RetryPromptPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models.test import TestModel
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
@@ -13,10 +13,10 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials
 from ming.web import create_app
-from tests.test_court import reopening, replaying
+from tests.test_court import reopening, replaying, retried
 from tests.test_secrets import _declaration_prompt
+from tests.recorded import RECORDED, RECORDED_REPLIES
 
-RECORDED = Path(__file__).parent / "recorded"
 GUOKU_ORDER = [
     "军饷",
     "官俸_base",
@@ -83,7 +83,7 @@ def test_month_advances_after_reopening(
     received = []
     declarations = []
     steps["Declaration"] = replaying(
-        [(RECORDED / "month_empty.txt").read_text()] * 6,
+        [RECORDED_REPLIES["Declaration"]] * 6,
         declarations,
     )
     if first == "sources-write":
@@ -94,7 +94,7 @@ def test_month_advances_after_reopening(
             )
     steps["simulation"] = replaying(
         [
-            *[(RECORDED / "simulation.txt").read_text()] * 3,
+            *[RECORDED_REPLIES["simulation"]] * 3,
         ],
         received,
     )
@@ -388,8 +388,9 @@ def test_month_lands_both_sides_at_source_stock_and_preserves_nominal(
             assert [f["detail"]["limit_reason"] for f in ledger["facts"] if f["kind"] == "received"] == [None, "balance" if actual == 250000 else None]
 
 
+BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
 DEBT = {
-    "recording": "month_fiscal_payments.txt",
+    "recording": (RECORDED / "month_fiscal_payments.txt").read_text(),
     "army_arrears": 60,
     "salary_arrears": (0,),
     "dues": (66,),
@@ -409,7 +410,7 @@ DEBT = {
         (
             None,
             {
-                "recording": "month_fiscal_policy.txt",
+                "recording": (RECORDED / "month_fiscal_policy.txt").read_text(),
                 "army_arrears": 40,
                 "salary_arrears": (25, 25, 25, 25),
                 "dues": (33, 33, 33, 66),
@@ -454,7 +455,7 @@ DEBT = {
         pytest.param(
             None,
             {
-                "recording": "month_fiscal_reorder.txt",
+                "recording": (RECORDED / "month_fiscal_reorder.txt").read_text(),
                 "payment_order": BORDER_ORDER,
                 "army_order": BORDER_ARMIES,
             },
@@ -463,13 +464,13 @@ DEBT = {
         pytest.param(
             None,
             {
-                "recording": "month_fiscal_building.txt",
+                "recording": BUILDING_REPLY,
                 "building": "钦定银矿",
             },
             id="building",
         ),
         pytest.param(None, {
-            "recording": "month_fiscal_building.txt", "building": "钦定银矿", "maintenance": 2,
+            "recording": BUILDING_REPLY, "building": "钦定银矿", "maintenance": 2,
         }, id="building-maintenance"),
         pytest.param(None, {
             # Synthetic #1999 example: 200k cash, 100k monthly due, payment before rate 100 → 50.
@@ -490,7 +491,7 @@ DEBT = {
         pytest.param(
             "prestige",
             {
-                "recording": "month_empty.txt",
+                "recording": RECORDED_REPLIES["Declaration"],
                 "prestige": 100,
                 "interrupt": True,
             },
@@ -504,7 +505,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
 ) -> None:
     case = {**DEBT, **case}
     recording = json.dumps(case["reply"]) if "reply" in case else (
-        (RECORDED / case["recording"]).read_text() if case["recording"] != "shared_obligation" else None
+        case["recording"] if case["recording"] != "shared_obligation" else None
     )
     if "maintenance" in case:
         recording = json.loads(recording)
@@ -637,7 +638,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 )
             steps["Declaration"] = TestModel(
                 call_tools=[],
-                custom_output_text=(RECORDED / "month_empty.txt").read_text(),
+                custom_output_text=RECORDED_REPLIES["Declaration"],
             )
 
 
@@ -655,12 +656,12 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
         ),
         pytest.param(
             1631,
-            ("month_fiscal_1631.json", "辽饷升至一分二厘", None, 51.79786519425, 2, "month_empty.txt"),
+            ("month_fiscal_1631.json", "辽饷升至一分二厘", None, 51.79786519425, 2, RECORDED_REPLIES["Declaration"]),
             id="retained",
         ),
         pytest.param(
             1631,
-            ("month_fiscal_1631.json", "辽饷升至一分二厘", "已驳", 51.79786519425, 1, "month_fiscal_reject.txt"),
+            ("month_fiscal_1631.json", "辽饷升至一分二厘", "已驳", 51.79786519425, 1, (RECORDED / "month_fiscal_reject.txt").read_text()),
             id="rejected",
         ),
     ],
@@ -675,7 +676,7 @@ def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
     steps["month_final"] = replaying(recording["simulation"][1:])
     steps["Declaration"] = replaying(recording["Declaration"])
     if case[5] is not None:
-        steps["Declaration"] = replaying([(RECORDED / case[5]).read_text()])
+        steps["Declaration"] = replaying([case[5]])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
         client.post("/actions", json={"action": "month"})
@@ -714,12 +715,9 @@ def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
             ) == pytest.approx(case[3])
             if month < 4:
                 received = []
-                for name, filename in (
-                    ("simulation", "simulation.txt"),
-                    ("Declaration", "month_empty.txt"),
-                ):
+                for name in ("simulation", "Declaration"):
                     steps[name] = replaying(
-                        [(RECORDED / filename).read_text()],
+                        [RECORDED_REPLIES[name]],
                         received if name == "simulation" else None,
                     )
                 client.post("/actions", json={"action": "month"})
@@ -955,7 +953,7 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
         settled = [f for f in ledger["facts"] if f["kind"] == "month_accounts"]
         assert [f["detail"]["date"] for f in settled] == ([{"id": "world", "year": 1627, "month": 10}] if monthly else [])
         if isinstance(declared, tuple):
-            failure = json.loads(next(p.content for m in received for p in m.parts if isinstance(p, RetryPromptPart)))
+            failure = retried(received)[0]
             assert failure["field"] == declared[1]
             assert set(failure) == {"field", "current", "expected", "action"}
             if declared[0] == "ambiguous":
@@ -966,6 +964,6 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
             if declared[0] == "duplicate_state":
-                steps["Declaration"] = replaying([(RECORDED / "month_empty.txt").read_text()])
+                steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]])
                 client.post("/actions", json={"action": "month"}).raise_for_status()
                 assert client.get("/state").json()["game"]["unhandled_monthly"] == []
