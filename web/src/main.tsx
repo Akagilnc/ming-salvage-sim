@@ -152,7 +152,7 @@ export function App() {
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
   const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
-    {retryable ? <>{item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{item.payload.message} </> : <>退朝前的末轮回话没有落下（{item.payload.type}）。</>}
+    {retryable ? <>{item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。'}{item.payload.message} </> : <>退朝前的末轮回话没有落下。{item.payload.message} </>}
     {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
     {retryable && <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>}
   </div>;

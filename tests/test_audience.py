@@ -21,11 +21,10 @@ from ming.middle.calendar import CAPITAL
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.web import create_app
-from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, record_results, replaying, retried
 from tests.test_secrets import _declaration_prompt
 from tests.test_web import state_updates
-from tests.recorded import RECORDED, RECORDED_REPLIES
 
 ATTACH_META = frozenset({"ok", "kind", "key"})
 

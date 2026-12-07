@@ -16,10 +16,9 @@ from sqlalchemy.orm import Session
 from ming.web import create_app
 
 from ming.__main__ import main
-from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
+from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
 from tests.test_web import committed, counted, state_updates
-from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
 
