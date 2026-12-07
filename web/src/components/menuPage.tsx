@@ -15,7 +15,7 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
       const required = requiredSettings[channel.backend] ?? [];
       return <fieldset key={slot}>
         <legend>{slot === 'main' ? '主模型' : '过月模型'}</legend>
-        {slot === 'month' && <p>不填或没填全时，过月整段沿用主模型。</p>}
+        {slot === 'month' && <p className="menu-hint">不填或没填全时，过月整段沿用主模型。</p>}
         <label>后端<select value={channel.backend} onChange={event => update({ backend: event.target.value as Settings['backend'] })}>
           {slot === 'month' && <option value="">沿用主模型</option>}
           <option value="api">OpenAI 兼容 API</option><option value="claude-cli">Claude 命令行宿主</option><option value="codex">Codex 订阅</option><option value="grok">Grok 订阅</option><option value="pi">Pi 订阅</option>
@@ -46,30 +46,50 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
     const saveTime = new Intl.DateTimeFormat(undefined, {
       year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3,
     });
-    saveButtons = snapshot.saves.map(save => <button key={save.name} onClick={() => enter('load', save.name)}>{saveTime.format(save.saved_at)}</button>);
+    saveButtons = snapshot.saves.map(save => <li key={save.name}><button onClick={() => enter('load', save.name)}><span className="save-name">{saveTime.format(save.saved_at)}</span></button></li>);
   }
-  return <main className="menu-screen">
-    <img className="menu-poster" src="/steam_assets/主宣传图.jpg" alt="" />
-    <div className="menu-panel">
-      <h1><img src="/steam_assets/game-logo.png" alt="残明朱批：崇祯" /></h1>
-      <p className="menu-subtitle">朕已知悉</p>
-      {!panel && alert}
-      <nav aria-label="开局菜单">
-        <button disabled={busy} onClick={() => enter('new')}>新开一局</button>
-        <button disabled={busy} onClick={() => enter('continue')}>继续</button>
-        <button disabled={busy} onClick={() => enter('load')}>读取存档</button>
-        <button disabled={busy} onClick={() => setPanel('settings')}>设置</button>
-      </nav>
-      {panel && <section className="menu-sheet">
-        <button className="close" onClick={() => setPanel(null)}>关闭</button>
-        {alert}
-        {panel === 'settings' && snapshot.missing_settings.length > 0 && <p role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
-        {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
-          void onAction({ action: 'settings', settings });
-        }} /> : <><h2>读取存档</h2>{snapshot.saves.length === 0 && <p>没有存档</p>}
-          {saveButtons}
-        </>}
-      </section>}
+  return <div className="menu-screen">
+    <div className="menu-poster">
+      <img src="/steam_assets/主宣传图.jpg" alt="残明朱批：崇祯" />
     </div>
-  </main>;
+    <header className="menu-header">
+      <h1 className="menu-title">
+        <img className="menu-logo" src="/steam_assets/game-logo.png" alt="残明朱批：崇祯" />
+      </h1>
+      <p className="menu-tagline">「朕已知悉」</p>
+    </header>
+    <div className="menu-panel">
+      {!panel && alert}
+      <nav className="menu-buttons" aria-label="开局菜单">
+        <button className="menu-btn primary" disabled={busy} onClick={() => enter('new')}>新开一局</button>
+        <button className="menu-btn" disabled={busy} onClick={() => enter('continue')}>继续</button>
+        <button className="menu-btn" disabled={busy} onClick={() => enter('load')}>读取存档</button>
+        <div className="menu-divider" />
+        <button className="menu-btn subtle" disabled={busy} onClick={() => setPanel('settings')}>设置</button>
+      </nav>
+    </div>
+    {panel === 'settings' && <div className="menu-modal-bg">
+      <div className="menu-modal">
+        {alert}
+        {snapshot.missing_settings.length > 0 && <p className="menu-notice" role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
+        <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
+          void onAction({ action: 'settings', settings });
+        }} />
+        <div className="menu-modal-actions">
+          <button onClick={() => setPanel(null)}>关闭</button>
+        </div>
+      </div>
+    </div>}
+    {panel && panel !== 'settings' && <div className="menu-modal-bg">
+      <div className="menu-modal">
+        {alert}
+        <h2>读取存档</h2>
+        {snapshot.saves.length === 0 && <p className="menu-empty">没有存档</p>}
+        {panel === 'saves' && snapshot.saves.length > 0 && <ul className="menu-save-list">{saveButtons}</ul>}
+        <div className="menu-modal-actions">
+          <button onClick={() => setPanel(null)}>关闭</button>
+        </div>
+      </div>
+    </div>}
+  </div>;
 }

@@ -1,0 +1,21 @@
+.loading-screen {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background:
+    radial-gradient(circle at 52% 42%, rgba(125, 152, 115, 0.26), transparent 42%),
+    linear-gradient(135deg, #fff8e8, #e6d6b9 58%, #d9e1d1);
+}
+
+.loading-panel {
+  display: grid;
+  gap: 14px;
+  place-items: center;
+  min-width: 260px;
+  padding: 26px 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--gold-soft);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow);
+}

@@ -1,3 +1,7 @@
+@import "./styles/base.css";
+@import "./styles/modal-theme.css";
+@import "./styles/menu.css";
+
 :root {
   font-family: 'Songti SC', 'STSong', 'SimSun', serif;
   color: #291e14; background: #1c211d; font-size: 18px; line-height: 1.65;
@@ -11,19 +15,10 @@ button:hover { background: #f4e3b8; }
 button:disabled { opacity: .45; cursor: wait; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #ac7522; }
 h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
-.menu-screen { min-height: 100dvh; display: grid; place-items: center; position: relative; }
-.menu-poster { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .4; }
-.menu-panel { position: relative; padding: 3rem; background: #201e19e8; color: #efdca8; min-width: min(90vw, 430px); box-shadow: 0 20px 70px #0008; }
-.menu-panel h1 img { width: 270px; max-width: 65vw; }
-.menu-panel nav { display: flex; flex-direction: column; gap: .8rem; }
-.menu-panel nav button { background: #30291f; color: #efdca8; padding: .7rem; border-color: #897044; }
-.menu-sheet { position: absolute; z-index: 2; inset: 0; overflow: auto; background: #f5eedb; color: #291e14; padding: 1.5rem; }
-.menu-sheet > button:not(.close) { display: block; max-width: 100%; word-break: break-all; margin: 1rem 0; }
 .close { float: right; }
 .settings { display: grid; gap: 1rem; clear: both; }
 .settings label { display: grid; gap: .3rem; }
 .settings input, .settings select { width: 100%; min-width: 0; padding: .35rem; }
-.loading { color: #e8dcba; padding: 3rem; }
 .game { height: 100dvh; display: flex; flex-direction: column; background: linear-gradient(#141a17aa, #141a1799), url('/bg_court.png') center/cover; }
 .game.audience { background-image: linear-gradient(#141a1766, #141a1788), url('/bg_chat_night.png'); }
 .topbar { display: flex; align-items: center; gap: 1.5rem; padding: .4rem 1rem; color: #eddfbd; background: #211c16eb; border-bottom: 1px solid #9e773c; flex-wrap: wrap; }
@@ -53,7 +48,7 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
 .petition { border: 1px solid #c7a66a; padding: 1rem; margin: 1rem 0; background: #fff8e5; }
 .petition button { display: block; margin: .7rem 0; text-align: left; }
 .system-failure, .request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
-.menu-sheet > .request-error, .drawer > .request-error { clear: both; position: sticky; top: 0; }
+.drawer > .request-error { clear: both; position: sticky; top: 0; }
 .system-failure code { font-size: .75rem; }
 .system-failure button { margin-left: .8rem; }
 .unhandled { color: #725b3b; border-top: 1px solid #c7b78f; padding: .5rem; }
@@ -72,4 +67,74 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
   .portrait h2 { font-size: 1rem; }
   .scroll { padding: .7rem; }
   .drawer { position: fixed; top: 100px; width: min(90vw, 460px); }
+}
+
+/* 本片没搬的全局规则（:root、body font-weight、h1–h3）会改到局内。
+   下面只把它们在主菜单 / 载入面上用到的值补回来。 */
+.loading-screen {
+  font-size: 19px;
+  line-height: 1.5;
+  --border: rgba(74, 45, 20, 0.42);
+  --gold-soft: #8a6424;
+  --panel-strong: rgba(249, 236, 196, 0.98);
+  --shadow: 0 22px 54px rgba(24, 18, 11, 0.38);
+}
+.menu-screen {
+  line-height: 1.5;
+  font-weight: 700;
+}
+.menu-screen h1,
+.menu-screen h2,
+.menu-screen h3 {
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+/* 报错节点 class 仍是 request-error（main.tsx 本片只许改载入面）。
+   声明抄旧 .menu-panel .menu-error, .menu-modal .menu-error，外加同文件的 text-shadow: none。 */
+.menu-panel .request-error,
+.menu-modal .request-error {
+  background: rgba(180, 50, 50, 0.3);
+  border: 1px solid rgba(220, 90, 90, 0.6);
+  color: #ffc8c8;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+  text-shadow: none;
+}
+/* 设置表是局内抽屉共用的，不能改它的 class。浮层里补回旧模态控件的形制。 */
+.menu-modal .settings label {
+  display: block;
+}
+.menu-modal fieldset {
+  border: 1px solid rgba(226, 180, 86, 0.35);
+  border-radius: 8px;
+  margin: 0 0 12px;
+  padding: 12px 14px 4px;
+  min-width: 0;
+}
+.menu-modal legend {
+  padding: 0 6px;
+}
+.menu-modal .settings > button {
+  justify-self: end;
+  padding: 8px 18px;
+  border: 1px solid rgba(240, 200, 100, 0.7);
+  border-radius: 6px;
+  background: rgba(220, 160, 60, 0.4);
+  color: #f3e6c4;
+  cursor: pointer;
+}
+.menu-modal .settings > button:hover:not(:disabled),
+.menu-modal-actions button:hover:not(:disabled) {
+  color: #f3e6c4;
+}
+.menu-modal .settings > button:hover:not(:disabled) {
+  background: rgba(220, 160, 60, 0.4);
+  border-color: rgba(240, 200, 100, 0.7);
+}
+.menu-modal-actions button:hover:not(:disabled) {
+  background: rgba(255, 235, 180, 0.06);
+  border-color: rgba(226, 180, 86, 0.4);
 }

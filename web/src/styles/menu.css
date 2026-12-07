@@ -1,0 +1,328 @@
+.menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid rgba(120, 80, 30, 0.4);
+  background: rgba(255, 240, 200, 0.6);
+  color: #4a3014;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.menu-btn:hover {
+  background: rgba(255, 240, 200, 0.95);
+}
+.menu-btn.primary {
+  background: #6a4014;
+  color: #fff5d8;
+  border-color: #6a4014;
+}
+.menu-btn.primary:hover {
+  background: #84561a;
+}
+.menu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.menu-empty {
+  padding: 14px;
+  color: #6a5a3a;
+  font-style: italic;
+  text-align: center;
+}
+/* ===== 启动菜单页 ===== */
+.menu-screen {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: #14100a;
+}
+
+/* 居中大海报，铺满背景 */
+.menu-poster {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.menu-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* 海报上压一层暗角，保证文字可读 */
+.menu-poster::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, rgba(10, 8, 5, 0.78) 0%, rgba(10, 8, 5, 0.35) 38%, rgba(10, 8, 5, 0) 62%),
+    linear-gradient(to top, rgba(10, 8, 5, 0.65) 0%, rgba(10, 8, 5, 0) 45%);
+}
+
+/* 顶部居中标题：书法 logo 图 */
+.menu-header {
+  position: absolute;
+  top: clamp(24px, 6vh, 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  text-align: center;
+}
+
+.menu-title {
+  margin: 0;
+}
+
+.menu-logo {
+  height: clamp(72px, 13vh, 128px);
+  width: auto;
+  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.8));
+}
+
+/* 副题：朱批批注，悬在 logo 下方 */
+.menu-tagline {
+  margin: clamp(6px, 1.5vh, 14px) 0 0;
+  color: #e0503a;
+  font-size: clamp(1rem, 2.2vh, 1.35rem);
+  font-weight: 700;
+  letter-spacing: 0.45em;
+  text-indent: 0.45em;
+  text-shadow:
+    0 0 14px rgba(224, 80, 58, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+/* 菜单：左侧偏下，无面板框，裸文字列表 */
+.menu-panel {
+  position: absolute;
+  left: clamp(28px, 6vw, 110px);
+  bottom: clamp(56px, 13vh, 150px);
+  z-index: 2;
+  width: min(320px, 80vw);
+  color: #f3e6c4;
+  text-align: left;
+}
+.menu-notice {
+  background: rgba(180, 60, 40, 0.25);
+  border: 1px solid rgba(220, 120, 80, 0.5);
+  color: #ffd9c0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 16px;
+  font-size: 0.88rem;
+}
+.menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+/* 主菜单页：哑光深底 + 金描边按钮（与海报及局内木质/金漆体系一致，仅限主菜单面板内） */
+.menu-panel .menu-buttons {
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.menu-panel .menu-btn {
+  display: block;
+  width: 100%;
+  padding: 13px 22px;
+  border: 1px solid rgba(226, 180, 86, 0.5);
+  border-radius: 8px;
+  background: rgba(24, 17, 9, 0.62);
+  backdrop-filter: blur(6px);
+  color: #f3e6c4;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 100ms ease;
+}
+
+.menu-panel .menu-btn:hover:not(:disabled) {
+  background: rgba(48, 33, 15, 0.72);
+  border-color: rgba(240, 200, 100, 0.85);
+  transform: translateY(-1px);
+}
+
+.menu-panel .menu-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* 主按钮：朱砂底 + 金描边 */
+.menu-panel .menu-btn.primary {
+  background: linear-gradient(180deg, rgba(158, 52, 41, 0.92) 0%, rgba(126, 39, 31, 0.92) 100%);
+  border-color: rgba(240, 200, 100, 0.8);
+  color: #fff3d0;
+}
+
+.menu-panel .menu-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(176, 60, 46, 0.95) 0%, rgba(142, 45, 35, 0.95) 100%);
+}
+/* 次级入口（设置项）：更小、更安静 */
+.menu-panel .menu-btn.subtle {
+  padding: 9px 18px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  background: rgba(24, 17, 9, 0.42);
+  border-color: rgba(226, 180, 86, 0.32);
+  color: #d8c89c;
+}
+
+.menu-panel .menu-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 流程项与设置项之间的分隔线 */
+.menu-divider {
+  height: 1px;
+  margin: 2px 0;
+  background: linear-gradient(to right, rgba(226, 180, 86, 0.45), rgba(226, 180, 86, 0.05));
+}
+.menu-modal-bg {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.menu-modal {
+  width: min(440px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: rgba(35, 28, 18, 0.97);
+  border: 1px solid rgba(226, 180, 86, 0.5);
+  border-radius: 12px;
+  padding: 28px 26px;
+  color: #f3e6c4;
+}
+
+.menu-modal h2 {
+  margin: 0 0 8px;
+  color: #f3d88b;
+}
+
+.menu-modal .menu-hint {
+  font-size: 0.84rem;
+  color: #b8a878;
+  margin: 0 0 18px;
+}
+
+.menu-modal label {
+  display: block;
+  font-size: 0.85rem;
+  color: #d8c590;
+  margin-bottom: 12px;
+}
+/* .menu-cli-field = CLI Model 字段用 div 包裹(避免 label 含 select+input 双控件,见组件注释)，
+   控件复用 .menu-modal label 的深色主题(选择器扩展,不重写属性)。 */
+.menu-modal label input,
+.menu-modal label select,
+.menu-modal .menu-cli-field input,
+.menu-modal .menu-cli-field select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  background: rgba(255, 245, 215, 0.08);
+  border: 1px solid rgba(226, 180, 86, 0.35);
+  border-radius: 6px;
+  color: #f3e6c4;
+  font-size: 0.9rem;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.menu-modal label select option,
+.menu-modal .menu-cli-field select option {
+  background: #2a1f12;
+  color: #f3e6c4;
+}
+
+.menu-modal label input:focus,
+.menu-modal label select:focus,
+.menu-modal .menu-cli-field input:focus,
+.menu-modal .menu-cli-field select:focus {
+  outline: none;
+  border-color: rgba(240, 200, 100, 0.8);
+  background: rgba(255, 245, 215, 0.14);
+}
+.menu-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.menu-modal-actions button,
+.menu-modal .menu-headers-field button {
+  padding: 8px 18px;
+  border: 1px solid rgba(226, 180, 86, 0.4);
+  border-radius: 6px;
+  background: rgba(255, 235, 180, 0.06);
+  color: #f3e6c4;
+  cursor: pointer;
+}
+.menu-save-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(226, 180, 86, 0.7) rgba(255, 245, 215, 0.08);
+}
+.menu-save-list::-webkit-scrollbar { width: 8px; }
+.menu-save-list::-webkit-scrollbar-thumb {
+  background: rgba(226, 180, 86, 0.55);
+  border-radius: 4px;
+}
+.menu-save-list::-webkit-scrollbar-track {
+  background: rgba(255, 245, 215, 0.06);
+}
+
+.menu-save-list li { margin-bottom: 8px; }
+
+.menu-save-list button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 10px 14px;
+  background: rgba(255, 245, 215, 0.06);
+  border: 1px solid rgba(226, 180, 86, 0.3);
+  border-radius: 6px;
+  color: #f3e6c4;
+  cursor: pointer;
+  text-align: left;
+}
+
+.menu-save-list button:hover {
+  background: rgba(255, 245, 215, 0.14);
+  border-color: rgba(226, 180, 86, 0.6);
+}
+
+.menu-save-list .save-name {
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
