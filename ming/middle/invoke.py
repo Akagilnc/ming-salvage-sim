@@ -24,7 +24,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
-from ming.middle.client_request import ClientRequest
+from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
 
 TextUpdate = str | dict[str, str]
@@ -110,7 +110,7 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
             court = getattr(deps, "court", None)
             log = court.log if court is not None else logging.getLogger(__name__)
             log.warning("Connection failed after provider termination: %s", cause.__cause__)
-            return  # The normal response hook still checks success versus truncation.
+            return  # The answer already ended; the framework judges it from here.
         if send is None:
             continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
@@ -140,7 +140,7 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), ClientRequest.for_client]
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
         async with agent.iter(prompt, model=model, **kwargs) as run:
             stream = on_delta is not None or model.profile.get("openai_responses_requires_streaming", False)
             async for node in run:
