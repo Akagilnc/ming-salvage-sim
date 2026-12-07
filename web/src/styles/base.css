@@ -19,3 +19,25 @@
   background: var(--panel-strong);
   box-shadow: var(--shadow);
 }
+
+.game-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  min-width: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 56% 40%, rgba(213, 187, 115, 0.18), transparent 30%),
+    linear-gradient(145deg, #222a23 0%, #12130f 100%);
+}
+
+.game-shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 48%, rgba(8, 9, 7, 0.32) 100%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent 14%, transparent 86%, rgba(0, 0, 0, 0.24));
+}

@@ -1,0 +1,102 @@
+/* 主页局势进度面板（右上角浮层） */
+/* 旧浮层定位，已被 hud2 透视梯形接管（下方 .hud2-issue-quad .situation-panel 覆盖）*/
+.situation-panel {
+  position: fixed;
+  top: 72px;
+  left: 8px;
+  right: auto;
+  z-index: 10;
+  width: 232px;
+  padding: 8px 10px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 5px;
+  background: rgba(234, 226, 207, 0.95);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(6px);
+  overflow: visible;
+}
+
+/* hud2：局势区填满透视梯形 + 内部滚动（局势多时不溢出框）*/
+.hud2-issue-quad .situation-panel {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: hidden;
+  padding: 4% 6%;
+}
+
+/* 局势行改 button，去默认样式 */
+.situation-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 4px;
+  background: rgba(255, 252, 244, 0.5);
+  padding: 5px 7px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.situation-row:hover { background: rgba(255, 252, 244, 0.85); }
+
+/* 游戏菜单：左下角灰色按钮（脱离顶栏木牌）*/
+.hud2-menu-btn {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 18px;
+  background: rgba(60, 60, 64, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #e8e8e8;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  transform: none;
+}
+.hud2-menu-btn:hover { background: rgba(80, 80, 86, 0.92); }
+.hud2-menu-btn .hud2-val { font-size: 15px; font-weight: 600; letter-spacing: 2px; }
+
+.situation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.situation-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.situation-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.situation-name {
+  color: #1a1410;
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.situation-row {
+  position: relative;
+}

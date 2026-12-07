@@ -1,0 +1,12 @@
+.fullscreen-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+
+.fullscreen-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 15, 11, 0.18);
+  backdrop-filter: blur(2px);
+}

@@ -1,0 +1,16 @@
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(111, 83, 46, 0.2);
+  border-radius: 6px;
+  color: #704c1e;
+  background: rgba(255, 250, 235, 0.54);
+}
+
+.icon-button:hover {
+  border-color: rgba(151, 83, 45, 0.42);
+  background: rgba(255, 241, 207, 0.84);
+}

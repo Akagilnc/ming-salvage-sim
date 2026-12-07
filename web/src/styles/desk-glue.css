@@ -1,0 +1,87 @@
+/* Glue for the desk face only. Not copied from 43236721f.
+   Each rule is named in the slice report. */
+
+/* styles.css `button` padding and hover fill would cover the painted plaques. */
+.hud2-stage .hud2-slot {
+  padding: 0;
+}
+.hud2-stage .hud2-slot:hover {
+  background: none;
+}
+
+/* The date plaque is not a control. .hud2-slot sets cursor:pointer. */
+.hud2-stage .hud2-year {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The terrain image used to be an SVG image filling the map tile. */
+.hud2-map-quad .map-terrain-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* .grand-map cursor was for panning. This slice does not pan. */
+.hud2-map-quad .grand-map,
+.hud2-map-quad .grand-map:active {
+  cursor: default;
+}
+
+/* Unhandled rows are not buttons. .situation-row sets cursor:pointer. */
+.hud2-issue-quad .situation-row,
+.hud2-issue-quad .situation-row:hover {
+  cursor: default;
+}
+
+/* System lines sit on the lower map band: below the plaques, above the desk objects. */
+.hud2-sysslot {
+  position: absolute;
+  z-index: 7;
+  left: 22%;
+  width: 38%;
+  top: 63%;
+  max-height: 10%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4cqh;
+}
+.hud2-sysslot .p-sysline {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hud2-sysslot .p-sysline > div {
+  min-width: 0;
+}
+.hud2-stage .p-sysline button:hover {
+  background: rgba(255, 255, 255, 0.85);
+  color: #7c251d;
+}
+
+/* The old game menu is a tab row. This popover is three stacked rows. */
+.center-modal .game-menu {
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The close mark is the character ✕. Global button padding would crush the hit target. */
+.modal-bg-state .modal-header .icon-button {
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
+}
+
+/* .modal-bg-state * clears backgrounds. Petition articles keep the current desk article. */
+.modal-bg-state .petition {
+  background: #fff8e5;
+}
+.modal-bg-state .petition button {
+  background: #fff9e9;
+  color: #493317;
+}
+.modal-bg-state .petition button:hover {
+  background: #f4e3b8;
+}

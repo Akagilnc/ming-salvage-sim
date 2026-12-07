@@ -326,3 +326,53 @@
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* ─── 游戏菜单 ─────────────────────────────────────────── */
+
+.game-menu {
+  display: flex;
+  flex-direction: row;
+  gap: 18px;
+  padding: 16px 24px 28px;
+  color: #2c1f10;
+  min-height: 320px;
+}
+
+.menu-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* 中央弹窗：游戏菜单用，白底、不铺满 */
+.center-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.center-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 15, 11, 0.42);
+  backdrop-filter: blur(2px);
+}
+.center-modal {
+  position: relative;
+  width: min(560px, 92vw);
+  max-height: min(80vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: #fdfaf3;
+  border: 1px solid rgba(120, 80, 30, 0.4);
+  border-radius: 8px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.center-modal .game-menu {
+  overflow-y: auto;
+}

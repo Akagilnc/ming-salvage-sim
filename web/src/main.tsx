@@ -2,8 +2,10 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
-import { MenuPage, SettingsForm } from './components/menuPage';
+import { DeskStudy } from './components/deskStudy';
+import { MenuPage } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
+import { RecordDrawer } from './components/recordDrawer';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
 import type { Action, Interaction, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
@@ -168,6 +170,36 @@ export function App() {
     </div></section></div>
   </main>;
 
+  const recordDrawer = <RecordDrawer
+    panel={panel} alert={alert} snapshot={snapshot} book={book} people={people}
+    audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
+    gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
+  />;
+  if (game.face === 'desk') return <DeskStudy
+    year={game.date.year} month={game.date.month}
+    audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
+    rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
+    gazetteDisabled={gazettes.length === 0} unhandledMonthly={game.unhandled_monthly}
+    nightUnhandled={night?.result === 'unhandled'} failure={game.failure} reported={game.reported}
+    retryDisabled={busy || game.running} streamError={streamError} error={error}
+    drawerOpen={panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings'}
+    petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
+    menuOpen={panel === 'menu'} petitionsOpen={panel === 'petitions'} drawer={recordDrawer}
+    onOpenAudience={() => void action({ action: 'open' })}
+    onToggleRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
+    onOpenGazette={() => { if (gazettes.length) { setReading({ navigation: snapshot.navigation, page: gazettes.length - 1 }); setPanel(null); } }}
+    onToggleHistory={() => setPanel(panel === 'history' ? null : 'history')}
+    onMonth={() => void action({ action: 'month' })}
+    onTogglePetitions={() => setPanel(panel === 'petitions' ? null : 'petitions')}
+    onRetry={() => void action({ action: 'retry' })}
+    onChoose={(petition, option) => void action({ action: 'choose', petition, option })}
+    onClose={() => setPanel(null)}
+    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
+    onSettings={() => setPanel('settings')}
+    onMainMenu={() => void action({ action: 'menu' })}
+    onOrders={() => setPanel('orders')}
+  />;
+
   return <main className={`game ${audience ? 'audience' : 'desk'}`}>
     <header className="topbar">
       <h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span>
@@ -187,9 +219,6 @@ export function App() {
         <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
       </aside>}
       <section className="paper">
-        {game.face === 'desk' && game.unhandled_monthly.map(item => <div key={item.entity_id} className="unhandled" role="status">
-          本月接不住
-        </div>)}
         <div className="scroll" ref={scroll} onScroll={() => {
           const element = scroll.current;
           if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
@@ -202,7 +231,6 @@ export function App() {
           </> : <>
             <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
             {failure}
-            {game.face === 'desk' && game.reported && failureRow(game.reported, false)}
             {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
@@ -233,31 +261,7 @@ export function App() {
           <button disabled={busy || game.running || !input.trim()}>发送</button>
         </form> : <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
       </section>
-      {panel && <aside className="drawer">
-        <button className="close" onClick={() => setPanel(null)}>合上</button>
-        {alert}
-        {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => { void action({ action: 'settings', settings }); }} /> :
-          panel === 'roster' ? <><h2>名册</h2>{people.map(person => <article key={person.id}>
-            <header><MarkdownText>{person.key}</MarkdownText></header><MarkdownText>{[
-              ((person.data.appointments ?? []) as { office: string; territory: string; role: string }[]).map(a => `${a.role === 'acting' ? '署' : ''}${a.territory}${a.office}`).join('、') || String(person.data.identity_description ?? ''),
-              String(person.data.location ?? ''), String(person.data.status ?? ''),
-            ].filter(Boolean).join(' · ')}</MarkdownText>
-            {audience && <button disabled={busy || game.running} onClick={() => void action({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
-          </article>)}</> : panel === 'orders' ? <><h2>旨意去向</h2>{book.entities.filter(entity => entity.kind === 'decree').map(entity => <article key={entity.id}>
-            <MarkdownText>{String(entity.data.text)}</MarkdownText><MarkdownText>{`${String(entity.data.origin)} · ${String(entity.data.people)}`}</MarkdownText>
-            {book.facts.filter(fact => fact.entity_id === entity.id && fact.kind === 'secret_report').map((fact, index) => <details className="gazette" key={index}>
-              <summary>密报 · {String((fact.detail.date as { year: number; month: number }).year)} 年 {String((fact.detail.date as { year: number; month: number }).month)} 月</summary>
-              <MarkdownText>{String(fact.detail.text)}</MarkdownText>
-            </details>)}
-          </article>)}</> : <><h2>起居录</h2>{book.entities.filter(entity => entity.kind === 'night').map(entity => {
-            const record = entity.data as unknown as NonNullable<typeof night>;
-            return <details key={entity.id}>
-              <summary><MarkdownText>{[`${record.date.year} 年 ${record.date.month} 月`, record.setting?.time_of_day, record.setting?.location].filter(Boolean).join(' · ')}</MarkdownText></summary>
-              <ScrollMessages turns={record.turns} />
-              {record.result === 'unhandled' && <p className="unhandled">接不住</p>}
-            </details>;
-          })}<h2>历期邸报</h2>{gazettes.map((_text, index) => <button key={index} onClick={() => { setReading({ navigation: snapshot.navigation, page: index }); setPanel(null); }}>第 {index + 1} 期</button>)}</>}
-      </aside>}
+      {panel && recordDrawer}
     </div>
   </main>;
 }
