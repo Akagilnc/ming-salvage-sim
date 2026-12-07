@@ -10,3 +10,27 @@
   background: rgba(18, 15, 11, 0.18);
   backdrop-filter: blur(2px);
 }
+
+.drawer-scrim {
+  position: fixed;
+  /* #1342：底栏五命令安全区——遮罩不得吞拟诏/奏疏等主命令 */
+  top: 0;
+  right: 0;
+  left: 0;
+  bottom: max(148px, 22vh);
+  z-index: 10;
+  border: 0;
+  background: rgba(20, 14, 8, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 9px;
+  color: #704c1e;
+  font-weight: 700;
+}
+

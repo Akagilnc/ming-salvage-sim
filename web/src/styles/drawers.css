@@ -1,0 +1,119 @@
+.right-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 18;
+  width: 360px;
+  max-width: calc(100vw - 52px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(238, 228, 198, 0.97);
+  border-left: 1px solid rgba(180, 140, 60, 0.3);
+  box-shadow: -4px 0 20px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(20px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.right-drawer.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.right-drawer-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid rgba(180, 140, 60, 0.2);
+  flex-shrink: 0;
+}
+
+.right-drawer-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.right-drawer-list {
+  overflow-y: auto;
+  padding: 6px 8px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+}
+
+.right-drawer-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: rgba(255, 250, 235, 0.6);
+  cursor: pointer;
+  text-align: left;
+  transition: background 100ms, border-color 100ms;
+}
+
+.right-drawer-row:hover {
+  background: rgba(255, 245, 215, 0.95);
+  border-color: rgba(200, 160, 60, 0.3);
+}
+
+.right-drawer-row-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #1c1208;
+}
+
+.right-drawer-row-meta {
+  font-size: 0.74rem;
+  color: #6a5030;
+}
+
+.right-drawer-row-sub {
+  font-size: 0.7rem;
+  color: #8a6840;
+}
+
+.right-drawer-row-building {
+  cursor: default;
+}
+
+.right-drawer-section-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gold-soft, #8a6820);
+  letter-spacing: 0.06em;
+  padding: 8px 2px 3px;
+  border-bottom: 1px solid rgba(180, 140, 60, 0.18);
+  margin-bottom: 2px;
+}
+
+.right-drawer-minister-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.right-drawer-minister-office {
+  font-size: 0.74rem;
+  color: #6a5030;
+  flex-shrink: 0;
+  text-align: right;
+}
+

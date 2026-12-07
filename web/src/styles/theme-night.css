@@ -1,3 +1,141 @@
+.modal-bg-gazette {
+  background-image:
+    radial-gradient(ellipse 78% 92% at 50% 46%, rgba(6, 6, 9, 0.82) 32%, rgba(6, 6, 9, 0.38) 62%, rgba(6, 6, 9, 0) 92%),
+    url("/bg_desk_candle.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.modal-bg-gazette * {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.modal-bg-gazette .modal-header-bare .icon-button {
+  color: #e8d5a8;
+  border: 1px solid rgba(216, 185, 106, 0.35);
+}
+
+.modal-bg-gazette .modal-header-bare .icon-button:hover {
+  background: rgba(158, 42, 43, 0.92);
+  color: #ffe4b0;
+}
+
+.modal-bg-gazette.fullscreen-modal {
+  overflow: hidden;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.gazette-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  width: min(1180px, 92%);
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.gazette-document {
+  flex: 1 1 auto;
+  margin: 0;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  padding: 26px clamp(20px, 5vw, 90px) 16px;
+  color: #efe3c2;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.gazette-dismiss {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 12px 0 calc(12px + clamp(8px, 2vh, 24px));
+}
+
+.modal-bg-gazette .gazette-dismiss {
+  background: rgba(6, 6, 9, 0.94);
+}
+
+.gazette-dismiss-btn {
+  min-width: 9.5em;
+  min-height: 44px;
+  padding: 0 28px;
+  border: 1px solid rgba(216, 185, 106, 0.55);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #8b382b, #5a241d);
+  color: #f5e6c0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.gazette-dismiss-btn:hover {
+  background: linear-gradient(180deg, #a04434, #6a2c22);
+  color: #fff0c8;
+}
+
+.gazette-masthead {
+  text-align: center;
+  margin-bottom: 26px;
+}
+
+.gazette-masthead b {
+  font-size: 2.4rem;
+  font-weight: 900;
+  letter-spacing: 0.9em;
+  text-indent: 0.9em;
+  color: #d8453a;
+  text-shadow: 0 0 18px rgba(180, 40, 30, 0.45), 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+.gazette-masthead span {
+  display: block;
+  margin-top: 8px;
+  font-size: 0.82rem;
+  letter-spacing: 0.32em;
+  color: rgba(232, 213, 168, 0.72);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.gazette-document .memorial-text {
+  color: #efe3c2;
+  font-size: 1.12rem;
+  line-height: 2.05;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95), 0 0 24px rgba(0, 0, 0, 0.8);
+}
+
+.gazette-document {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(216, 185, 106, 0.45) transparent;
+}
+
+.gazette-document::-webkit-scrollbar {
+  width: 6px;
+}
+
+.gazette-document::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gazette-document::-webkit-scrollbar-thumb {
+  background: rgba(216, 185, 106, 0.4);
+  border-radius: 3px;
+}
+
+.gazette-document::-webkit-scrollbar-thumb:hover {
+  background: rgba(216, 185, 106, 0.65);
+}
+
+
 /* ===== 主界面：地图暖黄昏调 + 暗角（盖在交互地图上的纯装饰层，夜·烛基调） ===== */
 .hud2-map-grade-frame {
   z-index: 4;

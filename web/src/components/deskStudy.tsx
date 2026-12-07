@@ -170,6 +170,10 @@ function DeskMenu(props: { onSettings: () => void; onMainMenu: () => void; onOrd
   return <section className="center-layer" role="dialog" aria-modal="true" aria-label="游戏菜单">
     <div className="center-scrim" onClick={props.onClose} />
     <div className="center-modal">
+      <header className="center-modal-header">
+        <h1>游戏菜单</h1>
+        <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}>✕</button>
+      </header>
       <div className="game-menu">
         <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onSettings}>设置</button></div>
         <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onMainMenu}>回主菜单</button></div>

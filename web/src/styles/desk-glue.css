@@ -36,18 +36,26 @@
   cursor: default;
 }
 
-/* System lines sit on the lower map band: below the plaques, above the desk objects. */
+/* System lines sit on the lower map. Bottom edge stays above the desk objects (74%).
+   The cap stops under the date plaque. Backing is the mock volume (.p-vol) parchment.
+   Rows wrap; a log path breaks. The old 10% clip is gone. */
 .hud2-sysslot {
   position: absolute;
   z-index: 7;
   left: 22%;
-  width: 38%;
-  top: 63%;
-  max-height: 10%;
+  width: 36%;
+  bottom: 28%;
+  max-height: 52%;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 0.4cqh;
+}
+.hud2-sysslot:not(:empty) {
+  padding: 0.5cqh 0.7cqw;
+  border: 1px solid rgba(214, 175, 89, 0.45);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(246, 231, 190, 0.97), rgba(228, 208, 156, 0.97));
 }
 .hud2-sysslot .p-sysline {
   margin: 0;
@@ -55,6 +63,10 @@
 }
 .hud2-sysslot .p-sysline > div {
   min-width: 0;
+}
+.hud2-sysslot .p-sysline code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 .hud2-stage .p-sysline button:hover {
   background: rgba(255, 255, 255, 0.85);
@@ -84,4 +96,64 @@
 }
 .modal-bg-state .petition button:hover {
   background: #f4e3b8;
+}
+
+/* Global button padding would inset the ✕ inside the 40px icon button. */
+.right-drawer .icon-button,
+.center-modal-header .icon-button,
+.modal-bg-gazette .modal-header-bare .icon-button {
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* Global button radius and padding would round the full-stage dimmer. */
+button.drawer-scrim {
+  padding: 0;
+  border-radius: 0;
+}
+
+/* The in-drawer error sits above the scrolling list and must not shrink away. */
+.right-drawer-body > .request-error {
+  flex-shrink: 0;
+}
+
+/* MarkdownText wraps row text in p. Old rows were bare text. */
+.right-drawer-row p {
+  margin: 0.15rem 0;
+}
+.right-drawer-row-name p,
+.right-drawer-row-meta p,
+.right-drawer-minister-office p,
+.right-drawer-row summary p {
+  margin: 0;
+}
+.right-drawer-row summary {
+  width: 100%;
+  cursor: pointer;
+}
+.right-drawer-row summary p {
+  display: inline;
+}
+.right-drawer-row details {
+  width: 100%;
+}
+
+/* The roster line is the whole appointment string, longer than an old office title. */
+.right-drawer-minister-row .right-drawer-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.right-drawer-minister-row .right-drawer-minister-office {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The copied memorial rule is for a pre. This body is MarkdownText. */
+.gazette-document .memorial-text {
+  white-space: normal;
+}
+.gazette-document .memorial-text p {
+  margin: 0.35em 0;
 }

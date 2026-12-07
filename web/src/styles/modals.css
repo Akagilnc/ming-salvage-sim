@@ -62,3 +62,32 @@
     linear-gradient(90deg, rgba(111, 83, 46, 0.075) 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(180deg, rgba(246, 231, 190, 0.96), rgba(218, 195, 139, 0.96));
 }
+
+.modal-header-bare {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 5;
+  min-height: 0;
+  padding: 10px 14px;
+  border-bottom: none;
+  background: none;
+  pointer-events: none;
+}
+
+.modal-header-bare .modal-header-actions {
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+.memorial-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-brush), "ZCOOL XiaoWei", serif;
+  font-size: 1.12rem;
+  line-height: 2;
+  color: #1a1410;
+}
+

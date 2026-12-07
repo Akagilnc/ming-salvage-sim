@@ -1,6 +1,7 @@
 @import "./styles/base.css";
 @import "./styles/map.css";
 @import "./styles/court.css";
+@import "./styles/drawers.css";
 @import "./styles/modals.css";
 @import "./styles/edict.css";
 @import "./styles/modal-theme.css";
@@ -24,7 +25,6 @@ button:hover { background: #f4e3b8; }
 button:disabled { opacity: .45; cursor: wait; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #ac7522; }
 h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
-.close { float: right; }
 .settings { display: grid; gap: 1rem; clear: both; }
 .settings label { display: grid; gap: .3rem; }
 .settings input, .settings select { width: 100%; min-width: 0; padding: .35rem; }
@@ -57,15 +57,9 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
 .petition { border: 1px solid #c7a66a; padding: 1rem; margin: 1rem 0; background: #fff8e5; }
 .petition button { display: block; margin: .7rem 0; text-align: left; }
 .system-failure, .request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
-.drawer > .request-error { clear: both; position: sticky; top: 0; }
 .system-failure code { font-size: .75rem; }
 .system-failure button { margin-left: .8rem; }
 .unhandled { color: #725b3b; border-top: 1px solid #c7b78f; padding: .5rem; }
-.drawer { position: absolute; z-index: 3; right: 0; top: 1.3rem; bottom: 0; width: min(38vw, 460px); overflow: auto; background: #f7efdc; padding: 1rem; box-shadow: 0 5px 30px #0008; }
-.drawer article { border-bottom: 1px solid #d6c6a2; padding: .5rem 0; }
-.drawer article p { white-space: pre-wrap; }
-.drawer details { margin: 1rem 0; }
-.drawer summary > p { display: inline; }
 @media (max-width: 800px) {
   :root { font-size: 16px; }
   .topbar { gap: .5rem; }
@@ -75,7 +69,6 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
   .portrait { min-width: 70px; width: 16%; }
   .portrait h2 { font-size: 1rem; }
   .scroll { padding: .7rem; }
-  .drawer { position: fixed; top: 100px; width: min(90vw, 460px); }
 }
 
 /* 本片没搬的全局规则（:root、body font-weight、h1–h3）会改到局内。

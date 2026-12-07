@@ -6,6 +6,7 @@ import { DeskStudy } from './components/deskStudy';
 import { MenuPage } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { RecordDrawer } from './components/recordDrawer';
+import { ReportModal } from './components/reportModal';
 import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
 import type { Action, Interaction, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
@@ -151,6 +152,9 @@ export function App() {
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
+  const historicalGazette = typeof readingPage === 'number' && gazette != null
+    ? <ReportModal text={gazette} record={gazetteRecords[readingPage]} onClose={() => setReading(null)} />
+    : null;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
   const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
@@ -160,7 +164,7 @@ export function App() {
   </div>;
   const failure = game.failure && failureRow(game.failure, true);
 
-  if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
+  if (game.face !== 'month' && readingPage === 'latest' && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
     {streamAlert && <div className="request-error">{streamAlert}</div>}
     <div className="court-layout"><section className="paper"><div className="scroll">
@@ -175,7 +179,8 @@ export function App() {
     audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
-  if (game.face === 'desk') return <DeskStudy
+  if (game.face === 'desk') return <>
+    <DeskStudy
     year={game.date.year} month={game.date.month}
     audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
     rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
@@ -198,7 +203,9 @@ export function App() {
     onSettings={() => setPanel('settings')}
     onMainMenu={() => void action({ action: 'menu' })}
     onOrders={() => setPanel('orders')}
-  />;
+    />
+    {historicalGazette}
+  </>;
 
   return <main className={`game ${audience ? 'audience' : 'desk'}`}>
     <header className="topbar">
@@ -263,6 +270,7 @@ export function App() {
       </section>
       {panel && recordDrawer}
     </div>
+    {historicalGazette}
   </main>;
 }
 
