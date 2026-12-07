@@ -4,7 +4,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceFace } from './components/audienceFace';
 import { DeskStudy } from './components/deskStudy';
-import { FailureRow } from './components/failureRow';
+import { FailureRow, RequestNote } from './components/failureRow';
 import { gazetteMasthead, gazetteRecordMasthead } from './components/gazetteDocument';
 import { MenuPage } from './components/menuPage';
 import { RecordDrawer } from './components/recordDrawer';
@@ -154,7 +154,8 @@ export function App() {
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
-  const historicalGazette = typeof readingPage === 'number' && gazette != null
+  // As before, the month face does not open past issues.
+  const historicalGazette = game.face !== 'month' && typeof readingPage === 'number' && gazette != null
     ? <ReportModal text={gazette} record={gazetteRecords[readingPage]} onClose={() => setReading(null)} />
     : null;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
@@ -166,7 +167,7 @@ export function App() {
       // The month has already advanced here; the masthead carries the issue's own date.
       masthead: gazetteRecordMasthead(gazetteRecords.find(record => record.text === gazette)), dismissDisabled: false,
       onDismiss: () => setReading(null),
-      alert: streamError ? <div className="p-sysline" role="alert">{streamError}</div> : null,
+      alert: <RequestNote streamError={streamError} error="" form="p-sysline" />,
     }} />;
 
   const recordDrawer = <RecordDrawer
@@ -179,9 +180,7 @@ export function App() {
       year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people} speaker={speaker}
       turns={turns} pending={pending || ''} live={live}
       failure={game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form="chat-system-note danger chat-failure-note" />}
-      requestNote={!panel && (streamError || error) && <div className="chat-system-note danger chat-failure-note" role="alert">
-        {streamError && <span>{streamError}</span>}{error && <span>{error}</span>}
-      </div>}
+      requestNote={!panel && <RequestNote streamError={streamError} error={error} form="chat-system-note danger chat-failure-note" />}
       input={input} composerDisabled={busy || game.running} sendDisabled={busy || game.running || !input.trim()}
       scrollRef={scroll} onScroll={() => {
         const element = scroll.current;
@@ -204,7 +203,7 @@ export function App() {
     year={game.date.year} month={game.date.month}
     audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
     rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
-    gazetteDisabled={gazettes.length === 0} unhandledMonthly={month ? [] : game.unhandled_monthly}
+    gazetteDisabled={month || gazettes.length === 0} unhandledMonthly={month ? [] : game.unhandled_monthly}
     nightUnhandled={night?.result === 'unhandled'} failure={game.failure} reported={month ? null : game.reported}
     retryDisabled={busy || game.running} streamError={streamError} error={error}
     drawerOpen={panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings'}

@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Interaction, Petition } from '../types';
-import { FailureRow } from './failureRow';
+import { FailureRow, RequestNote } from './failureRow';
 import { PetitionDocument, petitionKicker } from './petitionDocument';
 import { SettlementGazettePanel, type SettlementGazette } from './gazetteDocument';
 
@@ -101,7 +101,7 @@ function DeskStage(props: DeskProps) {
       <div className="hud2-sysslot">
         {props.failure && <FailureRow item={props.failure} retryable disabled={props.retryDisabled} onRetry={props.onRetry} form="p-sysline" />}
         {props.reported && <FailureRow item={props.reported} retryable={false} disabled={false} onRetry={props.onRetry} form="p-sysline" />}
-        <StageErrors streamError={props.streamError} error={props.error} hidden={props.drawerOpen || rescripts.length > 0} />
+        {props.drawerOpen || rescripts.length > 0 ? null : <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />}
       </div>
     </div>
     {props.gazette ? <SettlementGazettePanel {...props.gazette} /> : null}
@@ -128,7 +128,7 @@ function DecisionPage(props: {
 }) {
   const kicker = petitionKicker(props.year, props.month, true);
   return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
-    <StageErrors streamError={props.streamError} error={props.error} hidden={false} />
+    <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />
     {props.petitions.map(petition => <PetitionDocument
       key={petition.id} kicker={kicker} title="奏疏批红" petition={petition}
       choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
@@ -210,14 +210,6 @@ function UnhandledScroll(props: { monthly: { entity_id: string }[]; nightUnhandl
       </div>
     </aside>
   </div>;
-}
-
-function StageErrors(props: { streamError: string; error: string; hidden: boolean }) {
-  if (props.hidden || (!props.streamError && !props.error)) return null;
-  return <>
-    {props.streamError ? <div className="p-sysline" role="alert">{props.streamError}</div> : null}
-    {props.error ? <div className="p-sysline" role="alert">{props.error}</div> : null}
-  </>;
 }
 
 function DeskMenu(props: { onSettings: () => void; onMainMenu: () => void; onOrders: () => void; onClose: () => void }) {

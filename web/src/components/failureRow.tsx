@@ -16,3 +16,11 @@ export function FailureRow(props: {
     {props.retryable && <button type="button" disabled={props.disabled} onClick={props.onRetry}>重试</button>}
   </div>;
 }
+
+// Request and stream errors share one row; each face passes its own row form.
+export function RequestNote(props: { streamError: string; error: string; form: string }) {
+  if (!props.streamError && !props.error) return null;
+  return <div className={props.form} role="alert">
+    {props.streamError && <span>{props.streamError}</span>}{props.error && <span>{props.error}</span>}
+  </div>;
+}
