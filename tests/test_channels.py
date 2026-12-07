@@ -271,6 +271,26 @@ def codex_response(
     return codex_stream(name)
 
 
+class TailBreak(httpx2.AsyncByteStream):
+    """The whole recorded stream, then the connection drops while the client still reads."""
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    async def __aiter__(self):
+        yield self.body
+        raise httpx2.ReadError("recorded tail break")
+
+
+def tail_broken(handler, seen: set[bytes], request: httpx2.Request) -> httpx2.Response:
+    """Break each distinct request's stream once; a repeat of it would be answered whole."""
+    response = handler(request)
+    if response.headers.get("content-type") != "text/event-stream" or request.content in seen:
+        return response
+    seen.add(request.content)
+    return httpx2.Response(response.status_code, headers=response.headers, stream=TailBreak(response.content))
+
+
 def install_codex(monkeypatch, handler):
     monkeypatch.setattr(codex_auth, "_PROVIDERS", {})
     for module, provider in ((invoke, OpenAIProvider), (codex_auth, OpenAICodexProvider)):
@@ -543,10 +563,14 @@ MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulat
 @pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
     ("grok", "opening_db", MONTH_CALLS), ("pi", "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
     ("codex", "opening_db", MONTH_CALLS), ("api", "opening_db", MONTH_CALLS),
+    # Every stream drops after the provider's completed answer: same month, nothing asked again.
+    ("codex-tail-break", "opening_db", MONTH_CALLS),
     ("claude-cli", "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
     ("claude-cli", "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, expected_calls) -> None:
+def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db: Path, expected_calls) -> None:
+    tail_break = backend == "codex-tail-break"
+    backend = "codex" if tail_break else backend
     tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
@@ -566,7 +590,8 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
         auth_file(home / "auth.json", expired=False)
         monkeypatch.setenv("CODEX_HOME", str(home))
 
-        install_codex(monkeypatch, partial(codex_response, requests=bodies))
+        respond = partial(codex_response, requests=bodies)
+        install_codex(monkeypatch, partial(tail_broken, respond, set()) if tail_break else respond)
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
@@ -610,6 +635,10 @@ def test_subscription_month_completes(monkeypatch, backend: str, game_db: Path, 
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
             flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
+    # A completed answer is never asked for again: no request of a run repeats an earlier one.
+    assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
+    # The drop after completion goes to the log, not to the player.
+    assert any(isinstance(arg, httpx2.ReadError) for record in caplog.records for arg in record.args or ()) == tail_break
     # Process hosts spawn once per call; over HTTP every request of one agent run shares its run_id.
     assert Counter(info["agent"] for _, info in calls) + Counter(
         agent for agent, _ in {request.extensions["run"] for request in bodies}
