@@ -2,13 +2,15 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
+import { AudienceFace } from './components/audienceFace';
 import { DeskStudy } from './components/deskStudy';
+import { FailureRow } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { MarkdownText } from './components/markdownText';
 import { RecordDrawer } from './components/recordDrawer';
 import { ReportModal } from './components/reportModal';
-import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Interaction, Panel, Records, Snapshot, TextUpdate } from './types';
+import { currentSpeaker } from './components/scrollMessages';
+import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 export function App() {
@@ -157,12 +159,7 @@ export function App() {
     : null;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
   // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
-  const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
-    {retryable ? (item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。') : '退朝前的末轮回话没有落下。'}{item.payload.message}{' '}
-    {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
-    {retryable && <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>}
-  </div>;
-  const failure = game.failure && failureRow(game.failure, true);
+  const failure = game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form="system-failure" />;
 
   if (game.face !== 'month' && readingPage === 'latest' && gazette != null) return <main className="game desk">
     <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
@@ -207,7 +204,31 @@ export function App() {
     {historicalGazette}
   </>;
 
-  return <main className={`game ${audience ? 'audience' : 'desk'}`}>
+  if (audience) return <>
+    <AudienceFace
+      year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people} speaker={speaker}
+      turns={turns} pending={pending || ''} live={live}
+      failure={game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form="chat-system-note danger chat-failure-note" />}
+      requestNote={!panel && (streamError || error) && <div className="chat-system-note danger chat-failure-note" role="alert">
+        {streamError && <span>{streamError}</span>}{error && <span>{error}</span>}
+      </div>}
+      input={input} composerDisabled={busy || game.running} sendDisabled={busy || game.running || !input.trim()}
+      scrollRef={scroll} onScroll={() => {
+        const element = scroll.current;
+        if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
+      }}
+      onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })}
+      onMenu={() => void action({ action: 'menu' })}
+      onRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
+      onOrders={() => setPanel(panel === 'orders' ? null : 'orders')}
+      onHistory={() => setPanel(panel === 'history' ? null : 'history')}
+      onSettings={() => setPanel(panel === 'settings' ? null : 'settings')}
+      drawer={recordDrawer}
+    />
+    {historicalGazette}
+  </>;
+
+  return <main className="game desk">
     <header className="topbar">
       <h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span>
       <nav><button onClick={() => setPanel(panel === 'roster' ? null : 'roster')}>名册</button>
@@ -216,29 +237,18 @@ export function App() {
         <button onClick={() => setPanel(panel === 'settings' ? null : 'settings')}>设置</button>
         <button onClick={() => void action({ action: 'menu' })}>回主菜单</button>
       </nav>
-      {audience ? <button onClick={() => void action({ action: 'dismiss' })}>退朝</button>
-        : <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>}
+      <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>
     </header>
     {!panel && alert}
     <div className="court-layout">
-      {audience && <aside className="portrait">
-        {speaker && <><img src={`/portraits/minister_${encodeURIComponent(speaker)}.png`} alt={speaker} /><h2>{speaker}</h2></>}
-        <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
-      </aside>}
       <section className="paper">
         <div className="scroll" ref={scroll} onScroll={() => {
           const element = scroll.current;
           if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
         }}>
-          {audience ? <>
-            <ScrollMessages turns={turns} />
-            {pending && <div className="emperor"><small>朕</small><MarkdownText>{pending}</MarkdownText></div>}
-            {live && <Scene text={live} streaming />}
-            {failure}
-          </> : <>
-            <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
-            {failure}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
+          <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
+          {failure}
+          {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
           {game.face === 'month' && monthGazette && <article className="gazette">
             <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
           </article>}
@@ -254,19 +264,8 @@ export function App() {
             <header>待改票<MarkdownText>{petition.signer ?? ''}</MarkdownText></header><MarkdownText>{petition.text}</MarkdownText>
             <small>{awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
           </article>)}
-          </>}
         </div>
-        {audience ? <form className="composer" onSubmit={event => {
-          event.preventDefault(); if (!input.trim()) return;
-          const words = input; setInput(''); void action({ action: 'say', words });
-        }}>
-          <label htmlFor="emperor-words">朕谕</label><textarea id="emperor-words" value={input} onChange={event => setInput(event.target.value)} disabled={busy || game.running} onKeyDown={event => {
-            if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-              event.preventDefault(); event.currentTarget.form?.requestSubmit();
-            }
-          }} />
-          <button disabled={busy || game.running || !input.trim()}>发送</button>
-        </form> : <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
+        <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>
       </section>
       {panel && recordDrawer}
     </div>

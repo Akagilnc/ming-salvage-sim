@@ -61,7 +61,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.hud2-sysslot .p-sysline > div {
+.hud2-sysslot .p-sysline > span {
   min-width: 0;
 }
 .hud2-sysslot .p-sysline code {

@@ -1,0 +1,195 @@
+/* 旧字号字重行高在 :root / body。不能改全局，只在召对面补回。 */
+.audience-face {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* 御书房暗角盖在最上层。召对弹层要压过它，抽屉和邸报弹窗仍在上面。 */
+.audience-face .fullscreen-modal {
+  z-index: 2;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(48, 39, 28, 0.98), rgba(23, 20, 16, 0.98));
+}
+
+/* 旧头栏在照片上居中。殿底改回 mock 的暗色后，头栏仍用原先的浅底，年月是墨色，五钮分居右侧。 */
+.audience-face .modal-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: rgba(244, 237, 221, 0.86);
+}
+.audience-face .modal-title span {
+  color: #1a1410;
+  text-shadow: none;
+}
+.audience-face .modal-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.audience-face .modal-header-actions button {
+  color: #1a1410;
+  background: rgba(252, 249, 240, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  font-weight: 700;
+}
+.audience-face .modal-header-actions button:hover {
+  background: rgba(255, 235, 190, 0.96);
+}
+
+/* 题头与立绘钉住。名册在自己的格子里滚，芯片不拉高。 */
+.audience-face .minister-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  min-height: 0;
+}
+.audience-face .minister-profile {
+  flex: none;
+  --paper: #26190f;
+  --muted: #725f42;
+}
+.audience-face .minister-profile h2 {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.audience-face .p-roster {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+}
+.audience-face .p-roster-item {
+  min-width: 0;
+  background: rgba(255, 248, 230, 0.6);
+}
+.audience-face .p-roster-item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 通配把立绘说明、小头像底、戏文卷底抹掉。按 mock 的原值补回。 */
+.audience-face .audience-portrait-block {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.audience-face .audience-portrait-block > .p-avatar {
+  align-self: flex-start;
+  flex: 0 0 auto;
+}
+.audience-face .chat-portrait-wrap {
+  flex: 0 1 auto;
+  align-self: stretch;
+  width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  margin: 0;
+}
+/* 通配把卷底、气泡底抹成近白。暗殿上的 80% 白才是 mock 的羊皮纸页和奶油格。 */
+.audience-face .chat-full-grid {
+  background: rgba(255, 255, 255, 0.8);
+}
+.audience-face .modal-pane {
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 6px;
+}
+.audience-face .chat-message.user {
+  align-self: flex-end;
+  border: 1px solid rgba(143, 47, 37, 0.24);
+  background: linear-gradient(90deg, rgba(143, 47, 37, 0.1), transparent 34%), rgba(255, 230, 189, 0.82);
+}
+.audience-face .chat-message span {
+  color: #704c1e;
+}
+.audience-face .chat-message p {
+  color: #3e3020;
+}
+.modal-bg-chat .p-avatar {
+  background: rgba(255, 238, 198, 0.95);
+}
+.modal-bg-chat .p-portrait-cap {
+  max-width: calc(100% - 20px);
+  overflow-wrap: anywhere;
+  background: rgba(20, 14, 8, 0.74);
+  color: #f4e2b8;
+}
+.modal-bg-chat .p-portrait-cap b {
+  color: #f4e2b8;
+}
+.modal-bg-chat .p-scroll {
+  background: rgba(255, 238, 198, 0.68);
+}
+.modal-bg-chat .p-head span {
+  color: #704c1e;
+}
+.modal-bg-chat .p-head .p-status-tag {
+  color: #94805d;
+}
+
+/* MarkdownText 自己产出 p / strong。mock 的类写在块上，颜色要进到内层。 */
+.p-scroll .p-narr p,
+.p-scroll .p-whisper p {
+  color: inherit;
+  font-style: inherit;
+}
+.audience-face .p-scroll p,
+.audience-face .chat-message p {
+  overflow-wrap: anywhere;
+}
+.p-scroll strong,
+.chat-message strong {
+  background: none;
+  color: #8f2f25;
+  font-weight: 700;
+  padding: 0;
+}
+
+/* mock 的 54px 底距只为让开原型评审浮条。游戏没有那条，720 高会把输入框顶出。 */
+.audience-face .chat-composer {
+  padding-bottom: 0;
+}
+
+/* 旧输入框边框写在裸 textarea 上。不能加全局规则，故只挂到问话框。 */
+.audience-face .chat-input textarea {
+  width: 100%;
+  border: 1px solid rgba(80, 52, 24, 0.28);
+  border-radius: 4px;
+  resize: vertical;
+  padding: 9px;
+}
+
+/* 通配清掉次要钮的底。旧 composer 恢复名单里没有散夜。 */
+.modal-bg-chat .composer-actions .composer-retreat {
+  color: #573d1f;
+  background: rgba(255, 250, 235, 0.56);
+  border: 1px solid rgba(111, 83, 46, 0.24);
+  border-radius: 6px;
+  min-height: 38px;
+}
+.modal-bg-chat .composer-actions .composer-retreat:hover {
+  border-color: rgba(150, 91, 42, 0.48);
+  background: rgba(255, 245, 215, 0.84);
+}
+
+/* 旧 modal-theme 把系统条圆角改成 6px。短注仍是药丸。失败行的长路径要在一条里折行，折行后改圆角盒。 */
+.audience-face .chat-system-note {
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+.audience-face .chat-failure-note {
+  border-radius: 8px;
+  align-items: center;
+}
+.audience-face .chat-failure-note > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audience-face .chat-failure-note code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}

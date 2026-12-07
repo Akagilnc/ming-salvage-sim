@@ -12,7 +12,7 @@ function panelTitle(panel: Panel): string | null {
   return null;
 }
 
-function personLine(person: Entity): string {
+export function personLine(person: Entity): string {
   const appointments = (person.data.appointments ?? []) as { office: string; territory: string; role: string }[];
   return [
     appointments.map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? ''),

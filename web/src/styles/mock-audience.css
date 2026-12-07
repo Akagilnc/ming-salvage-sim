@@ -1,0 +1,34 @@
+.chat-full-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 14px; background: rgba(255, 255, 255, 0.8); }
+.chat-input textarea { min-height: 70px; max-height: 190px; }
+.chat-composer { display: grid; gap: 8px; padding-top: 10px; padding-bottom: 54px; border-top: 1px solid rgba(111, 83, 46, 0.18); } /* 原型：让开底部浮条 */
+.composer-actions { display: flex; align-items: center; gap: 10px; }
+.primary-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 18px; border: 1px solid rgba(226, 180, 86, 0.38); border-radius: 4px; color: #ffe4b0; background: linear-gradient(90deg, rgba(255, 225, 143, 0.16), transparent 34%), linear-gradient(180deg, #9c392c, #561f19); font-weight: 700; }
+.minister-profile { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.minister-profile h2 { margin: 0; color: var(--paper); font-size: 1.2rem; }
+.minister-profile p { margin: 2px 0 0; color: var(--muted); }
+.p-roster { display: grid; gap: 8px; }
+.p-roster-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid rgba(111,83,46,.18); border-radius: 6px; background: rgba(255,248,230,.6); }
+.p-roster.p-compact { grid-template-columns: 1fr 1fr; gap: 6px; }
+.p-roster.p-compact .p-roster-item { padding: 4px 6px; }
+.p-roster.p-compact .p-roster-item small { display: none; }
+.p-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; color: #704c1e; background: rgba(255,238,198,.95); border: 1px solid rgba(111,83,46,.35); }
+.p-caret::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; }
+@keyframes blink { 50% { opacity: 0; } }
+.p-status-tag { font-size: .72rem; color: #94805d; font-weight: 400; letter-spacing: .08em; }
+.chat-portrait-wrap { position: sticky; bottom: 0; flex: 0 1 auto; width: 100%; aspect-ratio: 341 / 512; max-height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; align-self: flex-start; margin: auto 0 0; position: relative; }
+.chat-portrait-wrap img { width: 100%; height: 100%; object-fit: contain; object-position: center top; border-radius: 10px; }
+.p-portrait-cap { position: absolute; left: 10px; bottom: 10px; padding: 5px 9px; border-radius: 4px; background: rgba(20,14,8,.74); color: #f4e2b8; font-size: .72rem; font-weight: 400; letter-spacing: .06em; }
+.p-portrait-cap b { display: block; font-size: 1rem; letter-spacing: .12em; }
+.p-avatar { overflow: hidden; }
+.p-avatar img, .aside-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 50%; }
+.p-scroll { align-self: flex-start; width: min(860px, 92%); padding: 12px 16px 12px; border: 1px solid rgba(49, 93, 71, 0.26); border-radius: 5px; background: rgba(255, 238, 198, 0.68); display: grid; gap: 6px; }
+.p-scroll .p-head { display: flex; justify-content: space-between; align-items: baseline; color: #704c1e; font-size: .78rem; }
+.p-scroll p { margin: 0; color: #3e3020; white-space: pre-wrap; font-weight: 400; line-height: 1.75; }
+.p-scroll .p-narr { color: #6d5a3d; font-style: italic; }
+.p-scroll .p-speech { padding-left: 1.2em; }
+.p-scroll .p-speech.p-first { margin-top: 4px; }
+.p-scroll .p-speech.p-first::before { content: attr(data-who); display: block; margin-left: -1.2em; color: #704c1e; font-size: .78rem; font-weight: 700; font-style: normal; }
+/* owner 2026-09-09：低语段不加底框，只留左侧虚线 */
+.p-scroll .p-whisper { margin: 4px 0 4px 2.2em; padding: 2px 10px; border: none; border-left: 2px dashed rgba(111, 83, 46, 0.55); border-radius: 0; background: none; font-style: italic; color: #5a4632; position: relative; }
+.p-scroll .p-whisper::before { content: attr(data-who) " · 低语"; display: block; color: #704c1e; font-size: .74rem; font-weight: 700; font-style: normal; }
+.p-scroll.p-neutral p { color: #3e3020; }

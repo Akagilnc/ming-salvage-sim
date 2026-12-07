@@ -115,3 +115,49 @@
 .modal-bg-edict h2 {
   color: #0e0a06;
 }
+.modal-bg-chat {
+  background: rgba(244, 237, 221, 0.86);
+}
+/* 大臣奏对 + 奏疏：白底 80% */
+.modal-bg-chat .chat-message:not(.aside),
+.modal-bg-chat .chat-system-note,
+.modal-bg-chat .modal-pane,
+.modal-bg-edict .modal-pane {
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 6px;
+}
+/* 例外：必须保留底色的交互元素 —— 输入框、徽章、进度条 */
+.modal-bg-state textarea,
+.modal-bg-chat textarea,
+.modal-bg-edict textarea {
+  background: rgba(255, 241, 208, 0.92);
+}
+/* 大臣奏对白底：边线用浅灰，看得见；aside 保留自己的虚线与边色。 */
+.modal-bg-chat .modal-pane,
+.modal-bg-chat .chat-message:not(.aside) {
+  border-color: rgba(74, 45, 20, 0.18);
+}
+/* 召对发送 / 退出 / 离开等待按钮：黑字白底 */
+.modal-bg-chat .composer-actions .primary-action,
+.modal-bg-chat .composer-actions .composer-undo,
+.modal-bg-chat .composer-actions .composer-exit,
+.modal-bg-chat .composer-actions .composer-cancel {
+  color: #1a1410;
+  background: rgba(252, 249, 240, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  font-weight: 700;
+}
+.modal-bg-chat .composer-actions .primary-action:hover {
+  background: rgba(255, 235, 190, 0.96);
+}
+/* 聊天气泡细边：通配年代实际生效的是上面的浅灰边（border-color important），
+   原来的主/客双色边是死规则——摘除 important 后合并回浅灰，避免死规则复活变色。
+   aside 排除：保留 chat.css 虚线边。 */
+.modal-bg-chat .chat-message:not(.aside) {
+  border: 1px solid rgba(74, 45, 20, 0.18);
+}
+/* 聊天气泡正文/署名（chat.css 0-1-1 元素选择器会赢平级通配）：写回通配年代墨字 */
+.modal-bg-chat .chat-message span,
+.modal-bg-chat .chat-message p {
+  color: #1a1410;
+}

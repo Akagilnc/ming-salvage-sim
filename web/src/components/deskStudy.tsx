@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Interaction, Petition } from '../types';
+import { FailureRow } from './failureRow';
 import { MarkdownText } from './markdownText';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
@@ -65,8 +66,8 @@ export function DeskStudy(props: {
       <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
       <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} onClick={props.onMonth} />
       <div className="hud2-sysslot">
-        <FailureLine item={props.failure} retryable disabled={props.retryDisabled} onRetry={props.onRetry} />
-        <FailureLine item={props.reported} retryable={false} disabled={false} onRetry={props.onRetry} />
+        {props.failure && <FailureRow item={props.failure} retryable disabled={props.retryDisabled} onRetry={props.onRetry} form="p-sysline" />}
+        {props.reported && <FailureRow item={props.reported} retryable={false} disabled={false} onRetry={props.onRetry} form="p-sysline" />}
         <StageErrors streamError={props.streamError} error={props.error} hidden={props.drawerOpen} />
       </div>
     </div>
@@ -143,18 +144,6 @@ function UnhandledScroll(props: { monthly: { entity_id: string }[]; nightUnhandl
         </div>}
       </div>
     </aside>
-  </div>;
-}
-
-function FailureLine(props: { item: Interaction | null; retryable: boolean; disabled: boolean; onRetry: () => void }) {
-  if (!props.item) return null;
-  const item = props.item;
-  return <div className="p-sysline" role="alert">
-    <div>
-      {props.retryable ? (item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。') : '退朝前的末轮回话没有落下。'}{item.payload.message}{' '}
-      {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
-    </div>
-    {props.retryable && <button type="button" disabled={props.disabled} onClick={props.onRetry}>重试</button>}
   </div>;
 }
 

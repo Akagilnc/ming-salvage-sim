@@ -25,20 +25,35 @@ export function currentSpeaker(turns: Turn[], live: string, hall: string[]): str
   return speaker;
 }
 
-export function Scene({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  return <>{sceneBlocks(text).map((block, index) => {
-    const aside = block.speaker === '王承恩·低语';
-    const kind = aside ? 'aside' : block.speaker === '旁白' ? 'narration' : block.speaker === '旨' ? 'decree' : 'speech';
-    return <section key={index} className={`scene-block ${kind}`}>
-      {block.speaker.startsWith('王承恩') && <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />}
-      <header><MarkdownText>{block.speaker}</MarkdownText></header><MarkdownText streaming={streaming}>{block.text}</MarkdownText>
-    </section>;
-  })}</>;
+// 召对 A：说话块、低语、旨、旁白。切分仍是 sceneBlocks，一块一个标记。
+function blockForm(speaker: string): { className: string; who?: string } {
+  if (speaker === '王承恩·低语') return { className: 'p-whisper', who: '王承恩' };
+  if (speaker === '旁白' || !speaker) return { className: 'p-narr' };
+  return { className: 'p-speech p-first', who: speaker };
 }
 
-export function ScrollMessages({ turns }: { turns: Turn[] }) {
-  return <>{turns.map(turn => <article className="audience-turn" key={turn.id}>
-    <div className="emperor"><small>朕</small><MarkdownText>{turn.emperor_words}</MarkdownText></div>
+export function EmperorLine(props: { text: string }) {
+  return <div className="chat-message user"><span>朕</span><MarkdownText>{props.text}</MarkdownText></div>;
+}
+
+export function Scene(props: { text: string; streaming?: boolean }) {
+  const blocks = sceneBlocks(props.text);
+  const streaming = props.streaming === true;
+  return <div className={streaming ? 'p-scroll p-neutral' : 'p-scroll'}>
+    <div className="p-head"><span>殿上</span>{streaming && <span className="p-status-tag">殿上 · 回话中</span>}</div>
+    {blocks.map((block, index) => {
+      const form = blockForm(block.speaker);
+      const caret = streaming && index === blocks.length - 1 ? ' p-caret' : '';
+      return <div key={index} className={`${form.className}${caret}`} data-who={form.who}>
+        <MarkdownText streaming={streaming}>{block.text}</MarkdownText>
+      </div>;
+    })}
+  </div>;
+}
+
+export function ScrollMessages(props: { turns: Turn[] }) {
+  return <>{props.turns.map(turn => <article className="audience-turn" key={turn.id}>
+    <EmperorLine text={turn.emperor_words} />
     <Scene text={turn.scene} />
   </article>)}</>;
 }

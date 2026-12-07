@@ -90,4 +90,8 @@
   line-height: 2;
   color: #1a1410;
 }
-
+.modal-pane {
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+}
