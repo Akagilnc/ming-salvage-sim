@@ -87,7 +87,7 @@ def configured_model(settings: Settings) -> Model:
                 settings.model or "gpt-4.1",
                 settings=native_settings,
                 provider=OpenAIProvider(
-                    base_url=settings.base_url, api_key=settings.api_key or "not-configured"
+                    base_url=settings.base_url, api_key=settings.api_key.strip() or "not-configured"
                 ),
             )
     return model

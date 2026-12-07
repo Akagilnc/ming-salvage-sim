@@ -444,26 +444,33 @@ def test_process_subscription_scene_lands_and_streams(
 
 
 @pytest.mark.parametrize("channel", [
-    ("codex", ""), ("codex", "native-unknown"),
-    ("api", ""), ("api", "native-unknown"),
+    ("codex", "", "test key"), ("codex", "native-unknown", "test key"),
+    ("api", "", "test key"), ("api", "native-unknown", "test key"),
+    # Pasted with surrounding whitespace: used without it, its middle untouched. A wrong key simply fails.
+    ("api", "", " test key\n"), ("api", "", "test ke"),
 ])
 def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Path, channel) -> None:
     before = {path: stamp(path) for path in USER_FILES}
     home = tmp_path / "codex"
-    auth_file(home / "auth.json", expired=channel == ("codex", ""))
+    auth_file(home / "auth.json", expired=channel[:2] == ("codex", ""))
     monkeypatch.setenv("CODEX_HOME", str(home))
     bodies = []
 
-    install_codex(monkeypatch, partial(codex_response, requests=bodies,
-                                      rejected=channel[1] == "native-unknown"),
-                  )
+    def provider(request: httpx2.Request) -> httpx2.Response:
+        response = codex_response(request, requests=bodies, rejected=channel[1] == "native-unknown")
+        # The API provider accepts exactly one key.
+        if request.url.host == "api.example.test" and request.headers["authorization"] != "Bearer test key":
+            return httpx2.Response(401, json={"error": {"message": "Incorrect API key provided."}})
+        return response
+
+    install_codex(monkeypatch, provider)
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
     model = CHAT_MODEL if channel[0] == "api" else CODEX_MODEL
     with TestClient(app) as client:
         open_game(client, {"backend": channel[0], "model": model, "effort": channel[1],
-                           "base_url": "https://api.example.test/v1", "api_key": "test-key"}, game_db)
+                           "base_url": "https://api.example.test/v1", "api_key": channel[2]}, game_db)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
@@ -478,6 +485,10 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert effort == (channel[1] or None)
     if channel[1] == "native-unknown":
         assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
+    elif channel[2] == "test ke":
+        # The night was dismissed after the failed turn, so the desk reports it (ADR 0158, 2026-12-07).
+        failed = state["game"]["reported"]
+        assert (failed["action"], failed["payload"]["type"]) == ("say", "ModelAuthenticationError")
     elif channel[0] == "codex":
         assert_scene(state, events)
         data = json.loads((home / "auth.json").read_text())
