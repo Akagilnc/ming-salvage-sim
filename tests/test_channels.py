@@ -272,7 +272,7 @@ def codex_response(
 
 
 class TailBreak(httpx2.AsyncByteStream):
-    """The whole recorded stream, then the connection drops while the client still reads."""
+    """The given part of a recorded stream, then the connection drops while the client still reads."""
 
     def __init__(self, body: bytes) -> None:
         self.body = body
@@ -282,13 +282,17 @@ class TailBreak(httpx2.AsyncByteStream):
         raise httpx2.ReadError("recorded tail break")
 
 
-def tail_broken(handler, seen: set[bytes], request: httpx2.Request) -> httpx2.Response:
-    """Break each distinct request's stream once; a repeat of it would be answered whole."""
+def tail_broken(handler, drop: str, seen: set[bytes], request: httpx2.Request) -> httpx2.Response:
+    """Break each distinct request's stream once, before or after its completed event; a repeat is answered whole."""
     response = handler(request)
     if response.headers.get("content-type") != "text/event-stream" or request.content in seen:
         return response
     seen.add(request.content)
-    return httpx2.Response(response.status_code, headers=response.headers, stream=TailBreak(response.content))
+    body = response.content
+    if drop == "before":
+        body = body[:body.index(b"event: response.completed")]
+    headers = {"content-type": "text/event-stream"}
+    return httpx2.Response(response.status_code, headers=headers, stream=TailBreak(body))
 
 
 def install_codex(monkeypatch, handler):
@@ -560,17 +564,18 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
 MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulation": 1, "gazette": 1})
 
 
-@pytest.mark.parametrize(("backend", "game_db", "expected_calls"), [
-    ("grok", "opening_db", MONTH_CALLS), ("pi", "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
-    ("codex", "opening_db", MONTH_CALLS), ("api", "opening_db", MONTH_CALLS),
+@pytest.mark.parametrize(("backend", "game_db", "expected_calls", "drop"), [
+    ("grok", "opening_db", MONTH_CALLS, None),
+    ("pi", "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1}), None),
+    ("codex", "opening_db", MONTH_CALLS, None), ("api", "opening_db", MONTH_CALLS, None),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
-    ("codex-tail-break", "opening_db", MONTH_CALLS),
-    ("claude-cli", "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
-    ("claude-cli", "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
+    ("codex", "opening_db", MONTH_CALLS, "after"),
+    # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
+    ("codex", "opening_db", Counter({"simulation": 1}), "before"),
+    ("claude-cli", "secret_night", MONTH_CALLS + Counter({"secret_report": 1}), None),
+    ("claude-cli", "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3}), None),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db: Path, expected_calls) -> None:
-    tail_break = backend == "codex-tail-break"
-    backend = "codex" if tail_break else backend
+def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db: Path, expected_calls, drop) -> None:
     tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
@@ -591,7 +596,7 @@ def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db
         monkeypatch.setenv("CODEX_HOME", str(home))
 
         respond = partial(codex_response, requests=bodies)
-        install_codex(monkeypatch, partial(tail_broken, respond, set()) if tail_break else respond)
+        install_codex(monkeypatch, partial(tail_broken, respond, drop, set()) if drop else respond)
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
@@ -614,8 +619,10 @@ def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
-    assert state["game"]["failure"] is None
-    assert state["game"]["date"]["month"] == 11
+    failure = state["game"]["failure"]
+    assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
+        (("month", "ModelConnectionError"), 10) if drop == "before" else (None, 11)
+    )
     assert state["settings"]["month_model"] == settings["month_model"]
     assert bool(bodies) == (backend in {"api", "codex"})
     for request in bodies:
@@ -637,8 +644,8 @@ def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db
             assert args[args.index(flag) + 1] == "high"
     # A completed answer is never asked for again: no request of a run repeats an earlier one.
     assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
-    # The drop after completion goes to the log, not to the player.
-    assert any(isinstance(arg, httpx2.ReadError) for record in caplog.records for arg in record.args or ()) == tail_break
+    # Only a drop after completion is logged as one; the player sees neither it nor a retry.
+    assert any(isinstance(arg, httpx2.ReadError) for record in caplog.records for arg in record.args or ()) == (drop == "after")
     # Process hosts spawn once per call; over HTTP every request of one agent run shares its run_id.
     assert Counter(info["agent"] for _, info in calls) + Counter(
         agent for agent, _ in {request.extensions["run"] for request in bodies}
