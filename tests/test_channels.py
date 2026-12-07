@@ -564,18 +564,19 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
 MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulation": 1, "gazette": 1})
 
 
-@pytest.mark.parametrize(("backend", "game_db", "expected_calls", "drop"), [
-    ("grok", "opening_db", MONTH_CALLS, None),
-    ("pi", "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1}), None),
-    ("codex", "opening_db", MONTH_CALLS, None), ("api", "opening_db", MONTH_CALLS, None),
+@pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
+    (("grok", None), "opening_db", MONTH_CALLS),
+    (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
+    (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
-    ("codex", "opening_db", MONTH_CALLS, "after"),
+    (("codex", "after"), "opening_db", MONTH_CALLS),
     # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
-    ("codex", "opening_db", Counter({"simulation": 1}), "before"),
-    ("claude-cli", "secret_night", MONTH_CALLS + Counter({"secret_report": 1}), None),
-    ("claude-cli", "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3}), None),
+    (("codex", "before"), "opening_db", Counter({"simulation": 1})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
 ], indirect=["game_db"])
-def test_subscription_month_completes(monkeypatch, caplog, backend: str, game_db: Path, expected_calls, drop) -> None:
+def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
+    backend, drop = channel
     tmp_path = game_db.parent
     template = opening_template()
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
