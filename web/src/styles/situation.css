@@ -107,3 +107,63 @@
   gap: 8px;
 }
 
+
+/* #1852：邸报在主面中央落位，不遮蔽整张盘面。 */
+.settlement-gazette-panel {
+  position: absolute;
+  top: 16%;
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(920px, 76vw);
+  display: flex;
+}
+
+.settlement-gazette-panel .settlement-gazette-shell {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 8px 0;
+  border: 1px solid rgba(214, 175, 89, 0.4);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(42, 31, 18, 0.97) 0%, rgba(18, 12, 6, 0.98) 100%);
+}
+
+.settlement-gazette-panel .gazette-document {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* #1236 P4：王承恩核账递话条——一句正向奏疏口吻，无进度条 */
+.wang-settlement-slip {
+  position: absolute;
+  left: 50%;
+  bottom: 11%;
+  transform: translateX(-50%);
+  z-index: 12;
+  max-width: min(560px, 70%);
+  padding: 10px 18px;
+  border: 1px solid rgba(214, 175, 89, 0.5);
+  border-radius: 6px;
+  background: rgba(20, 14, 8, 0.88);
+  color: #f4e2b8;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  pointer-events: none;
+}
+
+.wang-settlement-slip-body {
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.hud2-nav.settlement-closed,
+.hud2-nav[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

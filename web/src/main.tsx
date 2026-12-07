@@ -5,8 +5,8 @@ import { act, disconnected, records, request } from './api';
 import { AudienceFace } from './components/audienceFace';
 import { DeskStudy } from './components/deskStudy';
 import { FailureRow } from './components/failureRow';
+import { gazetteMasthead, gazetteRecordMasthead } from './components/gazetteDocument';
 import { MenuPage } from './components/menuPage';
-import { MarkdownText } from './components/markdownText';
 import { RecordDrawer } from './components/recordDrawer';
 import { ReportModal } from './components/reportModal';
 import { currentSpeaker } from './components/scrollMessages';
@@ -158,52 +158,22 @@ export function App() {
     ? <ReportModal text={gazette} record={gazetteRecords[readingPage]} onClose={() => setReading(null)} />
     : null;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
-  // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
-  const failure = game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form="system-failure" />;
 
-  if (game.face !== 'month' && readingPage === 'latest' && gazette != null) return <main className="game desk">
-    <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
-    {streamAlert && <div className="request-error">{streamAlert}</div>}
-    <div className="court-layout"><section className="paper"><div className="scroll">
-      <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
-        <button onClick={() => setReading(null)}>朕已知悉</button>
-      </article>
-    </div></section></div>
-  </main>;
+  if (game.face !== 'month' && readingPage === 'latest' && gazette != null) return <DeskStudy
+    plaqueOnly year={game.date.year} month={game.date.month}
+    gazette={{
+      text: gazette, streaming: readingPage === 'latest' && Boolean(liveGazette),
+      // The month has already advanced here; the masthead carries the issue's own date.
+      masthead: gazetteRecordMasthead(gazetteRecords.find(record => record.text === gazette)), dismissDisabled: false,
+      onDismiss: () => setReading(null),
+      alert: streamError ? <div className="p-sysline" role="alert">{streamError}</div> : null,
+    }} />;
 
   const recordDrawer = <RecordDrawer
     panel={panel} alert={alert} snapshot={snapshot} book={book} people={people}
     audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
-  if (game.face === 'desk') return <>
-    <DeskStudy
-    year={game.date.year} month={game.date.month}
-    audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
-    rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
-    gazetteDisabled={gazettes.length === 0} unhandledMonthly={game.unhandled_monthly}
-    nightUnhandled={night?.result === 'unhandled'} failure={game.failure} reported={game.reported}
-    retryDisabled={busy || game.running} streamError={streamError} error={error}
-    drawerOpen={panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings'}
-    petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
-    menuOpen={panel === 'menu'} petitionsOpen={panel === 'petitions'} drawer={recordDrawer}
-    onOpenAudience={() => void action({ action: 'open' })}
-    onToggleRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
-    onOpenGazette={() => { if (gazettes.length) { setReading({ navigation: snapshot.navigation, page: gazettes.length - 1 }); setPanel(null); } }}
-    onToggleHistory={() => setPanel(panel === 'history' ? null : 'history')}
-    onMonth={() => void action({ action: 'month' })}
-    onTogglePetitions={() => setPanel(panel === 'petitions' ? null : 'petitions')}
-    onRetry={() => void action({ action: 'retry' })}
-    onChoose={(petition, option) => void action({ action: 'choose', petition, option })}
-    onClose={() => setPanel(null)}
-    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
-    onSettings={() => setPanel('settings')}
-    onMainMenu={() => void action({ action: 'menu' })}
-    onOrders={() => setPanel('orders')}
-    />
-    {historicalGazette}
-  </>;
-
   if (audience) return <>
     <AudienceFace
       year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people} speaker={speaker}
@@ -228,49 +198,42 @@ export function App() {
     {historicalGazette}
   </>;
 
-  return <main className="game desk">
-    <header className="topbar">
-      <h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span>
-      <nav><button onClick={() => setPanel(panel === 'roster' ? null : 'roster')}>名册</button>
-        <button onClick={() => setPanel(panel === 'orders' ? null : 'orders')}>案头</button>
-        <button onClick={() => setPanel(panel === 'history' ? null : 'history')}>起居录</button>
-        <button onClick={() => setPanel(panel === 'settings' ? null : 'settings')}>设置</button>
-        <button onClick={() => void action({ action: 'menu' })}>回主菜单</button>
-      </nav>
-      <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>
-    </header>
-    {!panel && alert}
-    <div className="court-layout">
-      <section className="paper">
-        <div className="scroll" ref={scroll} onScroll={() => {
-          const element = scroll.current;
-          if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
-        }}>
-          <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
-          {failure}
-          {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
-          {game.face === 'month' && monthGazette && <article className="gazette">
-            <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
-          </article>}
-          {night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
-          {game.petitions.map(petition => <article className="petition" key={petition.id}>
-            <header>奏疏{petition.signer && <MarkdownText>{petition.signer}</MarkdownText>}</header>
-            {petition.target && <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText>}
-            {petition.revision_of && <small>改票</small>}
-            <MarkdownText>{petition.text}</MarkdownText>
-            {petition.options.map((option, index) => <button disabled={choosing.has(petition.id)} key={index} onClick={() => void action({ action: 'choose', petition: petition.id, option: index })}><MarkdownText>{option}</MarkdownText></button>)}
-          </article>)}
-          {game.returned_petitions.map(({ petition, awaiting_drafter }) => <article className="petition" key={petition.id}>
-            <header>待改票<MarkdownText>{petition.signer ?? ''}</MarkdownText></header><MarkdownText>{petition.text}</MarkdownText>
-            <small>{awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
-          </article>)}
-        </div>
-        <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>
-      </section>
-      {panel && recordDrawer}
-    </div>
+  const month = game.face === 'month';
+  return <>
+    <DeskStudy
+    year={game.date.year} month={game.date.month}
+    audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
+    rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
+    gazetteDisabled={gazettes.length === 0} unhandledMonthly={month ? [] : game.unhandled_monthly}
+    nightUnhandled={night?.result === 'unhandled'} failure={game.failure} reported={month ? null : game.reported}
+    retryDisabled={busy || game.running} streamError={streamError} error={error}
+    drawerOpen={panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings'}
+    petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
+    menuOpen={panel === 'menu'} petitionsOpen={panel === 'petitions'} drawer={recordDrawer}
+    closed={month} yearTag={month && !game.petitions.some(petition => petition.blocking)}
+    waitingStatus={month && game.running && !game.petitions.length && !monthGazette && !game.failure}
+    rescripts={month && game.pending?.action !== 'month' && !game.failure ? game.petitions : []}
+    gazette={month && monthGazette ? {
+      text: monthGazette, streaming: !monthGazetteRecord && Boolean(liveGazette),
+      masthead: gazetteMasthead(game.date.year, game.date.month), dismissDisabled: game.running,
+      onDismiss: () => undefined, alert: null,
+    } : null}
+    onOpenAudience={() => void action({ action: 'open' })}
+    onToggleRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
+    onOpenGazette={() => { if (gazettes.length) { setReading({ navigation: snapshot.navigation, page: gazettes.length - 1 }); setPanel(null); } }}
+    onToggleHistory={() => setPanel(panel === 'history' ? null : 'history')}
+    onMonth={() => void action({ action: 'month' })}
+    onTogglePetitions={() => setPanel(panel === 'petitions' ? null : 'petitions')}
+    onRetry={() => void action({ action: 'retry' })}
+    onChoose={(petition, option) => void action({ action: 'choose', petition, option })}
+    onClose={() => setPanel(null)}
+    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
+    onSettings={() => setPanel('settings')}
+    onMainMenu={() => void action({ action: 'menu' })}
+    onOrders={() => setPanel('orders')}
+    />
     {historicalGazette}
-  </main>;
+  </>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

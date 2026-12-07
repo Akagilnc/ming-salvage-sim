@@ -10,71 +10,24 @@
 @import "./styles/hud2.css";
 @import "./styles/theme-night.css";
 @import "./styles/p-sysline.css";
+@import "./styles/decision.css";
+@import "./styles/mock-settlement.css";
 @import "./styles/desk-glue.css";
 @import "./styles/chat.css";
 @import "./styles/mock-audience.css";
 @import "./styles/audience-glue.css";
 
-:root {
-  font-family: 'Songti SC', 'STSong', 'SimSun', serif;
-  color: #291e14; background: #1c211d; font-size: 18px; line-height: 1.65;
-  --gold: #d2a34a; --muted: #80633c;
-}
-* { box-sizing: border-box; }
-body { margin: 0; }
-button, input, textarea, select { font: inherit; }
-button { cursor: pointer; color: #493317; background: #fff9e9; border: 1px solid #c4ae83; border-radius: 3px; padding: .3rem .8rem; }
-button:hover { background: #f4e3b8; }
-button:disabled { opacity: .45; cursor: wait; }
-button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #ac7522; }
-h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
+/* Settings form is shared by the menu modal. Old base.css does not style it.
+   input is outside the old font/focus list (button, textarea, select). */
 .settings { display: grid; gap: 1rem; clear: both; }
 .settings label { display: grid; gap: .3rem; }
 .settings input, .settings select { width: 100%; min-width: 0; padding: .35rem; }
-.game { height: 100dvh; display: flex; flex-direction: column; background: linear-gradient(#141a17aa, #141a1799), url('/bg_court.png') center/cover; }
-.topbar { display: flex; align-items: center; gap: 1.5rem; padding: .4rem 1rem; color: #eddfbd; background: #211c16eb; border-bottom: 1px solid #9e773c; flex-wrap: wrap; }
-.topbar h1 { font-size: 1.3rem; margin: .2rem 0; }
-.topbar nav { margin-left: auto; display: flex; gap: .5rem; }
-.court-layout { position: relative; display: flex; flex: 1; min-height: 0; padding: 1.3rem; gap: 1rem; max-width: 1600px; width: 100%; align-self: center; }
-.paper { display: flex; flex-direction: column; flex: 1; min-width: 0; background: #faf7eeed; border: 1px solid #d0c2a0; border-radius: 4px; box-shadow: 0 8px 40px #0006; }
-.scroll { overflow: auto; flex: 1; padding: 1.3rem 2rem; scroll-behavior: auto; }
-.desk-actions { padding: 1rem; text-align: right; border-top: 1px solid #d0c2a0; }
-.gazette p, .petition p { white-space: pre-wrap; }
-.petition { border: 1px solid #c7a66a; padding: 1rem; margin: 1rem 0; background: #fff8e5; }
-.petition button { display: block; margin: .7rem 0; text-align: left; }
-.system-failure, .request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
-.system-failure code { font-size: .75rem; }
-.system-failure button { margin-left: .8rem; }
-.unhandled { color: #725b3b; border-top: 1px solid #c7b78f; padding: .5rem; }
-@media (max-width: 800px) {
-  :root { font-size: 16px; }
-  .topbar { gap: .5rem; }
-  .topbar nav { gap: .2rem; }
-  .topbar nav button { padding: .2rem .4rem; }
-  .court-layout { padding: .4rem; gap: .3rem; }
-  .scroll { padding: .7rem; }
-}
+input { font: inherit; }
+input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; }
 
-/* 本片没搬的全局规则（:root、body font-weight、h1–h3）会改到局内。
-   下面只把它们在主菜单 / 载入面上用到的值补回来。 */
-.loading-screen {
-  font-size: 19px;
-  line-height: 1.5;
-  --border: rgba(74, 45, 20, 0.42);
-  --gold-soft: #8a6424;
-  --panel-strong: rgba(249, 236, 196, 0.98);
-  --shadow: 0 22px 54px rgba(24, 18, 11, 0.38);
-}
-.menu-screen {
-  line-height: 1.5;
-  font-weight: 700;
-}
-.menu-screen h1,
-.menu-screen h2,
-.menu-screen h3 {
-  letter-spacing: 0.04em;
-  font-weight: 700;
-}
+/* Drawer errors still use this class. The menu overrides it below. */
+.request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
+
 /* 报错节点 class 仍是 request-error（main.tsx 本片只许改载入面）。
    声明抄旧 .menu-panel .menu-error, .menu-modal .menu-error，外加同文件的 text-shadow: none。 */
 .menu-panel .request-error,

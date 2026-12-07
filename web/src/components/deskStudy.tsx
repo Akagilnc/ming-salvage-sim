@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Interaction, Petition } from '../types';
 import { FailureRow } from './failureRow';
-import { MarkdownText } from './markdownText';
+import { PetitionDocument, petitionKicker } from './petitionDocument';
+import { SettlementGazettePanel, type SettlementGazette } from './gazetteDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -13,7 +14,15 @@ const CMD = {
   过月: { image: '拟诏', box: { left: '76.5%', top: '76.5%', width: '11.5%', height: '18%' }, text: { left: '85.0%', top: '94.6%' } },
 } as const;
 
-export function DeskStudy(props: {
+type ReadingProps = {
+  plaqueOnly: true;
+  year: number;
+  month: number;
+  gazette: SettlementGazette;
+};
+
+type DeskProps = {
+  plaqueOnly?: false;
   year: number;
   month: number;
   audienceDisabled: boolean;
@@ -35,6 +44,11 @@ export function DeskStudy(props: {
   menuOpen: boolean;
   petitionsOpen: boolean;
   drawer: ReactNode;
+  closed?: boolean;
+  yearTag?: boolean;
+  waitingStatus?: boolean;
+  rescripts?: Petition[];
+  gazette?: SettlementGazette | null;
   onOpenAudience: () => void;
   onToggleRoster: () => void;
   onOpenGazette: () => void;
@@ -48,29 +62,52 @@ export function DeskStudy(props: {
   onSettings: () => void;
   onMainMenu: () => void;
   onOrders: () => void;
-}) {
+};
+
+export function DeskStudy(props: ReadingProps | DeskProps) {
+  if (props.plaqueOnly) return <PlaqueStage {...props} />;
+  return <DeskStage {...props} />;
+}
+
+function PlaqueStage(props: ReadingProps) {
+  return <main className="game-shell">
+    <div className="hud2-stage">
+      <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
+      <DatePlaque year={props.year} month={props.month} />
+    </div>
+    <SettlementGazettePanel {...props.gazette} />
+  </main>;
+}
+
+function DeskStage(props: DeskProps) {
   const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
+  const rescripts = props.rescripts ?? [];
   return <main className="game-shell">
     <div className="hud2-stage">
       <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
       <TerrainFrame />
       <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
-      <DatePlaque year={props.year} month={props.month} />
+      <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
       <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onToggleMenu}>
         <span className="hud2-val">菜单</span>
       </button>
-      <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
+      <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
       <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
       <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
       <DeskCommand spec={CMD.邸报} caption="邸报" sub="上月抄报" disabled={props.gazetteDisabled} onClick={props.onOpenGazette} />
       <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-      <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} onClick={props.onMonth} />
+      <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
+      {props.waitingStatus ? <WaitingSlip /> : null}
       <div className="hud2-sysslot">
         {props.failure && <FailureRow item={props.failure} retryable disabled={props.retryDisabled} onRetry={props.onRetry} form="p-sysline" />}
         {props.reported && <FailureRow item={props.reported} retryable={false} disabled={false} onRetry={props.onRetry} form="p-sysline" />}
-        <StageErrors streamError={props.streamError} error={props.error} hidden={props.drawerOpen} />
+        <StageErrors streamError={props.streamError} error={props.error} hidden={props.drawerOpen || rescripts.length > 0} />
       </div>
     </div>
+    {props.gazette ? <SettlementGazettePanel {...props.gazette} /> : null}
+    {rescripts.length > 0 ? <DecisionPage
+      year={props.year} month={props.month} petitions={rescripts} choosing={props.choosing}
+      streamError={props.streamError} error={props.error} onChoose={props.onChoose} /> : null}
     {props.drawer}
     {props.menuOpen && <DeskMenu onSettings={props.onSettings} onMainMenu={props.onMainMenu} onOrders={props.onOrders} onClose={props.onClose} />}
     {props.petitionsOpen && <PetitionsModal
@@ -80,17 +117,43 @@ export function DeskStudy(props: {
   </main>;
 }
 
-function DatePlaque(props: { year: number; month: number }) {
+function DecisionPage(props: {
+  year: number;
+  month: number;
+  petitions: Petition[];
+  choosing: Set<string>;
+  streamError: string;
+  error: string;
+  onChoose: (petition: string, option: number) => void;
+}) {
+  const kicker = petitionKicker(props.year, props.month, true);
+  return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
+    <StageErrors streamError={props.streamError} error={props.error} hidden={false} />
+    {props.petitions.map(petition => <PetitionDocument
+      key={petition.id} kicker={kicker} title="奏疏批红" petition={petition}
+      choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
+  </section>;
+}
+
+function DatePlaque(props: { year: number; month: number; yearTag?: boolean }) {
   return <div className="hud2-slot hud2-year" style={{ left: '25.0%', top: '8.1%' }}>
     <span className="hud2-block">
       <span className="hud2-lab">大明</span>
-      <span className="hud2-val">{props.year} 年 {props.month} 月</span>
+      <span className="hud2-val">{props.year} 年 {props.month} 月{props.yearTag ? <span className="p-year-tag">核账期</span> : null}</span>
     </span>
   </div>;
 }
 
-function WoodPlaque(props: { label: string; top: string; active?: boolean; disabled?: boolean; onClick: () => void }) {
-  return <button type="button" className={`hud2-slot hud2-nav${props.active ? ' active' : ''}`} style={{ left: '90.4%', top: props.top }}
+function WaitingSlip() {
+  return <div className="wang-settlement-slip">
+    <span className="wang-settlement-slip-body" role="status">史官正在记录。户部正在拨款。内阁正在票拟。</span>
+  </div>;
+}
+
+function WoodPlaque(props: { label: string; top: string; active?: boolean; disabled?: boolean; closed?: boolean; onClick: () => void }) {
+  const active = props.active ? ' active' : '';
+  const closed = props.closed ? ' settlement-closed' : '';
+  return <button type="button" className={`hud2-slot hud2-nav${active}${closed}`} style={{ left: '90.4%', top: props.top }}
     disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
 }
 
@@ -100,15 +163,17 @@ function DeskCommand(props: {
   sub?: string;
   badge?: number;
   disabled?: boolean;
+  closed?: boolean;
   onClick: () => void;
 }) {
   const name = props.sub ? `${props.caption}：${props.sub}` : props.caption;
+  const closed = props.closed ? ' settlement-closed' : '';
   return <>
-    <button type="button" className="hud2-cmd" style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-cmd${closed}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <img className="hud2-cmd-img" src={`/ui/exact/cmd/${props.spec.image}.png`} alt="" />
       {props.badge ? <span className="hud2-cmd-badge">{props.badge}</span> : null}
     </button>
-    <button type="button" className="hud2-slot hud2-cmd-caption" style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-slot hud2-cmd-caption${closed}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <b>{props.caption}</b>{props.sub ? <small>{props.sub}</small> : null}
     </button>
   </>;
@@ -182,6 +247,7 @@ function PetitionsModal(props: {
   onChoose: (petition: string, option: number) => void;
   onClose: () => void;
 }) {
+  const kicker = petitionKicker(props.year, props.month, false);
   return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="奏疏">
     <div className="fullscreen-scrim" onClick={props.onClose} />
     <div className="fullscreen-modal modal-bg-state">
@@ -197,29 +263,13 @@ function PetitionsModal(props: {
         </div>
       </header>
       <article className="state-document modal-scroll" aria-label="奏疏列表">
-        {props.petitions.map(petition => <PetitionArticle key={petition.id} petition={petition} choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
-        {props.returned.length > 0 && <h2>待改票</h2>}
-        {props.returned.map(({ petition, awaiting_drafter }) => <ReturnedPetition key={petition.id} petition={petition} awaiting={awaiting_drafter} />)}
+        {props.petitions.map(petition => <PetitionDocument
+          key={petition.id} kicker={kicker} title="奏疏批红" petition={petition}
+          choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
+        {props.returned.map(({ petition, awaiting_drafter }) => <PetitionDocument
+          key={petition.id} kicker={kicker} title="待改票" petition={petition} returned
+          status={awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'} />)}
       </article>
     </div>
   </section>;
-}
-
-function PetitionArticle(props: { petition: Petition; choosing: boolean; onChoose: (option: number) => void }) {
-  const petition = props.petition;
-  return <article className="petition">
-    <header>奏疏{petition.signer && <MarkdownText>{petition.signer}</MarkdownText>}</header>
-    {petition.target && <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText>}
-    {petition.revision_of && <small>改票</small>}
-    <MarkdownText>{petition.text}</MarkdownText>
-    {petition.options.map((option, index) => <button type="button" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}><MarkdownText>{option}</MarkdownText></button>)}
-  </article>;
-}
-
-function ReturnedPetition(props: { petition: Petition; awaiting: boolean }) {
-  return <article className="petition">
-    <header>待改票<MarkdownText>{props.petition.signer ?? ''}</MarkdownText></header>
-    <MarkdownText>{props.petition.text}</MarkdownText>
-    <small>{props.awaiting ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
-  </article>;
 }

@@ -86,16 +86,24 @@
   line-height: 1;
 }
 
-/* .modal-bg-state * clears backgrounds. Petition articles keep the current desk article. */
-.modal-bg-state .petition {
-  background: #fff8e5;
+/* .modal-bg-state * clears the parchment. The framed modal keeps the decision document. */
+.modal-bg-state .state-document {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
-.modal-bg-state .petition button {
-  background: #fff9e9;
-  color: #493317;
+.modal-bg-state .decision-document {
+  flex: 0 0 auto;
+  min-height: 0;
+  background: #e6d5ae;
+  color: #342418;
+  box-shadow: inset 0 0 0 5px rgba(92, 54, 20, 0.12), 0 2px 12px rgba(0, 0, 0, 0.25);
 }
-.modal-bg-state .petition button:hover {
-  background: #f4e3b8;
+.modal-bg-state .decision-document section {
+  background: rgba(255, 246, 218, 0.5);
+}
+.modal-bg-state .decision-section-label {
+  color: #8f1d16;
 }
 
 /* Global button padding would inset the ✕ inside the 40px icon button. */
@@ -156,4 +164,51 @@ button.drawer-scrim {
 }
 .gazette-document .memorial-text p {
   margin: 0.35em 0;
+}
+
+/* 过月 is a command, not .hud2-nav. Same closed look as .hud2-nav.settlement-closed. */
+.hud2-cmd.settlement-closed,
+.hud2-cmd-caption.settlement-closed {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hud2-cmd:disabled:hover,
+.hud2-cmd.settlement-closed:hover {
+  background: none;
+}
+.hud2-cmd:disabled:hover .hud2-cmd-img,
+.hud2-cmd.settlement-closed:hover .hud2-cmd-img {
+  transform: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+
+/* The plain button:disabled rule is gone. These controls still need that fade. */
+.hud2-stage .hud2-cmd:disabled:not(.settlement-closed),
+.hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
+.decision-option:disabled,
+.gazette-dismiss-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+/* MarkdownText wraps the option in p. The label colour stays on that line. */
+.decision-option-label p {
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
+}
+
+/* The request row sits on the rescript page, aligned with the document. */
+.decision-page > .p-sysline {
+  width: min(880px, 100%);
+  margin: 0 auto 12px;
+}
+.decision-page .decision-document + .decision-document {
+  margin-top: 16px;
+}
+
+/* The 核账期 tag shares the date line. The plaque value row is a fixed height. */
+.hud2-stage .hud2-year .hud2-val:has(.p-year-tag) {
+  height: auto;
+  line-height: 1.2;
 }

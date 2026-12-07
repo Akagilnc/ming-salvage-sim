@@ -1,12 +1,4 @@
-import { MarkdownText } from './markdownText';
-
-function gazetteMasthead(record: Record<string, unknown> | undefined): string {
-  const date = record?.date;
-  if (typeof date !== 'object' || date === null) return '邸报 · 通政使司发抄';
-  const fields = date as { year?: unknown; month?: unknown };
-  if (typeof fields.year !== 'number' || typeof fields.month !== 'number') return '邸报 · 通政使司发抄';
-  return `邸报 · ${fields.year} 年 ${fields.month} 月 · 通政使司发抄`;
-}
+import { GazetteDocument, gazetteRecordMasthead } from './gazetteDocument';
 
 export function ReportModal(props: {
   text: string;
@@ -22,13 +14,7 @@ export function ReportModal(props: {
         </div>
       </header>
       <div className="gazette-shell">
-        <article className="gazette-document modal-scroll">
-          <div className="gazette-masthead">
-            <b>邸报</b>
-            <span>{gazetteMasthead(props.record)}</span>
-          </div>
-          <div className="memorial-text"><MarkdownText>{props.text}</MarkdownText></div>
-        </article>
+        <GazetteDocument masthead={gazetteRecordMasthead(props.record)} text={props.text} />
         <div className="gazette-dismiss">
           <button type="button" className="gazette-dismiss-btn" onClick={props.onClose}>朕已知悉</button>
         </div>
