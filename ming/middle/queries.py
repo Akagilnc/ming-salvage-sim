@@ -49,15 +49,17 @@ CURRENT_APPOINTMENT = select(APPOINTMENT.id).where(
 IN_OFFICE = CURRENT_APPOINTMENT.exists()
 
 
-def available_on(date: Item) -> ColumnElement[bool]:
+def available_on(
+    date: Item | None, facts: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = F,
+) -> ColumnElement[bool]:
     """Identity visibility follows each petition's recorded availability."""
     if not date:
         return true()
     return or_(
-        F.kind != "petition",
+        facts.kind != "petition",
         tuple_(
-            func.coalesce(F.detail["available"]["year"].as_integer(), date["year"]),
-            func.coalesce(F.detail["available"]["month"].as_integer(), date["month"]),
+            func.coalesce(facts.detail["available"]["year"].as_integer(), date["year"]),
+            func.coalesce(facts.detail["available"]["month"].as_integer(), date["month"]),
         )
         <= tuple_(date["year"], date["month"]),
     )
@@ -76,7 +78,7 @@ def unmatched(kind: str, response: str, link: tuple[str, str]) -> ColumnElement[
     ).exists())
 
 
-def returned_petitions(date: Item | None = None) -> Select[Any]:
+def returned_petitions(visible_on: Item | None = None) -> Select[Any]:
     choice = F.position.table.alias().c
     revision = F.position.table.alias().c
     return FACT_ROWS.where(
@@ -87,12 +89,12 @@ def returned_petitions(date: Item | None = None) -> Select[Any]:
             choice.kind == "choice",
             choice.detail["petition_id"].as_string() == F.detail["id"].as_string(),
             choice.detail["disposition"].as_string() == "returned",
-            *([choice.date != date] if date is not None else []),
         )
         .exists(),
         ~select(revision.position)
         .where(
             revision.kind == "petition",
+            available_on(visible_on, revision),
             revision.detail["revision_of"].as_string() == F.detail["id"].as_string(),
         )
         .exists(),

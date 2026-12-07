@@ -12,6 +12,7 @@ export interface Fact {
   detail: Record<string, unknown>;
 }
 export interface Records { entities: Entity[]; facts: Fact[] }
+export type Panel = 'roster' | 'orders' | 'history' | 'settings' | 'saves' | null;
 export type TextUpdate = string | { replace: string };
 export interface Turn { id: string; emperor_words: string; scene: string }
 export interface Night {
@@ -19,13 +20,14 @@ export interface Night {
   date: { year: number; month: number };
   setting: { time_of_day: string; location: string } | null;
 }
-export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; type?: string } }
+export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; message?: string; type?: string } }
 export interface Petition { id: string; text: string; options: string[]; blocking: boolean; signer?: string | null; target?: string | null; revision_of?: string | null }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null }
 export interface Snapshot {
   navigation: number;
-  saves: string[];
+  saves: { name: string; saved_at: number }[];
+  missing_settings: ('model' | 'base_url')[];
   save: string | null;
   settings: Configuration;
   required_settings: Partial<Record<Settings['backend'], (keyof Settings)[]>>;

@@ -56,7 +56,8 @@ def test_returned_urgent_waits_through_vacancy(
                     "option": len(petition["options"]) - 1 if index == 0 else 0,
                 },
             ).raise_for_status()
-        assert client.get("/state").json()["game"]["returned_petitions"] == []
+        assert [(row["petition"]["id"], row["awaiting_drafter"]) for row in
+                client.get("/state").json()["game"]["returned_petitions"]] == [(original["id"], False)]
         assert {f["detail"]["petition_id"]: f["detail"]["disposition"]
                 for f in audit(game_db)["facts"] if f["kind"] == "choice"} == {
             original["id"]: "returned", petitions[1]["id"]: None,

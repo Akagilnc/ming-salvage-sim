@@ -5,7 +5,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -16,7 +16,12 @@ from starlette.staticfiles import StaticFiles
 
 from ming.game import Action as PlayerAction, ActionName, Game, InvalidAction
 from ming.middle.court import Court
-from ming.middle.invoke import Configuration, REQUIRED_SETTINGS
+from ming.middle.invoke import Configuration, REQUIRED_SETTINGS, missing_settings
+
+
+class Save(TypedDict):
+    name: str
+    saved_at: float
 
 
 class Action(PlayerAction[ActionName | Literal["new", "load", "continue", "menu", "settings"]]):
@@ -38,39 +43,38 @@ class Web:
         self.retiring: dict[Game, asyncio.Task[None]] = {}
         self.listeners: set[asyncio.Queue[dict[str, Any]]] = set()
 
-    def saves(self) -> list[str]:
-        return [
-            p.name
-            for p in sorted(
-                self.directory.glob("*.sqlite"),
-                key=lambda p: max(
-                    f.stat().st_mtime_ns
-                    for f in (p, p.with_name(p.name + "-wal"))
-                    if f.exists()
-                ),
-                reverse=True,
-            )
-        ]
+    def saves(self) -> list[Save]:
+        entries = (
+            (max(f.stat().st_mtime_ns for f in (p, p.with_name(p.name + "-wal")) if f.exists()), p.name)
+            for p in self.directory.glob("*.sqlite")
+        )
+        return [{"name": name, "saved_at": ns / 1_000_000}
+                for ns, name in sorted(entries, key=lambda entry: entry[0], reverse=True)]
 
-    def snapshot(self, saves: list[str] | None = None, presentation: dict[str, Any] | None = None) -> dict[str, Any]:
+    def snapshot(
+        self, saves: list[Save] | None = None, presentation: dict[str, Any] | None = None,
+        missing: list[str] | None = None,
+    ) -> dict[str, Any]:
+        settings = self.configuration.model_dump()
         return {
             "navigation": self.navigation,
             "saves": self.saves() if saves is None else saves,
-            "settings": self.configuration.model_dump(),
+            "settings": settings,
             "required_settings": REQUIRED_SETTINGS,
+            "missing_settings": missing_settings(settings) if missing is None else missing,
             "save": self.game.court.db_path.name if self.game else None,
             "game": {**(self.game.presentation() if presentation is None else presentation), "live": dict(self.game.live)}
             if self.game else None,
         }
 
     def emit(
-        self, event: dict[str, Any] | None = None, *, saves: list[str] | None = None,
+        self, event: dict[str, Any] | None = None, *, saves: list[Save] | None = None, missing: list[str] | None = None,
     ) -> None:
         event = event or {"event": "state", "data": None}
         if event["event"] == "delta":
             event = {**event, "data": {"text": event["data"]}}
         elif event["event"] == "state":
-            event = {**event, "data": self.snapshot(saves, event["data"])}
+            event = {**event, "data": self.snapshot(saves, event["data"], missing)}
         for queue in self.listeners:
             queue.put_nowait(event)
 
@@ -101,11 +105,13 @@ class Web:
             await asyncio.gather(*self.retiring.values())
 
     async def select(self, action: str, save: str = "") -> dict[str, Any]:
+        if missing := missing_settings(vars(self.configuration)):
+            raise HTTPException(409, "主模型缺少设置：" + "、".join(missing))
         saves = self.saves() if action == "continue" else None
         if action == "continue":
             if not saves:
                 raise HTTPException(404, "没有存档")
-            save = saves[0]
+            save = saves[0]["name"]
         if action != "new":
             if Path(save).name != save or not save.endswith(".sqlite"):
                 raise HTTPException(400, "无效的存档名")
@@ -134,7 +140,7 @@ class Web:
         game.emit = self.emit
         self.navigation += 1
         presentation = game.refresh(reopening=True, present=True)[0] if opening else None
-        self.emit({"event": "state", "data": presentation}, saves=saves)
+        self.emit({"event": "state", "data": presentation}, saves=saves, missing=missing)
         return {"save": game.court.db_path.name, "navigation": self.navigation}
 
     async def state(self, request: Request) -> JSONResponse:
@@ -147,8 +153,8 @@ class Web:
 
     async def stream(self, request: Request) -> EventSourceResponse:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self.listeners.add(queue)
         queue.put_nowait({"event": "state", "data": self.snapshot()})
+        self.listeners.add(queue)
         return EventSourceResponse(self.consume(queue))
 
     async def consume(

@@ -22,7 +22,7 @@ from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.web import create_app
 from tests.recorded import INVALID_RECORDING, RECORDED_REPLIES
-from tests.test_court import record_results, replaying, retried
+from tests.test_court import configured_directory, record_results, replaying, retried
 from tests.test_secrets import _declaration_prompt
 from tests.test_web import state_updates
 from tests.recorded import RECORDED, RECORDED_REPLIES
@@ -409,7 +409,7 @@ def test_continuation_failure_after_a_successful_tool(
             if case == "reopen":
                 # Reopened from that commit, the resumed turn fails again: the report survives the restart.
                 steps["scene"] = replaying(lambda _: ModelHTTPError(429, "recording"))
-                with TestClient(create_app(frozen.parent)) as reopened:
+                with TestClient(create_app(configured_directory(frozen.parent))) as reopened:
                     reopened.post("/actions", json={"action": "load", "save": frozen.name}).raise_for_status()
                     reopened.portal.call(reopened.app.state.web.game.drain)
                     state = reopened.get("/state").json()["game"]

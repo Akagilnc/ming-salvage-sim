@@ -29,7 +29,7 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
 .topbar { display: flex; align-items: center; gap: 1.5rem; padding: .4rem 1rem; color: #eddfbd; background: #211c16eb; border-bottom: 1px solid #9e773c; flex-wrap: wrap; }
 .topbar h1 { font-size: 1.3rem; margin: .2rem 0; }
 .topbar nav { margin-left: auto; display: flex; gap: .5rem; }
-.court-layout { display: flex; flex: 1; min-height: 0; padding: 1.3rem; gap: 1rem; max-width: 1600px; width: 100%; align-self: center; }
+.court-layout { position: relative; display: flex; flex: 1; min-height: 0; padding: 1.3rem; gap: 1rem; max-width: 1600px; width: 100%; align-self: center; }
 .paper { display: flex; flex-direction: column; flex: 1; min-width: 0; background: #faf7eeed; border: 1px solid #d0c2a0; border-radius: 4px; box-shadow: 0 8px 40px #0006; }
 .scroll { overflow: auto; flex: 1; padding: 1.3rem 2rem; scroll-behavior: auto; }
 .portrait { width: 23%; min-width: 150px; align-self: end; color: #f5e7ca; text-align: center; }
@@ -53,13 +53,15 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
 .petition { border: 1px solid #c7a66a; padding: 1rem; margin: 1rem 0; background: #fff8e5; }
 .petition button { display: block; margin: .7rem 0; text-align: left; }
 .system-failure, .request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
+.menu-sheet > .request-error, .drawer > .request-error { clear: both; position: sticky; top: 0; }
 .system-failure code { font-size: .75rem; }
 .system-failure button { margin-left: .8rem; }
 .unhandled { color: #725b3b; border-top: 1px solid #c7b78f; padding: .5rem; }
-.drawer { width: min(38vw, 460px); overflow: auto; background: #f7efdc; padding: 1rem; box-shadow: 0 5px 30px #0008; }
+.drawer { position: absolute; z-index: 3; right: 0; top: 1.3rem; bottom: 0; width: min(38vw, 460px); overflow: auto; background: #f7efdc; padding: 1rem; box-shadow: 0 5px 30px #0008; }
 .drawer article { border-bottom: 1px solid #d6c6a2; padding: .5rem 0; }
 .drawer article p { white-space: pre-wrap; }
 .drawer details { margin: 1rem 0; }
+.drawer summary > p { display: inline; }
 @media (max-width: 800px) {
   :root { font-size: 16px; }
   .topbar { gap: .5rem; }
@@ -69,5 +71,5 @@ h1, h2, h3 { font-weight: 500; letter-spacing: .1em; }
   .portrait { min-width: 70px; width: 16%; }
   .portrait h2 { font-size: 1rem; }
   .scroll { padding: .7rem; }
-  .drawer { position: fixed; z-index: 3; right: 0; top: 100px; bottom: 0; width: min(90vw, 460px); }
+  .drawer { position: fixed; top: 100px; width: min(90vw, 460px); }
 }
