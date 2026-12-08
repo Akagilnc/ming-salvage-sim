@@ -28,7 +28,6 @@
 .decision-document section { border: 1px solid rgba(87, 51, 18, 0.42); padding: clamp(10px, 1.6vw, 16px); background: rgba(255, 246, 218, 0.5); }
 .decision-document-section { padding: 4px 0 12px; border-bottom: 1px solid rgba(87, 51, 18, 0.25); }
 .decision-document-section + .decision-document-section { margin-top: 8px; }
-.decision-document-section p { margin: 0; line-height: 1.7; color: #4d3523; }
 .decision-section-label { display: block; color: #8f1d16; font-family: serif; font-weight: 700; letter-spacing: 2px; }
 .decision-document .decision-options { margin: 8px 0 0; }
 .decision-document .decision-option { border-color: rgba(113, 63, 24, 0.45); background: rgba(255, 250, 232, 0.5); color: #3d2a1d; }

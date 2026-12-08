@@ -6,11 +6,9 @@ export function gazetteMasthead(year: number, month: number): string {
 }
 
 export function gazetteRecordMasthead(record: Record<string, unknown> | undefined): string {
-  const date = record?.date;
-  if (typeof date !== 'object' || date === null) return '邸报 · 通政使司发抄';
-  const fields = date as { year?: unknown; month?: unknown };
-  if (typeof fields.year !== 'number' || typeof fields.month !== 'number') return '邸报 · 通政使司发抄';
-  return gazetteMasthead(fields.year, fields.month);
+  const date = record?.date as { year?: unknown; month?: unknown } | null | undefined;
+  if (typeof date?.year !== 'number' || typeof date?.month !== 'number') return '邸报 · 通政使司发抄';
+  return gazetteMasthead(date.year, date.month);
 }
 
 function GazetteDocument(props: { masthead: string; text: string; streaming?: boolean }) {

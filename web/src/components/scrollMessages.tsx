@@ -16,12 +16,10 @@ export function sceneBlocks(text: string): Block[] {
   return blocks;
 }
 
-export function currentSpeaker(turns: Turn[], live: string, hall: string[]): string {
+export function lastSpeaker(blocks: Block[], hall: string[]): string {
   let speaker = '';
-  for (const text of [...turns.map(turn => turn.scene), live]) {
-    for (const block of sceneBlocks(text)) {
-      if (hall.includes(block.speaker) && block.speaker !== '王承恩') speaker = block.speaker;
-    }
+  for (const block of blocks) {
+    if (hall.includes(block.speaker) && block.speaker !== '王承恩') speaker = block.speaker;
   }
   return speaker;
 }
@@ -37,14 +35,13 @@ export function EmperorLine(props: { text: string }) {
   return <div className="chat-message user"><span>朕</span><MarkdownText>{props.text}</MarkdownText></div>;
 }
 
-export function Scene(props: { text: string; streaming?: boolean }) {
-  const blocks = sceneBlocks(props.text);
+export function Scene(props: { blocks: Block[]; streaming?: boolean }) {
   const streaming = props.streaming === true;
   return <div className={streaming ? 'p-scroll p-neutral' : 'p-scroll'}>
     <div className="p-head"><span>殿上</span>{streaming && <span className="p-status-tag">殿上 · 回话中</span>}</div>
-    {blocks.map((block, index) => {
+    {props.blocks.map((block, index) => {
       const form = blockForm(block.speaker);
-      const caret = streaming && index === blocks.length - 1 ? ' p-caret' : '';
+      const caret = streaming && index === props.blocks.length - 1 ? ' p-caret' : '';
       return <div key={index} className={`${form.className}${caret}`} data-who={form.who}>
         <MarkdownText streaming={streaming}>{block.text}</MarkdownText>
       </div>;
@@ -52,9 +49,13 @@ export function Scene(props: { text: string; streaming?: boolean }) {
   </div>;
 }
 
-export const ScrollMessages = memo(function ScrollMessages(props: { turns: Turn[] }) {
-  return <>{props.turns.map(turn => <article className="audience-turn" key={turn.id}>
+export function Turns(props: { turns: Turn[]; scenes: Block[][] }) {
+  return <>{props.turns.map((turn, index) => <article className="audience-turn" key={turn.id}>
     <EmperorLine text={turn.emperor_words} />
-    <Scene text={turn.scene} />
+    <Scene blocks={props.scenes[index]} />
   </article>)}</>;
+}
+
+export const ScrollMessages = memo(function ScrollMessages(props: { turns: Turn[] }) {
+  return <Turns turns={props.turns} scenes={props.turns.map(turn => sceneBlocks(turn.scene))} />;
 });

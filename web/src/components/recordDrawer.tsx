@@ -4,7 +4,7 @@ import { SettingsForm } from './menuPage';
 import { MarkdownText } from './markdownText';
 import { ScrollMessages } from './scrollMessages';
 
-function panelTitle(panel: Panel): string | null {
+export function panelTitle(panel: Panel): string | null {
   if (panel === 'roster') return '名册';
   if (panel === 'orders') return '旨意去向';
   if (panel === 'history') return '起居录';

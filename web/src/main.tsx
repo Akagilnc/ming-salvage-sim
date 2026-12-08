@@ -7,7 +7,7 @@ import { DeskStudy } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { gazetteMasthead, gazetteRecordMasthead } from './components/gazetteDocument';
 import { MenuPage } from './components/menuPage';
-import { RecordDrawer } from './components/recordDrawer';
+import { panelTitle, RecordDrawer } from './components/recordDrawer';
 import { ReportModal } from './components/reportModal';
 import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
@@ -127,11 +127,7 @@ export function App() {
   }
 
   if (!snapshot) return <div className="loading-screen"><div className="loading-panel"><p>{streamError || '正在打开…'}</p></div></div>;
-  const streamAlert = streamError && <div role="alert">{streamError}</div>;
-  const alert = (streamError || error) && <div className="request-error">
-    {streamAlert}{error && <div role="alert">{error}</div>}
-  </div>;
-  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} panel={panel} setPanel={setPanel} />;
+  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={<RequestNote streamError={streamError} error={error} form="request-error" />} panel={panel} setPanel={setPanel} />;
 
   const game = snapshot.game;
   const night = game.night;
@@ -153,7 +149,7 @@ export function App() {
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
-  const drawerOpen = panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings';
+  const drawerOpen = panelTitle(panel) !== null;
   const pastGazette = !month && typeof readingPage === 'number' && gazette != null
     ? { text: gazette, record: gazetteRecords[readingPage] }
     : null;
@@ -161,9 +157,13 @@ export function App() {
   const top = panel === 'menu' ? 'face' : pastGazette ? 'gazette' : drawerOpen ? 'drawer' : 'face';
   // The chat form is the audience face with no past gazette open. Every other landing, including that report modal, uses the desk row.
   const form = audience && top !== 'gazette' ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
+  const toggle = (name: Panel) => () => setPanel(panel === name ? null : name);
+  const mainMenu = () => void action({ action: 'menu' });
+  const retry = () => void action({ action: 'retry' });
+  const closePanel = () => setPanel(null);
   const rows = <>
-    {game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form={form} />}
-    {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={() => void action({ action: 'retry' })} form={form} />}
+    {game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={retry} form={form} />}
+    {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
     <RequestNote streamError={streamError} error={error} form={form} />
   </>;
   // The slot is the notice on every landing. Between the audience log and the composer the rows stay bare.
@@ -172,9 +172,9 @@ export function App() {
 
   if (!month && readingPage === 'latest' && gazette != null) return <DeskStudy
     plaqueOnly year={game.date.year} month={game.date.month} notice={notice} menuOpen={panel === 'menu'}
-    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
-    onMainMenu={() => void action({ action: 'menu' })}
-    onClose={() => setPanel(null)}
+    onToggleMenu={toggle('menu')}
+    onMainMenu={mainMenu}
+    onClose={closePanel}
     gazette={{
       text: gazette, streaming: Boolean(liveGazette),
       // The month has already advanced here; the masthead carries the issue's own date.
@@ -201,11 +201,11 @@ export function App() {
         if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
       }}
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })}
-      onMenu={() => void action({ action: 'menu' })}
-      onRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
-      onOrders={() => setPanel(panel === 'orders' ? null : 'orders')}
-      onHistory={() => setPanel(panel === 'history' ? null : 'history')}
-      onSettings={() => setPanel(panel === 'settings' ? null : 'settings')}
+      onMenu={mainMenu}
+      onRoster={toggle('roster')}
+      onOrders={toggle('orders')}
+      onHistory={toggle('history')}
+      onSettings={toggle('settings')}
       drawer={recordDrawer}
     />
     {historicalGazette}
@@ -229,16 +229,16 @@ export function App() {
       onDismiss: () => undefined,
     } : null}
     onOpenAudience={() => void action({ action: 'open' })}
-    onToggleRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
+    onToggleRoster={toggle('roster')}
     onOpenGazette={() => { if (gazettes.length) { setReading({ navigation: snapshot.navigation, page: gazettes.length - 1 }); setPanel(null); } }}
-    onToggleHistory={() => setPanel(panel === 'history' ? null : 'history')}
+    onToggleHistory={toggle('history')}
     onMonth={() => void action({ action: 'month' })}
-    onTogglePetitions={() => setPanel(panel === 'petitions' ? null : 'petitions')}
+    onTogglePetitions={toggle('petitions')}
     onChoose={(petition, option) => void action({ action: 'choose', petition, option })}
-    onClose={() => setPanel(null)}
-    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
+    onClose={closePanel}
+    onToggleMenu={toggle('menu')}
     onSettings={() => setPanel('settings')}
-    onMainMenu={() => void action({ action: 'menu' })}
+    onMainMenu={mainMenu}
     onOrders={() => setPanel('orders')}
     />
     {historicalGazette}

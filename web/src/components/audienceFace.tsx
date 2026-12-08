@@ -1,7 +1,7 @@
 import React, { type ReactNode, type RefObject, type KeyboardEvent } from 'react';
 import type { Entity, Night, Turn } from '../types';
 import { personLine } from './recordDrawer';
-import { currentSpeaker, EmperorLine, Scene, ScrollMessages } from './scrollMessages';
+import { EmperorLine, lastSpeaker, Scene, sceneBlocks, Turns } from './scrollMessages';
 
 function portraitSrc(name: string): string {
   return `/portraits/minister_${encodeURIComponent(name)}.png`;
@@ -99,11 +99,12 @@ export function AudienceFace(props: {
   onSettings: () => void;
   drawer: ReactNode;
 }) {
-  const finishedSpeaker = React.useMemo(
-    () => currentSpeaker(props.turns, '', props.hall),
-    [props.turns, props.hall],
-  );
-  const speaker = currentSpeaker([], props.live, props.hall) || finishedSpeaker;
+  const finished = React.useMemo(() => {
+    const scenes = props.turns.map(turn => sceneBlocks(turn.scene));
+    return { log: <Turns turns={props.turns} scenes={scenes} />, speaker: lastSpeaker(scenes.flat(), props.hall) };
+  }, [props.turns, props.hall]);
+  const liveBlocks = sceneBlocks(props.live);
+  const speaker = lastSpeaker(liveBlocks, props.hall) || finished.speaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
   return <main className="game-shell audience-face">
@@ -126,9 +127,9 @@ export function AudienceFace(props: {
         </aside>
         <section className="modal-pane chat-main">
           <div className="chat-log" ref={props.scrollRef} onScroll={props.onScroll}>
-            <ScrollMessages turns={props.turns} />
+            {finished.log}
             {props.pending && <EmperorLine text={props.pending} />}
-            {props.live && <Scene text={props.live} streaming />}
+            {props.live && <Scene blocks={liveBlocks} streaming />}
           </div>
           {props.notice}
           <AudienceComposer

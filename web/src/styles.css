@@ -40,6 +40,10 @@ input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; 
   text-shadow: none;
   overflow-wrap: anywhere;
 }
+.menu-panel .request-error span,
+.menu-modal .request-error span {
+  display: block;
+}
 /* The settings form is shared with the in-game drawer, so its class stays. Inside this modal it takes the old modal control look. */
 .menu-modal .settings label {
   display: block;

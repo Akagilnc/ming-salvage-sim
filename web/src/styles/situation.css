@@ -18,18 +18,12 @@
 
 /* hud2：局势区填满透视梯形 + 内部滚动（局势多时不溢出框）*/
 .hud2-issue-quad .situation-panel {
-  position: absolute;
-  inset: 0;
   width: auto;
   top: 0;
   left: 0;
   display: flex;
   flex-direction: column;
-  border: none;
   border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
   overflow: hidden;
   padding: 4% 6%;
 }
