@@ -118,16 +118,6 @@
 .modal-bg-chat .chat-message:not(.aside) {
   border-color: rgba(74, 45, 20, 0.18);
 }
-/* 召对发送 / 退出 / 离开等待按钮：黑字白底 */
-.modal-bg-chat .composer-actions .primary-action {
-  color: #1a1410;
-  background: rgba(252, 249, 240, 0.92);
-  border: 1px solid rgba(0, 0, 0, 0.28);
-  font-weight: 700;
-}
-.modal-bg-chat .composer-actions .primary-action:hover {
-  background: rgba(255, 235, 190, 0.96);
-}
 /* 聊天气泡细边：通配年代实际生效的是上面的浅灰边（border-color important），
    原来的主/客双色边是死规则——摘除 important 后合并回浅灰，避免死规则复活变色。
    aside 排除：保留 chat.css 虚线边。 */

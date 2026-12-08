@@ -224,10 +224,14 @@ button.drawer-scrim {
 /* The stage is letterboxed, the panel is placed on the window. Below 16:10 the old
    16% top lands on the date plaque, so the panel starts under the plaque frame
    (12.6% down the stage).
+   At 16:9 the stage fills the window and the bottom is the base 14%. As the stage
+   letterboxes, the bottom rises with it; at the minimum window (1024×720) the panel
+   ends above the commands (74% down the stage).
    Above the stage (z-index 2) and below the scrim (10), the drawers (18),
    the fullscreen layer (30), the menu popover (40) and the rescript page (9200). */
 .settlement-gazette-panel {
   top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
+  bottom: calc(14% + 0.9 * (100vh - min(100vh, 100vw * 1440 / 2560)));
   z-index: 9;
 }
 
