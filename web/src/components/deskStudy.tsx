@@ -82,15 +82,16 @@ function PlaqueStage(props: ReadingProps) {
 function DeskStage(props: DeskProps) {
   const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
   const rescripts = props.rescripts ?? [];
+  const menuButton = <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onToggleMenu}>
+    <span className="hud2-val">菜单</span>
+  </button>;
   return <main className="game-shell">
     <div className="hud2-stage">
       <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
       <TerrainFrame />
       <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
       <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
-      <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onToggleMenu}>
-        <span className="hud2-val">菜单</span>
-      </button>
+      {rescripts.length > 0 ? null : menuButton}
       <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
       <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
       <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
@@ -107,7 +108,8 @@ function DeskStage(props: DeskProps) {
     {props.gazette ? <SettlementGazettePanel {...props.gazette} /> : null}
     {rescripts.length > 0 ? <DecisionPage
       year={props.year} month={props.month} petitions={rescripts} choosing={props.choosing}
-      streamError={props.streamError} error={props.error} onChoose={props.onChoose} /> : null}
+      streamError={props.streamError} error={props.error} onChoose={props.onChoose}
+      menuButton={menuButton} /> : null}
     {props.drawer}
     {props.menuOpen && <DeskMenu onSettings={props.onSettings} onMainMenu={props.onMainMenu} onOrders={props.onOrders} onClose={props.onClose} />}
     {props.petitionsOpen && <PetitionsModal
@@ -125,9 +127,11 @@ function DecisionPage(props: {
   streamError: string;
   error: string;
   onChoose: (petition: string, option: number) => void;
+  menuButton: ReactNode;
 }) {
   const kicker = petitionKicker(props.year, props.month, true);
   return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
+    {props.menuButton}
     <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />
     <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
   </section>;

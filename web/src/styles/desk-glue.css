@@ -219,3 +219,12 @@ button.drawer-scrim {
 .settlement-gazette-panel {
   top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
 }
+
+/* The rescript page is fixed at 9200. The menu popover and the 设置 / 案头 drawers follow it and must stay above it. */
+.decision-page ~ .drawer-scrim {
+  z-index: 9250;
+}
+.decision-page ~ .right-drawer,
+.decision-page ~ .center-layer {
+  z-index: 9300;
+}
