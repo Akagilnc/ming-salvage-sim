@@ -1,4 +1,4 @@
-import { GazetteDocument, gazetteRecordMasthead } from './gazetteDocument';
+import { GazetteShell, gazetteRecordMasthead } from './gazetteDocument';
 
 export function ReportModal(props: {
   text: string;
@@ -13,12 +13,7 @@ export function ReportModal(props: {
           <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}>✕</button>
         </div>
       </header>
-      <div className="gazette-shell">
-        <GazetteDocument masthead={gazetteRecordMasthead(props.record)} text={props.text} />
-        <div className="gazette-dismiss">
-          <button type="button" className="gazette-dismiss-btn" onClick={props.onClose}>朕已知悉</button>
-        </div>
-      </div>
+      <GazetteShell masthead={gazetteRecordMasthead(props.record)} text={props.text} onDismiss={props.onClose} />
     </div>
   </section>;
 }

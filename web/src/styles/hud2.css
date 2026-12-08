@@ -99,9 +99,7 @@
 .hud2-val { font-size: 2.3cqh; font-weight: 700; color: #f6eccf; }
 
 /* ===== 顶栏五匾：居中 + 三行统一节奏（小字行/主值行/副行，行位五匾一致） ===== */
-.hud2-stage .hud2-year,
-.hud2-stage .hud2-legacy-slot,
-.hud2-stage .hud2-slot:has(.budget-hover) {
+.hud2-stage .hud2-year {
   width: 11%;
   height: 6.2cqh;
   align-items: center;
@@ -109,27 +107,21 @@
   text-align: center;
 }
 /* 三行固定行位：label / value / 副行 */
-.hud2-stage .hud2-year .hud2-lab,
-.hud2-stage .hud2-metric-one .hud2-lab,
-.hud2-stage .hud2-slot:has(.budget-hover) .hud2-lab {
+.hud2-stage .hud2-year .hud2-lab {
   height: 1.7cqh;
   line-height: 1.7cqh;
   font-size: 1.3cqh;
   font-weight: 400;
   color: #c9b48a;
 }
-.hud2-stage .hud2-year .hud2-val,
-.hud2-stage .hud2-metric-one .hud2-val,
-.hud2-stage .hud2-slot:has(.budget-hover) .hud2-val {
+.hud2-stage .hud2-year .hud2-val {
   height: 2.9cqh;
   line-height: 2.9cqh;
   font-size: 2.3cqh;
 }
 
 /* 缺副行的匾用占位行补齐节奏 */
-.hud2-stage .hud2-block::after,
-.hud2-stage .hud2-metric-one::after,
-.hud2-stage .hud2-legacy-slot .legacy-bar::after {
+.hud2-stage .hud2-block::after {
   content: "\00a0";
   height: 1.6cqh;
   line-height: 1.6cqh;

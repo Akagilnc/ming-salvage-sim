@@ -20,7 +20,7 @@
 .p-portrait-cap { position: absolute; left: 10px; bottom: 10px; padding: 5px 9px; border-radius: 4px; background: rgba(20,14,8,.74); color: #f4e2b8; font-size: .72rem; font-weight: 400; letter-spacing: .06em; }
 .p-portrait-cap b { display: block; font-size: 1rem; letter-spacing: .12em; }
 .p-avatar { overflow: hidden; }
-.p-avatar img, .aside-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 50%; }
+.p-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 50%; }
 .p-scroll { align-self: flex-start; width: min(860px, 92%); padding: 12px 16px 12px; border: 1px solid rgba(49, 93, 71, 0.26); border-radius: 5px; background: rgba(255, 238, 198, 0.68); display: grid; gap: 6px; }
 .p-scroll .p-head { display: flex; justify-content: space-between; align-items: baseline; color: #704c1e; font-size: .78rem; }
 .p-scroll p { margin: 0; color: #3e3020; white-space: pre-wrap; font-weight: 400; line-height: 1.75; }

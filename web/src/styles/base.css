@@ -66,8 +66,7 @@ button {
 h1,
 h2,
 h3,
-.modal-title h1,
-.drawer-brand strong {
+.modal-title h1 {
   font-family: var(--font-brush);
   letter-spacing: 0.04em;
 }

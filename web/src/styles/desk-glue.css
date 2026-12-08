@@ -212,3 +212,10 @@ button.drawer-scrim {
   height: auto;
   line-height: 1.2;
 }
+
+/* The stage is letterboxed, the panel is placed on the window. Below 16:10 the old
+   16% top lands on the date plaque, so the panel starts under the plaque frame
+   (12.6% down the stage). */
+.settlement-gazette-panel {
+  top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
+}

@@ -50,3 +50,16 @@ export function PetitionDocument(props: {
     </section>
   </article>;
 }
+
+export function PetitionChoiceList(props: {
+  kicker: string;
+  petitions: Petition[];
+  choosing: Set<string>;
+  onChoose: (petition: string, option: number) => void;
+}) {
+  return <>
+    {props.petitions.map(petition => <PetitionDocument
+      key={petition.id} kicker={props.kicker} title="奏疏批红" petition={petition}
+      choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
+  </>;
+}

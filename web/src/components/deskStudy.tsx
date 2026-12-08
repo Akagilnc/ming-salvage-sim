@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Interaction, Petition } from '../types';
 import { FailureRow, RequestNote } from './failureRow';
-import { PetitionDocument, petitionKicker } from './petitionDocument';
+import { PetitionChoiceList, PetitionDocument, petitionKicker } from './petitionDocument';
 import { SettlementGazettePanel, type SettlementGazette } from './gazetteDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
@@ -129,9 +129,7 @@ function DecisionPage(props: {
   const kicker = petitionKicker(props.year, props.month, true);
   return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
     <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />
-    {props.petitions.map(petition => <PetitionDocument
-      key={petition.id} kicker={kicker} title="奏疏批红" petition={petition}
-      choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
+    <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
   </section>;
 }
 
@@ -255,9 +253,7 @@ function PetitionsModal(props: {
         </div>
       </header>
       <article className="state-document modal-scroll" aria-label="奏疏列表">
-        {props.petitions.map(petition => <PetitionDocument
-          key={petition.id} kicker={kicker} title="奏疏批红" petition={petition}
-          choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />)}
+        <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
         {props.returned.map(({ petition, awaiting_drafter }) => <PetitionDocument
           key={petition.id} kicker={kicker} title="待改票" petition={petition} returned
           status={awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'} />)}
