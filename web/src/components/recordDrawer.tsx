@@ -50,6 +50,7 @@ function DecreeList(props: { book: Records }) {
 function HistoryList(props: {
   book: Records;
   gazettes: string[];
+  month: boolean;
   navigation: number;
   setReading: (reading: { navigation: number; page: number | 'latest' } | null) => void;
   setPanel: (panel: Panel) => void;
@@ -66,7 +67,7 @@ function HistoryList(props: {
       </details>;
     })}
     <div className="right-drawer-section-title">历期邸报</div>
-    {props.gazettes.map((_text, index) => <button type="button" key={index} className="right-drawer-row" onClick={() => { props.setReading({ navigation: props.navigation, page: index }); props.setPanel(null); }}>
+    {props.gazettes.map((_text, index) => <button type="button" key={index} className="right-drawer-row" disabled={props.month} onClick={() => { props.setReading({ navigation: props.navigation, page: index }); props.setPanel(null); }}>
       <span className="right-drawer-row-name">第 {index + 1} 期</span>
     </button>)}
   </>;
@@ -81,6 +82,7 @@ export function RecordDrawer(props: {
   audience: boolean;
   busy: boolean;
   navigation: number;
+  month: boolean;
   gazettes: string[];
   setPanel: (panel: Panel) => void;
   setReading: (reading: { navigation: number; page: number | 'latest' } | null) => void;
@@ -101,7 +103,7 @@ export function RecordDrawer(props: {
           {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :
             props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} onAction={props.onAction} /> :
               props.panel === 'orders' ? <DecreeList book={props.book} /> :
-                <HistoryList book={props.book} gazettes={props.gazettes} navigation={props.navigation} setReading={props.setReading} setPanel={props.setPanel} />}
+                <HistoryList book={props.book} gazettes={props.gazettes} month={props.month} navigation={props.navigation} setReading={props.setReading} setPanel={props.setPanel} />}
         </div>
       </div>
     </aside>

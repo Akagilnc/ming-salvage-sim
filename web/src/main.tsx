@@ -205,7 +205,7 @@ export function App() {
   const plaque = <ReadingFurniture year={game.date.year} month={game.date.month} onToggleMenu={toggle('menu')} />;
   const recordDrawer = <RecordDrawer
     panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
-    audience={audience} busy={acting} navigation={snapshot.navigation}
+    audience={audience} busy={acting} navigation={snapshot.navigation} month={month}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
   const decisionPage = rescripts.length > 0 ? <DecisionPage

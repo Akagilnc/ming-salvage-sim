@@ -33,7 +33,6 @@ export function DeskFurniture(props: {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
-  const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
@@ -42,7 +41,7 @@ export function DeskFurniture(props: {
     {props.rescriptsPresent ? null : <MenuButton onClick={props.onToggleMenu} />}
     <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
     <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
-    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
+    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.邸报} caption="邸报" sub="上月抄报" disabled={props.gazetteDisabled} onClick={props.onOpenGazette} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
     <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
@@ -105,13 +104,13 @@ function WoodPlaque(props: { label: string; top: string; active?: boolean; disab
 function DeskCommand(props: {
   spec: { image: string; box: CSSProperties; text: CSSProperties };
   caption: string;
-  sub?: string;
+  sub: string;
   badge?: number;
   disabled?: boolean;
   closed?: boolean;
   onClick: () => void;
 }) {
-  const name = props.sub ? `${props.caption}：${props.sub}` : props.caption;
+  const name = `${props.caption}：${props.sub}`;
   const closed = props.closed ? ' settlement-closed' : '';
   return <>
     <button type="button" className={`hud2-cmd${closed}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
@@ -119,7 +118,7 @@ function DeskCommand(props: {
       {props.badge ? <span className="hud2-cmd-badge">{props.badge}</span> : null}
     </button>
     <button type="button" className={`hud2-slot hud2-cmd-caption${closed}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
-      <b>{props.caption}</b>{props.sub ? <small>{props.sub}</small> : null}
+      <b>{props.caption}</b><small>{props.sub}</small>
     </button>
   </>;
 }

@@ -161,7 +161,8 @@ button.drawer-scrim {
 .hud2-stage .hud2-cmd:disabled:not(.settlement-closed),
 .hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
 .decision-option:disabled,
-.gazette-dismiss-btn:disabled {
+.gazette-dismiss-btn:disabled,
+.right-drawer-row:disabled {
   opacity: 0.45;
   cursor: wait;
 }
