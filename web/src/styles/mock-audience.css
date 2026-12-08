@@ -1,6 +1,6 @@
 .chat-full-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 14px; background: rgba(255, 255, 255, 0.8); }
 .chat-input textarea { min-height: 70px; max-height: 190px; }
-.chat-composer { display: grid; gap: 8px; padding-top: 10px; padding-bottom: 54px; border-top: 1px solid rgba(111, 83, 46, 0.18); } /* 原型：让开底部浮条 */
+.chat-composer { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid rgba(111, 83, 46, 0.18); }
 .composer-actions { display: flex; align-items: center; gap: 10px; }
 .primary-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 18px; border: 1px solid rgba(226, 180, 86, 0.38); border-radius: 4px; color: #ffe4b0; background: linear-gradient(90deg, rgba(255, 225, 143, 0.16), transparent 34%), linear-gradient(180deg, #9c392c, #561f19); font-weight: 700; }
 .minister-profile { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }

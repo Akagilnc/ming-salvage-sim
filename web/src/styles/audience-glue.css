@@ -1,4 +1,4 @@
-/* The study vignette covers the stage. The audience modal stacks above it; drawers and the gazette modal stay above that. */
+/* The study vignette covers the stage. The audience modal stacks above it; drawers stay above that. */
 .audience-face .fullscreen-modal {
   z-index: 2;
   overflow: hidden;
@@ -57,7 +57,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The colour wildcard clears the portrait caption, the small avatar and the scene scroll. These rules set those fills. */
+/* The portrait column takes the room the heading and the roster leave, and pins its contents to the bottom. The small avatar keeps its size. The portrait can shrink. */
 .audience-face .audience-portrait-block {
   flex: 1 1 0;
   min-height: 0;
@@ -78,14 +78,7 @@
   max-height: 100%;
   margin: 0;
 }
-/* The colour wildcard flattens the scroll and the bubbles toward white. On the dark hall, 80% white is the parchment page and the cream pane. */
-.audience-face .chat-full-grid {
-  background: rgba(255, 255, 255, 0.8);
-}
-.audience-face .modal-pane {
-  background: rgba(255, 255, 255, 0.8);
-  border-radius: 6px;
-}
+/* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The name and the words keep their ink. The portrait caption keeps a dark fill and gold letters, and wraps. The scroll head and its status tag keep their colours. */
 .audience-face .chat-message.user {
   align-self: flex-end;
   border: 1px solid rgba(143, 47, 37, 0.24);
@@ -97,9 +90,6 @@
 .audience-face .chat-message p {
   color: #3e3020;
 }
-.modal-bg-chat .p-avatar {
-  background: rgba(255, 238, 198, 0.95);
-}
 .modal-bg-chat .p-portrait-cap {
   max-width: calc(100% - 20px);
   overflow-wrap: anywhere;
@@ -108,9 +98,6 @@
 }
 .modal-bg-chat .p-portrait-cap b {
   color: #f4e2b8;
-}
-.modal-bg-chat .p-scroll {
-  background: rgba(255, 238, 198, 0.68);
 }
 .modal-bg-chat .p-head span {
   color: #704c1e;
@@ -135,11 +122,6 @@
   color: #8f2f25;
   font-weight: 700;
   padding: 0;
-}
-
-/* The 54px bottom pad only cleared a prototype review bar. There is no such bar, and at 720px height it pushes the input off screen. */
-.audience-face .chat-composer {
-  padding-bottom: 0;
 }
 
 /* The input border sat on a bare textarea. A global rule would be too broad, so it applies only to the question box. */
