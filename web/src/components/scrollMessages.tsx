@@ -1,4 +1,3 @@
-import { memo } from 'react';
 import { MarkdownText } from './markdownText';
 import type { Turn } from '../types';
 
@@ -56,6 +55,6 @@ export function Turns(props: { turns: Turn[]; scenes: Block[][] }) {
   </article>)}</>;
 }
 
-export const ScrollMessages = memo(function ScrollMessages(props: { turns: Turn[] }) {
+export function ScrollMessages(props: { turns: Turn[] }) {
   return <Turns turns={props.turns} scenes={props.turns.map(turn => sceneBlocks(turn.scene))} />;
-});
+}

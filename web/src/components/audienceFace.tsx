@@ -1,7 +1,7 @@
-import React, { type ReactNode, type RefObject, type KeyboardEvent } from 'react';
-import type { Entity, Night, Turn } from '../types';
+import React, { type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import type { Entity, Night } from '../types';
 import { personLine } from './recordDrawer';
-import { EmperorLine, lastSpeaker, Scene, sceneBlocks, Turns } from './scrollMessages';
+import { lastSpeaker, Scene, sceneBlocks } from './scrollMessages';
 
 function portraitSrc(name: string): string {
   return `/portraits/minister_${encodeURIComponent(name)}.png`;
@@ -30,6 +30,13 @@ function HallRoster(props: { hall: string[] }) {
   </div>;
 }
 
+export function HallPane(props: { setting: Night['setting']; year: number; month: number; hall: string[] }) {
+  return <>
+    <HallHead setting={props.setting} year={props.year} month={props.month} />
+    <HallRoster hall={props.hall} />
+  </>;
+}
+
 function SpeakerColumn(props: { speaker: string; caption: string }) {
   return <div className="audience-portrait-block">
     <VanishingImage name="王承恩" framed />
@@ -42,7 +49,28 @@ function SpeakerColumn(props: { speaker: string; caption: string }) {
   </div>;
 }
 
-function AudienceComposer(props: {
+export function AudienceHeader(props: {
+  year: number;
+  month: number;
+  onMenu: () => void;
+  onRoster: () => void;
+  onOrders: () => void;
+  onHistory: () => void;
+  onSettings: () => void;
+}) {
+  return <header className="modal-header">
+    <div className="modal-title"><div><span>{props.year} 年 {props.month} 月</span></div></div>
+    <div className="modal-header-actions">
+      <button type="button" onClick={props.onMenu}>回主菜单</button>
+      <button type="button" onClick={props.onRoster}>名册</button>
+      <button type="button" onClick={props.onOrders}>案头</button>
+      <button type="button" onClick={props.onHistory}>起居录</button>
+      <button type="button" onClick={props.onSettings}>设置</button>
+    </div>
+  </header>;
+}
+
+export function AudienceComposer(props: {
   input: string;
   composerDisabled: boolean;
   sendDisabled: boolean;
@@ -75,66 +103,43 @@ function AudienceComposer(props: {
 }
 
 export function AudienceFace(props: {
-  year: number;
-  month: number;
-  setting: Night['setting'];
-  hall: string[];
-  people: Entity[];
-  turns: Turn[];
-  pending: string;
-  live: string;
-  notice: ReactNode;
-  input: string;
-  composerDisabled: boolean;
-  sendDisabled: boolean;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  onScroll: () => void;
-  onInput: (value: string) => void;
-  onSay: (words: string) => void;
-  onDismiss: () => void;
-  onMenu: () => void;
-  onRoster: () => void;
-  onOrders: () => void;
-  onHistory: () => void;
-  onSettings: () => void;
+  header: ReactNode;
+  hall: ReactNode;
+  said: ReactNode;
+  foot: ReactNode;
   drawer: ReactNode;
+  live: string;
+  turnCount: number;
+  names: string[];
+  people: Entity[];
+  finishedSpeaker: string;
+  follow: RefObject<boolean>;
 }) {
-  const finished = React.useMemo(() => {
-    const scenes = props.turns.map(turn => sceneBlocks(turn.scene));
-    return { log: <Turns turns={props.turns} scenes={scenes} />, speaker: lastSpeaker(scenes.flat(), props.hall) };
-  }, [props.turns, props.hall]);
+  const scroll = React.useRef<HTMLDivElement>(null);
   const liveBlocks = sceneBlocks(props.live);
-  const speaker = lastSpeaker(liveBlocks, props.hall) || finished.speaker;
+  const speaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
+  React.useLayoutEffect(() => {
+    if (props.follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [props.live, props.turnCount]);
   return <main className="game-shell audience-face">
     <section className="fullscreen-modal modal-bg-chat" role="dialog" aria-label="召对">
-      <header className="modal-header">
-        <div className="modal-title"><div><span>{props.year} 年 {props.month} 月</span></div></div>
-        <div className="modal-header-actions">
-          <button type="button" onClick={props.onMenu}>回主菜单</button>
-          <button type="button" onClick={props.onRoster}>名册</button>
-          <button type="button" onClick={props.onOrders}>案头</button>
-          <button type="button" onClick={props.onHistory}>起居录</button>
-          <button type="button" onClick={props.onSettings}>设置</button>
-        </div>
-      </header>
+      {props.header}
       <div className="chat-full-grid">
         <aside className="modal-pane minister-side">
-          <HallHead setting={props.setting} year={props.year} month={props.month} />
-          <HallRoster hall={props.hall} />
+          {props.hall}
           <SpeakerColumn speaker={speaker} caption={caption} />
         </aside>
         <section className="modal-pane chat-main">
-          <div className="chat-log" ref={props.scrollRef} onScroll={props.onScroll}>
-            {finished.log}
-            {props.pending && <EmperorLine text={props.pending} />}
+          <div className="chat-log" ref={scroll} onScroll={() => {
+            const element = scroll.current;
+            if (element) props.follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
+          }}>
+            {props.said}
             {props.live && <Scene blocks={liveBlocks} streaming />}
           </div>
-          {props.notice}
-          <AudienceComposer
-            input={props.input} composerDisabled={props.composerDisabled} sendDisabled={props.sendDisabled}
-            onInput={props.onInput} onSay={props.onSay} onDismiss={props.onDismiss} />
+          {props.foot}
         </section>
       </div>
     </section>

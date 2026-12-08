@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Petition } from '../types';
 import { PetitionChoiceList, PetitionDocument, petitionKicker } from './petitionDocument';
-import { SettlementGazettePanel, type SettlementGazette } from './gazetteDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -13,58 +12,49 @@ const CMD = {
   过月: { image: '拟诏', box: { left: '76.5%', top: '76.5%', width: '11.5%', height: '18%' }, text: { left: '85.0%', top: '94.6%' } },
 } as const;
 
-type ReadingProps = {
-  plaqueOnly: true;
+export function DeskFurniture(props: {
   year: number;
   month: number;
-  gazette: SettlementGazette;
-  notice: ReactNode;
-  menuOpen: boolean;
-  onToggleMenu: () => void;
-  onMainMenu: () => void;
-  onClose: () => void;
-};
-
-type DeskProps = {
-  plaqueOnly?: false;
-  year: number;
-  month: number;
+  yearTag: boolean;
+  rescriptsPresent: boolean;
+  unhandledMonthly: { entity_id: string }[];
+  nightUnhandled: boolean;
   audienceDisabled: boolean;
-  monthDisabled: boolean;
   rosterOpen: boolean;
   petitionCount: number;
   gazetteDisabled: boolean;
-  unhandledMonthly: { entity_id: string }[];
-  nightUnhandled: boolean;
-  notice: ReactNode;
-  petitions: Petition[];
-  returned: { petition: Petition; awaiting_drafter: boolean }[];
-  choosing: Set<string>;
-  menuOpen: boolean;
-  petitionsOpen: boolean;
-  drawer: ReactNode;
-  closed?: boolean;
-  yearTag?: boolean;
-  waitingStatus?: boolean;
-  rescripts?: Petition[];
-  gazette?: SettlementGazette | null;
+  monthDisabled: boolean;
+  closed: boolean;
+  onToggleMenu: () => void;
   onOpenAudience: () => void;
   onToggleRoster: () => void;
+  onTogglePetitions: () => void;
   onOpenGazette: () => void;
   onToggleHistory: () => void;
   onMonth: () => void;
-  onTogglePetitions: () => void;
-  onChoose: (petition: string, option: number) => void;
-  onClose: () => void;
-  onToggleMenu: () => void;
-  onSettings: () => void;
-  onMainMenu: () => void;
-  onOrders: () => void;
-};
+}) {
+  const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
+  return <>
+    <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
+    <TerrainFrame />
+    <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
+    <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
+    {props.rescriptsPresent ? null : <MenuButton onClick={props.onToggleMenu} />}
+    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
+    <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
+    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
+    <DeskCommand spec={CMD.邸报} caption="邸报" sub="上月抄报" disabled={props.gazetteDisabled} onClick={props.onOpenGazette} />
+    <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
+    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
+  </>;
+}
 
-export function DeskStudy(props: ReadingProps | DeskProps) {
-  if (props.plaqueOnly) return <PlaqueStage {...props} />;
-  return <DeskStage {...props} />;
+export function ReadingFurniture(props: { year: number; month: number; onToggleMenu: () => void }) {
+  return <>
+    <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
+    <DatePlaque year={props.year} month={props.month} />
+    <MenuButton onClick={props.onToggleMenu} />
+  </>;
 }
 
 function MenuButton(props: { onClick: () => void }) {
@@ -73,56 +63,7 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-function PlaqueStage(props: ReadingProps) {
-  return <main className="game-shell">
-    <div className="hud2-stage">
-      <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
-      <DatePlaque year={props.year} month={props.month} />
-      <MenuButton onClick={props.onToggleMenu} />
-    </div>
-    <SettlementGazettePanel {...props.gazette} alert={props.menuOpen ? null : props.notice} />
-    {props.menuOpen && <DeskMenu notice={props.notice} onMainMenu={props.onMainMenu} onClose={props.onClose} />}
-  </main>;
-}
-
-function DeskStage(props: DeskProps) {
-  const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
-  const rescripts = props.rescripts ?? [];
-  const top = props.menuOpen ? 'menu'
-    : props.petitionsOpen ? 'petitions'
-      : rescripts.length > 0 ? 'rescript'
-        : props.gazette ? 'gazette'
-          : 'stage';
-  return <main className="game-shell">
-    <div className="hud2-stage">
-      <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
-      <TerrainFrame />
-      <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
-      <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
-      {rescripts.length > 0 ? null : <MenuButton onClick={props.onToggleMenu} />}
-      <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
-      <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
-      <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
-      <DeskCommand spec={CMD.邸报} caption="邸报" sub="上月抄报" disabled={props.gazetteDisabled} onClick={props.onOpenGazette} />
-      <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-      <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
-      {props.waitingStatus ? <WaitingSlip /> : null}
-      <div className="hud2-sysslot">{top === 'stage' ? props.notice : null}</div>
-    </div>
-    {props.gazette ? <SettlementGazettePanel {...props.gazette} alert={top === 'gazette' ? props.notice : null} /> : null}
-    {rescripts.length > 0 ? <DecisionPage
-      year={props.year} month={props.month} petitions={rescripts} choosing={props.choosing}
-      notice={top === 'rescript' ? props.notice : null} onChoose={props.onChoose} onToggleMenu={props.onToggleMenu} /> : null}
-    {props.drawer}
-    {props.menuOpen && <DeskMenu notice={top === 'menu' ? props.notice : null} onSettings={props.onSettings} onMainMenu={props.onMainMenu} onOrders={props.onOrders} onClose={props.onClose} />}
-    {props.petitionsOpen && <PetitionsModal
-      year={props.year} month={props.month} count={props.petitionCount}
-      petitions={props.petitions} returned={props.returned} choosing={props.choosing}
-      notice={top === 'petitions' ? props.notice : null} onChoose={props.onChoose} onClose={props.onClose} />}
-  </main>;
-}
-
-function DecisionPage(props: {
+export function DecisionPage(props: {
   year: number;
   month: number;
   petitions: Petition[];
@@ -148,7 +89,7 @@ function DatePlaque(props: { year: number; month: number; yearTag?: boolean }) {
   </div>;
 }
 
-function WaitingSlip() {
+export function WaitingSlip() {
   return <div className="wang-settlement-slip">
     <span className="wang-settlement-slip-body" role="status">史官正在记录。户部正在拨款。内阁正在票拟。</span>
   </div>;
@@ -216,7 +157,7 @@ function UnhandledScroll(props: { monthly: { entity_id: string }[]; nightUnhandl
   </div>;
 }
 
-function DeskMenu(props: {
+export function DeskMenu(props: {
   notice: ReactNode;
   onMainMenu: () => void;
   onClose: () => void;
@@ -240,7 +181,7 @@ function DeskMenu(props: {
   </section>;
 }
 
-function PetitionsModal(props: {
+export function PetitionsModal(props: {
   year: number;
   month: number;
   count: number;
