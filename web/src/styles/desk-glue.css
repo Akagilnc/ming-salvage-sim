@@ -1,11 +1,8 @@
 /* Glue for the desk face only. */
 
-/* styles.css `button` padding and hover fill would cover the painted plaques. */
+/* styles.css `button` padding would cover the painted plaques. */
 .hud2-stage .hud2-slot {
   padding: 0;
-}
-.hud2-stage .hud2-slot:hover {
-  background: none;
 }
 
 /* The date plaque is not a control. .hud2-slot sets cursor:pointer. */
@@ -45,13 +42,6 @@
   bottom: 28%;
   max-height: 52%;
   overflow: auto;
-}
-
-/* The retry button keeps its fill instead of the global button hover fill.
-   The same row sits on the stage, in drawers, in the menu popover and in the other slots. */
-.p-sysline button:hover {
-  background: rgba(255, 255, 255, 0.85);
-  color: #7c251d;
 }
 
 /* The old game menu is a tab row. This popover stacks its rows. The reading page has one row. */
@@ -218,15 +208,17 @@ button.drawer-scrim {
 /* The stage is letterboxed, the panel is placed on the window. Below 16:10 the old
    16% top lands on the date plaque, so the panel starts under the plaque frame
    (12.6% down the stage).
-   At 16:9 the stage fills the window and the bottom is the base 14%. As the stage
-   letterboxes, the bottom rises with it; at the minimum window (1024×720) the panel
-   ends above the commands (74% down the stage).
    Above the stage (z-index 2) and below the scrim (10), the drawers (18),
    the fullscreen layer (30), the menu popover (40) and the rescript page (9200). */
 .settlement-gazette-panel {
   top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
-  bottom: calc(14% + 0.9 * (100vh - min(100vh, 100vw * 1440 / 2560)));
   z-index: 9;
+}
+/* At 16:9 the stage fills the window and the bottom is the base 14%. As the stage
+   letterboxes, the bottom rises with it; at the minimum window (1024×720) the panel
+   ends above the commands (74% down the stage). */
+.hud2-stage:has(.hud2-cmd) + .settlement-gazette-panel {
+  bottom: calc(14% + 0.9 * (100vh - min(100vh, 100vw * 1440 / 2560)));
 }
 
 /* The rescript page is fixed at 9200. The menu popover and the 设置 / 案头 drawers follow it and must stay above it. */

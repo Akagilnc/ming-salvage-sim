@@ -230,18 +230,26 @@ export function App() {
       input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />
   </>;
+  const readingSheet = (text: string, streaming: boolean, record: Record<string, unknown> | undefined) => <SettlementGazettePanel
+    text={text} streaming={streaming}
+    // The plaque shows the present month. The masthead shows the issue's own date.
+    masthead={gazetteRecordMasthead(record)}
+    dismissDisabled={false} onDismiss={() => setReading(null)} alert={panel === 'menu' ? null : notice} />;
+  // A settled issue is built here, once per App render. Only the sheet that is still being written is built per chunk.
+  const settledText = readingPage === 'latest' ? gazettes.at(-1) : readingPage === null ? undefined : gazettes[readingPage];
+  const settledRecord = readingPage === 'latest'
+    ? gazetteRecords.find(record => record.text === settledText)
+    : readingPage === null ? undefined : gazetteRecords[readingPage];
+  const settledSheet = settledText == null ? null : readingSheet(settledText, false, settledRecord);
+  const monthMasthead = gazetteMasthead(game.date.year, game.date.month);
 
   return <Stream {...stream}>{text => {
-    // The month face keeps the sheet it is settling. Any other requested issue uses the reading page.
-    const page = readingPage === 'latest' ? (text.gazette || gazettes.at(-1))
-      : readingPage === null ? null : gazettes[readingPage];
-    if (!month && readingPage !== null && page != null) return <main className="game-shell">
+    const sheet = readingPage === 'latest' && text.gazette
+      ? readingSheet(text.gazette, true, gazetteRecords.find(record => record.text === text.gazette))
+      : settledSheet;
+    if (!month && sheet) return <main className="game-shell">
       <div className="hud2-stage">{plaque}</div>
-      <SettlementGazettePanel
-        text={page} streaming={readingPage === 'latest' && Boolean(text.gazette)}
-        // The plaque shows the present month. The masthead shows the issue's own date.
-        masthead={gazetteRecordMasthead(readingPage === 'latest' ? gazetteRecords.find(record => record.text === page) : gazetteRecords[readingPage])}
-        dismissDisabled={false} onDismiss={() => setReading(null)} alert={panel === 'menu' ? null : notice} />
+      {sheet}
       {readingMenu}
     </main>;
     if (audience) return <AudienceFace
@@ -258,7 +266,7 @@ export function App() {
       </div>
       {monthSheet ? <SettlementGazettePanel
         text={monthGazette} streaming={!monthGazetteRecord && Boolean(text.gazette)}
-        masthead={gazetteMasthead(game.date.year, game.date.month)} dismissDisabled={true}
+        masthead={monthMasthead} dismissDisabled={true}
         onDismiss={() => undefined} alert={top === 'face' ? notice : null} /> : null}
       {layers}
     </main>;

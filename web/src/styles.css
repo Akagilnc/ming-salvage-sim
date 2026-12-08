@@ -67,15 +67,3 @@ input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; 
   color: #f3e6c4;
   cursor: pointer;
 }
-.menu-modal .settings > button:hover:not(:disabled),
-.menu-modal-actions button:hover:not(:disabled) {
-  color: #f3e6c4;
-}
-.menu-modal .settings > button:hover:not(:disabled) {
-  background: rgba(220, 160, 60, 0.4);
-  border-color: rgba(240, 200, 100, 0.7);
-}
-.menu-modal-actions button:hover:not(:disabled) {
-  background: rgba(255, 235, 180, 0.06);
-  border-color: rgba(226, 180, 86, 0.4);
-}
