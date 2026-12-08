@@ -25,7 +25,6 @@ function RosterList(props: {
   people: Entity[];
   audience: boolean;
   busy: boolean;
-  running: boolean;
   onAction: (action: Action) => void;
 }) {
   return <>{props.people.map(person => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
@@ -33,7 +32,7 @@ function RosterList(props: {
       <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
       <div className="right-drawer-minister-office"><MarkdownText>{personLine(person)}</MarkdownText></div>
     </div>
-    {props.audience && <button type="button" disabled={props.busy || props.running} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
+    {props.audience && <button type="button" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
   </div>)}</>;
 }
 
@@ -81,7 +80,6 @@ export function RecordDrawer(props: {
   people: Entity[];
   audience: boolean;
   busy: boolean;
-  running: boolean;
   navigation: number;
   gazettes: string[];
   setPanel: (panel: Panel) => void;
@@ -101,7 +99,7 @@ export function RecordDrawer(props: {
         {props.alert}
         <div className="right-drawer-list">
           {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :
-            props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} running={props.running} onAction={props.onAction} /> :
+            props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} onAction={props.onAction} /> :
               props.panel === 'orders' ? <DecreeList book={props.book} /> :
                 <HistoryList book={props.book} gazettes={props.gazettes} navigation={props.navigation} setReading={props.setReading} setPanel={props.setPanel} />}
         </div>

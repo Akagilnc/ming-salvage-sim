@@ -130,10 +130,11 @@ export function App() {
   if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={<RequestNote streamError={streamError} error={error} form="request-error" />} panel={panel} setPanel={setPanel} />;
 
   const game = snapshot.game;
+  const acting = busy || game.running;
   const night = game.night;
   const audience = game.face === 'audience';
   const month = game.face === 'month';
-  const deskActionDisabled = busy || game.running || month;
+  const deskActionDisabled = acting || month;
   const turns = night?.turns ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
   const gazetteRecords = [
@@ -162,7 +163,7 @@ export function App() {
   const retry = () => void action({ action: 'retry' });
   const closePanel = () => setPanel(null);
   const rows = <>
-    {game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={retry} form={form} />}
+    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
     <RequestNote streamError={streamError} error={error} form={form} />
   </>;
@@ -188,14 +189,14 @@ export function App() {
     : null;
   const recordDrawer = <RecordDrawer
     panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
-    audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
+    audience={audience} busy={acting} navigation={snapshot.navigation}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
   if (audience) return <>
     <AudienceFace
       year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people}
       turns={turns} pending={pending || ''} live={live} notice={top === 'face' ? rows : null}
-      input={input} composerDisabled={busy || game.running} sendDisabled={busy || game.running || !input.trim()}
+      input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
       scrollRef={scroll} onScroll={() => {
         const element = scroll.current;
         if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
