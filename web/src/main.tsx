@@ -154,13 +154,13 @@ export function App() {
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
   const drawerOpen = panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings';
-  // The chat form is the audience face with no past gazette open. Every other landing, including that report modal, uses the desk row.
   const pastGazette = !month && typeof readingPage === 'number' && gazette != null
     ? { text: gazette, record: gazetteRecords[readingPage] }
     : null;
-  // The notice lands on the face itself: no drawer and no past gazette above it.
-  const onFace = !drawerOpen && !pastGazette;
-  const form = audience && !pastGazette ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
+  // Layer order: menu popover (inside the face), past gazette, drawer, face.
+  const top = panel === 'menu' ? 'face' : pastGazette ? 'gazette' : drawerOpen ? 'drawer' : 'face';
+  // The chat form is the audience face with no past gazette open. Every other landing, including that report modal, uses the desk row.
+  const form = audience && top !== 'gazette' ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
   const rows = <>
     {game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={() => void action({ action: 'retry' })} form={form} />}
@@ -184,17 +184,17 @@ export function App() {
 
   // The month face does not open past issues.
   const historicalGazette = pastGazette
-    ? <ReportModal text={pastGazette.text} record={pastGazette.record} onClose={() => setReading(null)} alert={drawerOpen ? null : notice} />
+    ? <ReportModal text={pastGazette.text} record={pastGazette.record} onClose={() => setReading(null)} alert={top === 'gazette' ? notice : null} />
     : null;
   const recordDrawer = <RecordDrawer
-    panel={panel} alert={drawerOpen ? notice : null} snapshot={snapshot} book={book} people={people}
+    panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
     audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
   if (audience) return <>
     <AudienceFace
       year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people}
-      turns={turns} pending={pending || ''} live={live} notice={onFace ? rows : null}
+      turns={turns} pending={pending || ''} live={live} notice={top === 'face' ? rows : null}
       input={input} composerDisabled={busy || game.running} sendDisabled={busy || game.running || !input.trim()}
       scrollRef={scroll} onScroll={() => {
         const element = scroll.current;
@@ -217,7 +217,7 @@ export function App() {
     audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
     rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
     gazetteDisabled={month || gazettes.length === 0} unhandledMonthly={month ? [] : game.unhandled_monthly}
-    nightUnhandled={night?.result === 'unhandled'} notice={onFace ? notice : null}
+    nightUnhandled={night?.result === 'unhandled'} notice={top === 'face' ? notice : null}
     petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
     menuOpen={panel === 'menu'} petitionsOpen={panel === 'petitions'} drawer={recordDrawer}
     closed={month} yearTag={month && !game.petitions.some(petition => petition.blocking)}
