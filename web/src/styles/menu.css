@@ -191,6 +191,15 @@
   margin: 2px 0;
   background: linear-gradient(to right, rgba(226, 180, 86, 0.45), rgba(226, 180, 86, 0.05));
 }
+
+.menu-llm-info {
+  margin-top: 16px;
+  font-size: 0.74rem;
+  color: #b8a878;
+  word-break: break-all;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
 .menu-modal-bg {
   position: fixed;
   inset: 0;

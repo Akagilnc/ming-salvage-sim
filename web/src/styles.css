@@ -25,11 +25,8 @@
 input { font: inherit; }
 input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; }
 
-/* Drawer errors still use this class. The menu overrides it below. */
-.request-error { color: #8b3024; background: #fff0de; padding: .7rem; border: 1px solid #e1bba1; overflow-wrap: anywhere; }
-
-/* 报错节点 class 仍是 request-error（main.tsx 本片只许改载入面）。
-   声明抄旧 .menu-panel .menu-error, .menu-modal .menu-error，外加同文件的 text-shadow: none。 */
+/* The error node class stays request-error.
+   Declarations match the old .menu-panel .menu-error and .menu-modal .menu-error rules, plus text-shadow: none. */
 .menu-panel .request-error,
 .menu-modal .request-error {
   background: rgba(180, 50, 50, 0.3);
@@ -41,8 +38,9 @@ input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; 
   font-size: 0.88rem;
   white-space: pre-wrap;
   text-shadow: none;
+  overflow-wrap: anywhere;
 }
-/* 设置表是局内抽屉共用的，不能改它的 class。浮层里补回旧模态控件的形制。 */
+/* The settings form is shared with the in-game drawer, so its class stays. Inside this modal it takes the old modal control look. */
 .menu-modal .settings label {
   display: block;
 }

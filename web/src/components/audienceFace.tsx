@@ -1,7 +1,7 @@
 import React, { type ReactNode, type RefObject, type KeyboardEvent } from 'react';
 import type { Entity, Night, Turn } from '../types';
 import { personLine } from './recordDrawer';
-import { EmperorLine, Scene, ScrollMessages } from './scrollMessages';
+import { currentSpeaker, EmperorLine, Scene, ScrollMessages } from './scrollMessages';
 
 function portraitSrc(name: string): string {
   return `/portraits/minister_${encodeURIComponent(name)}.png`;
@@ -80,12 +80,10 @@ export function AudienceFace(props: {
   setting: Night['setting'];
   hall: string[];
   people: Entity[];
-  speaker: string;
   turns: Turn[];
   pending: string;
   live: string;
-  failure: ReactNode;
-  requestNote: ReactNode;
+  notice: ReactNode;
   input: string;
   composerDisabled: boolean;
   sendDisabled: boolean;
@@ -101,7 +99,12 @@ export function AudienceFace(props: {
   onSettings: () => void;
   drawer: ReactNode;
 }) {
-  const record = props.people.find(person => person.key === props.speaker);
+  const finishedSpeaker = React.useMemo(
+    () => currentSpeaker(props.turns, '', props.hall),
+    [props.turns, props.hall],
+  );
+  const speaker = currentSpeaker([], props.live, props.hall) || finishedSpeaker;
+  const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
   return <main className="game-shell audience-face">
     <section className="fullscreen-modal modal-bg-chat" role="dialog" aria-label="召对">
@@ -119,16 +122,15 @@ export function AudienceFace(props: {
         <aside className="modal-pane minister-side">
           <HallHead setting={props.setting} year={props.year} month={props.month} />
           <HallRoster hall={props.hall} />
-          <SpeakerColumn speaker={props.speaker} caption={caption} />
+          <SpeakerColumn speaker={speaker} caption={caption} />
         </aside>
         <section className="modal-pane chat-main">
-          <div className="chat-log chat-stage" ref={props.scrollRef} onScroll={props.onScroll}>
+          <div className="chat-log" ref={props.scrollRef} onScroll={props.onScroll}>
             <ScrollMessages turns={props.turns} />
             {props.pending && <EmperorLine text={props.pending} />}
             {props.live && <Scene text={props.live} streaming />}
-            {props.failure}
-            {props.requestNote}
           </div>
+          {props.notice}
           <AudienceComposer
             input={props.input} composerDisabled={props.composerDisabled} sendDisabled={props.sendDisabled}
             onInput={props.onInput} onSay={props.onSay} onDismiss={props.onDismiss} />

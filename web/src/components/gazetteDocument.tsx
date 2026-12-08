@@ -47,11 +47,10 @@ export type SettlementGazette = {
   masthead: string;
   dismissDisabled: boolean;
   onDismiss: () => void;
-  alert: ReactNode;
 };
 
-export function SettlementGazettePanel(props: SettlementGazette) {
-  return <div className="settlement-gazette-panel" role="region" aria-label="本月邸报" aria-busy={props.dismissDisabled}>
+export function SettlementGazettePanel(props: SettlementGazette & { alert: ReactNode }) {
+  return <div className="settlement-gazette-panel" role="region" aria-label="本月邸报" aria-busy={props.streaming}>
     <GazetteShell settlement alert={props.alert} masthead={props.masthead} text={props.text}
       streaming={props.streaming} dismissDisabled={props.dismissDisabled} onDismiss={props.onDismiss} />
   </div>;

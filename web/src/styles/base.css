@@ -34,8 +34,7 @@
 
 .grand-map,
 .map-strip,
-button,
-[role="button"] {
+button {
   user-select: none;
 }
 

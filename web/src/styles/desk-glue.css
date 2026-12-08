@@ -1,5 +1,4 @@
-/* Glue for the desk face only. Not copied from 43236721f.
-   Each rule is named in the slice report. */
+/* Glue for the desk face only. */
 
 /* styles.css `button` padding and hover fill would cover the painted plaques. */
 .hud2-stage .hud2-slot {
@@ -24,7 +23,7 @@
   object-fit: cover;
 }
 
-/* .grand-map cursor was for panning. This slice does not pan. */
+/* .grand-map cursor was for panning. The desk map does not pan. */
 .hud2-map-quad .grand-map,
 .hud2-map-quad .grand-map:active {
   cursor: default;
@@ -36,9 +35,8 @@
   cursor: default;
 }
 
-/* System lines sit on the lower map. Bottom edge stays above the desk objects (74%).
-   The cap stops under the date plaque. Backing is the mock volume (.p-vol) parchment.
-   Rows wrap; a log path breaks. The old 10% clip is gone. */
+/* The stage slot sits on the lower map. Bottom edge stays above the desk objects (74%).
+   The cap stops under the date plaque. The old 10% clip is gone. */
 .hud2-sysslot {
   position: absolute;
   z-index: 7;
@@ -47,33 +45,16 @@
   bottom: 28%;
   max-height: 52%;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4cqh;
 }
-.hud2-sysslot:not(:empty) {
-  padding: 0.5cqh 0.7cqw;
-  border: 1px solid rgba(214, 175, 89, 0.45);
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(246, 231, 190, 0.97), rgba(228, 208, 156, 0.97));
-}
-.hud2-sysslot .p-sysline {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.hud2-sysslot .p-sysline > span {
-  min-width: 0;
-}
-.hud2-sysslot .p-sysline code {
-  overflow-wrap: anywhere;
-  word-break: break-all;
-}
-.hud2-stage .p-sysline button:hover {
+
+/* The retry button keeps its fill instead of the global button hover fill.
+   The same row sits on the stage, in drawers, in the menu popover and in the other slots. */
+.p-sysline button:hover {
   background: rgba(255, 255, 255, 0.85);
   color: #7c251d;
 }
 
-/* The old game menu is a tab row. This popover is three stacked rows. */
+/* The old game menu is a tab row. This popover stacks its rows. The reading page has one row. */
 .center-modal .game-menu {
   flex-direction: column;
   min-height: 0;
@@ -119,11 +100,6 @@
 button.drawer-scrim {
   padding: 0;
   border-radius: 0;
-}
-
-/* The in-drawer error sits above the scrolling list and must not shrink away. */
-.right-drawer-body > .request-error {
-  flex-shrink: 0;
 }
 
 /* MarkdownText wraps row text in p. Old rows were bare text. */
@@ -198,10 +174,42 @@ button.drawer-scrim {
   font-weight: inherit;
 }
 
-/* The request row sits on the rescript page, aligned with the document. */
-.decision-page > .p-sysline {
+/* An empty slot is still a flex or grid item, so a parent gap would keep a track. */
+.notice-slot:empty {
+  display: none;
+}
+/* The slot does not shrink away above a scrolling list. Rows stack on the mock volume (.p-vol) parchment. */
+.notice-slot:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 0.4cqh;
+  box-sizing: border-box;
+  padding: 0.5cqh 0.7cqw;
+  border: 1px solid rgba(214, 175, 89, 0.45);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(246, 231, 190, 0.97), rgba(228, 208, 156, 0.97));
+}
+/* The decision page and the petitions article pin the slot while their page scrolls. */
+.decision-page > .notice-slot:not(:empty),
+.state-document > .notice-slot:not(:empty) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   width: min(880px, 100%);
   margin: 0 auto 12px;
+}
+/* Rows wrap; a log path breaks. */
+.notice-slot .p-sysline {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.notice-slot .p-sysline > span {
+  min-width: 0;
+}
+.notice-slot .p-sysline code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 .decision-page .decision-document + .decision-document {
   margin-top: 16px;
@@ -215,9 +223,12 @@ button.drawer-scrim {
 
 /* The stage is letterboxed, the panel is placed on the window. Below 16:10 the old
    16% top lands on the date plaque, so the panel starts under the plaque frame
-   (12.6% down the stage). */
+   (12.6% down the stage).
+   Above the stage (z-index 2) and below the scrim (10), the drawers (18),
+   the fullscreen layer (30), the menu popover (40) and the rescript page (9200). */
 .settlement-gazette-panel {
   top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
+  z-index: 9;
 }
 
 /* The rescript page is fixed at 9200. The menu popover and the 设置 / 案头 drawers follow it and must stay above it. */
@@ -227,4 +238,10 @@ button.drawer-scrim {
 .decision-page ~ .right-drawer,
 .decision-page ~ .center-layer {
   z-index: 9300;
+}
+
+/* .modal-bg-state * paints every descendant #1a1410. The row text is the span and the code. */
+.modal-bg-state .p-sysline span,
+.modal-bg-state .p-sysline code {
+  color: #82291f;
 }

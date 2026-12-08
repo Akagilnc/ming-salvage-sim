@@ -1,11 +1,11 @@
-/* 御书房暗角盖在最上层。召对弹层要压过它，抽屉和邸报弹窗仍在上面。 */
+/* The study vignette covers the stage. The audience modal stacks above it; drawers and the gazette modal stay above that. */
 .audience-face .fullscreen-modal {
   z-index: 2;
   overflow: hidden;
   background: linear-gradient(180deg, rgba(48, 39, 28, 0.98), rgba(23, 20, 16, 0.98));
 }
 
-/* 旧头栏在照片上居中。殿底改回 mock 的暗色后，头栏仍用原先的浅底，年月是墨色，五钮分居右侧。 */
+/* Light header on the dark hall: the date is ink, and the five buttons sit on the right. */
 .audience-face .modal-header {
   justify-content: space-between;
   flex-wrap: wrap;
@@ -29,7 +29,7 @@
   background: rgba(255, 235, 190, 0.96);
 }
 
-/* 题头与立绘钉住。名册在自己的格子里滚，芯片不拉高。 */
+/* The heading and the portrait stay fixed. The roster scrolls in its own cell, and a chip does not grow the row. */
 .audience-face .minister-side {
   display: flex;
   flex-direction: column;
@@ -57,7 +57,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 通配把立绘说明、小头像底、戏文卷底抹掉。按 mock 的原值补回。 */
+/* The colour wildcard clears the portrait caption, the small avatar and the scene scroll. These rules set those fills. */
 .audience-face .audience-portrait-block {
   flex: 1 1 0;
   min-height: 0;
@@ -78,7 +78,7 @@
   max-height: 100%;
   margin: 0;
 }
-/* 通配把卷底、气泡底抹成近白。暗殿上的 80% 白才是 mock 的羊皮纸页和奶油格。 */
+/* The colour wildcard flattens the scroll and the bubbles toward white. On the dark hall, 80% white is the parchment page and the cream pane. */
 .audience-face .chat-full-grid {
   background: rgba(255, 255, 255, 0.8);
 }
@@ -119,7 +119,7 @@
   color: #94805d;
 }
 
-/* MarkdownText 自己产出 p / strong。mock 的类写在块上，颜色要进到内层。 */
+/* MarkdownText emits p and strong. Colour on the block has to reach those inner nodes. */
 .p-scroll .p-narr p,
 .p-scroll .p-whisper p {
   color: inherit;
@@ -137,12 +137,12 @@
   padding: 0;
 }
 
-/* mock 的 54px 底距只为让开原型评审浮条。游戏没有那条，720 高会把输入框顶出。 */
+/* The 54px bottom pad only cleared a prototype review bar. There is no such bar, and at 720px height it pushes the input off screen. */
 .audience-face .chat-composer {
   padding-bottom: 0;
 }
 
-/* 旧输入框边框写在裸 textarea 上。不能加全局规则，故只挂到问话框。 */
+/* The input border sat on a bare textarea. A global rule would be too broad, so it applies only to the question box. */
 .audience-face .chat-input textarea {
   width: 100%;
   border: 1px solid rgba(80, 52, 24, 0.28);
@@ -151,7 +151,7 @@
   padding: 9px;
 }
 
-/* 通配清掉次要钮的底。旧 composer 恢复名单里没有散夜。 */
+/* The colour wildcard clears the secondary button fill. 散夜 keeps its own fill. */
 .modal-bg-chat .composer-actions .composer-retreat {
   color: #573d1f;
   background: rgba(255, 250, 235, 0.56);
@@ -170,7 +170,7 @@
   cursor: wait;
 }
 
-/* 旧 modal-theme 把系统条圆角改成 6px。短注仍是药丸。失败行的长路径要在一条里折行，折行后改圆角盒。 */
+/* The modal theme sets the system-note radius to 6px. A short note stays a pill. A failure row wraps a long path and then uses a rounded box. */
 .audience-face .chat-system-note {
   border-radius: 999px;
   overflow-wrap: anywhere;
@@ -186,4 +186,9 @@
 .audience-face .chat-failure-note code {
   overflow-wrap: anywhere;
   word-break: break-all;
+}
+
+/* The notice is a grid row between the log and the composer. Center it as the log did. */
+.audience-face .chat-main > .chat-system-note {
+  justify-self: center;
 }

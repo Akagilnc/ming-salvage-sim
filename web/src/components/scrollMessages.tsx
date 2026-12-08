@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { MarkdownText } from './markdownText';
 import type { Turn } from '../types';
 
@@ -25,7 +26,7 @@ export function currentSpeaker(turns: Turn[], live: string, hall: string[]): str
   return speaker;
 }
 
-// 召对 A：说话块、低语、旨、旁白。切分仍是 sceneBlocks，一块一个标记。
+// Speech, whisper, edict and narration. sceneBlocks still splits the text, one marker per block.
 function blockForm(speaker: string): { className: string; who?: string } {
   if (speaker === '王承恩·低语') return { className: 'p-whisper', who: '王承恩' };
   if (speaker === '旁白' || !speaker) return { className: 'p-narr' };
@@ -51,9 +52,9 @@ export function Scene(props: { text: string; streaming?: boolean }) {
   </div>;
 }
 
-export function ScrollMessages(props: { turns: Turn[] }) {
+export const ScrollMessages = memo(function ScrollMessages(props: { turns: Turn[] }) {
   return <>{props.turns.map(turn => <article className="audience-turn" key={turn.id}>
     <EmperorLine text={turn.emperor_words} />
     <Scene text={turn.scene} />
   </article>)}</>;
-}
+});

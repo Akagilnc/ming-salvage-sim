@@ -41,7 +41,7 @@ function DecreeList(props: { book: Records }) {
   return <>{props.book.entities.filter(entity => entity.kind === 'decree').map(entity => <div key={entity.id} className="right-drawer-row right-drawer-row-building">
     <div className="right-drawer-row-name"><MarkdownText>{String(entity.data.text)}</MarkdownText></div>
     <div className="right-drawer-row-meta"><MarkdownText>{`${String(entity.data.origin)} · ${String(entity.data.people)}`}</MarkdownText></div>
-    {props.book.facts.filter(fact => fact.entity_id === entity.id && fact.kind === 'secret_report').map((fact, index) => <details className="gazette" key={index}>
+    {props.book.facts.filter(fact => fact.entity_id === entity.id && fact.kind === 'secret_report').map((fact, index) => <details key={index}>
       <summary>密报 · {String((fact.detail.date as { year: number; month: number }).year)} 年 {String((fact.detail.date as { year: number; month: number }).month)} 月</summary>
       <MarkdownText>{String(fact.detail.text)}</MarkdownText>
     </details>)}

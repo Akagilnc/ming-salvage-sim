@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Interaction, Petition } from '../types';
-import { FailureRow, RequestNote } from './failureRow';
+import type { Petition } from '../types';
 import { PetitionChoiceList, PetitionDocument, petitionKicker } from './petitionDocument';
 import { SettlementGazettePanel, type SettlementGazette } from './gazetteDocument';
 
@@ -19,6 +18,11 @@ type ReadingProps = {
   year: number;
   month: number;
   gazette: SettlementGazette;
+  notice: ReactNode;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onMainMenu: () => void;
+  onClose: () => void;
 };
 
 type DeskProps = {
@@ -32,12 +36,7 @@ type DeskProps = {
   gazetteDisabled: boolean;
   unhandledMonthly: { entity_id: string }[];
   nightUnhandled: boolean;
-  failure: Interaction | null;
-  reported: Interaction | null;
-  retryDisabled: boolean;
-  streamError: string;
-  error: string;
-  drawerOpen: boolean;
+  notice: ReactNode;
   petitions: Petition[];
   returned: { petition: Petition; awaiting_drafter: boolean }[];
   choosing: Set<string>;
@@ -55,7 +54,6 @@ type DeskProps = {
   onToggleHistory: () => void;
   onMonth: () => void;
   onTogglePetitions: () => void;
-  onRetry: () => void;
   onChoose: (petition: string, option: number) => void;
   onClose: () => void;
   onToggleMenu: () => void;
@@ -69,29 +67,39 @@ export function DeskStudy(props: ReadingProps | DeskProps) {
   return <DeskStage {...props} />;
 }
 
+function MenuButton(props: { onClick: () => void }) {
+  return <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onClick}>
+    <span className="hud2-val">菜单</span>
+  </button>;
+}
+
 function PlaqueStage(props: ReadingProps) {
   return <main className="game-shell">
     <div className="hud2-stage">
       <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
       <DatePlaque year={props.year} month={props.month} />
+      <MenuButton onClick={props.onToggleMenu} />
     </div>
-    <SettlementGazettePanel {...props.gazette} />
+    <SettlementGazettePanel {...props.gazette} alert={props.menuOpen ? null : props.notice} />
+    {props.menuOpen && <DeskMenu notice={props.notice} onMainMenu={props.onMainMenu} onClose={props.onClose} />}
   </main>;
 }
 
 function DeskStage(props: DeskProps) {
   const petitionSub = props.petitionCount > 0 ? `${props.petitionCount} 件待览` : undefined;
   const rescripts = props.rescripts ?? [];
-  const menuButton = <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onToggleMenu}>
-    <span className="hud2-val">菜单</span>
-  </button>;
+  const top = props.menuOpen ? 'menu'
+    : props.petitionsOpen ? 'petitions'
+      : rescripts.length > 0 ? 'rescript'
+        : props.gazette ? 'gazette'
+          : 'stage';
   return <main className="game-shell">
     <div className="hud2-stage">
       <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
       <TerrainFrame />
       <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
       <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
-      {rescripts.length > 0 ? null : menuButton}
+      {rescripts.length > 0 ? null : <MenuButton onClick={props.onToggleMenu} />}
       <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
       <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
       <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={petitionSub} badge={props.petitionCount} onClick={props.onTogglePetitions} />
@@ -99,23 +107,18 @@ function DeskStage(props: DeskProps) {
       <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
       <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
       {props.waitingStatus ? <WaitingSlip /> : null}
-      <div className="hud2-sysslot">
-        {props.failure && <FailureRow item={props.failure} retryable disabled={props.retryDisabled} onRetry={props.onRetry} form="p-sysline" />}
-        {props.reported && <FailureRow item={props.reported} retryable={false} disabled={false} onRetry={props.onRetry} form="p-sysline" />}
-        {props.drawerOpen || rescripts.length > 0 ? null : <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />}
-      </div>
+      <div className="hud2-sysslot">{top === 'stage' ? props.notice : null}</div>
     </div>
-    {props.gazette ? <SettlementGazettePanel {...props.gazette} /> : null}
+    {props.gazette ? <SettlementGazettePanel {...props.gazette} alert={top === 'gazette' ? props.notice : null} /> : null}
     {rescripts.length > 0 ? <DecisionPage
       year={props.year} month={props.month} petitions={rescripts} choosing={props.choosing}
-      streamError={props.streamError} error={props.error} onChoose={props.onChoose}
-      menuButton={menuButton} /> : null}
+      notice={top === 'rescript' ? props.notice : null} onChoose={props.onChoose} onToggleMenu={props.onToggleMenu} /> : null}
     {props.drawer}
-    {props.menuOpen && <DeskMenu onSettings={props.onSettings} onMainMenu={props.onMainMenu} onOrders={props.onOrders} onClose={props.onClose} />}
+    {props.menuOpen && <DeskMenu notice={top === 'menu' ? props.notice : null} onSettings={props.onSettings} onMainMenu={props.onMainMenu} onOrders={props.onOrders} onClose={props.onClose} />}
     {props.petitionsOpen && <PetitionsModal
       year={props.year} month={props.month} count={props.petitionCount}
       petitions={props.petitions} returned={props.returned} choosing={props.choosing}
-      onChoose={props.onChoose} onClose={props.onClose} />}
+      notice={top === 'petitions' ? props.notice : null} onChoose={props.onChoose} onClose={props.onClose} />}
   </main>;
 }
 
@@ -124,15 +127,14 @@ function DecisionPage(props: {
   month: number;
   petitions: Petition[];
   choosing: Set<string>;
-  streamError: string;
-  error: string;
+  notice: ReactNode;
   onChoose: (petition: string, option: number) => void;
-  menuButton: ReactNode;
+  onToggleMenu: () => void;
 }) {
   const kicker = petitionKicker(props.year, props.month, true);
   return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
-    {props.menuButton}
-    <RequestNote streamError={props.streamError} error={props.error} form="p-sysline" />
+    <MenuButton onClick={props.onToggleMenu} />
+    {props.notice}
     <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
   </section>;
 }
@@ -156,7 +158,7 @@ function WoodPlaque(props: { label: string; top: string; active?: boolean; disab
   const active = props.active ? ' active' : '';
   const closed = props.closed ? ' settlement-closed' : '';
   return <button type="button" className={`hud2-slot hud2-nav${active}${closed}`} style={{ left: '90.4%', top: props.top }}
-    disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
+    disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
 }
 
 function DeskCommand(props: {
@@ -214,7 +216,13 @@ function UnhandledScroll(props: { monthly: { entity_id: string }[]; nightUnhandl
   </div>;
 }
 
-function DeskMenu(props: { onSettings: () => void; onMainMenu: () => void; onOrders: () => void; onClose: () => void }) {
+function DeskMenu(props: {
+  notice: ReactNode;
+  onMainMenu: () => void;
+  onClose: () => void;
+  onSettings?: () => void;
+  onOrders?: () => void;
+}) {
   return <section className="center-layer" role="dialog" aria-modal="true" aria-label="游戏菜单">
     <div className="center-scrim" onClick={props.onClose} />
     <div className="center-modal">
@@ -222,10 +230,11 @@ function DeskMenu(props: { onSettings: () => void; onMainMenu: () => void; onOrd
         <h1>游戏菜单</h1>
         <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}>✕</button>
       </header>
+      {props.notice}
       <div className="game-menu">
-        <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onSettings}>设置</button></div>
+        {props.onSettings && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onSettings}>设置</button></div>}
         <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onMainMenu}>回主菜单</button></div>
-        <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onOrders}>案头</button></div>
+        {props.onOrders && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onOrders}>案头</button></div>}
       </div>
     </div>
   </section>;
@@ -238,6 +247,7 @@ function PetitionsModal(props: {
   petitions: Petition[];
   returned: { petition: Petition; awaiting_drafter: boolean }[];
   choosing: Set<string>;
+  notice: ReactNode;
   onChoose: (petition: string, option: number) => void;
   onClose: () => void;
 }) {
@@ -257,6 +267,7 @@ function PetitionsModal(props: {
         </div>
       </header>
       <article className="state-document modal-scroll" aria-label="奏疏列表">
+        {props.notice}
         <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
         {props.returned.map(({ petition, awaiting_drafter }) => <PetitionDocument
           key={petition.id} kicker={kicker} title="待改票" petition={petition} returned

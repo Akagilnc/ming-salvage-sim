@@ -10,7 +10,6 @@
 .p-roster-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid rgba(111,83,46,.18); border-radius: 6px; background: rgba(255,248,230,.6); }
 .p-roster.p-compact { grid-template-columns: 1fr 1fr; gap: 6px; }
 .p-roster.p-compact .p-roster-item { padding: 4px 6px; }
-.p-roster.p-compact .p-roster-item small { display: none; }
 .p-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; color: #704c1e; background: rgba(255,238,198,.95); border: 1px solid rgba(111,83,46,.35); }
 .p-caret::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; }
 @keyframes blink { 50% { opacity: 0; } }

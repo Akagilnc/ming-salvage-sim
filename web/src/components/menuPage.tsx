@@ -32,6 +32,11 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   </form>;
 }
 
+function currentBackend(settings: Settings): string {
+  if (settings.backend === 'api') return `${settings.base_url} · ${settings.model}`;
+  return `CLI · ${settings.backend}${settings.model ? ` · ${settings.model}` : ''}`;
+}
+
 export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
   snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; alert: React.ReactNode;
   panel: Panel; setPanel: (panel: Panel) => void;
@@ -63,10 +68,11 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
       <nav className="menu-buttons" aria-label="开局菜单">
         <button className="menu-btn primary" disabled={busy} onClick={() => enter('new')}>新开一局</button>
         <button className="menu-btn" disabled={busy} onClick={() => enter('continue')}>继续</button>
-        <button className="menu-btn" disabled={busy} onClick={() => enter('load')}>读取存档</button>
+        <button className="menu-btn" disabled={busy} onClick={() => enter('load')}>读取存档 {snapshot.saves.length ? `(${snapshot.saves.length})` : ''}</button>
         <div className="menu-divider" />
         <button className="menu-btn subtle" disabled={busy} onClick={() => setPanel('settings')}>设置</button>
       </nav>
+      {snapshot.missing_settings.length === 0 && <div className="menu-llm-info">当前后端：{currentBackend(snapshot.settings)}</div>}
     </div>
     {panel === 'settings' && <div className="menu-modal-bg">
       <div className="menu-modal">

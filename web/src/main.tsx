@@ -9,7 +9,6 @@ import { gazetteMasthead, gazetteRecordMasthead } from './components/gazetteDocu
 import { MenuPage } from './components/menuPage';
 import { RecordDrawer } from './components/recordDrawer';
 import { ReportModal } from './components/reportModal';
-import { currentSpeaker } from './components/scrollMessages';
 import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
@@ -137,9 +136,9 @@ export function App() {
   const game = snapshot.game;
   const night = game.night;
   const audience = game.face === 'audience';
-  const deskActionDisabled = busy || game.running || game.face === 'month';
+  const month = game.face === 'month';
+  const deskActionDisabled = busy || game.running || month;
   const turns = night?.turns ?? [];
-  const speaker = currentSpeaker(turns, live, night?.hall ?? []);
   const people = book.entities.filter(entity => entity.kind === 'person');
   const gazetteRecords = [
     ...book.entities.filter(entity => entity.kind === 'gazette').map(entity => entity.data),
@@ -154,33 +153,48 @@ export function App() {
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
   const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
     : readingPage === null ? null : gazettes[readingPage];
-  // As before, the month face does not open past issues.
-  const historicalGazette = game.face !== 'month' && typeof readingPage === 'number' && gazette != null
-    ? <ReportModal text={gazette} record={gazetteRecords[readingPage]} onClose={() => setReading(null)} />
+  const drawerOpen = panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings';
+  // The chat form is the audience face with no past gazette open. Every other landing, including that report modal, uses the desk row.
+  const pastGazette = !month && typeof readingPage === 'number' && gazette != null
+    ? { text: gazette, record: gazetteRecords[readingPage] }
     : null;
+  // The notice lands on the face itself: no drawer and no past gazette above it.
+  const onFace = !drawerOpen && !pastGazette;
+  const form = audience && !pastGazette ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
+  const rows = <>
+    {game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form={form} />}
+    {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={() => void action({ action: 'retry' })} form={form} />}
+    <RequestNote streamError={streamError} error={error} form={form} />
+  </>;
+  // The slot is the notice on every landing. Between the audience log and the composer the rows stay bare.
+  const notice = <div className="notice-slot">{rows}</div>;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
 
-  if (game.face !== 'month' && readingPage === 'latest' && gazette != null) return <DeskStudy
-    plaqueOnly year={game.date.year} month={game.date.month}
+  if (!month && readingPage === 'latest' && gazette != null) return <DeskStudy
+    plaqueOnly year={game.date.year} month={game.date.month} notice={notice} menuOpen={panel === 'menu'}
+    onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
+    onMainMenu={() => void action({ action: 'menu' })}
+    onClose={() => setPanel(null)}
     gazette={{
-      text: gazette, streaming: readingPage === 'latest' && Boolean(liveGazette),
+      text: gazette, streaming: Boolean(liveGazette),
       // The month has already advanced here; the masthead carries the issue's own date.
       masthead: gazetteRecordMasthead(gazetteRecords.find(record => record.text === gazette)), dismissDisabled: false,
       onDismiss: () => setReading(null),
-      alert: <RequestNote streamError={streamError} error="" form="p-sysline" />,
     }} />;
 
+  // The month face does not open past issues.
+  const historicalGazette = pastGazette
+    ? <ReportModal text={pastGazette.text} record={pastGazette.record} onClose={() => setReading(null)} alert={drawerOpen ? null : notice} />
+    : null;
   const recordDrawer = <RecordDrawer
-    panel={panel} alert={alert} snapshot={snapshot} book={book} people={people}
+    panel={panel} alert={drawerOpen ? notice : null} snapshot={snapshot} book={book} people={people}
     audience={audience} busy={busy} running={game.running} navigation={snapshot.navigation}
     gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
   />;
   if (audience) return <>
     <AudienceFace
-      year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people} speaker={speaker}
-      turns={turns} pending={pending || ''} live={live}
-      failure={game.failure && <FailureRow item={game.failure} retryable disabled={busy || game.running} onRetry={() => void action({ action: 'retry' })} form="chat-system-note danger chat-failure-note" />}
-      requestNote={!panel && <RequestNote streamError={streamError} error={error} form="chat-system-note danger chat-failure-note" />}
+      year={game.date.year} month={game.date.month} setting={night?.setting ?? null} hall={night?.hall ?? []} people={people}
+      turns={turns} pending={pending || ''} live={live} notice={onFace ? rows : null}
       input={input} composerDisabled={busy || game.running} sendDisabled={busy || game.running || !input.trim()}
       scrollRef={scroll} onScroll={() => {
         const element = scroll.current;
@@ -197,16 +211,13 @@ export function App() {
     {historicalGazette}
   </>;
 
-  const month = game.face === 'month';
   return <>
     <DeskStudy
     year={game.date.year} month={game.date.month}
     audienceDisabled={deskActionDisabled} monthDisabled={deskActionDisabled}
     rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
     gazetteDisabled={month || gazettes.length === 0} unhandledMonthly={month ? [] : game.unhandled_monthly}
-    nightUnhandled={night?.result === 'unhandled'} failure={game.failure} reported={month ? null : game.reported}
-    retryDisabled={busy || game.running} streamError={streamError} error={error}
-    drawerOpen={panel === 'roster' || panel === 'orders' || panel === 'history' || panel === 'settings'}
+    nightUnhandled={night?.result === 'unhandled'} notice={onFace ? notice : null}
     petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
     menuOpen={panel === 'menu'} petitionsOpen={panel === 'petitions'} drawer={recordDrawer}
     closed={month} yearTag={month && !game.petitions.some(petition => petition.blocking)}
@@ -214,8 +225,8 @@ export function App() {
     rescripts={month && game.pending?.action !== 'month' && !game.failure ? game.petitions : []}
     gazette={month && monthGazette ? {
       text: monthGazette, streaming: !monthGazetteRecord && Boolean(liveGazette),
-      masthead: gazetteMasthead(game.date.year, game.date.month), dismissDisabled: game.running,
-      onDismiss: () => undefined, alert: null,
+      masthead: gazetteMasthead(game.date.year, game.date.month), dismissDisabled: true,
+      onDismiss: () => undefined,
     } : null}
     onOpenAudience={() => void action({ action: 'open' })}
     onToggleRoster={() => setPanel(panel === 'roster' ? null : 'roster')}
@@ -223,7 +234,6 @@ export function App() {
     onToggleHistory={() => setPanel(panel === 'history' ? null : 'history')}
     onMonth={() => void action({ action: 'month' })}
     onTogglePetitions={() => setPanel(panel === 'petitions' ? null : 'petitions')}
-    onRetry={() => void action({ action: 'retry' })}
     onChoose={(petition, option) => void action({ action: 'choose', petition, option })}
     onClose={() => setPanel(null)}
     onToggleMenu={() => setPanel(panel === 'menu' ? null : 'menu')}
