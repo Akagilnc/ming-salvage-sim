@@ -255,7 +255,7 @@ export function App() {
     </main>;
     if (audience) return <AudienceFace
       header={header} hall={hallPane} said={said} foot={foot} drawer={recordDrawer}
-      live={text.delta} turnCount={turns.length} names={hall} people={people}
+      live={text.delta} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
     const monthGazette = String(monthGazetteRecord?.text ?? text.gazette);
     const monthSheet = Boolean(month && monthGazette);

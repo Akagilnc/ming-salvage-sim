@@ -109,7 +109,6 @@ export function AudienceFace(props: {
   foot: ReactNode;
   drawer: ReactNode;
   live: string;
-  turnCount: number;
   names: string[];
   people: Entity[];
   finishedSpeaker: string;
@@ -120,9 +119,10 @@ export function AudienceFace(props: {
   const speaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
+  // Every commit can move the log's end: a new turn or stream chunk, the emperor's pending line, or a failure row in the foot that shortens the log.
   React.useLayoutEffect(() => {
     if (props.follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [props.live, props.turnCount]);
+  });
   return <main className="game-shell audience-face">
     <section className="fullscreen-modal modal-bg-chat" role="dialog" aria-label="召对">
       {props.header}
