@@ -149,7 +149,8 @@ details.right-drawer-row {
 .hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
 .decision-option:disabled,
 .gazette-dismiss-btn:disabled,
-.right-drawer-row:disabled {
+.right-drawer-row:disabled,
+.secondary-action:disabled {
   opacity: 0.45;
   cursor: wait;
 }
