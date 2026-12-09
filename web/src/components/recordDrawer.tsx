@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import React, { type ReactNode } from 'react';
 import type { Action, Entity, Night, Panel, Records, Snapshot } from '../types';
 import { SettingsForm } from './menuPage';
 import { MarkdownText } from './markdownText';
@@ -21,19 +21,33 @@ export function personLine(person: Entity): string {
   ].filter(Boolean).join(' · ');
 }
 
+// The old appointment drawer: a name or office search above the list.
 function RosterList(props: {
   people: Entity[];
   audience: boolean;
   busy: boolean;
+  alert: ReactNode;
   onAction: (action: Action) => void;
 }) {
-  return <>{props.people.map(person => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
-    <div className="right-drawer-minister-row">
-      <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
-      <div className="right-drawer-minister-office"><MarkdownText>{personLine(person)}</MarkdownText></div>
+  const [query, setQuery] = React.useState('');
+  const rows = props.people.map(person => ({ person, line: personLine(person) }))
+    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query));
+  return <>
+    <div className="right-drawer-search">
+      <input className="right-drawer-search-input" placeholder="搜索姓名/职位…" value={query} onChange={event => setQuery(event.target.value)} />
     </div>
-    {props.audience && <button type="button" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
-  </div>)}</>;
+    {props.alert}
+    <div className="right-drawer-list">
+      {rows.map(({ person, line }) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
+        <div className="right-drawer-minister-row">
+          <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
+          <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
+        </div>
+        {props.audience && <button type="button" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
+      </div>)}
+      {query && !rows.length && <div className="empty-note">无匹配结果。</div>}
+    </div>
+  </>;
 }
 
 function DecreeList(props: { book: Records }) {
@@ -94,17 +108,18 @@ export function RecordDrawer(props: {
     <button type="button" className="drawer-scrim" aria-label="收起" onClick={() => props.setPanel(null)} />
     <aside className="right-drawer open">
       <div className="right-drawer-brand">
-        <div className="panel-title"><span>{title}</span></div>
+        <div className="panel-title">{props.panel === 'roster' && <span aria-hidden="true">☆</span>}<span>{title}</span></div>
         <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}>✕</button>
       </div>
       <div className="right-drawer-body">
-        {props.alert}
-        <div className="right-drawer-list">
-          {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :
-            props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} onAction={props.onAction} /> :
+        {props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} alert={props.alert} onAction={props.onAction} /> : <>
+          {props.alert}
+          <div className="right-drawer-list">
+            {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :
               props.panel === 'orders' ? <DecreeList book={props.book} /> :
                 <HistoryList book={props.book} gazettes={props.gazettes} month={props.month} navigation={props.navigation} setReading={props.setReading} setPanel={props.setPanel} />}
-        </div>
+          </div>
+        </>}
       </div>
     </aside>
   </>;

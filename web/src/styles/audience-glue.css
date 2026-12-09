@@ -57,10 +57,12 @@
   overflow-wrap: anywhere;
 }
 
-/* The portrait column takes the room the heading and the roster leave, and pins its contents to the bottom. The small avatar keeps its size. The portrait can shrink. */
+/* The portrait column takes the room the heading and the roster leave, and pins its contents to the bottom. It never gets shorter than the small avatar, so the avatar does not cover the roster.
+   The portrait box keeps the picture's own shape inside that room, so the caption sits on the picture. */
 .audience-face .audience-portrait-block {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 42px;
+  container-type: size;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -71,11 +73,11 @@
   flex: 0 0 auto;
 }
 .audience-face .chat-portrait-wrap {
-  flex: 0 1 auto;
-  align-self: stretch;
-  width: 100%;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(100cqw, (100cqh - 42px) * 341 / 512);
   min-height: 0;
-  max-height: 100%;
+  max-height: none;
   margin: 0;
 }
 /* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The name and the words keep their ink. The portrait caption keeps a dark fill and gold letters, and wraps. The scroll head and its status tag keep their colours. */
@@ -140,6 +142,7 @@
 
 /* The colour wildcard clears the secondary button fill. 散夜 keeps its own fill. */
 .modal-bg-chat .composer-actions .composer-retreat {
+  flex: 1 1 auto;
   color: #573d1f;
   background: rgba(255, 250, 235, 0.56);
   border: 1px solid rgba(111, 83, 46, 0.24);
@@ -162,9 +165,13 @@
   border-radius: 999px;
   overflow-wrap: anywhere;
 }
+/* The mock's danger fill. The chat theme paints every note white. */
 .audience-face .chat-failure-note {
-  border-radius: 8px;
+  border-radius: 18px;
   align-items: center;
+}
+.modal-bg-chat .chat-system-note.danger {
+  background: rgba(185, 73, 55, 0.1);
 }
 .audience-face .chat-failure-note > span {
   min-width: 0;
@@ -173,6 +180,8 @@
 .audience-face .chat-failure-note code {
   overflow-wrap: anywhere;
   word-break: break-all;
+  font-family: inherit;
+  font-weight: 400;
 }
 
 /* The notice is a grid row between the log and the composer. Center it as the log did. */

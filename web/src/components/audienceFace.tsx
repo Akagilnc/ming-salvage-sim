@@ -92,9 +92,9 @@ export function AudienceComposer(props: {
     }
   };
   return <form className="chat-composer" onSubmit={submit}>
-    <label className="chat-input" htmlFor="emperor-words"><span>朕谕</span>
-      <textarea id="emperor-words" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
-    </label>
+    <div className="chat-input">
+      <textarea aria-label="朕谕" placeholder="陛下有何旨意…（宣 X / 退朝 都是话）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
+    </div>
     <div className="composer-actions">
       <button className="primary-action" disabled={props.sendDisabled}>发送</button>
       <button type="button" className="secondary-action composer-retreat" onClick={props.onDismiss}>散夜</button>

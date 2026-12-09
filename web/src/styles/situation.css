@@ -136,7 +136,14 @@
   padding: 12px 8px 0;
   border: 1px solid rgba(214, 175, 89, 0.4);
   border-radius: 10px;
-  background: linear-gradient(180deg, rgba(42, 31, 18, 0.97) 0%, rgba(18, 12, 6, 0.98) 100%);
+  /* The old gazette modal's candle desk and folded sheet, darkened where the text sits. */
+  background-color: rgb(18, 12, 6);
+  background-image:
+    radial-gradient(ellipse 78% 92% at 50% 46%, rgba(6, 6, 9, 0.82) 32%, rgba(6, 6, 9, 0.38) 62%, rgba(6, 6, 9, 0) 92%),
+    url("/bg_desk_candle.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .settlement-gazette-panel .gazette-document {

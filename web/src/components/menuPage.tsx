@@ -8,7 +8,6 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
 }) {
   const [value, setValue] = React.useState(initial);
   return <form className="settings" onSubmit={event => { event.preventDefault(); onSave(value); }}>
-    <h2>设置</h2>
     {(['main', 'month'] as const).map(slot => {
       const channel = slot === 'main' ? value : value.month_model ?? { backend: '', model: '', base_url: '', api_key: '', effort: '' };
       const update = (patch: Partial<Settings>) => setValue(slot === 'main' ? { ...value, ...patch } : { ...value, month_model: { ...channel, ...patch } });
@@ -78,6 +77,7 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
       <div className="menu-modal">
         {alert}
         {snapshot.missing_settings.length > 0 && <p className="menu-notice" role="alert">主模型缺少：{snapshot.missing_settings.map(key => labels[key]).join('、')}</p>}
+        <h2>设置</h2>
         <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => {
           void onAction({ action: 'settings', settings });
         }} />

@@ -191,9 +191,14 @@ button.drawer-scrim {
 .notice-slot .p-sysline > span {
   min-width: 0;
 }
+/* The log path reads as the mock's small muted line, not as code. */
 .notice-slot .p-sysline code {
   overflow-wrap: anywhere;
   word-break: break-all;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 1.25cqh;
+  color: #8a6424;
 }
 .decision-page .decision-document + .decision-document {
   margin-top: 16px;
