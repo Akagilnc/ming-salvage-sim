@@ -179,3 +179,10 @@
 .audience-face .chat-main > .chat-system-note {
   justify-self: center;
 }
+
+/* At 820px and narrower the portrait column and the talk column both stay on screen. This rule sits here because it must follow the base rule in mock-audience.css. */
+@media (max-width: 820px) {
+  .chat-full-grid {
+    grid-template-columns: minmax(120px, 38%) minmax(0, 1fr);
+  }
+}
