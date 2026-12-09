@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
 LandingMode = Literal["landed", "attempted"]
@@ -46,6 +46,21 @@ class PaymentPolicy(StrictModel):
     until: FiscalEnd | None = Field(
         default=None, description="止期含当月；过期回原额，无止期一直有效。"
     )
+
+
+class AffairStatus(RootModel[Literal["在办", "往事"]]):
+    """事务现状：在办或往事。"""
+
+
+# Value shapes of particular fields, by entity kind and field. Translation input
+# and the check of what the model hands back both read this table.
+FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
+    ("affair", "monthly_funding"): MonthlyFunding,
+    ("affair", "payment_policy"): PaymentPolicy,
+    ("army", "payment_policy"): PaymentPolicy,
+    ("fiscal", "payment_policy"): PaymentPolicy,
+    ("affair", "status"): AffairStatus,
+}
 
 
 class Change(StrictModel):
