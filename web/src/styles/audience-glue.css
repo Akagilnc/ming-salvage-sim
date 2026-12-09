@@ -112,6 +112,11 @@
   color: inherit;
   font-style: inherit;
 }
+
+/* The scroll's 6px gap between paragraphs, for the paragraphs MarkdownText puts inside one block. */
+.p-scroll > div > p + p {
+  margin-top: 6px;
+}
 .audience-face .p-scroll p,
 .audience-face .chat-message p {
   overflow-wrap: anywhere;

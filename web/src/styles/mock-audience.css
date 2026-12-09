@@ -11,7 +11,7 @@
 .p-roster.p-compact { grid-template-columns: 1fr 1fr; gap: 6px; }
 .p-roster.p-compact .p-roster-item { padding: 4px 6px; }
 .p-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; color: #704c1e; background: rgba(255,238,198,.95); border: 1px solid rgba(111,83,46,.35); }
-.p-caret::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; }
+.p-caret:empty::after, .p-caret > p:last-child::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; font-style: normal; }
 @keyframes blink { 50% { opacity: 0; } }
 .p-status-tag { font-size: .72rem; color: #94805d; font-weight: 400; letter-spacing: .08em; }
 .chat-portrait-wrap { position: sticky; bottom: 0; flex: 0 1 auto; width: 100%; aspect-ratio: 341 / 512; max-height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; align-self: flex-start; margin: auto 0 0; position: relative; }
