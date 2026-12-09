@@ -89,6 +89,11 @@
 .modal-bg-state * {
   color: #1a1410;
 }
+/* 浏览器给链接与分隔线自带字色，召对面里它们也随所在块。 */
+.modal-bg-chat a,
+.modal-bg-chat hr {
+  color: inherit;
+}
 
 /* 标题用稍深的墨色 */
 .modal-bg-state h1,
