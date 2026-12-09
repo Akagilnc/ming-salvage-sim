@@ -1,5 +1,6 @@
 import React, { type ReactNode } from 'react';
 import type { Action, Entity, Night, Panel, Records, Snapshot } from '../types';
+import { CloseMark } from './deskStudy';
 import { SettingsForm } from './menuPage';
 import { MarkdownText } from './markdownText';
 import { ScrollMessages } from './scrollMessages';
@@ -114,7 +115,7 @@ export function RecordDrawer(props: {
     <aside className="right-drawer open">
       <div className="right-drawer-brand">
         <div className="panel-title">{props.panel === 'roster' && <span aria-hidden="true">☆</span>}<span>{title}</span></div>
-        <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}>✕</button>
+        <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}><CloseMark size={16} /></button>
       </div>
       <div className="right-drawer-body">
         {props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} alert={props.alert} onAction={props.onAction} /> : <>

@@ -83,11 +83,10 @@
   color: #ffe4b0;
 }
 
-/* 浅色背景图上文字一律黑色 */
+/* 浅色背景图上文字一律黑色。召对面里的字随所在块继承 mock 的字色，不逐个盖黑。 */
 .modal-bg-state,
 .modal-bg-chat,
-.modal-bg-state *,
-.modal-bg-chat * {
+.modal-bg-state * {
   color: #1a1410;
 }
 
@@ -123,9 +122,4 @@
    aside 排除：保留 chat.css 虚线边。 */
 .modal-bg-chat .chat-message:not(.aside) {
   border: 1px solid rgba(74, 45, 20, 0.18);
-}
-/* 聊天气泡正文/署名（chat.css 0-1-1 元素选择器会赢平级通配）：写回通配年代墨字 */
-.modal-bg-chat .chat-message span,
-.modal-bg-chat .chat-message p {
-  color: #1a1410;
 }

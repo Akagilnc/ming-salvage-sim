@@ -57,6 +57,14 @@ export function ReadingFurniture(props: { year: number; month: number; onToggleM
   </>;
 }
 
+// The old close buttons drew lucide's X: a thin round-capped cross at the given size.
+export function CloseMark(props: { size: number }) {
+  return <svg width={props.size} height={props.size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M18 6 6 18M6 6l12 12" />
+  </svg>;
+}
+
 function MenuButton(props: { onClick: () => void }) {
   return <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onClick}>
     <span className="hud2-val">菜单</span>
@@ -73,7 +81,8 @@ export function DecisionPage(props: {
   onToggleMenu: () => void;
 }) {
   const kicker = petitionKicker(props.year, props.month, true);
-  return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
+  // The page is the scroller. Keyed on the petition, the next one opens at its head.
+  return <section key={props.petitions[0].id} className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
     <MenuButton onClick={props.onToggleMenu} />
     {props.notice}
     {/* One petition at a time, as the mock and the old page show; a landed choice leaves the list and the next one follows. */}
@@ -84,8 +93,8 @@ export function DecisionPage(props: {
 function DatePlaque(props: { year: number; month: number; yearTag?: boolean }) {
   return <div className="hud2-slot hud2-year" style={{ left: '25.0%', top: '8.1%' }}>
     <span className="hud2-block">
-      <span className="hud2-lab">大明</span>
-      <span className="hud2-val">{props.year} 年 {props.month} 月{props.yearTag ? <span className="p-year-tag">核账期</span> : null}</span>
+      <span className="hud2-lab">大明{props.yearTag ? <span className="p-year-tag">核账</span> : null}</span>
+      <span className="hud2-val">{props.year} 年 {props.month} 月</span>
     </span>
   </div>;
 }
@@ -177,7 +186,7 @@ export function DeskMenu(props: {
     <div className="center-modal">
       <header className="center-modal-header">
         <h1>游戏菜单</h1>
-        <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}>✕</button>
+        <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}><CloseMark size={18} /></button>
       </header>
       {props.notice}
       <div className="game-menu">

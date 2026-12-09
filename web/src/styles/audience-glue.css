@@ -81,32 +81,16 @@
   max-height: none;
   margin: 0;
 }
-/* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The name and the words keep their ink. The portrait caption keeps a dark fill and gold letters, and wraps. The scroll head and its status tag keep their colours. */
+/* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The portrait caption keeps a dark fill, and wraps. */
 .audience-face .chat-message.user {
   align-self: flex-end;
   border: 1px solid rgba(143, 47, 37, 0.24);
   background: linear-gradient(90deg, rgba(143, 47, 37, 0.1), transparent 34%), rgba(255, 230, 189, 0.82);
 }
-.audience-face .chat-message span {
-  color: #704c1e;
-}
-.audience-face .chat-message p {
-  color: #3e3020;
-}
 .modal-bg-chat .p-portrait-cap {
   max-width: calc(100% - 20px);
   overflow-wrap: anywhere;
   background: rgba(20, 14, 8, 0.74);
-  color: #f4e2b8;
-}
-.modal-bg-chat .p-portrait-cap b {
-  color: #f4e2b8;
-}
-.modal-bg-chat .p-head span {
-  color: #704c1e;
-}
-.modal-bg-chat .p-head .p-status-tag {
-  color: #94805d;
 }
 
 /* MarkdownText emits p and strong. Colour on the block has to reach those inner nodes. */
@@ -135,6 +119,7 @@
 /* The input border sat on a bare textarea. A global rule would be too broad, so it applies only to the question box. */
 .audience-face .chat-input textarea {
   width: 100%;
+  color: var(--paper);
   border: 1px solid rgba(80, 52, 24, 0.28);
   border-radius: 4px;
   resize: vertical;
