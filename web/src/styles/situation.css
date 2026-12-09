@@ -172,6 +172,13 @@
   pointer-events: none;
 }
 
+.wang-settlement-slip-speaker {
+  flex: 0 0 auto;
+  color: #d6af59;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
 .wang-settlement-slip-body {
   font-size: 15px;
   line-height: 1.55;

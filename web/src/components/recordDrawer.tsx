@@ -12,10 +12,15 @@ export function panelTitle(panel: Panel): string | null {
   return null;
 }
 
-export function personLine(person: Entity): string {
+// The old roster row shows the office alone.
+function officeLine(person: Entity): string {
   const appointments = (person.data.appointments ?? []) as { office: string; territory: string; role: string }[];
+  return appointments.map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? '');
+}
+
+export function personLine(person: Entity): string {
   return [
-    appointments.map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? ''),
+    officeLine(person),
     String(person.data.location ?? ''),
     String(person.data.status ?? ''),
   ].filter(Boolean).join(' · ');
@@ -30,7 +35,7 @@ function RosterList(props: {
   onAction: (action: Action) => void;
 }) {
   const [query, setQuery] = React.useState('');
-  const rows = props.people.map(person => ({ person, line: personLine(person) }))
+  const rows = props.people.map(person => ({ person, line: officeLine(person) }))
     .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query));
   return <>
     <div className="right-drawer-search">

@@ -42,9 +42,10 @@
   --paper: #26190f;
   --muted: #725f42;
 }
+/* The cap rounds down to whole rows (a 44px row on a 6px gap), so the last row in view is never cut. */
 .audience-face .p-roster {
   flex: 0 0 auto;
-  max-height: 45%;
+  max-height: calc(round(down, 45% + 6px, 50px) - 6px);
   overflow-y: auto;
   align-content: start;
 }
@@ -142,7 +143,6 @@
 
 /* The colour wildcard clears the secondary button fill. 散夜 keeps its own fill. */
 .modal-bg-chat .composer-actions .composer-retreat {
-  flex: 1 1 auto;
   color: #573d1f;
   background: rgba(255, 250, 235, 0.56);
   border: 1px solid rgba(111, 83, 46, 0.24);

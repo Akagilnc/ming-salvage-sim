@@ -76,7 +76,8 @@ export function DecisionPage(props: {
   return <section className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
     <MenuButton onClick={props.onToggleMenu} />
     {props.notice}
-    <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
+    {/* One petition at a time, as the mock and the old page show; a landed choice leaves the list and the next one follows. */}
+    <PetitionChoiceList kicker={kicker} petitions={props.petitions.slice(0, 1)} choosing={props.choosing} onChoose={props.onChoose} />
   </section>;
 }
 
@@ -91,6 +92,7 @@ function DatePlaque(props: { year: number; month: number; yearTag?: boolean }) {
 
 export function WaitingSlip() {
   return <div className="wang-settlement-slip">
+    <span className="wang-settlement-slip-speaker">王承恩</span>
     <span className="wang-settlement-slip-body" role="status">史官正在记录。户部正在拨款。内阁正在票拟。</span>
   </div>;
 }

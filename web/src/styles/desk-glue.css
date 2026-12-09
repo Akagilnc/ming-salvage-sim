@@ -200,9 +200,6 @@ button.drawer-scrim {
   font-size: 1.25cqh;
   color: #8a6424;
 }
-.decision-page .decision-document + .decision-document {
-  margin-top: 16px;
-}
 
 /* The 核账期 tag shares the date line. The plaque value row is a fixed height. */
 .hud2-stage .hud2-year .hud2-val:has(.p-year-tag) {
