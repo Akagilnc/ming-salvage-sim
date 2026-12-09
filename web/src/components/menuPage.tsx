@@ -27,7 +27,7 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
         <label>档位<input value={channel.effort} placeholder="留空用宿主默认档" onChange={event => update({ effort: event.target.value })} /></label>
       </fieldset>;
     })}
-    <button type="submit">保存设置</button>
+    <button type="submit" className="secondary-action">保存设置</button>
   </form>;
 }
 

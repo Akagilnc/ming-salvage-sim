@@ -48,7 +48,7 @@ function RosterList(props: {
           <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
           <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
         </div>
-        {props.audience && <button type="button" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
+        {props.audience && <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
       </div>)}
       {query && !rows.length && <div className="empty-note">无匹配结果。</div>}
     </div>

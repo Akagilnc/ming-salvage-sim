@@ -95,8 +95,11 @@ button.drawer-scrim {
 .right-drawer-row summary p {
   margin: 0;
 }
+/* A night row holds a whole scroll. The old row rule starts items at their content width; this row lets the scroll take the full row. */
+details.right-drawer-row {
+  align-items: stretch;
+}
 .right-drawer-row summary {
-  width: 100%;
   cursor: pointer;
 }
 .right-drawer-row summary p {

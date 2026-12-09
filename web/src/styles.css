@@ -44,18 +44,19 @@ input:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; 
 .menu-modal .request-error span {
   display: block;
 }
-/* The settings form is shared with the in-game drawer, so its class stays. Inside this modal it takes the old modal control look. */
+/* The settings form is shared with the in-game drawer, so its class stays. Inside this modal it takes the old modal control look.
+   Its group frames keep this one look in the modal and in the drawer. */
 .menu-modal .settings label {
   display: block;
 }
-.menu-modal fieldset {
+.settings fieldset {
   border: 1px solid rgba(226, 180, 86, 0.35);
   border-radius: 8px;
   margin: 0 0 12px;
   padding: 12px 14px 4px;
   min-width: 0;
 }
-.menu-modal legend {
+.settings legend {
   padding: 0 6px;
 }
 .menu-modal .settings > button {
