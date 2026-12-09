@@ -17,6 +17,7 @@ export function DeskFurniture(props: {
   month: number;
   yearTag: boolean;
   rescriptsPresent: boolean;
+  affairs: { id: string; name: string }[];
   unhandledMonthly: { entity_id: string }[];
   nightUnhandled: boolean;
   audienceDisabled: boolean;
@@ -36,7 +37,7 @@ export function DeskFurniture(props: {
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
-    <UnhandledScroll monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
+    <SituationScroll affairs={props.affairs} monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
     <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
     {props.rescriptsPresent ? null : <MenuButton onClick={props.onToggleMenu} />}
     <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
@@ -140,19 +141,25 @@ function TerrainFrame() {
   </>;
 }
 
-function UnhandledScroll(props: { monthly: { entity_id: string }[]; nightUnhandled: boolean }) {
-  if (!props.monthly.length && !props.nightUnhandled) return null;
+// ADR 0158 2026-12-09: affair names in birth order, no value bars; this month's unhandled rows follow.
+function SituationScroll(props: { affairs: { id: string; name: string }[]; monthly: { entity_id: string }[]; nightUnhandled: boolean }) {
   return <div className="hud2-issue-quad" style={SCROLL_FRAME}>
-    <aside className="situation-panel">
-      <div className="situation-list">
-        {props.monthly.map(item => <div key={item.entity_id} className="situation-row" role="status">
-          <div className="situation-row-head"><span className="situation-name">本月接不住</span></div>
-        </div>)}
-        {props.nightUnhandled && <div className="situation-row">
-          <div className="situation-row-head"><span className="situation-name">接不住</span></div>
-        </div>}
+    <aside className="situation-panel" aria-label="近期局势">
+      <div className="situation-group">
+        <div className="situation-group-title">近期局势</div>
+        <div className="situation-list">
+          {props.affairs.map(affair => <SituationRow key={affair.id} name={affair.name} />)}
+          {props.monthly.map(item => <SituationRow key={item.entity_id} name="本月接不住" status />)}
+          {props.nightUnhandled && <SituationRow name="接不住" />}
+        </div>
       </div>
     </aside>
+  </div>;
+}
+
+function SituationRow(props: { name: string; status?: boolean }) {
+  return <div className="situation-row" role={props.status ? 'status' : undefined}>
+    <div className="situation-row-head"><span className="situation-name">{props.name}</span></div>
   </div>;
 }
 

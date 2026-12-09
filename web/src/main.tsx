@@ -158,6 +158,7 @@ export function App() {
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
+  const affairs = book.entities.filter(entity => entity.kind === 'affair').map(entity => ({ id: entity.id, name: entity.key }));
   const gazetteRecords = [
     ...book.entities.filter(entity => entity.kind === 'gazette').map(entity => entity.data),
     ...book.facts.filter(fact => fact.kind === 'gazette').map(fact => fact.detail),
@@ -193,7 +194,7 @@ export function App() {
   const furniture = <DeskFurniture
     year={game.date.year} month={game.date.month}
     yearTag={month && !game.petitions.some(petition => petition.blocking)}
-    rescriptsPresent={rescripts.length > 0}
+    rescriptsPresent={rescripts.length > 0} affairs={affairs}
     unhandledMonthly={month ? [] : game.unhandled_monthly} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
     gazetteDisabled={month || gazettes.length === 0} monthDisabled={deskActionDisabled} closed={month}

@@ -27,6 +27,11 @@
   overflow: hidden;
   padding: 4% 6%;
 }
+.hud2-issue-quad .situation-group {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
 
 /* 局势行改 button，去默认样式 */
 .situation-row {
@@ -62,6 +67,15 @@
 }
 .hud2-menu-btn:hover { background: rgba(80, 80, 86, 0.92); }
 .hud2-menu-btn .hud2-val { font-size: 15px; font-weight: 600; letter-spacing: 2px; }
+
+.situation-group-title {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: rgba(214, 191, 142, 0.78);
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(214, 191, 142, 0.18);
+}
 
 .situation-list {
   display: flex;

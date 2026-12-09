@@ -76,6 +76,7 @@
   line-height: 1.2;
 }
 
+.hud2-issue-quad .situation-group-title { font-size: 1.4cqh; }
 .hud2-issue-quad .situation-list { gap: 4px; }
 
 /* 通用文字坑位：百分比定位 + 居中 */
