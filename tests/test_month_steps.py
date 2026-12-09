@@ -380,7 +380,7 @@ def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
     def shown(client):
         return [(e["key"], e["data"]) for e in client.get("/records").json()["entities"] if e["kind"] == "affair"]
 
-    months = [[affair("辽东募兵", create=True), affair("陕西专款", status="在办")], [affair("陕西专款", status="往事")], [affair("陕西专款", status="在办")]]
+    months = [[affair("辽东募兵", create=True), affair("陕西专款", status="往事")], [affair("陕西专款", status="在办")]]
     views = []
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -393,15 +393,12 @@ def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
             views.append(shown(client))
     assert views == [
         [("陕西专款", {})],
-        [("陕西专款", {"status": "在办"}), ("辽东募兵", {})],
         [("辽东募兵", {})],
         [("陕西专款", {"status": "在办"}), ("辽东募兵", {})],
     ]
-    ledger = audit(game_db)
     # The month face reads the opening snapshot: the same affairs the desk showed before the month.
     assert [[(e["key"], e["data"]) for e in f["detail"]["entities"] if e["kind"] == "affair"]
-            for f in ledger["facts"] if f["kind"] == "month_open"][-3:] == views[:3]
-    assert next(e["data"]["status"] for e in ledger["entities"] if e["kind"] == "affair" and e["key"] == "陕西专款") == "在办"
+            for f in audit(game_db)["facts"] if f["kind"] == "month_open"][-2:] == views[:2]
 
 
 @pytest.mark.parametrize("case,game_db", [

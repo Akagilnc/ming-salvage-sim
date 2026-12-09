@@ -123,14 +123,19 @@
   flex-shrink: 0;
 }
 
-.right-drawer-search-input {
-  width: 100%;
-  padding: 5px 9px;
+/* The drawer's field look; the settings form in the drawer takes it too, not the browser's white. */
+.right-drawer-search-input,
+.right-drawer .settings input,
+.right-drawer .settings select {
   border: 1px solid rgba(180, 140, 60, 0.3);
   border-radius: 4px;
   background: rgba(255, 252, 230, 0.9);
-  font-size: 0.82rem;
   color: #1c1208;
+}
+.right-drawer-search-input {
+  width: 100%;
+  padding: 5px 9px;
+  font-size: 0.82rem;
   box-sizing: border-box;
 }
 
@@ -138,7 +143,9 @@
   color: #a08050;
 }
 
-.right-drawer-search-input:focus {
+.right-drawer-search-input:focus,
+.right-drawer .settings input:focus,
+.right-drawer .settings select:focus {
   outline: none;
   border-color: rgba(180, 120, 30, 0.55);
   background: #fffce8;
@@ -150,19 +157,4 @@
   border-radius: 6px;
   color: var(--muted);
   background: rgba(255, 250, 235, 0.42);
-}
-
-/* The settings form in the drawer: its controls take the drawer's own field look, not the browser's white. */
-.right-drawer .settings input,
-.right-drawer .settings select {
-  border: 1px solid rgba(180, 140, 60, 0.3);
-  border-radius: 4px;
-  background: rgba(255, 252, 230, 0.9);
-  color: #1c1208;
-}
-.right-drawer .settings input:focus,
-.right-drawer .settings select:focus {
-  outline: none;
-  border-color: rgba(180, 120, 30, 0.55);
-  background: #fffce8;
 }
