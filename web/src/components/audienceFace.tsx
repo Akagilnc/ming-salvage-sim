@@ -102,6 +102,14 @@ export function AudienceComposer(props: {
   </form>;
 }
 
+export function AudienceClosed(props: { onLeave: () => void }) {
+  return <div className="chat-composer">
+    <div className="composer-actions">
+      <button type="button" className="primary-action" onClick={props.onLeave}>回案头</button>
+    </div>
+  </div>;
+}
+
 export function AudienceFace(props: {
   header: ReactNode;
   hall: ReactNode;
