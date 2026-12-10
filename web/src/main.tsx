@@ -2,11 +2,58 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
-import { MenuPage, SettingsForm } from './components/menuPage';
-import { MarkdownText } from './components/markdownText';
-import { currentSpeaker, Scene, ScrollMessages } from './components/scrollMessages';
-import type { Action, Interaction, Panel, Records, Snapshot, TextUpdate } from './types';
+import { AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
+import { DecisionPage, DeskFurniture, DeskMenu, PetitionsModal, ReadingFurniture, WaitingSlip } from './components/deskStudy';
+import { FailureRow, RequestNote } from './components/failureRow';
+import { gazetteMasthead, gazetteRecordMasthead, SettlementGazettePanel } from './components/gazetteDocument';
+import { MenuPage } from './components/menuPage';
+import { panelTitle, RecordDrawer } from './components/recordDrawer';
+import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrollMessages';
+import type { Action, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
+
+type LiveText = { delta: string; gazette: string };
+
+// Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
+function Stream(props: {
+  onState: (value: Snapshot) => void;
+  onHall: (hall: string[]) => void;
+  onError: (message: string) => void;
+  children: (text: LiveText) => React.ReactNode;
+}) {
+  const [delta, setDelta] = React.useState('');
+  const [gazette, setGazette] = React.useState('');
+  const onState = React.useEffectEvent(props.onState);
+  const onHall = React.useEffectEvent(props.onHall);
+  const onError = React.useEffectEvent(props.onError);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void fetchEventSource('/stream', {
+      fetch: request, signal: controller.signal, openWhenHidden: true,
+      onmessage({ event, data }) {
+        if (event === 'state') {
+          const value = JSON.parse(data) as Snapshot;
+          setDelta(value.game?.running ? value.game.live.delta ?? '' : '');
+          setGazette(value.game?.running ? value.game.live.gazette ?? '' : '');
+          void onState(value);
+        } else if (event === 'delta') {
+          const { text } = JSON.parse(data) as { text: TextUpdate };
+          setDelta(previous => typeof text === 'string' ? previous + text : text.replace);
+        } else if (event === 'gazette') {
+          const chunk = JSON.parse(data) as TextUpdate;
+          setGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
+        } else if (event === 'hall') {
+          const hall = JSON.parse(data) as string[];
+          onHall(hall);
+        }
+      },
+      onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
+      onerror(reason: Error) { onError(reason.message); },
+    });
+    return () => controller.abort();
+  }, []);
+  return props.children({ delta, gazette });
+}
 
 export function App() {
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
@@ -14,8 +61,6 @@ export function App() {
   const [error, setError] = React.useState('');
   const [streamError, setStreamError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
-  const [live, setLive] = React.useState('');
-  const [liveGazette, setLiveGazette] = React.useState('');
   const [reading, setReading] = React.useState<{ navigation: number; page: number | 'latest' } | null>(null);
   const previous = React.useRef<Snapshot | null>(null);
   const refreshing = React.useRef(0);
@@ -29,10 +74,9 @@ export function App() {
   function setPanel(next: Panel) {
     setError(''); selectPanel(next);
   }
-  const scroll = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true);
 
-  const refresh = React.useEffectEvent(async (value: Snapshot) => {
+  async function refresh(value: Snapshot) {
     const request = ++refreshing.current;
     try {
       const before = previous.current;
@@ -41,7 +85,6 @@ export function App() {
         setReading({ navigation: value.navigation, page: 'latest' });
         if (panel) setPanel(null);
       }
-      setLive(value.game?.live.delta ?? ''); setLiveGazette(value.game?.live.gazette ?? '');
       if (before?.navigation !== value.navigation) {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
@@ -53,7 +96,7 @@ export function App() {
       // Apply stream state in arrival order; a later hall event must not be
       // overwritten when this state's slower records request finishes.
       setSnapshot(value);
-      if (!value.game?.running) { setLive(''); setPendingWords(''); setLiveGazette(''); }
+      if (!value.game?.running) setPendingWords('');
       const contents = value.save ? await records() : { entities: [], facts: [] };
       if (request !== refreshing.current) return;
       setBook(contents);
@@ -61,36 +104,11 @@ export function App() {
       // Only the current refresh owns either results or errors on this page.
       if (request === refreshing.current) setError((reason as Error).message);
     }
-  });
+  }
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    void fetchEventSource('/stream', {
-      fetch: request, signal: controller.signal, openWhenHidden: true,
-      onmessage({ event, data }) {
-        if (event === 'state') void refresh(JSON.parse(data) as Snapshot);
-        else if (event === 'delta') {
-          const { text } = JSON.parse(data) as { text: TextUpdate };
-          setLive(previous => typeof text === 'string' ? previous + text : text.replace);
-        } else if (event === 'gazette') {
-          const chunk = JSON.parse(data) as TextUpdate;
-          setLiveGazette(text => typeof chunk === 'string' ? text + chunk : chunk.replace);
-        } else if (event === 'hall') {
-          const hall = JSON.parse(data) as string[];
-          setSnapshot(value => value?.game?.night ? {
-            ...value, game: { ...value.game, night: { ...value.game.night, hall } },
-          } : value);
-        }
-      },
-      onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
-      onerror(reason: Error) { setStreamError(reason.message); },
-    });
-    return () => controller.abort();
-  }, []);
-
-  React.useLayoutEffect(() => {
-    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [live, snapshot?.game?.night?.turns.length]);
+  const onHall = (hall: string[]) => setSnapshot(value => value?.game?.night ? {
+    ...value, game: { ...value.game, night: { ...value.game.night, hall } },
+  } : value);
 
   async function action(value: Action) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
@@ -103,7 +121,7 @@ export function App() {
       setChoosing(new Set(choosingNow.current));
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
-    if (value.action === 'say') { setPendingWords(value.words ?? ''); setLive(''); follow.current = true; }
+    if (value.action === 'say') { setPendingWords(value.words ?? ''); follow.current = true; }
     try {
       const result = await act(value);
       if (navigating) shared = result.navigation ?? shared;
@@ -122,20 +140,25 @@ export function App() {
     }
   }
 
-  if (!snapshot) return <main className="loading">{streamError || '正在打开…'}</main>;
-  const streamAlert = streamError && <div role="alert">{streamError}</div>;
-  const alert = (streamError || error) && <div className="request-error">
-    {streamAlert}{error && <div role="alert">{error}</div>}
-  </div>;
-  if (!snapshot.game) return <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={alert} panel={panel} setPanel={setPanel} />;
+  const stream = { onState: refresh, onHall, onError: setStreamError };
+
+  if (!snapshot) return <Stream {...stream}>
+    {() => <div className="loading-screen"><div className="loading-panel"><p>{streamError || '正在打开…'}</p></div></div>}
+  </Stream>;
+  if (!snapshot.game) return <Stream {...stream}>
+    {() => <MenuPage snapshot={snapshot} onAction={action} busy={busy} alert={<RequestNote streamError={streamError} error={error} form="request-error" />} panel={panel} setPanel={setPanel} />}
+  </Stream>;
 
   const game = snapshot.game;
+  const acting = busy || game.running;
   const night = game.night;
   const audience = game.face === 'audience';
-  const deskActionDisabled = busy || game.running || game.face === 'month';
+  const month = game.face === 'month';
+  const deskActionDisabled = acting || month;
   const turns = night?.turns ?? [];
-  const speaker = currentSpeaker(turns, live, night?.hall ?? []);
+  const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
+  const affairs = book.entities.filter(entity => entity.kind === 'affair').map(entity => ({ id: entity.id, name: entity.key }));
   const gazetteRecords = [
     ...book.entities.filter(entity => entity.kind === 'gazette').map(entity => entity.data),
     ...book.facts.filter(fact => fact.kind === 'gazette').map(fact => fact.detail),
@@ -145,121 +168,110 @@ export function App() {
     const date = record.date as typeof game.date | undefined;
     return date?.year === game.date.year && date.month === game.date.month;
   });
-  const monthGazette = String(monthGazetteRecord?.text ?? liveGazette);
   const readingPage = reading?.navigation === snapshot.navigation ? reading.page : null;
-  const gazette = readingPage === 'latest' ? (liveGazette || gazettes.at(-1))
-    : readingPage === null ? null : gazettes[readingPage];
+  const drawerOpen = panelTitle(panel) !== null;
+  const rescripts = month && game.pending?.action !== 'month' && !game.failure ? game.petitions : [];
+  // Drawer and the menu popover sit above the rescript page, which sits above petitions and the stage.
+  const top = drawerOpen ? 'drawer' : audience ? 'face' : panel === 'menu' ? 'menu' : rescripts.length > 0 ? 'rescript' : panel === 'petitions' ? 'petitions' : 'face';
+  // The chat row is the audience with no issue open. Every other landing uses the desk row.
+  const form = audience && readingPage === null ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
+  const toggle = (name: Panel) => () => setPanel(panel === name ? null : name);
+  const mainMenu = () => void action({ action: 'menu' });
+  const retry = () => void action({ action: 'retry' });
+  const closePanel = () => setPanel(null);
+  const onChoose = (petition: string, option: number) => void action({ action: 'choose', petition, option });
+  const rows = <>
+    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} form={form} />}
+    {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
+    <RequestNote streamError={streamError} error={error} form={form} />
+  </>;
+  // The slot wraps every landing except the audience log, where the rows stay bare.
+  const notice = <div className="notice-slot">{rows}</div>;
   const pending = game.pending?.payload.words || pendingWords || game.failure?.payload.words;
-  // A retryable failure offers 重试; the last turn of a dismissed night is only reported.
-  const failureRow = (item: Interaction, retryable: boolean) => <div className="system-failure" role="alert">
-    {retryable ? (item.payload.type === 'ModelConnectionError' ? '模型连接失败。' : '此处未能完成。') : '退朝前的末轮回话没有落下。'}{item.payload.message}{' '}
-    {item.payload.log && <>错误记录：<code>{item.payload.log}</code>，请把它发给作者。</>}
-    {retryable && <button disabled={busy || game.running} onClick={() => void action({ action: 'retry' })}>重试</button>}
-  </div>;
-  const failure = game.failure && failureRow(game.failure, true);
+  const scenes = turns.map(turn => sceneBlocks(turn.scene));
+  const said = <><Turns turns={turns} scenes={scenes} />{pending && <EmperorLine text={pending} />}</>;
+  const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
+  const furniture = <DeskFurniture
+    year={game.date.year} month={game.date.month}
+    yearTag={month && !game.petitions.some(petition => petition.blocking)}
+    rescriptsPresent={rescripts.length > 0} affairs={affairs}
+    unhandledMonthly={month ? [] : game.unhandled_monthly} nightUnhandled={night?.result === 'unhandled'}
+    audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
+    gazetteDisabled={month || gazettes.length === 0} monthDisabled={deskActionDisabled} closed={month}
+    onToggleMenu={toggle('menu')} onOpenAudience={() => void action({ action: 'open' })} onToggleRoster={toggle('roster')}
+    onTogglePetitions={toggle('petitions')}
+    onOpenGazette={() => { if (gazettes.length) { setReading({ navigation: snapshot.navigation, page: gazettes.length - 1 }); setPanel(null); } }}
+    onToggleHistory={toggle('history')} onMonth={() => void action({ action: 'month' })}
+  />;
+  const plaque = <ReadingFurniture year={game.date.year} month={game.date.month} onToggleMenu={toggle('menu')} />;
+  const recordDrawer = <RecordDrawer
+    panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
+    audience={audience} busy={acting} navigation={snapshot.navigation} month={month}
+    gazettes={gazettes} setPanel={setPanel} setReading={setReading} onAction={action}
+  />;
+  const decisionPage = rescripts.length > 0 ? <DecisionPage
+    year={game.date.year} month={game.date.month} petitions={rescripts} choosing={choosing}
+    notice={top === 'rescript' ? notice : null} onChoose={onChoose} onToggleMenu={toggle('menu')} /> : null;
+  const deskMenu = panel === 'menu' ? <DeskMenu
+    notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}
+    onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
+  const petitionsModal = panel === 'petitions' && rescripts.length === 0 ? <PetitionsModal
+    year={game.date.year} month={game.date.month} count={game.petitions.length}
+    petitions={game.petitions} returned={game.returned_petitions} choosing={choosing}
+    notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} /> : null;
+  const layers = <>{decisionPage}{recordDrawer}{deskMenu}{petitionsModal}</>;
+  const readingMenu = panel === 'menu' ? <DeskMenu notice={notice} onMainMenu={mainMenu} onClose={closePanel} /> : null;
+  const header = <AudienceHeader
+    year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
+    onOrders={toggle('orders')} onHistory={toggle('history')} onSettings={toggle('settings')} />;
+  const hallPane = <HallPane setting={night?.setting ?? null} year={game.date.year} month={game.date.month} hall={hall} />;
+  const foot = <>
+    {top === 'face' ? rows : null}
+    <AudienceComposer
+      input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
+      onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />
+  </>;
+  const readingSheet = (text: string, streaming: boolean, record: Record<string, unknown> | undefined) => <SettlementGazettePanel
+    text={text} streaming={streaming}
+    // The plaque shows the present month. The masthead shows the issue's own date.
+    masthead={gazetteRecordMasthead(record)}
+    dismissDisabled={false} onDismiss={() => setReading(null)} alert={panel === 'menu' ? null : notice} />;
+  // A settled issue is built here, once per App render. Only the sheet that is still being written is built per chunk.
+  const settledText = readingPage === 'latest' ? gazettes.at(-1) : readingPage === null ? undefined : gazettes[readingPage];
+  const settledRecord = readingPage === 'latest'
+    ? gazetteRecords.find(record => record.text === settledText)
+    : readingPage === null ? undefined : gazetteRecords[readingPage];
+  const settledSheet = settledText == null ? null : readingSheet(settledText, false, settledRecord);
+  const monthMasthead = gazetteMasthead(game.date.year, game.date.month);
 
-  if (game.face !== 'month' && readingPage !== null && gazette != null) return <main className="game desk">
-    <header className="topbar"><h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span></header>
-    {streamAlert && <div className="request-error">{streamAlert}</div>}
-    <div className="court-layout"><section className="paper"><div className="scroll">
-      <article className="gazette"><h2>邸报</h2><MarkdownText streaming={readingPage === 'latest' && Boolean(liveGazette)}>{gazette}</MarkdownText>
-        <button onClick={() => setReading(null)}>朕已知悉</button>
-      </article>
-    </div></section></div>
-  </main>;
-
-  return <main className={`game ${audience ? 'audience' : 'desk'}`}>
-    <header className="topbar">
-      <h1>残明朱批</h1><span>{game.date.year} 年 {game.date.month} 月</span>
-      <nav><button onClick={() => setPanel(panel === 'roster' ? null : 'roster')}>名册</button>
-        <button onClick={() => setPanel(panel === 'orders' ? null : 'orders')}>案头</button>
-        <button onClick={() => setPanel(panel === 'history' ? null : 'history')}>起居录</button>
-        <button onClick={() => setPanel(panel === 'settings' ? null : 'settings')}>设置</button>
-        <button onClick={() => void action({ action: 'menu' })}>回主菜单</button>
-      </nav>
-      {audience ? <button onClick={() => void action({ action: 'dismiss' })}>退朝</button>
-        : <button disabled={deskActionDisabled} onClick={() => void action({ action: 'open' })}>召对</button>}
-    </header>
-    {!panel && alert}
-    <div className="court-layout">
-      {audience && <aside className="portrait">
-        {speaker && <><img src={`/portraits/minister_${encodeURIComponent(speaker)}.png`} alt={speaker} /><h2>{speaker}</h2></>}
-        <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />
-      </aside>}
-      <section className="paper">
-        {game.face === 'desk' && game.unhandled_monthly.map(item => <div key={item.entity_id} className="unhandled" role="status">
-          本月接不住
-        </div>)}
-        <div className="scroll" ref={scroll} onScroll={() => {
-          const element = scroll.current;
-          if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 70;
-        }}>
-          {audience ? <>
-            <ScrollMessages turns={turns} />
-            {pending && <div className="emperor"><small>朕</small><MarkdownText>{pending}</MarkdownText></div>}
-            {live && <Scene text={live} streaming />}
-            {failure}
-          </> : <>
-            <h2>{game.face === 'month' && !game.petitions.some(p => p.blocking) ? '核账期' : '案头'}</h2>
-            {failure}
-            {game.face === 'desk' && game.reported && failureRow(game.reported, false)}
-            {game.face === 'month' && game.running && !game.petitions.length && !monthGazette && !failure && <p role="status">史官正在记录。户部正在拨款。内阁正在票拟。</p>}
-          {game.face === 'month' && monthGazette && <article className="gazette">
-            <h2>邸报</h2><MarkdownText streaming={!monthGazetteRecord && Boolean(liveGazette)}>{monthGazette}</MarkdownText>
-          </article>}
-          {night?.result === 'unhandled' && <p className="unhandled">接不住</p>}
-          {game.petitions.map(petition => <article className="petition" key={petition.id}>
-            <header>奏疏{petition.signer && <MarkdownText>{petition.signer}</MarkdownText>}</header>
-            {petition.target && <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText>}
-            {petition.revision_of && <small>改票</small>}
-            <MarkdownText>{petition.text}</MarkdownText>
-            {petition.options.map((option, index) => <button disabled={choosing.has(petition.id)} key={index} onClick={() => void action({ action: 'choose', petition: petition.id, option: index })}><MarkdownText>{option}</MarkdownText></button>)}
-          </article>)}
-          {game.returned_petitions.map(({ petition, awaiting_drafter }) => <article className="petition" key={petition.id}>
-            <header>待改票<MarkdownText>{petition.signer ?? ''}</MarkdownText></header><MarkdownText>{petition.text}</MarkdownText>
-            <small>{awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'}</small>
-          </article>)}
-          </>}
-        </div>
-        {audience ? <form className="composer" onSubmit={event => {
-          event.preventDefault(); if (!input.trim()) return;
-          const words = input; setInput(''); void action({ action: 'say', words });
-        }}>
-          <label htmlFor="emperor-words">朕谕</label><textarea id="emperor-words" value={input} onChange={event => setInput(event.target.value)} disabled={busy || game.running} onKeyDown={event => {
-            if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-              event.preventDefault(); event.currentTarget.form?.requestSubmit();
-            }
-          }} />
-          <button disabled={busy || game.running || !input.trim()}>发送</button>
-        </form> : <footer className="desk-actions"><button disabled={deskActionDisabled} onClick={() => void action({ action: 'month' })}>过月</button></footer>}
-      </section>
-      {panel && <aside className="drawer">
-        <button className="close" onClick={() => setPanel(null)}>合上</button>
-        {alert}
-        {panel === 'settings' ? <SettingsForm initial={snapshot.settings} requiredSettings={snapshot.required_settings} onSave={settings => { void action({ action: 'settings', settings }); }} /> :
-          panel === 'roster' ? <><h2>名册</h2>{people.map(person => <article key={person.id}>
-            <header><MarkdownText>{person.key}</MarkdownText></header><MarkdownText>{[
-              ((person.data.appointments ?? []) as { office: string; territory: string; role: string }[]).map(a => `${a.role === 'acting' ? '署' : ''}${a.territory}${a.office}`).join('、') || String(person.data.identity_description ?? ''),
-              String(person.data.location ?? ''), String(person.data.status ?? ''),
-            ].filter(Boolean).join(' · ')}</MarkdownText>
-            {audience && <button disabled={busy || game.running} onClick={() => void action({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
-          </article>)}</> : panel === 'orders' ? <><h2>旨意去向</h2>{book.entities.filter(entity => entity.kind === 'decree').map(entity => <article key={entity.id}>
-            <MarkdownText>{String(entity.data.text)}</MarkdownText><MarkdownText>{`${String(entity.data.origin)} · ${String(entity.data.people)}`}</MarkdownText>
-            {book.facts.filter(fact => fact.entity_id === entity.id && fact.kind === 'secret_report').map((fact, index) => <details className="gazette" key={index}>
-              <summary>密报 · {String((fact.detail.date as { year: number; month: number }).year)} 年 {String((fact.detail.date as { year: number; month: number }).month)} 月</summary>
-              <MarkdownText>{String(fact.detail.text)}</MarkdownText>
-            </details>)}
-          </article>)}</> : <><h2>起居录</h2>{book.entities.filter(entity => entity.kind === 'night').map(entity => {
-            const record = entity.data as unknown as NonNullable<typeof night>;
-            return <details key={entity.id}>
-              <summary><MarkdownText>{[`${record.date.year} 年 ${record.date.month} 月`, record.setting?.time_of_day, record.setting?.location].filter(Boolean).join(' · ')}</MarkdownText></summary>
-              <ScrollMessages turns={record.turns} />
-              {record.result === 'unhandled' && <p className="unhandled">接不住</p>}
-            </details>;
-          })}<h2>历期邸报</h2>{gazettes.map((_text, index) => <button key={index} onClick={() => { setReading({ navigation: snapshot.navigation, page: index }); setPanel(null); }}>第 {index + 1} 期</button>)}</>}
-      </aside>}
-    </div>
-  </main>;
+  return <Stream {...stream}>{text => {
+    const sheet = readingPage === 'latest' && text.gazette
+      ? readingSheet(text.gazette, true, gazetteRecords.find(record => record.text === text.gazette))
+      : settledSheet;
+    if (!month && sheet) return <main className="game-shell">
+      <div className="hud2-stage">{plaque}</div>
+      {sheet}
+      {readingMenu}
+    </main>;
+    if (audience) return <AudienceFace
+      header={header} hall={hallPane} said={said} foot={foot} drawer={recordDrawer}
+      live={text.delta} names={hall} people={people}
+      finishedSpeaker={finishedSpeaker} follow={follow} />;
+    const monthGazette = String(monthGazetteRecord?.text ?? text.gazette);
+    const monthSheet = Boolean(month && monthGazette);
+    return <main className="game-shell">
+      <div className="hud2-stage">
+        {furniture}
+        {month && game.running && !game.petitions.length && !monthGazette && !game.failure ? <WaitingSlip /> : null}
+        <div className="hud2-sysslot">{top === 'face' && !monthSheet ? notice : null}</div>
+      </div>
+      {monthSheet ? <SettlementGazettePanel
+        text={monthGazette} streaming={!monthGazetteRecord && Boolean(text.gazette)}
+        masthead={monthMasthead} dismissDisabled={true}
+        onDismiss={() => undefined} alert={top === 'face' ? notice : null} /> : null}
+      {layers}
+    </main>;
+  }}</Stream>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

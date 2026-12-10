@@ -1,0 +1,242 @@
+/* Glue for the desk face only. */
+
+/* styles.css `button` padding would cover the painted plaques. */
+.hud2-stage .hud2-slot {
+  padding: 0;
+}
+
+/* The date plaque is not a control. .hud2-slot sets cursor:pointer. */
+.hud2-stage .hud2-year {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The terrain image used to be an SVG image filling the map tile. */
+.hud2-map-quad .map-terrain-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* .grand-map cursor was for panning. The desk map does not pan. */
+.hud2-map-quad .grand-map,
+.hud2-map-quad .grand-map:active {
+  cursor: default;
+}
+
+/* Unhandled rows are not buttons. .situation-row sets cursor:pointer. */
+.hud2-issue-quad .situation-row,
+.hud2-issue-quad .situation-row:hover {
+  cursor: default;
+}
+
+/* The stage slot sits on the lower map. Bottom edge stays above the desk objects (74%).
+   The cap stops under the date plaque. The old 10% clip is gone. */
+.hud2-sysslot {
+  position: absolute;
+  z-index: 7;
+  left: 22%;
+  width: 36%;
+  bottom: 28%;
+  max-height: 52%;
+  overflow: auto;
+}
+
+/* The old game menu is a tab row. This popover stacks its rows. The reading page has one row. */
+.center-modal .game-menu {
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The close mark is the character ✕. Global button padding would crush the hit target. */
+.modal-bg-state .modal-header .icon-button {
+  padding: 0;
+  font-size: 28px;
+  line-height: 1;
+}
+
+/* .modal-bg-state * clears the parchment. The framed modal keeps the decision document. */
+.modal-bg-state .state-document {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.modal-bg-state .decision-document {
+  flex: 0 0 auto;
+  min-height: 0;
+  background: #e6d5ae;
+  color: #342418;
+  box-shadow: inset 0 0 0 5px rgba(92, 54, 20, 0.12), 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* Global button padding would inset the close mark inside the 40px icon button. */
+.right-drawer .icon-button,
+.center-modal-header .icon-button {
+  padding: 0;
+}
+
+/* Global button radius and padding would round the full-stage dimmer. */
+button.drawer-scrim {
+  padding: 0;
+  border-radius: 0;
+}
+
+/* MarkdownText wraps row text in p. Old rows were bare text. */
+.right-drawer-row p {
+  margin: 0.15rem 0;
+}
+.right-drawer-row-name p,
+.right-drawer-row-meta p,
+.right-drawer-minister-office p,
+.right-drawer-row summary p {
+  margin: 0;
+}
+/* A night row holds a whole scroll. The old row rule starts items at their content width; this row lets the scroll take the full row. */
+details.right-drawer-row {
+  align-items: stretch;
+}
+.right-drawer-row summary {
+  cursor: pointer;
+}
+.right-drawer-row summary p {
+  display: inline;
+}
+.right-drawer-row details {
+  width: 100%;
+}
+
+/* The roster line is the whole appointment string, longer than an old office title. */
+.right-drawer-minister-row .right-drawer-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.right-drawer-minister-row .right-drawer-minister-office {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The copied memorial rule is for a pre. This body is MarkdownText. */
+.gazette-document .memorial-text {
+  white-space: normal;
+}
+.gazette-document .memorial-text p {
+  margin: 0.35em 0;
+}
+
+/* 过月 is a command, not .hud2-nav. Same closed look as .hud2-nav.settlement-closed. */
+.hud2-cmd.settlement-closed,
+.hud2-cmd-caption.settlement-closed {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hud2-cmd:disabled:hover,
+.hud2-cmd.settlement-closed:hover {
+  background: none;
+}
+.hud2-cmd:disabled:hover .hud2-cmd-img,
+.hud2-cmd.settlement-closed:hover .hud2-cmd-img {
+  transform: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+
+/* The plain button:disabled rule is gone. These controls still need that fade. */
+.hud2-stage .hud2-cmd:disabled:not(.settlement-closed),
+.hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
+.decision-option:disabled,
+.gazette-dismiss-btn:disabled,
+.right-drawer-row:disabled,
+.secondary-action:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+/* MarkdownText wraps the option in p. The label colour stays on that line. */
+.decision-option-label p {
+  margin: 0;
+  color: inherit;
+  font-weight: inherit;
+}
+
+/* An empty slot is still a flex or grid item, so a parent gap would keep a track. */
+.notice-slot:empty {
+  display: none;
+}
+/* The slot does not shrink away above a scrolling list. Rows stack on the mock volume (.p-vol) parchment. */
+.notice-slot:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 0.4cqh;
+  box-sizing: border-box;
+  padding: 0.5cqh 0.7cqw;
+  border: 1px solid rgba(214, 175, 89, 0.45);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(246, 231, 190, 0.97), rgba(228, 208, 156, 0.97));
+}
+/* The decision page and the petitions article pin the slot while their page scrolls. */
+.decision-page > .notice-slot:not(:empty),
+.state-document > .notice-slot:not(:empty) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: min(880px, 100%);
+  margin: 0 auto 12px;
+}
+/* Rows wrap; a log path breaks. */
+.notice-slot .p-sysline {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.notice-slot .p-sysline > span {
+  min-width: 0;
+}
+/* The log path reads as the mock's small muted line, not as code. */
+.notice-slot .p-sysline code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 1.25cqh;
+  color: #8a6424;
+}
+
+/* The date line has no room for the 核账 tag at the minimum window, so the tag trails 大明 on the label row.
+   It keeps the mock's weight from the date line and fits the fixed label row. */
+.hud2-stage .hud2-year .p-year-tag {
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The stage is letterboxed, the panel is placed on the window. Below 16:10 the old
+   16% top lands on the date plaque, so the panel starts under the plaque frame
+   (12.6% down the stage).
+   Above the stage (z-index 2) and below the scrim (10), the drawers (18),
+   the fullscreen layer (30), the menu popover (40) and the rescript page (9200). */
+.settlement-gazette-panel {
+  top: max(16%, calc(50% - 0.374 * min(100vh, 100vw * 1440 / 2560)));
+  z-index: 9;
+}
+/* At 16:9 the stage fills the window and the bottom is the base 14%. As the stage
+   letterboxes, the bottom rises with it; at the minimum window (1024×720) the panel
+   ends above the commands (74% down the stage). */
+.hud2-stage:has(.hud2-cmd) + .settlement-gazette-panel {
+  bottom: calc(14% + 0.9 * (100vh - min(100vh, 100vw * 1440 / 2560)));
+}
+
+/* The rescript page is fixed at 9200. The menu popover and the 设置 / 案头 drawers follow it and must stay above it. */
+.decision-page ~ .drawer-scrim {
+  z-index: 9250;
+}
+.decision-page ~ .right-drawer,
+.decision-page ~ .center-layer {
+  z-index: 9300;
+}
+
+/* .modal-bg-state * paints every descendant #1a1410. The row text is the span and the code. */
+.modal-bg-state .p-sysline span,
+.modal-bg-state .p-sysline code {
+  color: #82291f;
+}

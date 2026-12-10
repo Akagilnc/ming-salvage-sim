@@ -1,0 +1,41 @@
+.grand-map {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: auto;
+  background:
+    radial-gradient(circle at 58% 46%, rgba(231, 202, 126, 0.2), transparent 32%),
+    linear-gradient(135deg, #1f261f 0%, #11130f 100%);
+  touch-action: pan-x pan-y;
+  cursor: default;
+  user-select: none;
+  scrollbar-color: rgba(191, 151, 73, 0.72) rgba(24, 20, 14, 0.46);
+  scrollbar-width: thin;
+}
+
+.map-strip {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  min-width: 100%;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.map-tile {
+  position: relative;
+  width: max(100vw, calc(100vh * 276 / 206));
+  aspect-ratio: 276 / 206;
+  height: auto;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(245, 225, 165, 0.28), transparent 40%),
+    linear-gradient(135deg, #efe1b8 0%, #d8bf84 52%, #53695f 100%);
+  overflow: visible;
+}
+
+.map-terrain-image {
+  opacity: 0.72;
+  pointer-events: none;
+}

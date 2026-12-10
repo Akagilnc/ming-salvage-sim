@@ -1,0 +1,2 @@
+.p-sysline { display: flex; align-items: center; gap: 12px; margin: 1cqh 0 0; padding: 1cqh 1.2cqw; border: 1px solid rgba(164, 64, 54, 0.4); border-radius: 8px; background: rgba(185, 73, 55, 0.1); color: #82291f; font-size: 1.6cqh; font-weight: 400; }
+.p-sysline button { flex: 0 0 auto; padding: .6cqh 1.6cqw; border-radius: 6px; border: 1px solid rgba(130, 41, 31, 0.38); color: #7c251d; background: rgba(255, 255, 255, 0.85); font-size: 1.6cqh; font-weight: 700; letter-spacing: .1em; }

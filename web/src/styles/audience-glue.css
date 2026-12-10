@@ -1,0 +1,182 @@
+/* The study vignette covers the stage. The audience modal stacks above it; drawers stay above that. */
+.audience-face .fullscreen-modal {
+  z-index: 2;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(48, 39, 28, 0.98), rgba(23, 20, 16, 0.98));
+}
+
+/* Light header on the dark hall: the date is ink, and the five buttons sit on the right. */
+.audience-face .modal-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: rgba(244, 237, 221, 0.86);
+}
+.audience-face .modal-title span {
+  color: #1a1410;
+  text-shadow: none;
+}
+.audience-face .modal-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.audience-face .modal-header-actions button {
+  color: #1a1410;
+  background: rgba(252, 249, 240, 0.92);
+  border: 1px solid rgba(0, 0, 0, 0.28);
+}
+.audience-face .modal-header-actions button:hover {
+  background: rgba(255, 235, 190, 0.96);
+}
+
+/* The heading and the portrait stay fixed. The roster scrolls in its own cell, and a chip does not grow the row. */
+.audience-face .minister-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  min-height: 0;
+}
+.audience-face .minister-profile {
+  flex: none;
+  --paper: #26190f;
+  --muted: #725f42;
+}
+/* The cap rounds down to whole rows (a 44px row on a 6px gap), so the last row in view is never cut. */
+.audience-face .p-roster {
+  flex: 0 0 auto;
+  max-height: calc(round(down, 45% + 6px, 50px) - 6px);
+  overflow-y: auto;
+  align-content: start;
+}
+.audience-face .p-roster-item {
+  min-width: 0;
+  background: rgba(255, 248, 230, 0.6);
+}
+.audience-face .p-roster-item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The portrait column takes the room the heading and the roster leave, and pins its contents to the bottom. It never gets shorter than the small avatar, so the avatar does not cover the roster.
+   The portrait box keeps the picture's own shape inside that room, so the caption sits on the picture. */
+.audience-face .audience-portrait-block {
+  flex: 1 1 0;
+  min-height: 42px;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.audience-face .audience-portrait-block > .p-avatar {
+  align-self: flex-start;
+  flex: 0 0 auto;
+}
+.audience-face .chat-portrait-wrap {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(100cqw, (100cqh - 42px) * 341 / 512);
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+}
+/* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The portrait caption keeps a dark fill, and wraps. */
+.audience-face .chat-message.user {
+  align-self: flex-end;
+  border: 1px solid rgba(143, 47, 37, 0.24);
+  background: linear-gradient(90deg, rgba(143, 47, 37, 0.1), transparent 34%), rgba(255, 230, 189, 0.82);
+}
+.modal-bg-chat .p-portrait-cap {
+  max-width: calc(100% - 20px);
+  overflow-wrap: anywhere;
+  background: rgba(20, 14, 8, 0.74);
+}
+
+/* MarkdownText emits p and strong. Colour on the block has to reach those inner nodes. */
+.p-scroll .p-narr p,
+.p-scroll .p-whisper p {
+  color: inherit;
+  font-style: inherit;
+}
+
+/* The scroll's 6px gap between paragraphs, for the paragraphs MarkdownText puts inside one block. */
+.p-scroll > div > p + p {
+  margin-top: 6px;
+}
+.audience-face .p-scroll p,
+.audience-face .chat-message p {
+  overflow-wrap: anywhere;
+}
+.p-scroll strong,
+.chat-message strong {
+  background: none;
+  color: #8f2f25;
+  font-weight: 700;
+  padding: 0;
+}
+
+/* The input border sat on a bare textarea. A global rule would be too broad, so it applies only to the question box. */
+.audience-face .chat-input textarea {
+  width: 100%;
+  color: var(--paper);
+  border: 1px solid rgba(80, 52, 24, 0.28);
+  border-radius: 4px;
+  resize: vertical;
+  padding: 9px;
+}
+
+/* The colour wildcard clears the secondary button fill. 散夜 keeps its own fill. */
+.modal-bg-chat .composer-actions .composer-retreat {
+  color: #573d1f;
+  background: rgba(255, 250, 235, 0.56);
+  border: 1px solid rgba(111, 83, 46, 0.24);
+  border-radius: 6px;
+  min-height: 38px;
+}
+.modal-bg-chat .composer-actions .composer-retreat:hover {
+  border-color: rgba(150, 91, 42, 0.48);
+  background: rgba(255, 245, 215, 0.84);
+}
+
+/* The plain button:disabled fade is gone. The send button still greys out. */
+.audience-face .primary-action:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+/* The modal theme sets the system-note radius to 6px. A short note stays a pill. A failure row wraps a long path and then uses a rounded box. */
+.audience-face .chat-system-note {
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+}
+/* The mock's danger fill. The chat theme paints every note white. */
+.audience-face .chat-failure-note {
+  border-radius: 18px;
+  align-items: center;
+}
+.modal-bg-chat .chat-system-note.danger {
+  background: rgba(185, 73, 55, 0.1);
+}
+.audience-face .chat-failure-note > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audience-face .chat-failure-note code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  font-family: inherit;
+  font-weight: 400;
+}
+
+/* The notice is a grid row between the log and the composer. Center it as the log did. */
+.audience-face .chat-main > .chat-system-note {
+  justify-self: center;
+}
+
+/* At 820px and narrower the portrait column and the talk column both stay on screen. This rule sits here because it must follow the base rule in mock-audience.css. */
+@media (max-width: 820px) {
+  .chat-full-grid {
+    grid-template-columns: minmax(120px, 38%) minmax(0, 1fr);
+  }
+}

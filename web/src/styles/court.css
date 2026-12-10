@@ -1,0 +1,61 @@
+.fullscreen-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+
+.fullscreen-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 15, 11, 0.18);
+  backdrop-filter: blur(2px);
+}
+
+.drawer-scrim {
+  position: fixed;
+  /* #1342：底栏五命令安全区——遮罩不得吞拟诏/奏疏等主命令 */
+  top: 0;
+  right: 0;
+  left: 0;
+  bottom: max(148px, 22vh);
+  z-index: 10;
+  border: 0;
+  background: rgba(20, 14, 8, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 9px;
+  color: #704c1e;
+  font-weight: 700;
+}
+.modal-pane {
+  border: 1px solid rgba(226, 180, 86, 0.28);
+  border-radius: 5px;
+  background:
+    linear-gradient(180deg, rgba(245, 229, 184, 0.96), rgba(215, 190, 136, 0.92)),
+    var(--panel);
+  box-shadow:
+    var(--shadow),
+    inset 0 1px 0 rgba(255, 244, 210, 0.28);
+  backdrop-filter: blur(8px);
+}
+.secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  border: 1px solid rgba(111, 83, 46, 0.24);
+  border-radius: 6px;
+  color: #573d1f;
+  background: rgba(255, 250, 235, 0.56);
+}
+.secondary-action:hover {
+  border-color: rgba(150, 91, 42, 0.48);
+  background: rgba(255, 245, 215, 0.84);
+}

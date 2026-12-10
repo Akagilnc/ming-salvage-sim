@@ -15,30 +15,46 @@ export function sceneBlocks(text: string): Block[] {
   return blocks;
 }
 
-export function currentSpeaker(turns: Turn[], live: string, hall: string[]): string {
+export function lastSpeaker(blocks: Block[], hall: string[]): string {
   let speaker = '';
-  for (const text of [...turns.map(turn => turn.scene), live]) {
-    for (const block of sceneBlocks(text)) {
-      if (hall.includes(block.speaker) && block.speaker !== '王承恩') speaker = block.speaker;
-    }
+  for (const block of blocks) {
+    if (hall.includes(block.speaker) && block.speaker !== '王承恩') speaker = block.speaker;
   }
   return speaker;
 }
 
-export function Scene({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  return <>{sceneBlocks(text).map((block, index) => {
-    const aside = block.speaker === '王承恩·低语';
-    const kind = aside ? 'aside' : block.speaker === '旁白' ? 'narration' : block.speaker === '旨' ? 'decree' : 'speech';
-    return <section key={index} className={`scene-block ${kind}`}>
-      {block.speaker.startsWith('王承恩') && <img className="attendant-avatar" src="/portraits/minister_王承恩.png" alt="王承恩" />}
-      <header><MarkdownText>{block.speaker}</MarkdownText></header><MarkdownText streaming={streaming}>{block.text}</MarkdownText>
-    </section>;
-  })}</>;
+// Speech, whisper, edict and narration. sceneBlocks still splits the text, one marker per block.
+function blockForm(speaker: string): { className: string; who?: string } {
+  if (speaker === '王承恩·低语') return { className: 'p-whisper', who: '王承恩' };
+  if (speaker === '旁白' || !speaker) return { className: 'p-narr' };
+  return { className: 'p-speech p-first', who: speaker };
 }
 
-export function ScrollMessages({ turns }: { turns: Turn[] }) {
-  return <>{turns.map(turn => <article className="audience-turn" key={turn.id}>
-    <div className="emperor"><small>朕</small><MarkdownText>{turn.emperor_words}</MarkdownText></div>
-    <Scene text={turn.scene} />
+export function EmperorLine(props: { text: string }) {
+  return <div className="chat-message user"><span>朕</span><MarkdownText>{props.text}</MarkdownText></div>;
+}
+
+export function Scene(props: { blocks: Block[]; streaming?: boolean }) {
+  const streaming = props.streaming === true;
+  return <div className={streaming ? 'p-scroll p-neutral' : 'p-scroll'}>
+    <div className="p-head"><span>殿上</span>{streaming && <span className="p-status-tag">殿上 · 回话中</span>}</div>
+    {props.blocks.map((block, index) => {
+      const form = blockForm(block.speaker);
+      const caret = streaming && index === props.blocks.length - 1 ? ' p-caret' : '';
+      return <div key={index} className={`${form.className}${caret}`} data-who={form.who}>
+        <MarkdownText streaming={streaming}>{block.text}</MarkdownText>
+      </div>;
+    })}
+  </div>;
+}
+
+export function Turns(props: { turns: Turn[]; scenes: Block[][] }) {
+  return <>{props.turns.map((turn, index) => <article className="audience-turn" key={turn.id}>
+    <EmperorLine text={turn.emperor_words} />
+    <Scene blocks={props.scenes[index]} />
   </article>)}</>;
+}
+
+export function ScrollMessages(props: { turns: Turn[] }) {
+  return <Turns turns={props.turns} scenes={props.turns.map(turn => sceneBlocks(turn.scene))} />;
 }

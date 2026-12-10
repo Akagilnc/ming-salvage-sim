@@ -370,6 +370,37 @@ def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db,
         assert not any(e["data"]["waiting_audience"] for e in audit(tmp_path / save)["entities"] if e["kind"] == "person" and e["key"] in {"毕自严", "徐光启"})
 
 
+@pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
+def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
+    """ADR 0154, 0159 2026-12-09: the model records 往事; the emperor reads the other affairs by name and status, in birth order."""
+    def affair(name, create=False, status=None):
+        changes = [] if status is None else [{"field": "status", "value": status}]
+        return {"entity_type": "affair", "entity": name, "create": create, "changes": changes, "text": name}
+
+    def shown(client):
+        return [(e["key"], e["data"]) for e in client.get("/records").json()["entities"] if e["kind"] == "affair"]
+
+    months = [[affair("辽东募兵", create=True), affair("陕西专款", status="往事")], [affair("陕西专款", status="在办")]]
+    views = []
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        views.append(shown(client))
+        for facts in months:
+            steps["Declaration"] = replaying([json.dumps({"facts": facts}, ensure_ascii=False)])
+            client.post("/actions", json={"action": "month"}).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
+            assert client.get("/state").json()["game"]["failure"] is None
+            views.append(shown(client))
+    assert views == [
+        [("陕西专款", {})],
+        [("辽东募兵", {})],
+        [("陕西专款", {"status": "在办"}), ("辽东募兵", {})],
+    ]
+    # The month face reads the opening snapshot: the same affairs the desk showed before the month.
+    assert [[(e["key"], e["data"]) for e in f["detail"]["entities"] if e["kind"] == "affair"]
+            for f in audit(game_db)["facts"] if f["kind"] == "month_open"][-2:] == views[:2]
+
+
 @pytest.mark.parametrize("case,game_db", [
     pytest.param((case, *FUNDED_AFFAIRS[0][:2]), FUNDED_AFFAIRS[0][2] if case in {"regular", "reduce", "stop", "reorder"} else "opening_db", id=case)
     for case in ("regular", "until", "factor", "defer", "reduce", "stop", "reorder", "shortage", "resume", "invalid_account")

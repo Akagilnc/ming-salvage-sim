@@ -1,0 +1,202 @@
+/* 主页局势进度面板（右上角浮层） */
+/* 旧浮层定位，已被 hud2 透视梯形接管（下方 .hud2-issue-quad .situation-panel 覆盖）*/
+.situation-panel {
+  position: fixed;
+  top: 72px;
+  left: 8px;
+  right: auto;
+  z-index: 10;
+  width: 232px;
+  padding: 8px 10px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 5px;
+  background: rgba(234, 226, 207, 0.95);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(6px);
+  overflow: visible;
+}
+
+/* hud2：局势区填满透视梯形 + 内部滚动（局势多时不溢出框）*/
+.hud2-issue-quad .situation-panel {
+  width: auto;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  overflow: hidden;
+  padding: 4% 6%;
+}
+.hud2-issue-quad .situation-group {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* 局势行改 button，去默认样式 */
+.situation-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 4px;
+  background: rgba(255, 252, 244, 0.5);
+  padding: 5px 7px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.situation-row:hover { background: rgba(255, 252, 244, 0.85); }
+
+/* 游戏菜单：左下角灰色按钮（脱离顶栏木牌）*/
+.hud2-menu-btn {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 18px;
+  background: rgba(60, 60, 64, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #e8e8e8;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  transform: none;
+}
+.hud2-menu-btn:hover { background: rgba(80, 80, 86, 0.92); }
+.hud2-menu-btn .hud2-val { font-size: 15px; font-weight: 600; letter-spacing: 2px; }
+
+.situation-group-title {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: rgba(214, 191, 142, 0.78);
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(214, 191, 142, 0.18);
+}
+
+.situation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.situation-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.situation-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.situation-name {
+  color: #1a1410;
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.situation-row {
+  position: relative;
+}
+
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+
+/* #1852：邸报在主面中央落位，不遮蔽整张盘面。 */
+.settlement-gazette-panel {
+  position: absolute;
+  top: 16%;
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(920px, 76vw);
+  display: flex;
+}
+
+.settlement-gazette-panel .settlement-gazette-shell {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 8px 0;
+  border: 1px solid rgba(214, 175, 89, 0.4);
+  border-radius: 10px;
+  /* The old gazette modal's candle desk and folded sheet, darkened where the text sits. */
+  background-color: rgb(18, 12, 6);
+  background-image:
+    radial-gradient(ellipse 78% 92% at 50% 46%, rgba(6, 6, 9, 0.82) 32%, rgba(6, 6, 9, 0.38) 62%, rgba(6, 6, 9, 0) 92%),
+    url("/bg_desk_candle.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.settlement-gazette-panel .gazette-document {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* #1236 P4：王承恩核账递话条——一句正向奏疏口吻，无进度条 */
+.wang-settlement-slip {
+  position: absolute;
+  left: 50%;
+  bottom: 11%;
+  transform: translateX(-50%);
+  z-index: 12;
+  max-width: min(560px, 70%);
+  padding: 10px 18px;
+  border: 1px solid rgba(214, 175, 89, 0.5);
+  border-radius: 6px;
+  background: rgba(20, 14, 8, 0.88);
+  color: #f4e2b8;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  pointer-events: none;
+}
+
+.wang-settlement-slip-speaker {
+  flex: 0 0 auto;
+  color: #d6af59;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.wang-settlement-slip-body {
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.hud2-nav.settlement-closed,
+.hud2-nav[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

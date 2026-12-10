@@ -874,6 +874,7 @@ def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
         }], id=f"affair-{field}") for field, value in [
             ("arrears", 0), ("month_paid", {}),
             ("monthly_funding", {"amount": 500000, "account": "太仓假名"}),
+            ("status", "在办中"),
         ]],
         pytest.param(
             [

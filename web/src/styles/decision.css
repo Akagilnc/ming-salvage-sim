@@ -1,0 +1,92 @@
+/* 月末批红：一疏一页，页面本身滚动，不以居中的浮窗承载。 */
+.decision-page {
+  position: fixed;
+  inset: 0;
+  z-index: 9200;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #261a0d;
+  /* 1440×900 首屏须见确认键：收紧竖向 chrome，不改文书顺序/一疏一页隐喻 */
+  padding: clamp(12px, 2.2vw, 24px) clamp(12px, 5vw, 86px);
+  box-sizing: border-box;
+}
+
+.decision-document {
+  width: min(880px, 100%);
+  min-height: calc(100vh - clamp(24px, 5vw, 56px));
+  margin: 0 auto;
+  padding: clamp(16px, 2.8vw, 32px) clamp(24px, 5vw, 72px);
+  box-sizing: border-box;
+  background: #e6d5ae;
+  color: #342418;
+  border: 1px solid #9e783a;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 5px rgba(92, 54, 20, 0.12), 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+.decision-document .decision-kicker { color: #76521d; }
+.decision-document .decision-title { color: #3b1f16; text-align: center; font-family: serif; }
+.decision-document section { border: 1px solid rgba(87, 51, 18, 0.42); padding: clamp(10px, 1.6vw, 16px); background: rgba(255, 246, 218, 0.5); }
+.decision-document-section { padding: 4px 0 12px; border-bottom: 1px solid rgba(87, 51, 18, 0.25); }
+.decision-document-section + .decision-document-section { margin-top: 8px; }
+.decision-section-label { display: block; color: #8f1d16; font-family: serif; font-weight: 700; letter-spacing: 2px; }
+.decision-document .decision-options { margin: 8px 0 0; }
+.decision-document .decision-option { border-color: rgba(113, 63, 24, 0.45); background: rgba(255, 250, 232, 0.5); color: #3d2a1d; }
+/* 根修假选中：hover 与 is-picked 分规则，焦点环另通道 */
+.decision-document .decision-option:hover {
+  border-color: rgba(159, 33, 27, 0.55);
+  background: rgba(159, 33, 27, 0.05);
+}
+.decision-document .decision-option:focus-visible {
+  outline: 2px solid #1f4e79;
+  outline-offset: 2px;
+}
+.decision-document .decision-option-label { color: #5a241d; }
+
+.decision-head { margin-bottom: 8px; }
+
+.decision-kicker {
+  display: inline-block;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: #d2a34a;
+  margin-bottom: 8px;
+}
+
+.decision-title {
+  margin: 0;
+  font-size: 23px;
+  color: #ffd98a;
+  letter-spacing: 1px;
+}
+
+
+.decision-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.decision-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 10px 14px;
+  border: 1px solid rgba(214, 175, 89, 0.32);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #f0e0b4;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.decision-option:hover { border-color: rgba(214, 175, 89, 0.7); }
+
+.decision-option:focus-visible {
+  outline: 2px solid #7eb6e8;
+  outline-offset: 2px;
+}
+
+.decision-option-label { font-size: 16px; font-weight: 600; color: #ffd98a; }

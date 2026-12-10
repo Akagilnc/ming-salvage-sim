@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 OPENING_CONTROLS = {"interaction", "petition", "choice", "gazette", "secret_report"}
 # Emperor projection labels (status at person_projection; origin on decrees).
 EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
+# The data fields an exposure shows; every other field stays in the ledger.
+EXPOSED_FIELDS = {
+    "decree": {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"},
+    "affair": {"status"},
+}
 EMPTY_ACCOUNTS = select(E.id).where(literal(False)).correlate(None)
 READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
 APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=True)
@@ -251,11 +256,10 @@ def entities(
                     row["data"] = {"name": row["key"]}
                 elif row["exposure"] == "night":
                     row["data"] = nights[row["id"]]
-                elif row["exposure"] == "decree":
+                elif row["exposure"] in EXPOSED_FIELDS:
                     row["data"] = {
                         k: EMPEROR_ORIGIN.get(cast(str, v), v) if identity == "emperor" and k == "origin" else v
-                        for k, v in row["data"].items()
-                        if k in {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"}
+                        for k, v in row["data"].items() if k in EXPOSED_FIELDS[row["exposure"]]
                     }
             yield EntityView.model_validate(prepare.entity(row, original) if prepare is not None else row)
 
@@ -318,6 +322,8 @@ def entity_exposure(
         rules.append((E.kind == "faction", "faction"))
     if identity == "emperor":
         rules.append((E.kind == "night", "night"))
+        # ADR 0159 2026-12-09: only affairs not recorded as 往事, by name and status.
+        rules.append(((E.kind == "affair") & E.data["status"].as_string().is_distinct_from("往事"), "affair"))
     return case(*rules)
 
 

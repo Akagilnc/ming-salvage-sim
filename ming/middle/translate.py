@@ -20,12 +20,11 @@ from pydantic_ai.messages import ModelResponse, RetryFeedbackPart
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 from ming.middle.fiscal import OUTPUT_METRICS, levers, payable_army, settling
 from ming.middle.declaration import (
+    FIELD_SCHEMAS,
     Declaration,
     EntityRef,
     Fact,
     NightDeclaration,
-    MonthlyFunding,
-    PaymentPolicy,
     Unhandled,
 )
 from ming.middle.queries import CATALOGUE
@@ -151,15 +150,14 @@ def check_funding(ledger: Ledger, out: Declaration, names: Names) -> dict[str, I
 
 
 def check_fiscal(ledger: Ledger, out: Declaration, names: Names) -> None:
-    schemas = {"payment_policy": PaymentPolicy, "monthly_funding": MonthlyFunding}
-    for i, j, change in (
-        (i, j, change) for i, fact in enumerate(out.facts)
-        for j, change in enumerate(fact.changes) if change.field in schemas
+    for i, j, change, schema in (
+        (i, j, change, FIELD_SCHEMAS[fact.entity_type, change.field]) for i, fact in enumerate(out.facts)
+        for j, change in enumerate(fact.changes) if (fact.entity_type, change.field) in FIELD_SCHEMAS
     ):
         try:
-            schemas[change.field].model_validate(change.value)
+            schema.model_validate(change.value)
         except ValidationError:
-            fail(f"facts[{i}].changes[{j}].value", change.value, schemas[change.field].model_json_schema(), names,
+            fail(f"facts[{i}].changes[{j}].value", change.value, schema.model_json_schema(), names,
                  f"按 expected 的 schema 修正 {change.field}，重交整份。")
     fields = {(f.entity_type, c.field) for f in out.facts for c in f.changes}
     config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
@@ -362,7 +360,7 @@ async def translate(
     inputs = json.dumps(
         {
             "catalogue": materials.court.read.query(materials.identity),
-            "field_schemas": {"payment_policy": PaymentPolicy.model_json_schema(), "monthly_funding": MonthlyFunding.model_json_schema()},
+            "field_schemas": {schema.__name__: schema.model_json_schema() for schema in dict.fromkeys(FIELD_SCHEMAS.values())},
             "allowed_fields": {
                 kind: {field: asdict(rule) for field, rule in rules.items()}
                 for kind, rules in FIELDS_BY_KIND.items()
