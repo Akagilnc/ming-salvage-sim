@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
 from tests.test_court import reopening, replaying, retried
 from tests.test_month import GUOKU_ORDER
@@ -153,7 +154,7 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
         assert state["date"]["month"] == 10
         assert len(state["petitions"]) == 1
         petition = state["petitions"][0]
-        assert len(petition["options"]) == 4
+        assert petition["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
         ledger = audit(game_db)
         assert len([f for f in ledger["facts"] if f["kind"] == "forecast"]) == (0 if forecast_failure else 4)
         assert not [f for f in ledger["facts"] if f["kind"] in {"endorsed", "month_final"}]
@@ -168,13 +169,18 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
                 client.post("/actions", json={"action": "retry"}).raise_for_status()
                 client.portal.call(client.app.state.web.game.drain)
                 assert len(received) == 6
+            # Candidates and the formal final read the whole chosen item the emperor saw.
+            assert {json.dumps({key: c[key] for key in ("option", "title", "note")}, ensure_ascii=False)
+                    for m in received for c in json.loads(m.parts[0].content)["context"]["choices"]} == {
+                json.dumps({"option": index, **item}, ensure_ascii=False) for index, item in enumerate(petition["options"])}
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["failure"], state["petitions"]) == (11, None, [])
         assert client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).status_code == 400
         ledger = audit(game_db)
         decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
-        assert [f["detail"]["disposition"] for f in ledger["facts"] if f["kind"] == "choice"] == [
-            ("forced", "withdrawn", "held")[option]
+        assert [(f["detail"]["disposition"], {key: f["detail"][key] for key in ("title", "note")})
+                for f in ledger["facts"] if f["kind"] == "choice"] == [
+            (("forced", "withdrawn", "held")[option], petition["options"][option])
         ]
         assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] == decree["id"]]) == int(option == 0)

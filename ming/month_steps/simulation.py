@@ -99,7 +99,7 @@ class Simulations:
             **inputs, "context": {
                 **inputs["context"],
                 "choices": [{"petition": character_input(petition.model_dump(mode="json")),
-                             "option": option, "text": petition.options[option]}],
+                             "option": option, **petition.options[option].model_dump()}],
             },
         }, final=True)
         result.update(petition_id=str(petition.id), option=option)

@@ -1,5 +1,17 @@
 # 月推进边界录音
 
+## #2064 票拟选项契约迁移（2026-12-10）
+
+原卷：`~/.ak-roles/books/Ming_LLM/2064/runs/01a26037-bd83-7011-8913-8aaa10a7205d@coder/evidence/rerecord/`，脚本 `record.py`。
+每个选项由一句话改为 `{title, note}`。生产 Agent（`Simulations.draft_agent`、`Sources.urgent`、`Sources.impeachment`）收到冻结旧稿，仅按新输出 schema 重交：正文、署名人、被劾人、`revision_of` 及选项个数、次序与各项意思不变，每项拆成标题与一行说明。本机 `pi` 逐次 `openai-codex/gpt-6.1-sol`、medium，调用经只记不改的 pi 转发器抓下（`rerecord/pi-capture/`），未改宿主或席位配置。`out/<夹具名>/` 存输入、原生 `messages.json`、各次回复 `replies.json` 与结局；夹具取原生回复原样，未手改字。
+
+- `month_petition.txt`、`month_multiple_petitions.txt`、`sources_urgent.txt`、`sources_impeachment.txt`：`replies.json` 第 1 份。
+- 三份 `month_fiscal_*.json`：只替换 `simulation[0]`（月草稿），定稿只交正文不受影响。
+- `sources_revision.txt`：第 1 份。开局存档里曹化淳不在任、无发回原案，生产校验按预期拒收，取首份未经校验反馈的原话。
+- `sources_*-name.json`：两次完整回复原样取出；迁移指令要求不改人名，两份均保留坏正名，仍走正名校验重交耗尽。
+- `sources_urgent-note.json`：迁移前的旧 `sources_urgent.txt` 原话（每项只有一句话、无说明）两份，用于说明必填的校验重交耗尽；同 `simulation_invalid.txt` 的先例，是原样错误材料，不是新录音。
+- 迁移只证明新契约能真调、真交，不证明模型自主拟出的说明质量；`night_ordering.json` 内的 `simulation` 键无消费者，未迁移。
+
 ## #1980 月时间线开发录音（2026-10-26）
 
 原卷：`~/.ak-roles/books/Ming_LLM/1980/runs/01a1771d-0f8f-7f31-95e9-05f19f7253bf@coder/evidence/`。

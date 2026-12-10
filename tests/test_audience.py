@@ -20,6 +20,7 @@ from starlette.testclient import TestClient
 from ming.middle.calendar import CAPITAL
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
+from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, record_results, replaying, retried
@@ -542,9 +543,11 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         client.post("/actions", json={"action": "month"}).raise_for_status()
         if case == "held":
             state = client.get("/state").json()["game"]
-            assert state["petitions"][0]["options"] == ["强颁", "收回", "留中"]
+            assert state["petitions"][0]["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held")]
             client.post("/actions", json={"action": "choose", "petition": state["petitions"][0]["id"], "option": 2}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
+            assert [{key: f["detail"][key] for key in ("title", "note")}
+                    for f in audit(game_db)["facts"] if f["kind"] == "choice"] == [state["petitions"][0]["options"][2]]
         ledger = audit(game_db)
         assert not [f for f in ledger["facts"] if f["kind"] == "changed" and f["detail"]["origin_ref"] == decree["id"] and "imperial_prestige" in f["detail"]["actual"]]
         assert not [f for f in ledger["facts"] if f["kind"] == "interim"]

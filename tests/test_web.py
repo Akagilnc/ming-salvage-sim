@@ -163,10 +163,12 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
+    finals: list = []
+    shown: dict = {}
     if path in {"multiple-petitions", "choice-error"}:
         steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
         steps["month_final"] = replaying(
-            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
+            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]], finals
         )
     else:
         steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
@@ -308,6 +310,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert not [f for f in client.get("/records").json()["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
             assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
             assert audit(db) == before
+            shown = {p["id"]: p["options"][0] for p in game["petitions"]}
             for petition in game["petitions"][:]:
                 choice = {"action": "choose", "petition": petition["id"], "option": 0}
                 assert client.post("/actions", json=choice).status_code == 204
@@ -357,6 +360,9 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             game["petitions"],
         ) == (11, "desk", False, None, [])
         ledger = audit(db)
+        # A month with several petitions finals on every chosen item whole, as the emperor saw it.
+        assert {c["petition_id"]: {key: c[key] for key in ("title", "note")}
+                for c in (json.loads(finals[-1].parts[0].content)["context"]["choices"] if finals else [])} == shown
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
@@ -678,6 +684,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         (429, 1, 0, "simulation"),
         (500, 3, 2, "gazette"),
         ("structure", 2, 0, "simulation"),
+        ("note", 2, 0, "urgent"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
@@ -722,7 +729,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name"):
+        if failures == 3 or status in (429, "structure", "name", "note"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)

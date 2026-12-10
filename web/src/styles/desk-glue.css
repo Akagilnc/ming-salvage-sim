@@ -153,8 +153,9 @@ details.right-drawer-row {
   cursor: wait;
 }
 
-/* MarkdownText wraps the option in p. The label colour stays on that line. */
-.decision-option-label p {
+/* MarkdownText wraps the option title and note in p. Each keeps its own colour on its line. */
+.decision-option-label p,
+.decision-option-hint p {
   margin: 0;
   color: inherit;
   font-weight: inherit;
