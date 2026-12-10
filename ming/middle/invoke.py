@@ -21,7 +21,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
 from ming.middle.client_request import client_retry
@@ -42,6 +42,8 @@ def missing_settings(value: dict[str, Any]) -> list[str]:
 
 class Settings(BaseModel):
     backend: Literal["api", "claude-cli", "codex", "grok", "pi"] = "api"
+    # The API backend's interface is a setting, never guessed from the model or address (ADR 0164).
+    interface: Literal["responses", "chat"] = "responses"
     model: str = ""
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
@@ -78,7 +80,7 @@ def configured_model(settings: Settings) -> Model:
         if settings.backend == "codex":
             model = codex_model(settings.model, settings=native_settings)
         else:
-            model = OpenAIChatModel(
+            model = (OpenAIResponsesModel if settings.interface == "responses" else OpenAIChatModel)(
                 settings.model,
                 settings=native_settings,
                 provider=OpenAIProvider(

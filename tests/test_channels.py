@@ -201,7 +201,17 @@ def codex_stream(name: str) -> httpx2.Response:
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
 
-def codex_response(
+def codex_response(request: httpx2.Request, *args, **kwargs) -> httpx2.Response:
+    """Responses answers; a request that does not stream gets the recorded stream's completed response."""
+    response = responses_stream(request, *args, **kwargs)
+    if (request.url.host == "auth.openai.com" or response.headers.get("content-type") != "text/event-stream"
+            or json.loads(request.content).get("stream")):
+        return response
+    _, _, completed = response.content.partition(b"event: response.completed\ndata: ")
+    return httpx2.Response(200, json=json.loads(completed.split(b"\n\n")[0])["response"])
+
+
+def responses_stream(
     request: httpx2.Request, exchange: dict | None = None,
     *, requests: list[httpx2.Request] | None = None, rejected: bool = False,
     read_args: dict[str, object] | None = None,
@@ -457,25 +467,31 @@ def test_process_subscription_scene_lands_and_streams(
         assert "-e" in args and args[args.index("-e") + 1] == "builtin:mcp"
 
 
+# (backend, interface, model, effort, key[, drop]); interface None leaves the setting out.
 @pytest.mark.parametrize("channel", [
-    ("codex", "", "test key"), ("codex", "native-unknown", "test key"),
-    ("api", "", "test key"), ("api", "native-unknown", "test key"),
+    ("codex", None, CODEX_MODEL, "", "test key"), ("codex", None, CODEX_MODEL, "native-unknown", "test key"),
+    ("api", "chat", CHAT_MODEL, "", "test key"), ("api", "chat", CHAT_MODEL, "native-unknown", "test key"),
+    # The official interface is the default; it carries a reasoning model's effort together with tools.
+    ("api", None, CODEX_MODEL, "medium", "test key"), ("api", "responses", CODEX_MODEL, "", "test key"),
+    # The framework itself rejects reasoning with tools over Chat Completions for this model.
+    ("api", "chat", CODEX_MODEL, "medium", "test key"),
     # Pasted with surrounding whitespace: used without it, its middle untouched. A wrong key simply fails.
-    ("api", "", " test key\n"), ("api", "", "test ke"),
+    ("api", "chat", CHAT_MODEL, "", " test key\n"), ("api", "chat", CHAT_MODEL, "", "test ke"),
     # The connection drops while each reply's tail is read, after a tool call and after the final answer:
     # both arrived once the provider said so; an answer the provider cut short did not.
-    ("api", "", "test key", "after"), ("api", "", "test key", "length"),
+    ("api", "chat", CHAT_MODEL, "", "test key", "after"), ("api", "chat", CHAT_MODEL, "", "test key", "length"),
 ])
 def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Path, channel) -> None:
-    drop = channel[3] if len(channel) > 3 else None
+    backend, interface, model, effort, key, *drop = channel
+    drop = drop[0] if drop else None
     before = {path: stamp(path) for path in USER_FILES}
     home = tmp_path / "codex"
-    auth_file(home / "auth.json", expired=channel[:2] == ("codex", ""))
+    auth_file(home / "auth.json", expired=(backend, effort) == ("codex", ""))
     monkeypatch.setenv("CODEX_HOME", str(home))
     bodies = []
 
     def provider(request: httpx2.Request) -> httpx2.Response:
-        response = codex_response(request, requests=bodies, rejected=channel[1] == "native-unknown",
+        response = codex_response(request, requests=bodies, rejected=effort == "native-unknown",
                                   read_args={"kind": "person", "key": "王承恩"} if drop else None)
         # The API provider accepts exactly one key.
         if request.url.host == "api.example.test" and request.headers["authorization"] != "Bearer test key":
@@ -486,33 +502,33 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     app = create_app(game_db.parent)
     events = asyncio.Queue()
     app.state.web.listeners.add(events)
-    model = CHAT_MODEL if channel[0] == "api" else CODEX_MODEL
     with TestClient(app) as client:
-        open_game(client, {"backend": channel[0], "model": model, "effort": channel[1],
-                           "base_url": "https://api.example.test/v1", "api_key": channel[2]}, game_db)
+        open_game(client, {"backend": backend, "model": model, "effort": effort, "base_url": "https://api.example.test/v1",
+                           "api_key": key, **({"interface": interface} if interface else {})}, game_db)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(app.state.web.game.drain)
         state = client.get("/state").json()
-    assert bodies
+    # Only the framework's own refusal sends nothing.
+    assert bool(bodies) != (interface == "chat" and model == CODEX_MODEL)
     for request in bodies:
         body = json.loads(request.content)
         assert body["model"] == model
-        assert request.url.path.endswith("/responses" if channel[0] == "codex" else "/chat/completions")
-        effort = body.get("reasoning", {}).get("effort") if channel[0] == "codex" else body.get("reasoning_effort")
-        assert effort == (channel[1] or None)
+        assert request.url.path.endswith("/chat/completions" if interface == "chat" else "/responses")
+        assert (body.get("reasoning_effort") if interface == "chat"
+                else body.get("reasoning", {}).get("effort")) == (effort or None)
+        assert bool(body["tools"])
     # Nothing is asked again: every agent ran once (each request carries its run).
     runs = {request.extensions["run"] for request in bodies}
     assert len(runs) == len({agent for agent, _ in runs})
-    if channel[1] == "native-unknown":
+    if effort == "native-unknown" or not bodies:
         assert state["game"]["failure"]["payload"]["type"] == "ModelRequestRejectedError"
-    elif channel[2] == "test ke" or drop == "length":
+    elif key == "test ke" or drop == "length":
         # The night was dismissed after the failed turn, so the desk reports it (ADR 0158, 2026-12-07).
-        failed = state["game"]["reported"]
-        assert (failed["action"], failed["payload"]["type"]) == (
+        assert (state["game"]["reported"]["action"], state["game"]["reported"]["payload"]["type"]) == (
             "say", "ModelConnectionError" if drop else "ModelAuthenticationError")
-    elif channel[0] == "codex":
+    elif backend == "codex":
         assert_scene(state, events)
         data = json.loads((home / "auth.json").read_text())
         assert data["tokens"]["refresh_token"] == "new-refresh"
@@ -561,7 +577,7 @@ def test_cli_channel_reaches_its_host(
           "--effort", "medium", *(month_options or [])])
     state = json.loads(capsys.readouterr().out.splitlines()[-1])
     if backend == "api":
-        assert json.loads(bodies[0].content)["model"] == ""
+        assert json.loads(bodies[0].content)["model"] == "" and bodies[0].url.path.endswith("/responses")
         assert state["month_error"]["type"] == "ModelRequestRejectedError"
         return
     if "rejected-model" in (month_options or []):
@@ -666,12 +682,14 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
         (None, 11) if drop in {None, "after"} else (("month", "ModelConnectionError"), 10)
     )
-    assert state["settings"]["month_model"] == settings["month_model"]
+    # A channel saved without an interface gets the official default.
+    assert state["settings"]["month_model"] == {"interface": "responses", **settings["month_model"]}
     assert bool(bodies) == (backend in {"api", "codex"})
     for request in bodies:
         body = json.loads(request.content)
         assert body["model"] == settings["month_model"]["model"]
-        assert (body["reasoning"]["effort"] if backend == "codex" else body["reasoning_effort"]) == "high"
+        # The API month channel leaves the interface out: the official default applies.
+        assert request.url.path.endswith("/responses") and body["reasoning"]["effort"] == "high"
         assert backend != "api" or (
             request.url.host == "month.example.test"
             and request.headers["authorization"] == "Bearer month-key"
@@ -752,10 +770,11 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
                 async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://test") as http:
                     if reopen:
                         (await http.post("/actions", json={"action": "menu"})).raise_for_status()
+                    # Each channel keeps its own interface.
                     response = await http.post("/actions", json={"action": "settings", "settings": {
-                        "backend": "api", "model": "new-model", "effort": "high",
-                        "month_model": {"backend": "api", "model": "new-month-model", "effort": "medium",
-                                        "base_url": "https://month.example.test/v1"},
+                        "backend": "api", "interface": "chat", "model": "new-model", "effort": "high",
+                        "month_model": {"backend": "api", "interface": "responses", "model": "new-month-model",
+                                        "effort": "medium", "base_url": "https://month.example.test/v1"},
                     }})
                     assert response.status_code == 204
                     if reopen:
@@ -769,7 +788,9 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
                     patch.setitem(REPLIES, name, INVALID_NIGHT["reply"])
                 return codex_response(request, read_args={"kind": "person", "key": "王承恩"})
         assert body["model"] == ("new-model" if name == "scene" else "new-month-model")
-        assert body["reasoning_effort"] == ("high" if name == "scene" else "medium")
+        assert (body["reasoning_effort"] if name == "scene" else body["reasoning"]["effort"]) == (
+            "high" if name == "scene" else "medium")
+        assert request.url.path.endswith("/chat/completions" if name == "scene" else "/responses")
         if name == "Declaration":
             async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://test") as http:
                 (await http.post("/actions", json={"action": "menu"})).raise_for_status()
@@ -782,7 +803,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
     install_codex(monkeypatch, exchange)
     with TestClient(app) as client:
         app.state.web.listeners.add(events)
-        open_game(client, {"backend": "api", "model": "old-model", "effort": "low"}, game_db)
+        open_game(client, {"backend": "api", "interface": "chat", "model": "old-model", "effort": "low"}, game_db)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         game = app.state.web.game
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()

@@ -76,7 +76,7 @@ python -m ming read --db saves/<新局文件>.sqlite --identity audit --replay
 
 `new` 输出新局路径；继续操作使用该路径。默认读取皇帝材料，`audit` 用于内部对账，`--replay` 从事件重放读取。
 
-除 `build-opening` 外，子命令用同一套两槽旗：`--backend`、`--model`、`--base-url`、`--api-key`、`--effort` 是主模型；加 `month-` 前缀就是过月模型（例如 `--month-backend`、`--month-effort`）。后端选 `api`（OpenAI 兼容 Chat Completions）、`claude-cli`、`codex`、`grok` 或 `pi`；模型填宿主自己的 id，Pi 的 `provider/id:thinking` 后缀仍原样传入。主模型默认已登录的 `claude -p`。过月栏后端未选或必填项不全则沿用主模型，规则同网页设置。CLI 不读取网页的 settings.json；两边各自显式配置。旧的 scene/translation 分槽已移除。
+除 `build-opening` 外，子命令用同一套两槽旗：`--backend`、`--interface`、`--model`、`--base-url`、`--api-key`、`--effort` 是主模型；加 `month-` 前缀就是过月模型（例如 `--month-backend`、`--month-effort`）。后端选 `api`（OpenAI 兼容 API；`--interface` 选 `responses`＝OpenAI 官方 Responses，默认，或 `chat`＝其他兼容服务的 Chat Completions）、`claude-cli`、`codex`、`grok` 或 `pi`；模型填宿主自己的 id，Pi 的 `provider/id:thinking` 后缀仍原样传入。主模型默认已登录的 `claude -p`。过月栏后端未选或必填项不全则沿用主模型，规则同网页设置。CLI 不读取网页的 settings.json；两边各自显式配置。旧的 scene/translation 分槽已移除。
 
 例如召对 medium、过月 high：
 
