@@ -1,6 +1,7 @@
 """Month interprets bounded records and assembles complete model materials."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
@@ -8,6 +9,8 @@ from pydantic import Field
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
+from ming.middle.records import Materials
+from ming.middle.rules import Names, fail
 from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
 
 
@@ -22,9 +25,29 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
 
 
+@dataclass
+class SourceMaterials(Materials):
+    """One batch's name catalogue, read once and shared by every call's name check."""
+    catalogue: Names
+
+
+def known(catalogue: Names, refs: dict[str, str], allowed: list[str] | None = None) -> None:
+    """Named people are ledger people (or the given office holders); otherwise the whole output is redone."""
+    for field, name in refs.items():
+        if name not in (catalogue["person"] if allowed is None else allowed):
+            fail(
+                field, name, {"catalogue": "person"} if allowed is None else allowed, catalogue,
+                "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
+            )
+
+
 class Petition(StrictModel):
     text: str
     options: list[str] = Field(min_length=1)
+
+
+class SignedPetition(Petition):
+    signer: str = Field(description="上奏人的账本正名")
 
 
 class PendingPetition(Petition):
@@ -41,6 +64,7 @@ class PendingPetition(Petition):
 
 class Deliberation(StrictModel):
     text: str = Field(description="外廷议处原文。")
+    signer: str = Field(description="署名这份议处的人的账本正名；未准时即呈皇帝那份奏疏的上奏人。")
     verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
 
 
@@ -49,7 +73,7 @@ class MonthText(StrictModel):
 
 
 class Simulation(MonthText):
-    petitions: list[Petition] = Field(default_factory=list[Petition], description="本月岔路口奏疏列表，无岔路可省略；含义见岔路口。")
+    petitions: list[SignedPetition] = Field(default_factory=list[SignedPetition], description="本月岔路口奏疏列表，无岔路可省略；含义见岔路口。")
 
 
 def as_petition(fact: FactView) -> PendingPetition:
