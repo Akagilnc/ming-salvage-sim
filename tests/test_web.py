@@ -684,7 +684,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         (429, 1, 0, "simulation"),
         (500, 3, 2, "gazette"),
         ("structure", 2, 0, "simulation"),
-        ("note", 2, 0, "urgent"),
+        ("sentence", 2, 0, "urgent"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
@@ -729,7 +729,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name", "note"):
+        if failures == 3 or status in (429, "structure", "name", "sentence"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)

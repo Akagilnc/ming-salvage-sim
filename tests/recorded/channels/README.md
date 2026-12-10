@@ -48,7 +48,7 @@
 
 从 HTTP 新开局、过月进入；仅急务与阉党弹劾两次真调，其余模型边界回放既有录件。输入附该来源迁移前的模型原话（`git show HEAD:tests/recorded/sources_{urgent,impeachment}.txt`），要求按当前输出契约重交：正文、署名人、被劾人不变，每个选项拆成标题与一行说明，个数、次序与意思不变。两局均到十一月且无失败；原生响应 gzip 后解压与源文件逐字节相同。Codex/Pi 逐次 `gpt-6.1-sol`、medium，未改宿主或席位配置。
 
-Grok 两份未迁移：本机 grok 2.0.13 现以 cursor.com 登录，对 `--json-schema` 报「does not apply to Cursor-managed inference」退出 1（`grok-231624/` 留卷）。换 xAI 登录属宿主配置，本票不改。
+Grok 两份未迁移：本机 grok 2.0.13 现以 cursor.com 登录，对 `--json-schema` 报「does not apply to Cursor-managed inference」退出 1（`grok-231624/` 留卷）；逐次旗改 `grok-4.7` 重试，同样以 Cursor 托管推理退出 1（`grok-233436/`），`grok models` 输出见 `grok-models.txt`。换 xAI 登录属宿主配置，本票不改，`test_subscription_month_completes[grok]` 因此仍读旧形状录件而失败。
 
 ## 尚未覆盖
 

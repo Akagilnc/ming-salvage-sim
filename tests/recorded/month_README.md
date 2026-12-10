@@ -9,7 +9,7 @@
 - 三份 `month_fiscal_*.json`：只替换 `simulation[0]`（月草稿），定稿只交正文不受影响。
 - `sources_revision.txt`：第 1 份。开局存档里曹化淳不在任、无发回原案，生产校验按预期拒收，取首份未经校验反馈的原话。
 - `sources_*-name.json`：两次完整回复原样取出；迁移指令要求不改人名，两份均保留坏正名，仍走正名校验重交耗尽。
-- `sources_urgent-note.json`：迁移前的旧 `sources_urgent.txt` 原话（每项只有一句话、无说明）两份，用于说明必填的校验重交耗尽；同 `simulation_invalid.txt` 的先例，是原样错误材料，不是新录音。
+- `sources_urgent-sentence.json`：迁移前的旧 `sources_urgent.txt` 原话（每项只有一句话、无说明）两份，钉「选项须是标题＋说明两部分，一句话的旧形状校验重交耗尽后停住」；同 `simulation_invalid.txt` 的先例，是原样错误材料，不是新录音。它不单独钉 `note` 字段必填：以开发指令要求模型只写标题、不写说明，两次真调（`rerecord/note-attempt1-migrated-manuscript/`、`rerecord/note/`）模型仍每项写了说明，没录到「有标题无说明」的原话；`note` 必填由 `output_type` 声明。
 - 迁移只证明新契约能真调、真交，不证明模型自主拟出的说明质量；`night_ordering.json` 内的 `simulation` 键无消费者，未迁移。
 
 ## #1980 月时间线开发录音（2026-10-26）
