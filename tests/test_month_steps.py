@@ -239,9 +239,9 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 
 
 @pytest.mark.parametrize("game_db", ["interim_backed_night"], indirect=True)
-# held: a world fork shares the month with the rejected decree; misnamed: a verdict signer outside the ledger is
-# redone with feedback; unknown: a fork signer outside the ledger twice stops the month like any failed call.
-@pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "misnamed", "unknown"])
+# held: a world fork shares the month with the rejected decree; withdrawn: a verdict signer outside the ledger is
+# redone with feedback first; unknown: a fork signer outside the ledger twice stops the month like any failed call.
+@pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
 def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, case):
     rejected = case != "approved"
     replies = json.loads((RECORDED / "night_interim.json").read_text())["replies"]
@@ -250,7 +250,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
     received = []
     steps["deliberation"] = replaying(
-        [json.dumps({**json.loads(verdict), "signer": "查无此人"}, ensure_ascii=False)] * (case == "misnamed") + [verdict],
+        [json.dumps({**json.loads(verdict), "signer": "查无此人"}, ensure_ascii=False)] * (case == "withdrawn") + [verdict],
         received,
     )
     fork = (RECORDED / "month_petition.txt").read_text()
@@ -272,7 +272,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
                 "UnexpectedModelBehavior", 10, [])
             assert feedback == [("petitions[0].signer", "查无此人")]
             return
-        assert feedback == [("signer", "查无此人")] * (case == "misnamed")
+        assert feedback == [("signer", "查无此人")] * (case == "withdrawn")
         petitions = client.get("/state").json()["game"]["petitions"]
         people = {e["key"] for e in audit(game_db)["entities"] if e["kind"] == "person"}
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
