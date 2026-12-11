@@ -253,10 +253,11 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         [json.dumps({**json.loads(verdict), "signer": "查无此人"}, ensure_ascii=False)] * (case == "withdrawn") + [verdict],
         received,
     )
-    fork = (RECORDED / "month_petition.txt").read_text()
+    fork = json.loads((RECORDED / "month_petition.txt").read_text())
+    unknown = {**fork, "petitions": [{**p, "signer": "查无此人"} for p in fork["petitions"]]}
     steps["simulation"] = replaying(
-        [fork.replace('"signer":"黄立极"', '"signer":"查无此人"')] * 2 if case == "unknown" else
-        [fork if case == "held" else RECORDED_REPLIES["simulation"]], received,
+        [json.dumps(unknown, ensure_ascii=False)] * 2 if case == "unknown" else
+        [json.dumps(fork, ensure_ascii=False) if case == "held" else RECORDED_REPLIES["simulation"]], received,
     )
     steps["Declaration"] = replaying(json.loads((RECORDED / f"month_interim_{'rejected' if rejected else 'approved'}.json").read_text())["replies"])
     with TestClient(create_app(game_db.parent)) as client:
@@ -274,10 +275,8 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
             return
         assert feedback == [("signer", "查无此人")] * (case == "withdrawn")
         petitions = client.get("/state").json()["game"]["petitions"]
-        people = {e["key"] for e in audit(game_db)["entities"] if e["kind"] == "person"}
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
             [("deliberation", json.loads(verdict)["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))
-        assert {p["signer"] for p in petitions} <= people
         for petition in petitions:
             if petition["source"] == "simulation":
                 client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
@@ -292,8 +291,9 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         assert len([f for f in ledger["facts"] if f["kind"] == "interim" and f["entity_id"] == decree["id"]]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] == decree["id"]]) == int(not rejected)
         assert len([f for f in ledger["facts"] if f["kind"] == "attempted" and f["entity_id"] == decree["id"]]) == int(rejected)
-        assert [f["detail"]["disposition"] for f in ledger["facts"] if f["kind"] == "choice" and f["detail"]["disposition"]] == (
-            ["held" if case == "held" else "withdrawn"] if rejected else []
+        assert {p["signer"] for p in petitions} <= {e["key"] for e in ledger["entities"] if e["kind"] == "person"}
+        assert sorted((f["detail"]["petition_id"], f["detail"]["disposition"]) for f in ledger["facts"] if f["kind"] == "choice") == sorted(
+            (p["id"], None if p["source"] == "simulation" else "held" if case == "held" else "withdrawn") for p in petitions
         )
         effects = [f for f in ledger["facts"] if f["kind"] == "changed" and f["detail"].get("origin_ref") == decree["id"]]
         assert len([f for f in effects if "imperial_prestige" in f["detail"]["actual"]]) == int(not rejected)

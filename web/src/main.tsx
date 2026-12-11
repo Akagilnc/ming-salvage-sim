@@ -140,7 +140,11 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
-    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
+    } catch (reason) {
+      // A 散夜 that never took effect leaves the night to whoever closes it next.
+      if (value.action === 'dismiss') dismissed.current = null;
+      if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
+    }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
       if (value.action === 'choose') {
