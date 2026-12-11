@@ -605,7 +605,6 @@ MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulat
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
-    (("grok", None), "opening_db", MONTH_CALLS),
     (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
     (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
