@@ -884,6 +884,9 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
+    # Grok receives the output contract natively: every petition option must carry a note.
+    assert [set(json.loads(args[args.index("--json-schema") + 1])["$defs"]["PetitionOption"]["required"])
+            for args, _ in calls if "--json-schema" in args] == ([{"title", "note"}] if backend == "grok" else [])
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"
