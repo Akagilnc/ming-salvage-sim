@@ -132,7 +132,12 @@ export function App() {
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); follow.current = true; }
-    if (value.action === 'dismiss') dismissed.current = previous.current?.game?.night?.id ?? null;
+    const night = value.action === 'dismiss' ? previous.current?.game?.night?.id ?? null : null;
+    if (value.action === 'dismiss') {
+      // One 散夜 per night: a repeated click joins the request already sent for it.
+      if (night !== null && dismissed.current === night) return;
+      dismissed.current = night;
+    }
     try {
       const result = await act(value);
       if (navigating) shared = result.navigation ?? shared;
@@ -142,7 +147,7 @@ export function App() {
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
     } catch (reason) {
       // A 散夜 that never took effect leaves the night to whoever closes it next.
-      if (value.action === 'dismiss') dismissed.current = null;
+      if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
       if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
     }
     finally {
