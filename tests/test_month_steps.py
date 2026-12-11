@@ -178,10 +178,11 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
                 client.post("/actions", json={"action": "retry"}).raise_for_status()
                 client.portal.call(client.app.state.web.game.drain)
                 assert len(received) == 6
-            # Candidates and the formal final read the whole chosen item the emperor saw.
-            assert {(c["option"], c["title"], c["note"])
-                    for m in received for c in json.loads(m.parts[0].content)["context"]["choices"]} == {
-                (index, item["title"], item["note"]) for index, item in enumerate(petition["options"])}
+            # Each candidate reads its own item; the formal final and its retry read the chosen one.
+            page = [[(index, item["title"], item["note"])] for index, item in enumerate(petition["options"])]
+            choices = [[(c["option"], c["title"], c["note"]) for c in json.loads(m.parts[0].content)["context"]["choices"]]
+                       for m in received]
+            assert (sorted(choices[:4]), choices[4:]) == (page, [page[option]] * 2)
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["failure"], state["petitions"]) == (11, None, [])
         assert client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).status_code == 400
