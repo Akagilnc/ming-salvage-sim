@@ -164,7 +164,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
     finals: list = []
-    shown: dict = {}
     if path in {"multiple-petitions", "choice-error"}:
         steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
         steps["month_final"] = replaying(
@@ -310,7 +309,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert not [f for f in client.get("/records").json()["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
             assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
             assert audit(db) == before
-            shown = {p["id"]: p["options"][0] for p in game["petitions"]}
+            shown = sorted((p["id"], p["options"][0]["title"], p["options"][0]["note"]) for p in game["petitions"])
             for petition in game["petitions"][:]:
                 choice = {"action": "choose", "petition": petition["id"], "option": 0}
                 assert client.post("/actions", json=choice).status_code == 204
@@ -335,22 +334,25 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                     *([(False, None, 10 if path == "choice-error" else 11, set())]
                       if not game["petitions"] else []),
                 ]
+            if path == "choice-error":
+                game = client.get("/state").json()["game"]
+                assert game["failure"]["action"] == "month"
+                assert game["date"]["month"] == 10
+                before = audit(db)
+                assert not [f for f in before["facts"] if f["kind"] == "month_final"]
+                client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
+                assert state_updates(events) == []  # Selecting the current save is a no-op.
+                client.post("/actions", json={"action": "retry"}).raise_for_status()
+                assert [
+                    (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
+                    for state in state_updates(events)
+                ] == [(True, None, 10), (False, None, 11)]
+                assert len([f for f in audit(db)["facts"] if f["kind"] == "month_draft"]) == 1
+            # A month with several petitions finals on every chosen item whole, once each, as the emperor saw it.
+            assert sorted((c["petition_id"], c["title"], c["note"])
+                          for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]) == shown
         # Choice completion no longer waits for the shared month action.
         client.portal.call(app.state.web.game.drain)
-        if path == "choice-error":
-            game = client.get("/state").json()["game"]
-            assert game["failure"]["action"] == "month"
-            assert game["date"]["month"] == 10
-            before = audit(db)
-            assert not [f for f in before["facts"] if f["kind"] == "month_final"]
-            client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
-            assert state_updates(events) == []  # Selecting the current save is a no-op.
-            client.post("/actions", json={"action": "retry"}).raise_for_status()
-            assert [
-                (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
-                for state in state_updates(events)
-            ] == [(True, None, 10), (False, None, 11)]
-            assert len([f for f in audit(db)["facts"] if f["kind"] == "month_draft"]) == 1
         game = client.get("/state").json()["game"]
         assert (
             game["date"]["month"],
@@ -360,9 +362,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             game["petitions"],
         ) == (11, "desk", False, None, [])
         ledger = audit(db)
-        # A month with several petitions finals on every chosen item whole, as the emperor saw it.
-        assert {c["petition_id"]: {key: c[key] for key in ("title", "note")}
-                for c in (json.loads(finals[-1].parts[0].content)["context"]["choices"] if finals else [])} == shown
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
