@@ -685,6 +685,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         ("structure", 2, 0, "simulation"),
         ("sentence", 2, 0, "urgent"),
         ("blank", 2, 0, "urgent"),
+        ("unnoted", 2, 0, "urgent"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
@@ -705,9 +706,13 @@ def test_month_transport_retry_is_bounded_and_persistent(
     if status == "blank":  # The recorded reply with one option's note, then its title, left as whitespace only.
         bad = []
         for field in ("note", "title"):
-            blanked = json.loads(good)
-            blanked["petitions"][0]["options"][0][field] = "　 "
-            bad.append(json.dumps(blanked, ensure_ascii=False))
+            broken = json.loads(good)
+            broken["petitions"][0]["options"][0][field] = "　 "
+            bad.append(json.dumps(broken, ensure_ascii=False))
+    elif status == "unnoted":  # The recorded reply with one option's note key left out, on both attempts.
+        broken = json.loads(good)
+        del broken["petitions"][0]["options"][0]["note"]
+        bad = [json.dumps(broken, ensure_ascii=False)] * failures
     elif source and isinstance(status, str):
         bad = json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
     else:
@@ -735,7 +740,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name", "sentence", "blank"):
+        if failures == 3 or status in (429, "structure", "name", "sentence", "blank", "unnoted"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
