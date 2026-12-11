@@ -21,7 +21,7 @@ from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
-    EntityView, FactView, Identity, VISIBLE_IDS, MONTH_OPEN_QUERY,
+    EntityView, FactView, Identity, ENTITY_SOURCES, VISIBLE_IDS, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, visible_appointments,
     view_parameters,
 )
@@ -60,11 +60,11 @@ class Records:
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
 
-    def named(self, kind: str, values: list[str]) -> dict[str, list[str]]:
-        """Ledger keys and aliases of entries whose key or alias is exactly one of these names."""
-        return catalogue(named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(
+    def named(self, identity: Identity, kind: str, values: list[str]) -> dict[str, list[str]]:
+        """Visible keys and aliases of entries whose key or alias is exactly one of these names."""
+        return catalogue(named(self._ledger, kind, values, query=ENTITY_SOURCES[identity_key(identity)].with_only_columns(
             E.id, E.kind, E.key, ALIASES,
-        ))).get(kind, {})
+        ).params(**view_parameters(identity, kind)))).get(kind, {})
 
     def office_names(self, identity: Identity) -> Select[Any]:
         return ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(

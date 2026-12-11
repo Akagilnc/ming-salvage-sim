@@ -50,11 +50,17 @@ def matching_offices(
     return {"office": {name: values[name] for name in selected}} if selected else {}
 
 
+def alias_owners(kind: str, value: str, names: Names) -> dict[str, Any]:
+    """Every ledger name of this kind listing the value among its aliases, all of them, or the catalogue to search."""
+    owners = {key: aliases for key, aliases in names.get(kind, {}).items() if value in aliases}
+    return {kind: owners} if owners else {"catalogue": kind}
+
+
 def name_expected(
     ledger: Ledger, kind: str, value: str, names: Names,
 ) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
-        return {"catalogue": kind}
+        return alias_owners(kind, value, names)
     rows = func.json_each(literal(list(names.get(kind, {}).items()), type_=JSON)).table_valued("key", "value")
     entry = type_coerce(rows.c.value, JSON)
     query = select(literal(kind).label("kind"), entry[0].as_string().label("key"), entry[1].label("aliases")).order_by(rows.c.key)
