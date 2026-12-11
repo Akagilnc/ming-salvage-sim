@@ -16,6 +16,7 @@ from functools import partial
 from shutil import copyfile
 
 import httpx2
+from jsonschema import Draft202012Validator
 import pytest
 from mcp import Client
 from openai.types.responses import (
@@ -884,9 +885,12 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
-    # Grok receives the output contract natively: every petition option must carry a note.
-    assert [set(json.loads(args[args.index("--json-schema") + 1])["$defs"]["PetitionOption"]["required"])
-            for args, _ in calls if "--json-schema" in args] == ([{"title", "note"}] if backend == "grok" else [])
+    # The output contract the host receives accepts an option with a note and refuses one without.
+    schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
+               for args, _ in calls if "--json-schema" in args]
+    assert schemas or backend != "grok"
+    assert [tuple(schema.is_valid({"text": "本月", "petitions": [{"text": "奏", "options": [option]}]})
+                  for option in ({"title": "准", "note": "照办"}, {"title": "准"})) for schema in schemas] == [(True, False)] * len(schemas)
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"
