@@ -50,7 +50,7 @@ class StepOverrides(UserDict):
         patch.setitem(REPLIES, name, replies if callable(replies) else lambda _, script=iter(replies): next(script))
         install_codex(patch, codex_response)
         self.stack.enter_context(override_allow_model_requests(True))
-        return configured_model(Settings(model=CHAT_MODEL, base_url="https://recording.test/v1"))
+        return configured_model(Settings(interface="chat", model=CHAT_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
         self.stack.enter_context(CALLS[name].override(model=model))
