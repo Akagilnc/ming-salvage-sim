@@ -74,5 +74,7 @@ class Deliberations:
 
 @Deliberations.agent.output_validator
 def signer(ctx: RunContext[Materials], output: Deliberation) -> Deliberation:
-    known(ctx.deps.court, {"signer": output.signer})
+    """Only a verdict that is not 准 becomes a mid-month petition, so only its signer is checked."""
+    if output.verdict != "准":
+        known(ctx.deps.court, {"signer": output.signer})
     return output

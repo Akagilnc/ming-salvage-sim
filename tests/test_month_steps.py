@@ -239,6 +239,7 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 
 
 @pytest.mark.parametrize("game_db", ["interim_backed_night"], indirect=True)
+# approved: a 准 verdict signed by someone outside the ledger is accepted as is (it never becomes a petition);
 # held: a world fork shares the month with the rejected decree; withdrawn: a verdict signer outside the ledger is
 # redone with feedback first; unknown: a fork signer outside the ledger twice stops the month like any failed call.
 @pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
@@ -251,7 +252,8 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
     verdict = json.loads(text)
     received = []
     steps["deliberation"] = replaying(
-        ([json.dumps({**verdict, "signer": "查无此人"}, ensure_ascii=False)] if case == "withdrawn" else []) + [text],
+        ([json.dumps({**verdict, "signer": "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
+        + [text] * rejected,
         received,
     )
     draft = (RECORDED / "month_petition.txt").read_text() if case in {"held", "unknown"} else RECORDED_REPLIES["simulation"]
