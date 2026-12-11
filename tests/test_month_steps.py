@@ -60,8 +60,8 @@ def test_returned_urgent_waits_through_vacancy(
             ).raise_for_status()
         assert [(row["petition"]["id"], row["awaiting_drafter"]) for row in
                 client.get("/state").json()["game"]["returned_petitions"]] == [(original["id"], False)]
-        assert {f["detail"]["petition_id"]: f["detail"]["disposition"]
-                for f in audit(game_db)["facts"] if f["kind"] == "choice"} == {
+        choices = {f["detail"]["petition_id"]: f["detail"] for f in audit(game_db)["facts"] if f["kind"] == "choice"}
+        assert {key: choice["disposition"] for key, choice in choices.items()} == {
             original["id"]: "returned", petitions[1]["id"]: None,
         }
         # The signer reads in his own history the title the emperor chose, with its date only.
@@ -70,8 +70,7 @@ def test_returned_urgent_waits_through_vacancy(
             client.app.state.web.game.court.read.read_records, Officials(people=[signer]), "person", [signer],
         )
         assert [f["detail"] for f in own["facts"] if f["kind"] == "choice"] == [
-            {"text": petitions[1]["options"][0]["title"], "date": f["detail"]["date"]}
-            for f in audit(game_db)["facts"] if f["kind"] == "choice" and f["detail"]["petition_id"] == petitions[1]["id"]
+            {"text": petitions[1]["options"][0]["title"], "date": choices[petitions[1]["id"]]["date"]}
         ]
         for phase, month in (("vacancy", 12), ("appointment", 1)):
             case = json.loads((RECORDED / f"sources_{phase}.json").read_text())
