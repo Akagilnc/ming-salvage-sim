@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
 from tests.test_court import reopening, replaying, retried
@@ -63,6 +64,15 @@ def test_returned_urgent_waits_through_vacancy(
                 for f in audit(game_db)["facts"] if f["kind"] == "choice"} == {
             original["id"]: "returned", petitions[1]["id"]: None,
         }
+        # The signer reads in his own history the title the emperor chose, with its date only.
+        signer = petitions[1]["signer"]
+        own = client.portal.call(
+            client.app.state.web.game.court.read.read_records, Officials(people=[signer]), "person", [signer],
+        )
+        assert [f["detail"] for f in own["facts"] if f["kind"] == "choice"] == [
+            {"text": petitions[1]["options"][0]["title"], "date": f["detail"]["date"]}
+            for f in audit(game_db)["facts"] if f["kind"] == "choice" and f["detail"]["petition_id"] == petitions[1]["id"]
+        ]
         for phase, month in (("vacancy", 12), ("appointment", 1)):
             case = json.loads((RECORDED / f"sources_{phase}.json").read_text())
             steps["scene"] = replaying(ModelMessagesTypeAdapter.validate_python(case["scene_responses"]))

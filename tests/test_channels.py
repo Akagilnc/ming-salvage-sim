@@ -621,7 +621,6 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     backend, drop = channel
     tmp_path = game_db.parent
     template = opening_template()
-    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     opening_template().parent.mkdir(parents=True, exist_ok=True)
@@ -683,7 +682,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             assert args[args.index(flag) + 1] == "medium"
         else:
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
-            flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
+            flag = {"claude-cli": "--effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
     # A completed answer is never asked for again: no request of a run repeats an earlier one.
     assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)

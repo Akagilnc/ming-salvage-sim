@@ -423,7 +423,8 @@ def project(identity: Identity, item: Item) -> FactView:
     if identity not in ("audit", "world"):
         if item["exposure"] in ("text", "dated"):
             detail = {
-                "text": detail.get("text", ""),
+                # A choice keeps the chosen option's title as its one line.
+                "text": detail["title"] if item["kind"] == "choice" else detail.get("text", ""),
                 **{
                     k: v
                     for k, v in detail.items()
