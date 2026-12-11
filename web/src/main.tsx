@@ -89,8 +89,9 @@ export function App() {
         if (panel) setPanel(null);
       }
       const closed = value.game?.night;
+      // A failed last turn is reported on the desk instead (ADR 0158, 2026-12-07).
       if (before?.navigation === value.navigation && before.game?.face === 'audience' && value.game?.face !== 'audience'
-        && closed?.closed && closed.id === before.game.night?.id && closed.id !== dismissed.current) {
+        && closed?.closed && closed.id === before.game.night?.id && closed.id !== dismissed.current && !value.game?.reported) {
         setLingering({ navigation: value.navigation, night: closed.id });
       }
       if (before?.navigation !== value.navigation) {
@@ -163,8 +164,7 @@ export function App() {
   const acting = busy || game.running;
   const night = game.night;
   const audience = game.face === 'audience';
-  // A failed last turn is reported on the desk instead (ADR 0158, 2026-12-07).
-  const closedScroll = !audience && !game.reported && lingering?.navigation === snapshot.navigation
+  const closedScroll = !audience && lingering?.navigation === snapshot.navigation
     && game.night?.closed === true && game.night.id === lingering.night;
   const onScroll = audience || closedScroll;
   const month = game.face === 'month';

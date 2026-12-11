@@ -13,7 +13,7 @@ from ming.ledger import (
     FACT_ROWS, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import ALIASES, catalogue as names_and_aliases, office_pairs, incumbency_record
+from ming.middle.appointments import ALIASES, office_pairs, incumbency_record
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
@@ -59,9 +59,6 @@ class Records:
 
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
-
-    def catalogue(self) -> dict[str, dict[str, list[str]]]:
-        return names_and_aliases(self._ledger.read(queries.CATALOGUE.with_only_columns(E.kind, E.key, ALIASES)))
 
     def office_names(self, identity: Identity) -> Select[Any]:
         return ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(

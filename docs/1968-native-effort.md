@@ -8,7 +8,7 @@
 | grok | `--reasoning-effort`（help 列 `--effort` 为别名） | 官方 CLI reference 与 settings reference 均未穷举取值；缺口如实保留，不自行定义 |
 | pi | `--thinking` | off, minimal, low, medium, high, xhigh, max（本机 help） |
 | codex | Pydantic AI `openai_reasoning_effort` → Responses `reasoning.effort` | none, minimal, low, medium, high, xhigh, max（依赖 openai `ReasoningEffort`） |
-| api | Pydantic AI `openai_reasoning_effort` → Chat Completions `reasoning_effort` | 同一依赖类型，模型是否支持由 provider 决定 |
+| api | Pydantic AI `openai_reasoning_effort` → 接口「OpenAI 官方」（默认）为 Responses `reasoning.effort`，接口「其他兼容服务」为 Chat Completions `reasoning_effort`（#2060） | 同一依赖类型，模型是否支持由 provider 决定 |
 
 来源：
 - https://code.claude.com/docs/en/model-config.md#adjust-effort-level

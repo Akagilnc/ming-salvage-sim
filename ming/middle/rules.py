@@ -61,7 +61,7 @@ def name_expected(
     return matching_names(query, [value], ledger=ledger) or {"status": "not_found", "tool": "read_records"}
 
 
-def fail(field: str, value: object, expected: object, names: Names, how: str) -> Never:
+def fail(field: str, value: object, expected: object, how: str) -> Never:
     raise ModelRetry(json.dumps({
         "field": field, "current": value, "expected": expected, "action": how,
     }, ensure_ascii=False))
@@ -70,46 +70,46 @@ def fail(field: str, value: object, expected: object, names: Names, how: str) ->
 def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
     for i, fact in enumerate(out.facts):
         if fact.affair is not None and fact.affair not in names.get("affair", {}):
-            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names), names,
+            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
         seen = [change.field for change in fact.changes
                 if (fact.entity_type, change.field) != ("account", "taels")]
         if len(set(seen)) != len(seen):
             fail(f"facts[{i}].changes", [field for field in seen if seen.count(field) > 1],
-                 "每个字段只出现一次", names, "删掉重名的字段变更，重交整份，不能静默丢项。")
+                 "每个字段只出现一次", "删掉重名的字段变更，重交整份，不能静默丢项。")
         for j, change in enumerate(fact.changes):
             if FIELDS[fact.entity_type, change.field].numeric and (type(change.value) not in (int, float)
                    or (type(change.value) is float and not math.isfinite(change.value))):
-                fail(f"facts[{i}].changes[{j}].value", change.value, "有限数字", names,
+                fail(f"facts[{i}].changes[{j}].value", change.value, "有限数字",
                      "把这个字段改成有限数字，重交整份。")
             if (fact.entity_type, change.field) == ("person", "departure_day") and type(change.value) is not int:
-                fail(f"facts[{i}].changes[{j}].value", change.value, "整数", names, "启程日交整数，重交整份。")
+                fail(f"facts[{i}].changes[{j}].value", change.value, "整数", "启程日交整数，重交整份。")
         check_money(ledger, fact, names, i)
 
 
-def check_journey(distances: dict[str, Item], fact: Fact, path: str, names: Names, person: Entity) -> tuple[str, float] | None:
+def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Entity) -> tuple[str, float] | None:
     changes = {c.field: c.value for c in fact.changes}
     try:
         route = journey_route(distances, person.data, changes)
     except KeyError as exc:
-        fail(path + ".location", exc.args[0], {"origin": person.data["location"], "distance": "required"}, names,
+        fail(path + ".location", exc.args[0], {"origin": person.data["location"], "distance": "required"},
              "账本缺本程里程，无法计算到达日，重交整份。")
     if route is not None and "departure_day" not in changes:
-        fail(path + ".departure_day", None, {"field": "departure_day", "type": "integer"}, names,
+        fail(path + ".departure_day", None, {"field": "departure_day", "type": "integer"},
              "本条启程缺启程日；按戏文补交 departure_day 字段，重交整份。")
     for j, change in enumerate(fact.changes):
         if change.field == "travel_speed" and change.value not in list(SPEEDS):
-            fail(f"{path}.changes[{j}].value", change.value, list(SPEEDS), names, "行速用 expected 中的档名，重交整份。")
+            fail(f"{path}.changes[{j}].value", change.value, list(SPEEDS), "行速用 expected 中的档名，重交整份。")
     return route
 
 
-def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item], names: Names) -> set[str]:
+def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item]) -> set[str]:
     eligible = cabinet_members(existing)
     if fact.entity_type == "incumbency" and json.loads(fact.entity)[0] == "内阁首辅":
         for j, change in enumerate(fact.changes):
             for k, person in enumerate(change.value):
                 if person not in eligible:
-                    fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(eligible), names,
+                    fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(eligible),
                          "首辅须为在任阁臣；可在同份声明中先任大学士，再任首辅。重交整份。")
     return eligible
 
@@ -119,25 +119,24 @@ def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
         path = f"facts[{index}].changes[{j}]"
         if (fact.entity_type, change.field) != ("account", "taels"):
             if change.counterpart is not None:
-                fail(path + ".counterpart", change.counterpart.model_dump(), "省略", names,
+                fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
                      "删掉 counterpart。它只属于账户 taels，重交整份。")
             continue
         if change.counterpart is None:
             if change.value < 0:
-                fail(path + ".counterpart", None, {"entity_type": list(names), "entity": "收方正名"},
-                     names, "支出补上 counterpart 收方，重交整份。")
+                fail(path + ".counterpart", None, {"entity_type": list(names), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
             continue
         kind = change.counterpart.entity_type
         if kind not in names:
-            fail(path + ".counterpart.entity_type", kind, list(names), names, "收方类型改成 expected，重交整份。")
+            fail(path + ".counterpart.entity_type", kind, list(names), "收方类型改成 expected，重交整份。")
         if change.counterpart.entity not in names[kind]:
-            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names), names,
+            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names),
                  "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
         if kind in {"army", "fiscal"} and change.purpose is None:
-            fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"], names,
+            fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
                  "付给军队或财政科目的款补上 purpose，重交整份。")
         if change.value > 0:
-            fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方", names,
+            fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
                  "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
 
 
