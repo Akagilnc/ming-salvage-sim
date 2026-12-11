@@ -246,19 +246,19 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
     rejected = case != "approved"
     replies = json.loads((RECORDED / "night_interim.json").read_text())["replies"]
     steps["NightDeclaration"] = replaying(replies)
-    verdict = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
+    text = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
         (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
+    verdict = json.loads(text)
     received = []
     steps["deliberation"] = replaying(
-        [json.dumps({**json.loads(verdict), "signer": "查无此人"}, ensure_ascii=False)] * (case == "withdrawn") + [verdict],
+        ([json.dumps({**verdict, "signer": "查无此人"}, ensure_ascii=False)] if case == "withdrawn" else []) + [text],
         received,
     )
-    fork = json.loads((RECORDED / "month_petition.txt").read_text())
-    unknown = {**fork, "petitions": [{**p, "signer": "查无此人"} for p in fork["petitions"]]}
-    steps["simulation"] = replaying(
-        [json.dumps(unknown, ensure_ascii=False)] * 2 if case == "unknown" else
-        [json.dumps(fork, ensure_ascii=False) if case == "held" else RECORDED_REPLIES["simulation"]], received,
-    )
+    draft = (RECORDED / "month_petition.txt").read_text() if case in {"held", "unknown"} else RECORDED_REPLIES["simulation"]
+    if case == "unknown":
+        fork = json.loads(draft)
+        draft = json.dumps({**fork, "petitions": [{**p, "signer": "查无此人"} for p in fork["petitions"]]}, ensure_ascii=False)
+    steps["simulation"] = replaying([draft] * (2 if case == "unknown" else 1), received)
     steps["Declaration"] = replaying(json.loads((RECORDED / f"month_interim_{'rejected' if rejected else 'approved'}.json").read_text())["replies"])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -276,7 +276,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         assert feedback == [("signer", "查无此人")] * (case == "withdrawn")
         petitions = client.get("/state").json()["game"]["petitions"]
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
-            [("deliberation", json.loads(verdict)["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))
+            [("deliberation", verdict["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))
         for petition in petitions:
             if petition["source"] == "simulation":
                 client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()

@@ -196,22 +196,16 @@ def install_process(monkeypatch, *, mode: str = "ok"):
     return calls
 
 
-def codex_stream(name: str) -> httpx2.Response:
+def codex_stream(name: str, stream: bool) -> httpx2.Response:
+    """A recorded Responses answer; a request that does not stream gets the stream's completed response."""
     body = recorded_stream("codex", name)
+    if not stream:
+        _, _, completed = body.partition(b"event: response.completed\ndata: ")
+        return httpx2.Response(200, json=json.loads(completed.split(b"\n\n")[0])["response"])
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
 
-def codex_response(request: httpx2.Request, *args, **kwargs) -> httpx2.Response:
-    """Responses answers; a request that does not stream gets the recorded stream's completed response."""
-    response = responses_stream(request, *args, **kwargs)
-    if (request.url.host == "auth.openai.com" or response.headers.get("content-type") != "text/event-stream"
-            or json.loads(request.content).get("stream")):
-        return response
-    _, _, completed = response.content.partition(b"event: response.completed\ndata: ")
-    return httpx2.Response(200, json=json.loads(completed.split(b"\n\n")[0])["response"])
-
-
-def responses_stream(
+def codex_response(
     request: httpx2.Request, exchange: dict | None = None,
     *, requests: list[httpx2.Request] | None = None, rejected: bool = False,
     read_args: dict[str, object] | None = None,
@@ -276,9 +270,8 @@ def responses_stream(
             200, headers={"content-type": "text/event-stream"},
             content="".join(f"event: {event.type}\ndata: {event.model_dump_json()}\n\n" for event in events),
         )
-    if name in {"scene", "simulation"} and not called:
-        return codex_stream("scene-tool" if name == "scene" else "read-records")
-    return codex_stream(name)
+    return codex_stream(({"scene": "scene-tool", "simulation": "read-records"}.get(name) if not called else None) or name,
+                        body.get("stream"))
 
 
 class TailBreak(httpx2.AsyncByteStream):
