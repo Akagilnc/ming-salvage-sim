@@ -145,8 +145,7 @@ details.right-drawer-row {
 /* The plain button:disabled rule is gone. These controls still need that fade. */
 .hud2-stage .hud2-cmd:disabled:not(.settlement-closed),
 .hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
-.decision-option:has(> .decision-option-choose:disabled),
-.decision-option-choose:disabled,
+.decision-option:disabled,
 .gazette-dismiss-btn:disabled,
 .right-drawer-row:disabled,
 .secondary-action:disabled {

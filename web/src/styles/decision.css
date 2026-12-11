@@ -36,7 +36,7 @@
   border-color: rgba(159, 33, 27, 0.55);
   background: rgba(159, 33, 27, 0.05);
 }
-.decision-document .decision-option:has(> .decision-option-choose:focus-visible) {
+.decision-document .decision-option:focus-visible {
   outline: 2px solid #1f4e79;
   outline-offset: 2px;
 }
@@ -69,7 +69,6 @@
 }
 
 .decision-option {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -86,19 +85,7 @@
 
 .decision-option:hover { border-color: rgba(214, 175, 89, 0.7); }
 
-/* The choose button covers the option box; links in the title or note sit above it. */
-.decision-option-choose {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: inherit;
-  background: none;
-}
-.decision-option-choose:focus-visible { outline: none; }
-.decision-option a { position: relative; z-index: 1; }
-
-.decision-option:has(> .decision-option-choose:focus-visible) {
+.decision-option:focus-visible {
   outline: 2px solid #7eb6e8;
   outline-offset: 2px;
 }

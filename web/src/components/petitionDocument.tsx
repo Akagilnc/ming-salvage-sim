@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import type { Petition } from '../types';
 import { MarkdownText } from './markdownText';
 
@@ -17,17 +16,13 @@ function PetitionCopy(props: { petition: Petition; returned: boolean }) {
 }
 
 function OptionList(props: { petition: Petition; choosing: boolean; onChoose: (option: number) => void }) {
-  const id = useId();
   return <div className="decision-document-section">
     <span className="decision-section-label">内阁票拟</span>
     <div className="decision-options">
-      {props.petition.options.map((option, index) => <div className="decision-option" key={index}>
-        {/* The native button spans the box; links in the text sit outside it, above it, for reading. */}
-        <button type="button" className="decision-option-choose" disabled={props.choosing}
-          aria-labelledby={`${id}-${index}-label ${id}-${index}-hint`} onClick={() => props.onChoose(index)} />
-        <span className="decision-option-label" id={`${id}-${index}-label`}><MarkdownText>{`拟批：${option.title}`}</MarkdownText></span>
-        <span className="decision-option-hint" id={`${id}-${index}-hint`}><MarkdownText>{option.note}</MarkdownText></span>
-      </div>)}
+      {props.petition.options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
+        <span className="decision-option-label"><MarkdownText>{`拟批：${option.title}`}</MarkdownText></span>
+        <span className="decision-option-hint"><MarkdownText>{option.note}</MarkdownText></span>
+      </button>)}
     </div>
   </div>;
 }
