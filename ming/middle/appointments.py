@@ -109,16 +109,22 @@ def office_pairs(
     }
 
 
+def owners(kind: str, value: str, names: Mapping[str, Mapping[str, Sequence[str]]]) -> dict[str, Sequence[str]]:
+    """Every entry of this kind whose key is the value or whose aliases list it."""
+    return {key: aliases for key, aliases in names.get(kind, {}).items() if value == key or value in aliases}
+
+
 def reference_key(
     ledger: Ledger, kind: str, value: str,
     names: Mapping[str, Mapping[str, Sequence[str]]],
-) -> str:
+) -> tuple[str, dict[str, Sequence[str]]]:
+    """The only owner's key, else the value as given; with the owners found, for feedback."""
     if kind == "incumbency":
         pairs, resolution = office_pairs(ledger, value)
-        matches = [incumbency_record(pair, [])[0] for pair in pairs] if resolution["status"] == "resolved" else []
+        found: dict[str, Sequence[str]] = {incumbency_record(pair, [])[0]: [] for pair in pairs} if resolution["status"] == "resolved" else {}
     else:
-        matches = [key for key, aliases in names.get(kind, {}).items() if value == key or value in aliases]
-    return matches[0] if len(matches) == 1 else value
+        found = owners(kind, value, names)
+    return (next(iter(found)) if len(found) == 1 else value), found
 
 
 def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:

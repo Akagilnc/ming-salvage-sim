@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from difflib import get_close_matches
 from typing import Any, Never
 
@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true, type_coerce
 
 from ming.ledger import ENTITY_COLUMNS as E, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue, owners, reference_key
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
@@ -50,17 +50,16 @@ def matching_offices(
     return {"office": {name: values[name] for name in selected}} if selected else {}
 
 
-def alias_owners(kind: str, value: str, names: Names) -> dict[str, Any]:
-    """Every ledger name of this kind listing the value among its aliases, all of them, or the catalogue to search."""
-    owners = {key: aliases for key, aliases in names.get(kind, {}).items() if value in aliases}
-    return {kind: owners} if owners else {"catalogue": kind}
+def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
+    """The entries owning a rejected name, all of them, or the catalogue to search when none does."""
+    return {kind: dict(found)} if found else {"catalogue": kind}
 
 
 def name_expected(
-    ledger: Ledger, kind: str, value: str, names: Names,
+    ledger: Ledger, kind: str, value: str, names: Names, found: Mapping[str, Sequence[str]],
 ) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
-        return alias_owners(kind, value, names)
+        return owned(kind, found)
     rows = func.json_each(literal(list(names.get(kind, {}).items()), type_=JSON)).table_valued("key", "value")
     entry = type_coerce(rows.c.value, JSON)
     query = select(literal(kind).label("kind"), entry[0].as_string().label("key"), entry[1].label("aliases")).order_by(rows.c.key)
@@ -76,7 +75,7 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
 def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
     for i, fact in enumerate(out.facts):
         if fact.affair is not None and fact.affair not in names.get("affair", {}):
-            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names),
+            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names, owners("affair", fact.affair, names)),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
         seen = [change.field for change in fact.changes
                 if (fact.entity_type, change.field) != ("account", "taels")]
@@ -135,8 +134,9 @@ def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
         kind = change.counterpart.entity_type
         if kind not in names:
             fail(path + ".counterpart.entity_type", kind, list(names), "收方类型改成 expected，重交整份。")
+        change.counterpart.entity, found = reference_key(ledger, kind, change.counterpart.entity, names)
         if change.counterpart.entity not in names[kind]:
-            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names),
+            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names, found),
                  "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
         if kind in {"army", "fiscal"} and change.purpose is None:
             fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],

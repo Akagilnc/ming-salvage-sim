@@ -8,7 +8,8 @@ from pydantic import Field
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
-from ming.middle.rules import alias_owners, fail
+from ming.middle.appointments import owners
+from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
 
 
@@ -29,7 +30,7 @@ def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) 
     for field, name in refs.items():
         if name not in (names if allowed is None else allowed):
             fail(
-                field, name, allowed if allowed is not None else alias_owners("person", name, {"person": names}),
+                field, name, allowed if allowed is not None else owned("person", owners("person", name, {"person": names})),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 

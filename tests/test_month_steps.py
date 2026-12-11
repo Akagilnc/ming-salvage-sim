@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from ming.middle.court import Court
 from ming.web import create_app
 from tests.test_court import reopening, replaying, retried
 from tests.test_month import GUOKU_ORDER
@@ -246,16 +247,19 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 @pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
 def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, case):
     rejected = case != "approved"
-    replies = json.loads((RECORDED / "night_interim.json").read_text())["replies"]
-    steps["NightDeclaration"] = replaying(replies)
+    steps["NightDeclaration"] = replaying(json.loads((RECORDED / "night_interim.json").read_text())["replies"])
     text = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
         (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
     verdict = json.loads(text)
-    aliases = next(e["data"]["aliases"] for e in audit(game_db)["entities"] if e["kind"] == "person" and e["key"] == verdict["signer"])
-    alias = next(name for name in aliases if name != verdict["signer"])
+    withdrawn = []
+    if case == "withdrawn":
+        court = Court(game_db)
+        aliases = court.read.entities("audit", kind="person", key=verdict["signer"])[0].data["aliases"]
+        court.close()
+        withdrawn = [("signer", next(name for name in aliases if name != verdict["signer"]), {"person": {verdict["signer"]: aliases}})]
     received = []
     steps["deliberation"] = replaying(
-        ([json.dumps({**verdict, "signer": alias if rejected else "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
+        ([json.dumps({**verdict, "signer": withdrawn[0][1] if withdrawn else "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
         + [text] * rejected,
         received,
     )
@@ -278,7 +282,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
                 "UnexpectedModelBehavior", 10, [])
             assert feedback == [("petitions[0].signer", "查无此人", {"catalogue": "person"})]
             return
-        assert feedback == [("signer", alias, {"person": {verdict["signer"]: aliases}})] * (case == "withdrawn")
+        assert feedback == withdrawn
         petitions = client.get("/state").json()["game"]["petitions"]
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
             [("deliberation", verdict["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))

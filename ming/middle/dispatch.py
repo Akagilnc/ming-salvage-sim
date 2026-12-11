@@ -55,11 +55,13 @@ def check_decrees(
     if isinstance(out, NightDeclaration) and out.decrees:
         for i, decree in enumerate(out.decrees):
             if decree.secret:
-                decree.handler = reference_key(ledger, "person", decree.handler, names) if decree.handler is not None else None
+                found = {}
+                if decree.handler is not None:
+                    decree.handler, found = reference_key(ledger, "person", decree.handler, names)
                 if decree.handler not in names.get("person", {}):
                     fail(
                         f"decrees[{i}].handler", decree.handler,
-                        name_expected(ledger, "person", decree.handler or "", names),
+                        name_expected(ledger, "person", decree.handler or "", names, found),
                         "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。",
                     )
             if decree.turn > len(turns):
@@ -90,14 +92,15 @@ def check_endorsements(
                     "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
                 )
             allowed: list[str] | dict[str, list[str]] = ["御笔"]
+            found = {}
             if endorsement.form != "御笔手敕":
-                endorsement.endorser = reference_key(ledger, "person", endorsement.endorser, names)
+                endorsement.endorser, found = reference_key(ledger, "person", endorsement.endorser, names)
                 allowed = names.get("person", {})
             if endorsement.endorser not in allowed:
                 fail(
                     path + ".endorser",
                     endorsement.endorser,
-                    allowed if endorsement.form == "御笔手敕" else name_expected(ledger, "person", endorsement.endorser, names),
+                    allowed if endorsement.form == "御笔手敕" else name_expected(ledger, "person", endorsement.endorser, names, found),
                     "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。",
                 )
 
