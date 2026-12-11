@@ -52,7 +52,7 @@ def matching_offices(
 
 def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     """The entries owning a rejected name, all of them, or the catalogue to search when none does."""
-    return {kind: dict(found)} if found else {"catalogue": kind}
+    return {kind: found} if found else {"catalogue": kind}
 
 
 def name_expected(

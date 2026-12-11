@@ -118,12 +118,14 @@ def reference_key(
     ledger: Ledger, kind: str, value: str,
     names: Mapping[str, Mapping[str, Sequence[str]]],
 ) -> tuple[str, dict[str, Sequence[str]]]:
-    """The only owner's key, else the value as given; with the owners found, for feedback."""
+    """The only owner's key, else the value as given; with the ledger entries found, for feedback.
+
+    An incumbency key is derived from its office and territory, so it names a seat, not a ledger entry.
+    """
     if kind == "incumbency":
         pairs, resolution = office_pairs(ledger, value)
-        found: dict[str, Sequence[str]] = {incumbency_record(pair, [])[0]: [] for pair in pairs} if resolution["status"] == "resolved" else {}
-    else:
-        found = owners(kind, value, names)
+        return (incumbency_record(pairs[0], [])[0] if resolution["status"] == "resolved" else value), {}
+    found = owners(kind, value, names)
     return (next(iter(found)) if len(found) == 1 else value), found
 
 
