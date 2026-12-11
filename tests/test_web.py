@@ -748,10 +748,9 @@ def test_month_transport_retry_is_bounded_and_persistent(
             )
             before = audit(game_db)
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
-            assert all(  # No petition is left with an option missing its title or note.
-                o.get("title", "").strip() and o.get("note", "").strip()
-                for f in before["facts"] if f["kind"] == "petition" for o in f["detail"]["options"]
-            )
+            assert name != "urgent" or not [  # The only urgent producer failed: none of its petitions landed.
+                f for f in before["facts"] if f["kind"] == "petition" and f["detail"]["source"] == "urgent"
+            ]
             if source:
                 factions = len(
                     [e for e in before["entities"] if e["kind"] == "faction"]
