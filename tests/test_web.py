@@ -740,7 +740,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name", "sentence", "blank", "unnoted"):
+        if failures == 3 or status == 429 or isinstance(status, str):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
@@ -748,6 +748,10 @@ def test_month_transport_retry_is_bounded_and_persistent(
             )
             before = audit(game_db)
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
+            assert all(  # No petition is left with an option missing its title or note.
+                o.get("title", "").strip() and o.get("note", "").strip()
+                for f in before["facts"] if f["kind"] == "petition" for o in f["detail"]["options"]
+            )
             if source:
                 factions = len(
                     [e for e in before["entities"] if e["kind"] == "faction"]
