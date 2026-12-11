@@ -19,9 +19,12 @@ function OptionList(props: { petition: Petition; choosing: boolean; onChoose: (o
   return <div className="decision-document-section">
     <span className="decision-section-label">内阁票拟</span>
     <div className="decision-options">
-      {props.petition.options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
-        <span className="decision-option-label"><MarkdownText links={false}>{`拟批：${option.title}`}</MarkdownText></span>
-        <span className="decision-option-hint"><MarkdownText links={false}>{option.note}</MarkdownText></span>
+      {props.petition.options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={event => {
+        // A link in the option is for reading; only a click elsewhere on the option chooses it.
+        if (!(event.target as Element).closest('a')) props.onChoose(index);
+      }}>
+        <span className="decision-option-label"><MarkdownText>{`拟批：${option.title}`}</MarkdownText></span>
+        <span className="decision-option-hint"><MarkdownText>{option.note}</MarkdownText></span>
       </button>)}
     </div>
   </div>;

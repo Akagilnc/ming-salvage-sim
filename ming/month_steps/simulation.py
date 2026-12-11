@@ -95,11 +95,11 @@ class Simulations:
             if existing is not None:
                 return existing
             inputs = self.context(calendar, final=True)
+        dumped = petition.model_dump(mode="json")
         result = await self.call({
             **inputs, "context": {
                 **inputs["context"],
-                "choices": [{"petition": character_input(petition.model_dump(mode="json")),
-                             "option": option, **petition.options[option].model_dump()}],
+                "choices": [{"petition": character_input(dumped), "option": option, **dumped["options"][option]}],
             },
         }, final=True)
         result.update(petition_id=str(petition.id), option=option)

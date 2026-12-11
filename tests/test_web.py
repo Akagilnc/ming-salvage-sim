@@ -703,22 +703,21 @@ def test_month_transport_retry_is_bounded_and_persistent(
     status, failures, waits, name = case
     source = name in {"urgent", "impeachment"}
     good = (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]
-    bad = (
-        json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
-        if source and status != "blank" and isinstance(status, str)
-        else [
-            (RECORDED / "simulation_invalid.txt").read_text()
-            if status == "structure"
-            else status
-            for _ in range(failures)
-        ]
-    )
     if status == "blank":  # The recorded reply with one option's note, then its title, left as whitespace only.
         bad = []
         for field in ("note", "title"):
             blanked = json.loads(good)
             blanked["petitions"][0]["options"][0][field] = "　 "
             bad.append(json.dumps(blanked, ensure_ascii=False))
+    elif source and isinstance(status, str):
+        bad = json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
+    else:
+        bad = [
+            (RECORDED / "simulation_invalid.txt").read_text()
+            if status == "structure"
+            else status
+            for _ in range(failures)
+        ]
     replies = iter([*bad, good])
 
     def reply(prompt):
