@@ -1,10 +1,10 @@
 """Month interprets bounded records and assembles complete model materials."""
 
 from collections import defaultdict
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
@@ -22,9 +22,18 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
 
 
+def visible(text: str) -> str:
+    if not text.strip():
+        raise ValueError("must carry visible text, not only whitespace")
+    return text
+
+
+VisibleText = Annotated[str, AfterValidator(visible), Field(min_length=1)]
+
+
 class PetitionOption(StrictModel):
-    title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话。")
-    note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
+    title: VisibleText = Field(description="票拟标题：拟批的处置，一句话。")
+    note: VisibleText = Field(description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
 
 
 class Petition(StrictModel):

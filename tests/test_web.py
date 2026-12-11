@@ -685,6 +685,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         (500, 3, 2, "gazette"),
         ("structure", 2, 0, "simulation"),
         ("sentence", 2, 0, "urgent"),
+        ("blank", 2, 0, "urgent"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
@@ -701,9 +702,10 @@ def test_month_transport_retry_is_bounded_and_persistent(
 ) -> None:
     status, failures, waits, name = case
     source = name in {"urgent", "impeachment"}
+    good = (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]
     bad = (
         json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
-        if source and isinstance(status, str)
+        if source and status != "blank" and isinstance(status, str)
         else [
             (RECORDED / "simulation_invalid.txt").read_text()
             if status == "structure"
@@ -711,7 +713,13 @@ def test_month_transport_retry_is_bounded_and_persistent(
             for _ in range(failures)
         ]
     )
-    replies = iter([*bad, (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]])
+    if status == "blank":  # The recorded reply with one option's note, then its title, left as whitespace only.
+        bad = []
+        for field in ("note", "title"):
+            blanked = json.loads(good)
+            blanked["petitions"][0]["options"][0][field] = "　 "
+            bad.append(json.dumps(blanked, ensure_ascii=False))
+    replies = iter([*bad, good])
 
     def reply(prompt):
         if name == "impeachment" and json.loads(prompt)["context"]["faction"] != "阉党":
@@ -729,7 +737,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name", "sentence"):
+        if failures == 3 or status in (429, "structure", "name", "sentence", "blank"):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
