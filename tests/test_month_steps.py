@@ -240,8 +240,9 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 
 @pytest.mark.parametrize("game_db", ["interim_backed_night"], indirect=True)
 # approved: a 准 verdict signed by someone outside the ledger is accepted as is (it never becomes a petition);
-# held: a world fork shares the month with the rejected decree; withdrawn: a verdict signer outside the ledger is
-# redone with feedback first; unknown: a fork signer outside the ledger twice stops the month like any failed call.
+# held: a world fork shares the month with the rejected decree; withdrawn: a verdict signed by a ledger person's alias is
+# redone, the feedback naming that person and aliases; unknown: a fork signer outside the ledger twice stops the month
+# like any failed call, its feedback naming no one.
 @pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
 def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, case):
     rejected = case != "approved"
@@ -250,9 +251,11 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
     text = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
         (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
     verdict = json.loads(text)
+    aliases = next(e["data"]["aliases"] for e in audit(game_db)["entities"] if e["kind"] == "person" and e["key"] == verdict["signer"])
+    alias = next(name for name in aliases if name != verdict["signer"])
     received = []
     steps["deliberation"] = replaying(
-        ([json.dumps({**verdict, "signer": "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
+        ([json.dumps({**verdict, "signer": alias if rejected else "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
         + [text] * rejected,
         received,
     )
@@ -268,14 +271,14 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["petitions"] == []
         client.post("/actions", json={"action": "month"}).raise_for_status()
-        feedback = [(content["field"], content["current"]) for content in retried(received)]
+        feedback = [(content["field"], content["current"], content["expected"]) for content in retried(received)]
         if case == "unknown":
             state = client.get("/state").json()["game"]
             assert (state["failure"]["payload"]["type"], state["date"]["month"], state["petitions"]) == (
                 "UnexpectedModelBehavior", 10, [])
-            assert feedback == [("petitions[0].signer", "查无此人")]
+            assert feedback == [("petitions[0].signer", "查无此人", {"catalogue": "person"})]
             return
-        assert feedback == [("signer", "查无此人")] * (case == "withdrawn")
+        assert feedback == [("signer", alias, {"person": {verdict["signer"]: aliases}})] * (case == "withdrawn")
         petitions = client.get("/state").json()["game"]["petitions"]
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
             [("deliberation", verdict["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))

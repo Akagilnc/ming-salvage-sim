@@ -24,14 +24,13 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 
 
 def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) -> None:
-    """Named people are ledger people (looked up together) or the given office holders; otherwise the whole output is redone."""
-    present = allowed if allowed is not None else [
-        e.key for e in court.read.entities("audit", kind="person", key=sorted(set(refs.values())))
-    ] if refs else []
+    """Named people are ledger people by canonical name (looked up together) or the given office holders; otherwise the whole output is redone."""
+    names = court.read.named("person", sorted(set(refs.values()))) if allowed is None and refs else {}
     for field, name in refs.items():
-        if name not in present:
+        if name not in (names if allowed is None else allowed):
+            matches = {key: aliases for key, aliases in names.items() if name in aliases}
             fail(
-                field, name, {"catalogue": "person"} if allowed is None else allowed,
+                field, name, allowed if allowed is not None else {"person": matches} if matches else {"catalogue": "person"},
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 
