@@ -90,7 +90,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                     else:
                         task = game.start(request.action, payload, retry_same=True)
                         if task is not None and request.action != "month":
-                            scene, _ = await asyncio.shield(task)
+                            scene, state = await asyncio.shield(task)
             except InvalidAction as error:
                 print(json.dumps({"error": {"status": error.status, "message": str(error)}}, ensure_ascii=False), flush=True)
                 continue

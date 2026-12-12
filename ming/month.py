@@ -49,6 +49,10 @@ class Month:
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
 
+    @staticmethod
+    def choices(items: dict[str, dict[str, Any]]) -> dict[str, int]:
+        return {i["payload"]["petition"]: i["payload"]["option"] for i in items.values() if i["action"] == "choose"}
+
     def pending(self, calendar: EntityView, choices: dict[str, int]) -> list[dict[str, Any]]:
         pending = [f.detail for f in month_petitions(self.court, calendar.data) if f.detail["id"] not in choices]
         return [{k: v for k, v in p.items() if k != "date"} for p in sorted(pending, key=lambda p: p["ordinal"])]
@@ -113,7 +117,7 @@ class Month:
         output = draft
         related: list[tuple[FactView, dict[str, Any] | None]] = []
         while petitions:
-            _, options = self.court.interactions(date)
+            options = self.choices(self.court.interactions(date))
             choices = [choice(p.detail, options[p.detail["id"]]) for p in petitions]
             task = self.writing = asyncio.create_task(self.simulations.final(calendar, draft, petitions, choices))
             try:

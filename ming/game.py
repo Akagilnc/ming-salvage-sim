@@ -117,7 +117,8 @@ class Game:
     def actions(self, *, full_night: bool = False, pending_nights: tuple[UUID, ...] | None = None) -> ActionFacts:
         """Synchronous action materials; never carried into scheduled work."""
         calendar = self.court.read.calendar()
-        items, choices = self.court.interactions(calendar.data)
+        items = self.court.interactions(calendar.data)
+        choices = self.month.choices(items)
         night = (next(iter(self.court.nights()), None) if full_night else
                  self.court.latest_night() if "say" in items else None)
         if pending_nights is None and "translation" in items:
@@ -147,12 +148,14 @@ class Game:
 
     def presentation(
         self, facts: ActionFacts | None = None, monthly: dict[str, Any] | None = None,
+        running: tuple[dict[str, Any], ...] | None = None,
     ) -> dict[str, Any]:
         facts = self.actions(full_night=True) if facts is None else facts
         calendar, latest, interactions, choices, _, failures, reported = facts
         night = latest.model_dump(mode="json") if latest else None
         monthly = self.month.presentation(calendar, choices) if monthly is None else monthly
-        running = self.running(interactions, waiting=bool(monthly["petitions"]))
+        if running is None:
+            running = self.running(interactions, waiting=bool(monthly["petitions"]))
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
         return {
@@ -162,51 +165,46 @@ class Game:
             "failure": failure, "reported": reported, "pending": pending, **monthly,
         }
 
-    def refresh(
-        self, facts: ActionFacts | None = None, *, reopening: bool = False, present: bool = False,
-    ) -> tuple[dict[str, Any] | None, bool]:
-        """Resume, optionally present, and report failure from one synchronous read."""
-        facts = self.actions(full_night=present) if facts is None else facts
-        monthly = self.month.presentation(facts.calendar, facts.choices) if present else None
+    def refresh(self, facts: ActionFacts | None = None, *, reopening: bool = False) -> dict[str, Any]:
+        """Resume and present from one synchronous read."""
+        facts = self.actions(full_night=True) if facts is None else facts
+        monthly = self.month.presentation(facts.calendar, facts.choices)
+        running = self.running(facts.interactions, waiting=bool(monthly["petitions"]))
         resume = self.reopen if reopening else self.resume
-        resume(facts, has_petitions=bool(monthly["petitions"]) if monthly is not None else None)
-        return self.presentation(facts, monthly) if present else None, bool(facts.failures)
+        resume(facts, running)
+        return self.presentation(facts, monthly, running)
 
-    def reopen(self, facts: ActionFacts, *, has_petitions: bool | None = None) -> None:
-        self.resume(facts, has_petitions=has_petitions)
+    def reopen(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
+        if running is None:
+            waiting = "month" in facts.interactions and bool(self.month.pending(facts.calendar, facts.choices))
+            running = self.running(facts.interactions, waiting=waiting)
+        self.resume(facts, running)
         if facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights():
             self.start_background()
 
-    def resume(self, facts: ActionFacts | None = None, *, has_petitions: bool | None = None) -> None:
-        if self.busy():
-            return
-        facts = self.actions() if facts is None else facts
-        calendar, _, interactions, choices, _, failures, _ = facts
-        if failures:
-            return
-        waiting = "month" in interactions and (has_petitions if has_petitions is not None else bool(self.month.pending(calendar, choices)))
-        pending = self.running(interactions, waiting=waiting)
-        if pending:
-            # execute refreshes from the ledger before starting the next action.
-            item = min(pending, key=lambda i: i["action"] == "month")
+    def resume(self, facts: ActionFacts, running: tuple[dict[str, Any], ...]) -> None:
+        if running and not facts.failures and not self.busy():
+            # A recovered turn resumes the month after the turn has landed.
+            item = min(running, key=lambda i: i["action"] == "month")
             self.active = asyncio.create_task(self.execute(item["action"], item["payload"]))
 
     async def command(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        state = None
         if action == "choose":
             state = self.choose(payload, reopening=True)
-            if not self.busy() and not self.background:
-                return state
         else:
-            facts = self.actions()
-            accepted = any(item["status"] != "failed" and same_call(item, action, payload)
-                           for item in facts.interactions.values())
-            self.reopen(facts)
-            if self.busy() or self.background:
-                await self.drain()
-                facts = None
-            if accepted:
-                return self.presentation()
-            self.start(action, payload, retry_same=True, facts=facts)
+            facts = self.actions(full_night=True)
+            item = facts.interactions.get(action)
+            if item and item["status"] != "failed":
+                state = self.refresh(facts, reopening=True)
+            else:
+                self.reopen(facts)
+                if self.busy() or self.background:
+                    await self.drain()
+                    facts = None
+                self.start(action, payload, retry_same=True, facts=facts)
+        if state is not None and not self.busy() and not self.background:
+            return state
         await self.drain()
         return self.presentation()
 
@@ -271,8 +269,7 @@ class Game:
         if facts.choices.get(petition) != payload["option"]:
             self.month.revise()
         facts.choices[petition] = payload["option"]
-        state, _ = self.refresh(facts, reopening=reopening, present=True)
-        assert state is not None
+        state = self.refresh(facts, reopening=reopening)
         self.notify("state", state)
         return state
 
@@ -286,7 +283,7 @@ class Game:
             self.audience.open(night)
             self.audience.dismiss()
             if not self.busy():
-                state, _ = self.refresh(present=True)
+                state = self.refresh()
                 if not self.busy():
                     self.notify("state", state)
                 return state
@@ -366,12 +363,11 @@ class Game:
 
     async def execute(
         self, action: str, payload: dict[str, Any], *, starting: bool = False,
-    ) -> tuple[str | bool | None, bool]:
-        """Return output and a failure conclusion when continuation consumes it."""
+    ) -> tuple[str | bool | None, dict[str, Any] | None]:
         try:
             output = await self.work(action, payload, starting=starting)
-            if output is False:
-                return None, True
+            if output is False:  # Translation already reported its failure.
+                return None, None
         except Exception as error:
             self.court.log.exception("action=%s", action)
             match error:
@@ -396,13 +392,11 @@ class Game:
             self.live.pop("delta" if action == "say" else "gazette", None)
         if self.active is asyncio.current_task():
             self.active = None
-        if action == "translation":
-            # The active chain owns continuation; these callers consume no failure result.
-            state, failed = None, False
-        else:
-            state, failed = self.refresh(present=self.emit is not None)
+        # Only a turn can unblock another action. Month stops at petitions,
+        # failure or advancement; its caller presents the result once.
+        state = self.refresh() if action == "say" else None
         self.notify("state", state)
-        return output, failed
+        return output, state
 
     async def work(
         self, action: str, payload: dict[str, Any], *, starting: bool = False,

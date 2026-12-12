@@ -139,7 +139,7 @@ class Web:
         self.game = game
         game.emit = self.emit
         self.navigation += 1
-        presentation = game.refresh(reopening=True, present=True)[0] if opening else None
+        presentation = game.refresh(reopening=True) if opening else None
         self.emit({"event": "state", "data": presentation}, saves=saves, missing=missing)
         return {"save": game.court.db_path.name, "navigation": self.navigation}
 
