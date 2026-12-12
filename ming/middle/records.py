@@ -12,6 +12,7 @@ from ming.middle.record_pages import RecordScope
 
 if TYPE_CHECKING:
     from ming.middle.court import Court
+    from ming.middle.night import TurnView
     from ming.ledger import Ledger
 
 
@@ -30,6 +31,7 @@ class Materials:
 class TranslationMaterials(Materials):
     source: UUID
     ledger: "Ledger"
+    turns: tuple["TurnView", ...]
 
 
 async def read_records(

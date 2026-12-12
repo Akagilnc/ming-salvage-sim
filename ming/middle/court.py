@@ -17,7 +17,6 @@ from ming.ledger import (
     Entity, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import catalogue
 from ming.middle.dispatch import Translation, dispatch, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
@@ -25,7 +24,7 @@ from ming.middle.declaration import Declaration, LandingMode, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.reading import Records
 from ming.middle.opening import opening_template
-from ming.middle.night import INITIAL_HALL, NightHeader, NightView, change_hall, read_nights
+from ming.middle.night import INITIAL_HALL, NightHeader, NightView, TurnView, change_hall, read_nights
 from ming.middle.scene import HallResult
 from ming.middle.travel import CLEARED_JOURNEY
 from ming.middle.translate import declaration_records, translate
@@ -204,18 +203,20 @@ class Court:
 
     async def translate(
         self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID,
-        *, model: Model,
+        *, model: Model, turns: tuple[TurnView, ...] = (),
     ) -> Translation:
-        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger), model)
+        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, turns), model)
         if isinstance(result, Unhandled):
-            result = self.restore_declaration(result, source)
+            result = self.restore_declaration(result, source, turns)
         self.log.info("translation output: %s", result.declaration.model_dump_json())
         return result
 
-    def restore_declaration(self, declaration: Declaration | Unhandled, source: UUID) -> Translation:
-        """Recalculate an archived, already normalized declaration without model validation."""
-        records = declaration_records(self._ledger, declaration)
-        return prepare(self._ledger, declaration, self._ledger.get(source), records, catalogue(records.values()))
+    def restore_declaration(
+        self, declaration: Declaration | Unhandled, source: UUID, turns: tuple[TurnView, ...] = (),
+    ) -> Translation:
+        """Recalculate an archived declaration or land exhaustion without model validation."""
+        names = declaration_records(self._ledger, declaration, normalized=True)
+        return prepare(self._ledger, declaration, self._ledger.get(source), names, turns)
 
     def land(
         self, result: Translation, *, recorded: Entity | None = None, monthly: LandingMode | None = None,

@@ -2,12 +2,15 @@
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
-
-from typing import Any
+from functools import partial
+from typing import TYPE_CHECKING, Any
 from sqlalchemy import JSON, Select, case, func, literal, or_, select, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
+
+if TYPE_CHECKING:
+    from ming.middle.rules import References
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -39,16 +42,9 @@ def incumbency_record(pair: Sequence[str], holders: list[str]) -> tuple[str, Ite
 
 def named(
     ledger: Ledger, kind: str | None, value: str | list[str],
-    *, records: Mapping[tuple[str, str], Item] | None = None,
-    query: Select[Any] = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data["external"].as_boolean().label("external")),
+    *, query: Select[Any] = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data["external"].as_boolean().label("external")),
 ) -> tuple[Item, ...]:
     values = [value] if isinstance(value, str) else value
-    if records is not None:
-        return tuple(row for (entity_kind, key), row in records.items()
-                     if (kind is None or entity_kind == kind) and any(
-                         name == key or name in row["aliases"]
-                         for name in values
-                     ))
     aliases = func.json_each(ALIASES).table_valued("value")
     return ledger.entities(kind=kind, query=query.add_columns(type_coerce(
         func.json_group_array(aliases.c.value).filter(aliases.c.value.is_not(None)), JSON,
@@ -60,15 +56,17 @@ def named(
 def office_pairs(
     ledger: Ledger, value: str,
     visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
-    *, records: Mapping[tuple[str, str], Item] | None = None,
+    *, references: "References | None" = None,
 ) -> tuple[list[tuple[str, str]], Item]:
     """Resolve once for both queries and landing; candidates are caller-visible rows."""
-    exact = named(ledger, "office", value, records=records)
+    records = references.appointments if references else {}
+    find = references.named if references else partial(named, ledger)
+    exact = find("office", value)
     if exact and any(row["external"] for row in exact):
         offices = {row["key"] for row in exact}
         incumbencies = ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA).where(
             E.data["office"].as_string().in_(offices)
-        )) if records is None else tuple(
+        )) if not records else tuple(
             row for (kind, _), row in records.items()
             if kind == "incumbency" and row["data"]["office"] in offices
         )
@@ -79,9 +77,7 @@ def office_pairs(
     if not exact:
         incumbencies = ledger.entities(
             kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(PAIR_DATA),
-        ) if records is None else tuple(
-            row for (kind, key), row in records.items() if kind == "incumbency" and key == value
-        )
+        ) if not records else ((records["incumbency", value],) if ("incumbency", value) in records else ())
     pairs: set[tuple[str, str]] = set()
     if exact:
         pairs.update((row["key"], "") for row in exact)
@@ -96,11 +92,11 @@ def office_pairs(
                 func.substr(literal(value), -func.length(E.key)) == E.key, aliases.c.value.is_not(None),
             ),
         ).group_by(E.id)
-        for office in (ledger.entities(kind="office", query=query) if records is None
+        for office in (ledger.entities(kind="office", query=query) if not records
                        else (row for (kind, _), row in records.items() if kind == "office" and row["external"])):
             for title in dict.fromkeys([office["key"], *office["aliases"]]):
                 if title and value.endswith(title):
-                    for territory in named(ledger, "territory", value[:-len(title)], records=records):
+                    for territory in find("territory", value[:-len(title)]):
                         pairs.add((office["key"], territory["key"]))
     return sorted(pairs), {
         "status": "resolved" if len(pairs) == 1 else "territory_required" if pairs else "office_not_found",
@@ -112,21 +108,6 @@ def office_pairs(
 def owners(kind: str, value: str, names: Mapping[str, Mapping[str, Sequence[str]]]) -> dict[str, Sequence[str]]:
     """Every entry of this kind whose key is the value or whose aliases list it."""
     return {key: aliases for key, aliases in names.get(kind, {}).items() if value == key or value in aliases}
-
-
-def reference_key(
-    ledger: Ledger, kind: str, value: str,
-    names: Mapping[str, Mapping[str, Sequence[str]]],
-) -> tuple[str, dict[str, Sequence[str]]]:
-    """The only owner's key, else the value as given; with the ledger entries found, for feedback.
-
-    An incumbency key is derived from its office and territory, so it names a seat, not a ledger entry.
-    """
-    if kind == "incumbency":
-        pairs, resolution = office_pairs(ledger, value)
-        return (incumbency_record(pairs[0], [])[0] if resolution["status"] == "resolved" else value), {}
-    found = owners(kind, value, names)
-    return (next(iter(found)) if len(found) == 1 else value), found
 
 
 def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
