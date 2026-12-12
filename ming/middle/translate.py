@@ -29,7 +29,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
-    APPOINTMENT_ROLES, OfficeMatches, References, incumbency_record, office_feedback, office_pairs, office_resolution,
+    APPOINTMENT_ROLES, OFFICE_ROWS, OfficeMatches, References, incumbency_record, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.rules import check_rules, fail, name_expected
 from ming.middle.dispatch import Translation, funding_recipient, prepare
@@ -95,6 +95,17 @@ def resolve_entities(
             elif isinstance(ref, Fact) and not ref.create:
                 fail(f"facts[{i}].entity", ref.entity, office_feedback(ledger, matches),
                      "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
+    # A stored seat key identifies the seat alone. Only a role change needs its office data.
+    if archived:
+        names.seats.update((key, incumbency_record(key, [])[1]) for key in {f.entity for f in out.facts if f.entity_type == "incumbency"})
+    changes = {f.entity for f in out.facts if f.entity_type == "incumbency" and f.changes}
+    unknown = {names.seats[key]["office"] for key in changes & names.seats.keys()} - {
+        key for kind, key in names.rows if kind == "office"
+    }
+    if unknown:
+        names.rows.update((("office", row["key"]), row) for row in ledger.entities(
+            kind="office", query=OFFICE_ROWS.where(E.key.in_(unknown)),
+        ))
     for ref, key in zip(refs, names.resolve((r.entity_type, r.entity) for r in refs)):
         ref.entity = key
     # Affair links already use canonical keys. Appointees also need IDs on archive recovery.
@@ -262,7 +273,6 @@ def check_fiscal(out: Declaration, names: References) -> None:
 
 
 def check_appointment(fact: Fact, path: str, names: References) -> None:
-    office = names.rows["office", names.seats[fact.entity]["office"]]
     for j, change in enumerate(fact.changes):
         if change.field not in APPOINTMENT_ROLES:
             continue
@@ -271,6 +281,7 @@ def check_appointment(fact: Fact, path: str, names: References) -> None:
         if not isinstance(value, list) or not all(isinstance(p, str) for p in cast(list[Any], value)):
             fail(field, change.value, {"type": "array", "items": {"type": "string"}}, "holders 写完整人名名单，重交整份。")
         holders = cast(list[str], value)
+        office = names.rows["office", names.seats[fact.entity]["office"]]
         if not office["data"]["multiple"] and len(holders) > 1:
             fail(field, holders, {"maxItems": 1}, "一员只能任一人，重交整份。")
         for k, person in enumerate(holders):

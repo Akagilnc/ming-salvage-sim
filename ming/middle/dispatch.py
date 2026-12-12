@@ -1,6 +1,6 @@
 """Land a whole declaration, query rows and events in the same transaction."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -20,7 +20,7 @@ from ming.middle.declaration import (
 from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, name_expected
 from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
-from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, References, incumbency_record
+from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, References, cabinet_members, cabinet_office
 from ming.middle.travel import journey_distances, move_person
 
 
@@ -124,7 +124,7 @@ def prepare(
             else:
                 data: Item = {}
                 if kind == "incumbency":
-                    data = incumbency_record(key, [])[1] if archived is not None else names.seats[key]
+                    data = names.seats[key]
                 work.targets[pair] = Entity(*pair, "", data)
             existing[pair] = work.targets[pair].snapshot()
         return work.targets[pair]
@@ -144,14 +144,48 @@ def prepare(
         work.targets[(entity.kind, entity.key)] = entity
         existing[(entity.kind, entity.key)] = entity.snapshot()
 
+    def update_chief(fact: Fact, index: int, before: Item, association: Item) -> None:
+        nonlocal chief_key, eligible
+        after = existing[fact.entity_type, fact.entity]["data"]
+        appointment = fact.entity_type == "incumbency" and after["office"] == "内阁首辅"
+        if appointment:
+            if not any(c.value for c in fact.changes):
+                return
+        elif fact.entity_type == "office":
+            if cabinet_office(fact.entity, before) == cabinet_office(fact.entity, after):
+                return
+        else:
+            office = "office", after["office"]
+            if before == after or not cabinet_office(after["office"], (existing.get(office) or names.rows[office])["data"]):
+                return
+        if eligible is None:
+            chief_key = appointment_context(names, existing, (f for j, _, f in entries if j > index))
+        if eligible is None or not appointment:
+            eligible = cabinet_members(existing)
+        if appointment:
+            check_chief(fact, index, eligible)
+            return
+        if chief_key is None:
+            return
+        chief = existing["incumbency", chief_key]
+        changes: Item = {role: [] for role in APPOINTMENT_ROLES
+                         if chief["data"][role] and chief["data"][role][0] not in eligible}
+        if changes:
+            names.resolve(("person", person) for role in changes for person in chief["data"][role])
+            seat = known("incumbency", chief_key)
+            displace(seat, changes, known, record, association)
+            record(seat, "changed", {**association, "changes": changes}, changes)
+
     decrees = [(decree.id, decree.key) for decree in record_decrees(work, known, record)] + [
         (s.row["id"], s.row["key"]) for s in sources
     ]
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(names, entries, existing, known)
-        chief_key = appointment_context(names, existing, result.facts)
-        eligible = None
+        names.resolve(("person", person) for f in result.facts if f.entity_type == "incumbency"
+                      for change in f.changes for person in existing["incumbency", f.entity]["data"][change.field])
+        chief_key: str | None = None
+        eligible: set[str] | None = None
         distances = journey_distances(names.ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
         limits: dict[tuple[str, str, str], float] = {}
         for i, payment, fact in entries:
@@ -171,13 +205,12 @@ def prepare(
             }
             if entity.kind == "person":
                 move_person(entity, detail["changes"], check_journey(distances, fact, f"facts[{i}]", entity), record, work.date)
-            if entity.kind == "incumbency":
+            if entity.kind == "incumbency" and fact.changes:
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
             before = entity.data
             record(entity, "changed", detail, detail["changes"])
-            if chief_key is not None and entity.kind in {"office", "incumbency"}:
-                eligible = check_chief(fact, i, existing, before, eligible)
-                retire_chief(existing["incumbency", chief_key], known, record, {**association, "text": fact.text}, eligible)
+            if (entity.kind == "incumbency" and fact.changes) or (entity.kind == "office" and "department" in detail["changes"]):
+                update_chief(fact, i, before, {**association, "text": fact.text})
             if payment:
                 record_receipts(fact, detail, work.date, known, record)
         fact_origin = {}
@@ -397,51 +430,26 @@ def decree_disposition(
             if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
 
 
-def appointment_context(names: References, existing: dict[tuple[str, str], Item], facts: list[Fact]) -> str | None:
-    """Only affected seats can displace people. Cabinet changes also require chief eligibility."""
-    seats = [row for (kind, _), row in existing.items() if kind == "incumbency"]
-    offices = {row["data"]["office"] for row in seats}
-    for key in offices:
-        if (row := names.rows.get(("office", key))) and "data" in row:
-            existing.setdefault(("office", key), row)
-    missing = offices - {key for kind, key in existing if kind == "office"}
-    if missing:
-        for row in names.ledger.entities(kind="office", query=OFFICE_ROWS.where(E.key.in_(missing))):
-            existing["office", row["key"]] = row
-    # Include seats that can enter the cabinet later in this declaration.
-    cabinet = {key for (kind, key), row in existing.items()
-               if kind == "office" and (key == "内阁首辅" or row["data"].get("department") == "内阁")}
+def appointment_context(names: References, existing: dict[tuple[str, str], Item], facts: Iterable[Fact]) -> str | None:
+    """Load the cabinet once, at the first eligibility check, including later entrants."""
+    for pair, row in names.rows.items():
+        if pair[0] in {"office", "incumbency"} and "data" in row:
+            existing.setdefault(pair, row)
+    offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
+    cabinet = {key for key, data in offices.items() if cabinet_office(key, data)} | {"内阁首辅"}
     cabinet.update(f.entity for f in facts if f.entity_type == "office"
                    and any(c.field == "department" and c.value == "内阁" for c in f.changes))
-    if cabinet:
-        for row in names.ledger.entities(kind="office", query=OFFICE_ROWS.where(
-            E.data["department"].as_string() == "内阁", E.key.not_in([k for kind, k in existing if kind == "office"]),
-        )):
-            existing["office", row["key"]] = row
-            cabinet.add(row["key"])
-        for row in names.ledger.entities(kind="incumbency", query=SEAT_ROWS.where(
-            E.data["office"].as_string().in_(cabinet), E.key.not_in([s["key"] for s in seats]),
-        )):
-            names.rows["incumbency", row["key"]] = existing["incumbency", row["key"]] = row
-            if row["data"]["office"] == "内阁首辅":
-                seats.append(row)
-    names.resolve(("person", person) for seat in seats for role in APPOINTMENT_ROLES for person in seat["data"][role])
-    return next((seat["key"] for seat in seats if seat["data"]["office"] == "内阁首辅"), None)
-
-
-def retire_chief(
-    chief: Item,
-    known: Callable[[str, str], Entity],
-    record: Callable[[Entity, str, Item, Item], None],
-    association: Item,
-    eligible: set[str],
-) -> None:
-    changes: Item = {role: [] for role in APPOINTMENT_ROLES
-               if chief["data"][role] and chief["data"][role][0] not in eligible}
-    if changes:
-        appointment = known("incumbency", chief["key"])
-        displace(appointment, changes, known, record, association)
-        record(appointment, "changed", {**association, "changes": changes}, changes)
+    for row in names.ledger.entities(kind="office", query=OFFICE_ROWS.where(
+        E.data["department"].as_string() == "内阁", E.key.not_in(offices.keys() | {"内阁首辅"}),
+    )):
+        existing["office", row["key"]] = row
+        cabinet.add(row["key"])
+    for row in names.ledger.entities(kind="incumbency", query=SEAT_ROWS.where(
+        E.data["office"].as_string().in_(cabinet), E.key.not_in([key for kind, key in existing if kind == "incumbency"]),
+    )):
+        names.rows["incumbency", row["key"]] = existing["incumbency", row["key"]] = row
+    return next((key for (kind, key), row in existing.items()
+                 if kind == "incumbency" and row["data"]["office"] == "内阁首辅"), None)
 
 
 # This rule is shared by immediate and monthly landing, not a second dispatch path.

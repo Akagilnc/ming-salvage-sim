@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from sqlalchemy import JSON, Select, case, func, or_, select, tuple_, type_coerce
@@ -58,22 +59,30 @@ def named(
     ).label("matches")).group_by(E.id))
 
 
+type NameIndex = dict[str, dict[str, list[Item]]]
+
+
 def index_matches(
-    kind: str, values: Iterable[str], rows: Sequence[Item], names: References | None,
+    kind: str, values: Iterable[str], lookup: Callable[[str, list[str]], Sequence[Item]], names: References | None,
+    *, index: NameIndex | None = None,
 ) -> dict[str, list[Item]]:
-    """Keep all candidates for title parsing, but prefer canonical keys for direct references."""
-    matches: dict[str, list[Item]] = defaultdict(list)
-    for row in rows:
-        for value in {row["key"], *row["matches"]}:
+    """Index complete searches (including misses), not keys seen only through an alias."""
+    matches: dict[str, list[Item]] = {} if index is None else index.setdefault(kind, {})
+    pending = set(values) - matches.keys()
+    if not pending:
+        return matches
+    matches.update((value, []) for value in pending)
+    for row in lookup(kind, list(pending)):
+        for value in {row["key"], *row["matches"]} & pending:
             matches[value].append(row)
         if names is not None:
             # A different alias can lead back to an already loaded appointment row.
             names.rows.setdefault((kind, row["key"]), row)
     if names is not None:
-        for value in values:
+        for value in pending:
             if (kind, value) in names.rows:
                 continue
-            found = matches.get(value, [])
+            found = matches[value]
             names.aliases[kind, value] = found[0]["key"] if len(found) == 1 else value
             if len(found) > 1 and kind not in CATALOGUE_KINDS:
                 names.ambiguous[kind, value] = {row["key"]: row["aliases"] for row in found}
@@ -84,12 +93,14 @@ def index_matches(
 type OfficeMatches = frozenset[tuple[str, str | None]]
 
 
-def office_pairs(ledger: Ledger, values: set[str], *, names: References | None = None) -> dict[str, OfficeMatches]:
+def office_pairs(
+    ledger: Ledger, values: set[str], *, names: References | None = None, index: NameIndex | None = None,
+) -> dict[str, OfficeMatches]:
     """Match titles, stored seat keys and qualified names to their full sets of candidates."""
     suffixes = {value[i:] for value in values for i in range(len(value))}
-    offices = named(ledger, "office", list(suffixes), query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
-    titles = index_matches("office", suffixes, offices, names)
-    missing = values - titles.keys()
+    offices = partial(named, ledger, query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
+    titles = index_matches("office", suffixes, offices, names, index=index)
+    missing = {value for value in values if not titles.get(value)}
     query = SEAT_ROWS if names is not None else ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA)
     seats = {r["key"]: r for r in ledger.entities(
         kind="incumbency", query=query.where(E.key.in_(missing)),
@@ -98,11 +109,6 @@ def office_pairs(ledger: Ledger, values: set[str], *, names: References | None =
     if names is not None:
         names.aliases.update((("incumbency", key), key) for key in missing)
         names.rows.update((("incumbency", key), row) for key, row in seats.items())
-        unknown = {seat["data"]["office"] for seat in seats.values() if ("office", seat["data"]["office"]) not in names.rows}
-        if unknown:
-            names.rows.update((("office", row["key"]), row) for row in ledger.entities(
-                kind="office", query=OFFICE_ROWS.where(E.key.in_(unknown)),
-            ))
     prefixes: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for value in missing:
         for i in range(1, len(value)):
@@ -110,13 +116,13 @@ def office_pairs(ledger: Ledger, values: set[str], *, names: References | None =
                 if office["external"]:
                     prefixes[value[:i]].append((value, office["key"]))
     pairs: dict[str, set[tuple[str, str | None]]] = defaultdict(set)
-    for value in values & titles.keys():
-        pairs[value].update((row["key"], None if row["external"] else "") for row in titles[value])
+    for value in values:
+        pairs[value].update((row["key"], None if row["external"] else "") for row in titles.get(value, ()))
     for value, seat in seats.items():
         pairs[value].add((seat["data"]["office"], seat["data"]["territory"]))
     if prefixes:
-        territories = named(ledger, "territory", list(prefixes), query=ENTITY_ROWS.with_only_columns(E.id, E.key))
-        locations = index_matches("territory", prefixes, territories, names)
+        territories = partial(named, ledger, query=ENTITY_ROWS.with_only_columns(E.id, E.key))
+        locations = index_matches("territory", prefixes, territories, names, index=index)
         for name, candidates in prefixes.items():
             for value, key in candidates:
                 pairs[value].update((key, row["key"]) for row in locations[name])
@@ -196,8 +202,8 @@ class References:
             else:
                 missing[kind].append(value)
         for kind, values in missing.items():
-            rows = named(self.ledger, kind, values, query=REFERENCE_ROWS, aliases_only=True)
-            index_matches(kind, values, rows, self)
+            aliases = partial(named, self.ledger, query=REFERENCE_ROWS, aliases_only=True)
+            index_matches(kind, values, aliases, self)
         return [self.aliases.get(pair, pair[1]) for pair in requested]
 
 
@@ -207,8 +213,8 @@ def cabinet_office(key: str, data: Item) -> bool:
 
 def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
     """Derive eligible members from the caller's current appointment snapshot."""
-    return {person for (kind, _), row in records.items() if kind == "incumbency"
-            and cabinet_office(office := row["data"]["office"], records["office", office]["data"])
+    offices = {key for (kind, key), row in records.items() if kind == "office" and cabinet_office(key, row["data"])}
+    return {person for (kind, _), row in records.items() if kind == "incumbency" and row["data"]["office"] in offices
             for role in APPOINTMENT_ROLES for person in row["data"][role]}
 
 

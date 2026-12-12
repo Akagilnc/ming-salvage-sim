@@ -15,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, OfficeMatches, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+    ALIASES, NameIndex, OfficeMatches, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
@@ -84,11 +84,11 @@ class Records:
         ).params(**view_parameters(identity, "office"))
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
+        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, {}))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
 
     def office_records(
-        self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
+        self, identity: Identity, keys: list[str], index: NameIndex, *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
         prepare: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
@@ -99,7 +99,7 @@ class Records:
         office_keys = None
         for name in keys:
             if name not in results:
-                matches = office_pairs(self._ledger, {name})[name]
+                matches = office_pairs(self._ledger, {name}, index=index)[name]
                 if not matches:
                     candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
                     if not candidates:

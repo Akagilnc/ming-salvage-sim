@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import Select, case, func, literal, or_, select, true, type_coerce, union_all
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, incumbency_record, named, office_pairs, office_resolution
+from ming.middle.appointments import ALIASES, NameIndex, incumbency_record, named, office_pairs, office_resolution
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
@@ -107,7 +107,8 @@ class RecordQuery:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         ids: dict[UUID, None] = {}
         previous = dict.fromkeys(names[:cursor.row])
-        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], office_view=lambda office: (
+        matches_index: NameIndex = {}
+        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], matches_index, office_view=lambda office: (
             entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)}) for entity in entities(
                 self.ledger, self.identity, {"kind": "office", "key": office}, opening=self.snapshot, prepare=page,
             )
@@ -121,7 +122,7 @@ class RecordQuery:
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
-        prior = office_pairs(self.ledger, set(previous)) if previous else {}
+        prior = office_pairs(self.ledger, set(previous), index=matches_index) if previous else {}
         keys = [incumbency_record(pair, [])[0] for matches in set(prior.values()) if (pair := office_resolution(matches))]
         if keys:
             ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
