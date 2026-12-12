@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, Resolved, Rows, catalogue
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, CHIEF_OFFICE, Resolved, Rows, catalogue
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
@@ -84,6 +84,11 @@ def check_rules(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved
             fail(f"facts[{i}].changes", [field for field in seen if seen.count(field) > 1],
                  "每个字段只出现一次", "删掉重名的字段变更，重交整份，不能静默丢项。")
         for j, change in enumerate(fact.changes):
+            if (fact.entity_type, fact.entity) == ("office", CHIEF_OFFICE) and change.field in {"department", "external", "multiple"}:
+                expected = rows["office"][CHIEF_OFFICE][change.field]
+                if type(change.value) is not type(expected) or change.value != expected:
+                    fail(f"facts[{i}].changes[{j}].value", change.value, expected,
+                         "内阁首辅固定为内阁单员京官，删除该项变更，重交整份。")
             if FIELDS[fact.entity_type, change.field].numeric and (type(change.value) not in (int, float)
                    or (type(change.value) is float and not math.isfinite(change.value))):
                 fail(f"facts[{i}].changes[{j}].value", change.value, "有限数字",
