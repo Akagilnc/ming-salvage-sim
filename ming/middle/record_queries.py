@@ -7,7 +7,7 @@ from itertools import batched, islice
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, case, func, literal, or_, select, true, type_coerce, union_all
+from sqlalchemy import JSON, Select, case, func, literal, or_, select, true, type_coerce, union_all
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
 from ming.middle.appointments import ALIASES, catalogue, exact_names, incumbency_record, office_pairs
@@ -89,19 +89,27 @@ class RecordQuery:
         with closing(self.ledger.scan(query.offset(cursor.row))) as rows:
             yield from ({"catalogue": [row]} for row in rows)
 
-    def lookup(self, kind: str | None, keys: list[str]) -> tuple[Item, ...]:
-        # One statement shares the identity projection across exact names, aliases
-        # and suggestions. Fetch alias payloads only if resolution actually fails.
+    def lookup(self, kind: str | None, keys: list[str], page: TextPage) -> tuple[Item, ...]:
         visible = self.visible(kind, None).with_only_columns(
-            E.id, E.key, ALIASES, ENTITY_ORDER.label("position"),
-        ).order_by(None).cte().prefix_with("MATERIALIZED")
-        exact = exact_names(select(visible.c.id, visible.c.key), keys, visible.c.aliases)
-        if kind is None:
-            # An alias also selects visible siblings with that key (e.g. a dossier).
-            hits = exact.subquery()
-            exact = select(visible.c.id, hits.c.key, hits.c.matches).join(hits, hits.c.key == visible.c.key)
-        near = matching_names(select(visible).order_by(visible.c.position), keys).with_only_columns(visible.c.id).subquery()
-        return self.ledger.read(select(union_all(exact, select(near.c.id, literal(None), literal(None))).subquery()))
+            E.id, E.kind, E.key, ALIASES, ENTITY_ORDER.label("position"),
+        ).order_by(None).cte("visible").prefix_with("MATERIALIZED").c
+        # Resolve each request to its canonical key, preferring an exact key over aliases.
+        hits = exact_names(select(visible.key), keys, visible.aliases).subquery().c
+        resolved = select(case(
+            (func.max(hits.key == hits.requested), hits.requested),
+            (func.count(hits.key.distinct()) == 1, func.min(hits.key)),
+        ).label("key")).group_by(hits.requested).cte("resolved").prefix_with("MATERIALIZED")
+        # Membership selects each visible entity once, including same-key dossiers.
+        ids = select(visible.id).where(
+            select(func.count(resolved.c.key)).scalar_subquery() == len(keys),
+            visible.key.in_(select(resolved.c.key)),
+        ).cte("targets").prefix_with("MATERIALIZED")
+        candidates = matching_names(select(visible.kind, visible.key, visible.aliases).where(
+            ~select(ids).exists(),
+        ).order_by(visible.position), keys)
+        near = page.clip(candidates).subquery()
+        exact = select(ids.c.id, literal(None).label("kind"), literal(None).label("key"), literal(None, JSON).label("aliases"))
+        return self.ledger.read(select(union_all(exact, select(literal(None), near)).subquery()))
 
     def candidate_fields(self, page: TextPage, candidates: Item) -> Item:
         """Locate paths only for candidates already selected by the visible read."""
@@ -247,22 +255,14 @@ class RecordQuery:
             source = partial(self.office_material, names, date)
         elif key:
             keys = list(dict.fromkeys([key] if isinstance(key, str) else key))
-            rows = self.lookup(kind, keys)
-            names = [row for row in rows if row["key"] is not None]
-            canonical = {row["key"] for row in names}
-            resolved = {value: {value} if value in canonical else {
-                row["key"] for row in names if value in row["matches"]
-            } for value in keys}
-            if any(len(matches) != 1 for matches in resolved.values()):
-                page = TextPage(self.ledger, cursor, numeric=self.numeric)
-                near = [row["id"] for row in rows if row["key"] is None]
-                candidates = catalogue(self.ledger.read(page.clip(ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(
-                    E.id.in_(near),
-                )))) if near else {}
-                result = {"status": "not_found", **({"names_and_aliases": self.candidate_fields(page, candidates)} if candidates else {})}
-                return record_page(lambda position: (page.render(row) for row in (result,)[position.row:]), cursor) if candidates else result
-            ids = list(dict.fromkeys(row["id"] for row in names if any(row["key"] in matches for matches in resolved.values())))
-            source = partial(self.material, kind, ids, date)
+            page = TextPage(self.ledger, cursor, numeric=self.numeric)
+            rows = self.lookup(kind, keys, page)
+            if not rows or rows[0]["id"] is None:
+                result: Item = {"status": "not_found"}
+                if rows:
+                    result["names_and_aliases"] = self.candidate_fields(page, catalogue(rows))
+                return record_page(lambda position: (page.render(row) for row in (result,)[position.row:]), cursor) if rows else result
+            source = partial(self.material, kind, [row["id"] for row in rows], date)
         else:
             return self.navigation(kind, date, scope, cursor)
         if cursor.text is not None:
