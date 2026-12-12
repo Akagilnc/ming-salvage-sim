@@ -71,34 +71,24 @@ class Audience:
                 pending["translation"] = item
         return pending
 
-    def open(self, source: NightHeader | EntityView) -> bool:
-        previous = self._night_id
-        if isinstance(source, NightHeader):
-            calendar = None
-            self._night_id, created, closed = source.id, False, source.closed
-        else:
-            calendar = source
-            self._night_id, created = self.court.open_night(date=calendar.data)
-            closed = False
-        if previous != self._night_id:
+    def open(self, night: NightHeader, calendar: EntityView | None = None) -> None:
+        if night.id != self._night_id:
+            self._night_id = night.id
             self._system = None
-        if not closed and self._system is None:
+        if not night.closed and self._system is None:
             self._system = ModelRequest(parts=[
                 SystemPromptPart(SCENE_RULES),
                 SystemPromptPart(json.dumps(self.court.scene_material(calendar), ensure_ascii=False)),
             ])
-        if not closed and not created and self.court.read.has_facts(self.night_id, "dismiss_requested", date=None):
-            self._dismiss_requested = self.night_id
-        return created
 
-    def dismiss(self) -> None:
+    def dismiss(self, night_id: UUID) -> None:
         if (
             self._turn is not None
             and not self._turn.done()
             and self._dismiss_requested is None
         ):
-            self.court.record(self.night_id, [("dismiss_requested", {})])
-        self._dismiss_requested = self.night_id
+            self.court.record(night_id, [("dismiss_requested", {})])
+        self._dismiss_requested = night_id
         if self._turn is None or self._turn.done():
             self._finish_dismiss()
 
@@ -120,6 +110,9 @@ class Audience:
     async def say(
         self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None = None
     ) -> str:
+        # A recovered turn may still owe the dismissal, even if its reply landed.
+        if not night.closed and self.court.read.has_facts(night.id, "dismiss_requested", date=None):
+            self._dismiss_requested = night.id
         for turn in night.turns:
             if turn.id == turn_id:
                 self._finish_dismiss()
@@ -191,7 +184,7 @@ async def set_hall(
 
 async def dismiss(ctx: RunContext[Audience]) -> None:
     """退朝：结束今夜召对。"""
-    ctx.deps.dismiss()
+    ctx.deps.dismiss(ctx.deps.night_id)
 
 
 SCENE_RULES = "\n".join(((CONTENT / "prompts/scene_agent.md").read_text(), DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM))

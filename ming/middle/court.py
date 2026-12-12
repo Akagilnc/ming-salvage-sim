@@ -20,7 +20,7 @@ from ming.middle import queries
 from ming.middle.appointments import catalogue
 from ming.middle.dispatch import Translation, dispatch, prepare
 from ming.middle.fiscal import Accounts
-from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
+from ming.middle.calendar import CAPITAL, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.reading import Records
@@ -63,17 +63,13 @@ class Court:
                 copyfileobj(source, destination)
         return cls(path)
 
-    def open_night(self, *, date: dict[str, object] | None = None) -> tuple[UUID, bool]:
-        for row in self._ledger.entities(query=queries.LATEST_NIGHT.with_only_columns(E.id, E.data["closed"].as_boolean().label("closed"))):
-            if not row["closed"]:
-                return row["id"], False
-        current = calendar_row(self._ledger)["data"] if date is None else date
+    def create_night(self, date: Item) -> NightView:
         night = Entity(
             "night", str(uuid4()), "", {"closed": False, "hall": list(INITIAL_HALL), "setting": None,
-                                      "date": {k: current[k] for k in ("year", "month")}}
+                                      "date": {k: date[k] for k in ("year", "month")}}
         )
         self._ledger.commit([night])
-        return night.id, True
+        return NightView(id=night.id, **night.data)
 
     def set_hall(self, night_id: UUID, add: list[str], remove: list[str]) -> tuple[HallResult, bool]:
         """Apply a hall change and report whether the list actually differs."""
@@ -130,8 +126,10 @@ class Court:
             changed.append(person)
         self._ledger.commit(changed)
 
-    def night(self, night_id: UUID, *, complete: bool = True) -> NightView:
-        return read_nights(self._ledger, self._ledger.entities(entity_id=night_id), complete=complete)[0]
+    def night(self, night: UUID | NightHeader, *, complete: bool = True) -> NightView:
+        rows = (self._ledger.entities(entity_id=night) if isinstance(night, UUID) else
+                ({"id": night.id, "data": night.model_dump(exclude={"id"})},))
+        return read_nights(self._ledger, rows, complete=complete)[0]
 
     def latest_night(self) -> NightHeader | None:
         return next((NightHeader(id=row["id"], **row["data"]) for row in self._ledger.read(queries.LATEST_NIGHT)), None)

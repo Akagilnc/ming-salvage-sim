@@ -189,7 +189,7 @@ class Web:
         if self.game is None:
             raise HTTPException(409, "请先打开一局")
         try:
-            task = self.game.start(
+            task, _ = self.game.start(
                 action.action,
                 action.model_dump(mode="json", include={"words", "petition", "option"}),
             )

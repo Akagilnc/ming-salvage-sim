@@ -68,10 +68,10 @@ async def conversation(court: Court, settings: Configuration) -> None:
     if game.busy() or game.background:
         await game.drain()
         facts = game.actions()
-    latest = facts.night or court.latest_night()
+    if facts.night is None:
+        facts = facts._replace(night=court.latest_night())
+    latest, _ = game.open_night(facts, automatic=True)
     night = str(latest.id) if latest else None
-    if not facts.failures and game.open_night(facts._replace(night=latest), automatic=True):
-        night = str(game.audience.night_id)
     try:
         print(json.dumps({"night": night}), flush=True)
         while line := await asyncio.to_thread(sys.stdin.readline):
@@ -80,17 +80,11 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 request = Action[ActionName | Literal["drain", "state"]].parse(line)
                 if request.action == "drain":
                     await game.drain()
-                elif request.action in {"open", "dismiss"}:
-                    state = game.night_action(request.action)
                 elif request.action != "state":
                     payload = request.model_dump(mode="json", exclude={"action"}, exclude_unset=True)
-                    if request.action == "choose":
-                        state = game.choose(payload)
-                    else:
-                        wait = request.action != "month"
-                        task = game.start(request.action, payload, retry_same=True, return_state=wait)
-                        if task is not None and wait:
-                            scene, state = await asyncio.shield(task)
+                    task, state = game.start(request.action, payload, retry_same=True, return_state=True)
+                    if task is not None:
+                        scene, state = await asyncio.shield(task)
             except InvalidAction as error:
                 print(json.dumps({"error": {"status": error.status, "message": str(error)}}, ensure_ascii=False), flush=True)
                 continue
