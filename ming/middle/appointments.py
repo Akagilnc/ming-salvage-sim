@@ -49,12 +49,16 @@ def named(
                          name == key or name in row["aliases"]
                          for name in values
                      ))
-    aliases = func.json_each(ALIASES).table_valued("value")
-    return ledger.entities(kind=kind, query=query.add_columns(type_coerce(
+    return ledger.entities(kind=kind, query=exact_names(query, values))
+
+
+def exact_names(query: Select[Any], values: list[str], labels: ColumnElement[Any] = ALIASES) -> Select[Any]:
+    aliases = func.json_each(labels).table_valued("value")
+    return query.add_columns(type_coerce(
         func.json_group_array(aliases.c.value).filter(aliases.c.value.is_not(None)), JSON,
     ).label("matches")).outerjoin(aliases, aliases.c.value.in_(values)).where(or_(
-        E.key.in_(values), aliases.c.value.is_not(None),
-    )).group_by(E.id))
+        query.selected_columns.key.in_(values), aliases.c.value.is_not(None),
+    )).group_by(query.selected_columns.id)
 
 
 def office_pairs(

@@ -278,8 +278,10 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     witness, outsider = "王体乾", "王承恩"
     facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": "抵陕"}
              for key in (affair, other, hidden)]
+    facts.append({"entity_type": "person", "entity": witness, "create": False, "affair": hidden,
+                  "changes": [{"field": "loyalty", "value": 70}], "text": "所涉人物的变动"})
     facts.extend({"entity_type": "person", "entity": person, "create": False, "changes": [],
-                  "affair": key, "text": "查明起解" * 2000}
+                  "affair": key, "audience": "personal", "text": "查明起解" * 2000}
                  for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
     steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": "已封贮"},

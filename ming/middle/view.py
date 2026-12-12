@@ -33,10 +33,11 @@ APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=T
 HELD_BY = held_by(APPOINTED_PEOPLE)
 EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
-# Only a person's own account points to an affair as knowledge. The same
-# reference on a payment or an appointment is not a grant to read the case.
-PERSONAL_AFFAIR = case(((E.kind == "person") & (F.kind == "changed"),
-                        func.replace(F.detail["affair_id"].as_string(), "-", "")))
+# An affair link identifies the case, not a witness. Only explicit personal
+# knowledge can add a second lookup target to a visible event.
+AFFAIR_ID = F.detail["affair_id"].as_string()
+PERSONAL = F.detail["audience"].as_string() == "personal"
+PERSONAL_AFFAIR = case((PERSONAL, func.replace(AFFAIR_ID, "-", "")))
 MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
@@ -346,8 +347,8 @@ def fact_exposure(
         if isinstance(identity, Officials)
         else ("public",)
     )
-    # A person reads his whole own history (scene dossier) before any audience
-    # rule; person-side decree links surface through the decree entity instead.
+    # A person reads his own history except for world-only case facts below.
+    # Person-side decree links surface through the decree entity instead.
     rules: list[tuple[ColumnElement[bool], str]] = (
         [
             (
@@ -384,8 +385,7 @@ def fact_exposure(
                         "arrived",
                         "audience_admitted",
                     )
-                )
-                & PERSONAL_AFFAIR.is_(None),
+                ),
                 "dated",
             ),
         ]
@@ -399,6 +399,8 @@ def fact_exposure(
         rules.append((E.id.in_(accounts) & F.kind.in_(("changed", "received")), "text"))
     return case(
         (origin["secret"] & ~origin["handled"] & F.detail["discovered"].as_boolean().is_(True), None),
+        ((E.kind == "person") & (F.kind == "changed") & AFFAIR_ID.is_not(None),
+         case((PERSONAL & E.key.in_(READ_PEOPLE), "dated")) if isinstance(identity, Officials) else None),
         (or_(E.kind == "incumbency", F.kind.in_(("appointed", "displaced")))
          & origin["secret"] & ~origin["known"], None),
         ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),

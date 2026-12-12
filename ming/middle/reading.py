@@ -91,7 +91,8 @@ class Records:
                 if resolution["status"] == "territory_required":
                     results[name] = resolution
                 elif resolution["status"] == "office_not_found":
-                    candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
+                    query = matching_names(names.where(E.kind == "office"), [name])
+                    candidates = catalogue(self._ledger.read(prepare(query) if prepare else query))
                     if not candidates:
                         if office_keys is None:
                             office_keys = self._ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
