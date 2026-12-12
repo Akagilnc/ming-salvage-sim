@@ -150,16 +150,16 @@ class Game:
         return "month" if self.month.opened(facts.calendar) else "desk"
 
     def presentation(
-        self, facts: ActionFacts | None = None, petitions: list[dict[str, Any]] | None = None,
-        running: tuple[dict[str, Any], ...] | None = None,
+        self, facts: ActionFacts | None = None, *,
+        resume: Callable[[ActionFacts, tuple[dict[str, Any], ...]], None] | None = None,
     ) -> dict[str, Any]:
         facts = self.actions(full_night=True) if facts is None else facts
         calendar, latest, interactions, choices, _, failures, reported = facts
+        petitions = self.month.pending(calendar, choices)
+        running = self.running(interactions, waiting=bool(petitions))
+        if resume is not None:
+            resume(facts, running)
         night = latest.model_dump(mode="json") if latest else None
-        if petitions is None:
-            petitions = self.month.pending(calendar, choices)
-        if running is None:
-            running = self.running(interactions, waiting=bool(petitions))
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
         state: dict[str, Any] = {
@@ -170,15 +170,6 @@ class Game:
         if self.emit is not None:
             state.update(self.month.presentation(calendar), face=self.face(facts), reported=reported)
         return state
-
-    def refresh(self, facts: ActionFacts | None = None, *, reopening: bool = False) -> dict[str, Any]:
-        """Resume and present from one synchronous read."""
-        facts = self.actions(full_night=True) if facts is None else facts
-        petitions = self.month.pending(facts.calendar, facts.choices)
-        running = self.running(facts.interactions, waiting=bool(petitions))
-        resume = self.reopen if reopening else self.resume
-        resume(facts, running)
-        return self.presentation(facts, petitions, running)
 
     def reopen(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
         self.resume(facts, running)
@@ -222,6 +213,7 @@ class Game:
         *,
         retry_same: bool = False,
         facts: ActionFacts | None = None,
+        return_state: bool = False,
     ) -> asyncio.Task[Any] | None:
         payload = dict(payload or {})
         if action in {"open", "dismiss"}:
@@ -249,7 +241,7 @@ class Game:
         else:
             self.accept(action, payload, calendar, night=night, failures=failures)
         self.interaction(action, "accepted", payload, calendar=calendar)
-        task = asyncio.create_task(self.execute(action, payload, starting=True))
+        task = asyncio.create_task(self.execute(action, payload, starting=action == "month", return_state=return_state))
         if action == "translation":
             self.translation = task
             self.start_background()
@@ -277,7 +269,7 @@ class Game:
         return facts
 
     def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
-        state = self.refresh(self.accept_choice(payload, full_night=True))
+        state = self.presentation(self.accept_choice(payload, full_night=True), resume=self.resume)
         self.notify("state", state)
         return state
 
@@ -298,7 +290,7 @@ class Game:
             self.audience.open(night)
             self.audience.dismiss()
             if not self.busy():
-                state = self.refresh()
+                state = self.presentation(resume=self.resume)
                 if not self.busy():
                     self.notify("state", state)
                 return state
@@ -378,7 +370,7 @@ class Game:
             self.court.log.exception("night precomputation failed")
 
     async def execute(
-        self, action: str, payload: dict[str, Any], *, starting: bool = False,
+        self, action: str, payload: dict[str, Any], *, starting: bool = False, return_state: bool = False,
     ) -> tuple[str | bool | None, dict[str, Any] | None]:
         try:
             output = await self.work(action, payload, starting=starting)
@@ -412,10 +404,9 @@ class Game:
         # failure or advancement; its caller presents the result once.
         state = None
         if action == "say":
-            if starting or self.emit is not None:
-                state = self.refresh()
+            if return_state or self.emit is not None:
+                state = self.presentation(resume=self.resume)
             else:
-                # A recovered turn without a subscriber has no screen to deliver.
                 self.resume(self.actions())
         self.notify("state", state)
         return output, state
