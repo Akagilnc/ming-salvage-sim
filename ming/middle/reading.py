@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -33,6 +34,15 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
+
+
+@dataclass
+class LandingSource:
+    row: Item
+    mode: LandingMode | None
+    events: list[Item]
+    interim: bool
+    prior: list[Item] = field(default_factory=list[Item])
 
 
 class Records:
@@ -87,7 +97,7 @@ class Records:
         office_keys = None
         for name in keys:
             if name not in results:
-                pairs, resolution = office_pairs(self._ledger, name, partial(visible_appointments, self._ledger, identity))
+                pairs, resolution = office_pairs(self._ledger, {name}, partial(visible_appointments, self._ledger, identity))[name]
                 if resolution["status"] == "territory_required":
                     results[name] = resolution
                 elif resolution["status"] == "office_not_found":
@@ -260,7 +270,7 @@ class Records:
 
     def landing_sources(
         self, date: Item, *, include_history: bool = True,
-    ) -> list[tuple[Item, LandingMode | None, list[Item], bool]]:
+    ) -> list[LandingSource]:
         """Ordered sources with decisions and the interim consequence resolved once."""
         records = self._ledger.entities(query=queries.landing_rows(date, include_history=include_history))
         if not records:
@@ -268,7 +278,7 @@ class Records:
         decisions: dict[UUID, list[Item]] = defaultdict(list)
         for event in self._ledger.facts(entity_id=[row["id"] for row in records], kind=("deliberation", "choice"), date=date):
             decisions[event["entity_id"]].append(event)
-        sources: list[tuple[Item, LandingMode | None, list[Item], bool]] = []
+        sources: list[LandingSource] = []
         for row in records:
             mode: LandingMode | None = "landed" if row.pop("errand") else None
             events = decisions[row["id"]]
@@ -281,7 +291,13 @@ class Records:
                     mode = "landed"
                 elif row["data"].get("interim"):
                     mode = "attempted"
-            sources.append((row, mode, events, bool(row["data"].get("interim") or forced)))
+            sources.append(LandingSource(row, mode, events, bool(row["data"].get("interim") or forced)))
+        current = {s.row["id"]: s for s in sources if s.mode is not None or s.events}
+        if current:
+            for event in self._ledger.facts(
+                entity_id=list(current), kind="interim", query=FACT_ROWS.with_only_columns(F.entity_id, F.detail),
+            ):
+                current[event["entity_id"]].prior.append(event["detail"])
         return sources
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:

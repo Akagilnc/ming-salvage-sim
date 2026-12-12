@@ -7,10 +7,10 @@ from difflib import get_close_matches
 from typing import Any, Never
 
 from pydantic_ai import ModelRetry
-from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true, type_coerce
+from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
-from ming.ledger import ENTITY_COLUMNS as E, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue, reference_key
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, References, cabinet_members, catalogue
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
@@ -55,15 +55,12 @@ def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     return {kind: found} if found else {"catalogue": kind}
 
 
-def name_expected(
-    ledger: Ledger, kind: str, value: str, names: Names, found: Mapping[str, Sequence[str]],
-) -> dict[str, Any]:
+def name_expected(names: References, kind: str, value: str) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
-        return owned(kind, found)
-    rows = func.json_each(literal(list(names.get(kind, {}).items()), type_=JSON)).table_valued("key", "value")
-    entry = type_coerce(rows.c.value, JSON)
-    query = select(literal(kind).label("kind"), entry[0].as_string().label("key"), entry[1].label("aliases")).order_by(rows.c.key)
-    return matching_names(query, [value], ledger=ledger) or {"status": "not_found", "tool": "read_records"}
+        row = names.rows.get((kind, value))
+        return owned(kind, {value: row.get("aliases", [])} if row else names.ambiguous.get((kind, value), {}))
+    query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
+    return matching_names(query, [value], ledger=names.ledger) or {"status": "not_found", "tool": "read_records"}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -72,10 +69,10 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
     }, ensure_ascii=False))
 
 
-def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
+def check_rules(out: Declaration, names: References) -> None:
     for i, fact in enumerate(out.facts):
-        if fact.affair is not None and fact.affair not in names.get("affair", {}):
-            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names, {}),
+        if fact.affair is not None and ("affair", fact.affair) not in names.rows:
+            fail(f"facts[{i}].affair", fact.affair, name_expected(names, "affair", fact.affair),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
         seen = [change.field for change in fact.changes if change.field != "taels"]
         if len(set(seen)) != len(seen):
@@ -88,7 +85,7 @@ def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
                      "把这个字段改成有限数字，重交整份。")
             if (fact.entity_type, change.field) == ("person", "departure_day") and type(change.value) is not int:
                 fail(f"facts[{i}].changes[{j}].value", change.value, "整数", "启程日交整数，重交整份。")
-        check_money(ledger, fact, names, i)
+        check_money(fact, names, i)
 
 
 def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Entity) -> tuple[str, float] | None:
@@ -118,7 +115,7 @@ def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item]) -
     return eligible
 
 
-def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
+def check_money(fact: Fact, names: References, index: int) -> None:
     for j, change in enumerate(fact.changes):
         path = f"facts[{index}].changes[{j}]"
         if change.field != "taels":
@@ -137,11 +134,10 @@ def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
                 fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
             continue
         kind = change.counterpart.entity_type
-        if kind not in names and kind not in FIELDS_BY_KIND:
+        if kind not in FIELDS_BY_KIND and (kind, change.counterpart.entity) not in names.rows:
             fail(path + ".counterpart.entity_type", kind, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
-        change.counterpart.entity, found = reference_key(ledger, kind, change.counterpart.entity, names)
-        if change.counterpart.entity not in names.get(kind, {}):
-            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names, found),
+        if (kind, change.counterpart.entity) not in names.rows:
+            fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(names, kind, change.counterpart.entity),
                  "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
         if kind in {"army", "fiscal"} and change.purpose is None:
             fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],

@@ -1,12 +1,13 @@
 """Month interprets bounded records and assembles complete model materials."""
 
-from collections import defaultdict
+from collections.abc import Sequence
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
 
 from ming.middle.court import Court
+from ming.middle.reading import LandingSource
 from ming.middle.declaration import StrictModel
 from ming.middle.appointments import owners
 from ming.middle.rules import fail, owned
@@ -122,23 +123,18 @@ def prior_choices(court: Court, date: dict[str, Any]) -> list[dict[str, Any]]:
     return [{**choice, "petition": petition} for choice, petition in choices if petition["id"] not in returned]
 
 
-def landing_materials(court: Court, *, include_history: bool = True, date: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+def landing_materials(court: Court, sources: Sequence[LandingSource]) -> tuple[dict[str, Any], ...]:
     materials: list[dict[str, Any]] = []
-    sources = court.read.landing_sources(date, include_history=include_history)
-    known = court.read.known_people([row["id"] for row, _mode, _events, _interim in sources if row["data"]["secret"]])
-    prior: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
-    if current_ids := [row["id"] for row, mode, events, _interim in sources if mode is not None or events]:
-        for event in court.read.facts("audit", entity_id=current_ids, kind="interim"):
-            prior[event.entity_id].append(event.detail)
-    for row, mode, events, _interim in sources:
-        decree = EntityView.model_validate(row)
-        deliberations = [FactView(**event) for event in events]
-        current = mode is not None or bool(deliberations)
+    known = court.read.known_people([s.row["id"] for s in sources if s.row["data"]["secret"]])
+    for source in sources:
+        decree = EntityView.model_validate(source.row)
+        deliberations = [FactView(**event) for event in source.events]
+        current = source.mode is not None or bool(deliberations)
         materials.append({
             "decree": decree.model_dump(mode="json", exclude={"source"} if not current else None),
-            "mode": mode,
+            "mode": source.mode,
             "deliberations": [f.model_dump(mode="json") for f in deliberations],
-            "prior_interim": prior[decree.id] if current else [],
+            "prior_interim": source.prior,
             **({"known_people": known[decree.id]} if decree.data["secret"] else {}),
         })
     return tuple(materials)

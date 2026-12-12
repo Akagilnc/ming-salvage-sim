@@ -122,8 +122,8 @@ class RecordQuery:
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
         keys: list[str] = []
-        for name in previous:
-            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.identity))
+        prior = office_pairs(self.ledger, set(previous), partial(visible_appointments, self.ledger, self.identity)) if previous else {}
+        for pairs, resolution in prior.values():
             if resolution["status"] == "resolved":
                 keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
         if keys:

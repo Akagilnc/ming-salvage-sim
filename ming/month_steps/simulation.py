@@ -46,7 +46,7 @@ class Simulations:
 
     def context(self, calendar: EntityView, *, final: bool = False) -> dict[str, Any]:
         context = {
-            "decrees": landing_materials(self.court, include_history=False, date=calendar.data),
+            "decrees": landing_materials(self.court, self.court.read.landing_sources(calendar.data, include_history=False)),
             "arrivals": self.court.read.journeys_due(calendar.data),
             "fiscal_events": self.court.read.levies_due(calendar.data),
             "prior_choices": prior_choices(self.court, calendar.data),

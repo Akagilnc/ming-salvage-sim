@@ -17,18 +17,17 @@ from ming.ledger import (
     Entity, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import catalogue
 from ming.middle.dispatch import Translation, dispatch, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
 from ming.middle.records import TranslationMaterials
-from ming.middle.reading import Records
+from ming.middle.reading import LandingSource, Records
 from ming.middle.opening import opening_template
 from ming.middle.night import INITIAL_HALL, NightHeader, NightView, change_hall, read_nights
 from ming.middle.scene import HallResult
 from ming.middle.travel import CLEARED_JOURNEY
-from ming.middle.translate import declaration_records, translate
+from ming.middle.translate import resolve_entities, translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
@@ -179,7 +178,7 @@ class Court:
 
     def record(
         self,
-        entity: UUID | tuple[str, str],
+        entity: UUID | tuple[str, str] | Entity,
         events: list[tuple[str, Item]],
         changes: Item | None = None,
         *,
@@ -187,7 +186,9 @@ class Court:
         related: Sequence[FactView] = (),
     ) -> Entity:
         """Commit all supplied events together, including related entities."""
-        if isinstance(entity, UUID):
+        if isinstance(entity, Entity):
+            target = entity
+        elif isinstance(entity, UUID):
             target = self._ledger.get(entity)
         else:
             row = next(iter(self._ledger.entities(kind=entity[0], key=entity[1], query=ENTITY_ROWS.with_only_columns(E.id))), None)
@@ -204,25 +205,22 @@ class Court:
 
     async def translate(
         self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID,
-        *, model: Model,
+        *, model: Model, sources: Sequence[LandingSource] = (),
     ) -> Translation:
-        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger), model)
+        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, sources), model)
         if isinstance(result, Unhandled):
-            result = self.restore_declaration(result, source)
+            result = self.restore_declaration(result, source, sources)
         self.log.info("translation output: %s", result.declaration.model_dump_json())
         return result
 
-    def restore_declaration(self, declaration: Declaration | Unhandled, source: UUID) -> Translation:
+    def restore_declaration(
+        self, declaration: Declaration | Unhandled, source: UUID, sources: Sequence[LandingSource],
+    ) -> Translation:
         """Recalculate an archived, already normalized declaration without model validation."""
-        records = declaration_records(self._ledger, declaration)
-        return prepare(self._ledger, declaration, self._ledger.get(source), records, catalogue(records.values()))
+        names = resolve_entities(self._ledger, declaration, sources, archived=True)
+        return prepare(names, declaration, self._ledger.get(source), sources)
 
-    def land(
-        self, result: Translation, *, recorded: Entity | None = None, monthly: LandingMode | None = None,
-    ) -> None:
-        if recorded is not None:
-            result.owner = recorded
-            result.targets[recorded.kind, recorded.key] = recorded
+    def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
         dispatch(self._ledger, result, monthly)
 
     def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:

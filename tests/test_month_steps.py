@@ -553,18 +553,25 @@ def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, 
             else:
                 assert [p["paid"] for p in payments] == expected[:index + 1]
                 assert rows[("affair", name)]["arrears"] == (25 * min(index + 1, 2) if case == "defer" else 0)
+                # Only the two prior 25万 payments are available, not arrears or this month's settlement.
+                assert [(f["detail"]["actual"], rows["army", "关宁军 / 宁锦防线"]["arrears"])
+                        for f in ledger["facts"] if f["kind"] == "received"] == ([(500000, 10)] if case == "defer" and index == 2 else [])
                 if index == 0 and account == "国库":
                     assert rows[("account", "国库")]["taels"] == pytest.approx(11690269.2869425 if case in {"factor", "defer"} else 11440269.2869425)
             assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]
             assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
-            assert not [f for f in ledger["facts"] if f["kind"] == "received" and case != "shortage"]
             if case == "invalid_account" and index == 0:
                 assert [content["field"] for content in retried(received)] == ["facts[0].changes[0].value.account"]
             recipient = {"entity_type": "affair", "entity": name}
             original = list(reversed(GUOKU_ORDER)) if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
             assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])
             assert account != "内库" or rows[("account", "国库")]["payment_order"] == GUOKU_ORDER
-            declaration = {"facts": []}
+            declaration = {"facts": [{
+                **recipient, "create": False, "text": "专款给散", "changes": [{
+                    "field": "taels", "value": -600000, "purpose": "补欠",
+                    "counterpart": {"entity_type": "army", "entity": "关宁军 / 宁锦防线"},
+                }],
+            }] if index == 1 and case == "defer" else []}
             if index == 0 and case in {"stop", "reduce", "switch"}:
                 account = "内库" if case == "switch" else account
                 declaration["facts"].append({

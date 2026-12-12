@@ -13,7 +13,6 @@ from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.opening import CONTENT
 from ming.month_steps.materials import COST_RULES, landing_materials
 from ming.middle.view import EntityView
-from ming.month_steps.products import record_product
 
 
 class Landing:
@@ -29,22 +28,22 @@ class Landing:
         if self.court.read.has_facts(calendar.id, ("landed", "unhandled"), date=calendar.data):
             return
         declarations = self.court.read.facts("audit", entity_id=calendar.id, kind="declaration", date=calendar.data)
-        recorded = None
+        sources = self.court.read.landing_sources(calendar.data)
         if not declarations:
             result = await self.court.translate(
                 self.agent,
                 json.dumps({
                     "date": calendar.data, "scope": "month",
                     "month_final": month_final if month_final is not None else self.court.read.facts("audit", entity_id=calendar.id, kind="month_final", date=calendar.data)[0].detail["output"],
-                    "decrees": landing_materials(self.court, date=calendar.data),
+                    "decrees": landing_materials(self.court, sources),
                 }, ensure_ascii=False),
-                calendar.id, model=self.model(),
+                calendar.id, model=self.model(), sources=sources,
             )
             product: dict[str, object] = {"result": result.declaration.model_dump(mode="json"), "unhandled": isinstance(result.declaration, Unhandled)}
-            recorded = record_product(self.court, calendar.id, "declaration", {**product, "date": calendar.data})
+            self.court.record(result.owner, [("declaration", {**product, "date": calendar.data})])
         else:
             product = declarations[0].detail
             result = self.court.restore_declaration(
-                (Unhandled if product["unhandled"] else Declaration).model_validate(product["result"]), calendar.id,
+                (Unhandled if product["unhandled"] else Declaration).model_validate(product["result"]), calendar.id, sources,
             )
-        self.court.land(result, recorded=recorded, monthly="landed")
+        self.court.land(result, monthly="landed")

@@ -1,6 +1,7 @@
 """The model's single identity-scoped record tool."""
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from ming.middle.record_pages import RecordScope
 
 if TYPE_CHECKING:
     from ming.middle.court import Court
+    from ming.middle.reading import LandingSource
     from ming.ledger import Ledger
 
 
@@ -30,6 +32,7 @@ class Materials:
 class TranslationMaterials(Materials):
     source: UUID
     ledger: "Ledger"
+    sources: Sequence["LandingSource"]
 
 
 async def read_records(
