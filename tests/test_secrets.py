@@ -249,8 +249,11 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         client.post("/actions", json={"action": "say", "words": "目前陕西巡抚可有？最高长官是谁？"}).raise_for_status()
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
+        assert not received["urgent"] and not received["impeachment"]
         precompute = False
         court = client.app.state.web.game.court.read
+        public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
+        public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
         with measure_reads(count_rows=False) as reads:
             client.post("/actions", json={"action": "month"}).raise_for_status()
             assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
@@ -260,6 +263,10 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
                 "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
             }).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
+        for name in ("urgent", "impeachment"):
+            for m in received[name]:
+                if m.kind == "request" and m.parts[0].part_kind == "user-prompt":
+                    assert {d["id"]: d["verdict"] for d in json.loads(m.parts[0].content)["context"]["public_decrees"]} == public
         assert completed == started[::-1]
         assert overlap == {"deliberation", "impeachment", "secret_report"}
         assert client.get("/state").json()["game"]["failure"] is None
@@ -299,7 +306,7 @@ def test_month_retries_only_failed_source(game_db, steps, audit):
         before = audit(game_db)
         assert all(sum((f["entity_id"], f["kind"]) == key for f in before["facts"]) == 1 for key in completed)
         assert {name: len(values) - counts[name] for name, values in calls.items()} == {
-            name: int(name == "impeachment") for name in calls
+            name: int(name != "urgent") for name in calls
         }
 
 

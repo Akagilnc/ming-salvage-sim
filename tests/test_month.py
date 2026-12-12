@@ -86,6 +86,8 @@ def test_month_advances_after_reopening(
         [RECORDED_REPLIES["Declaration"]] * 6,
         declarations,
     )
+    finals = []
+    steps["month_final"] = replaying([RECORDED_REPLIES["month_final"]] * 3, finals)
     if first == "sources-write":
         for name in ("urgent", "impeachment"):
             steps[name] = TestModel(
@@ -93,9 +95,7 @@ def test_month_advances_after_reopening(
                 custom_output_text=(RECORDED / f"sources_{name}.txt").read_text(),
             )
     steps["simulation"] = replaying(
-        [
-            *[RECORDED_REPLIES["simulation"]] * 3,
-        ],
+        [(RECORDED / "month_petition.txt").read_text() if first == "sources-write" else RECORDED_REPLIES["simulation"]] * 3,
         received,
     )
     with reopening(game_db.parent) as reopen:
@@ -124,7 +124,12 @@ def test_month_advances_after_reopening(
                 failed = client.get("/state").json()["game"]
                 assert failed["failure"]["payload"]["type"] == "IntegrityError"
                 assert failed["date"]["month"] == 10
+                assert not failed["petitions"]
+                assert not any(f["kind"] == "petition" for f in client.get("/records").json()["facts"])
                 ledger = audit(game_db)
+                assert not any(f["kind"] in {"month_final", "gazette", "month_accounts"} for f in ledger["facts"])
+                early = next(f["detail"]["petitions"][0] for f in ledger["facts"] if f["kind"] == "impeachment")
+                assert client.post("/actions", json={"action": "choose", "petition": early["id"], "option": 0}).status_code == 400
                 assert not [f for f in ledger["facts"] if f["kind"] == "urgent" or f["detail"].get("source") == "urgent"]
                 assert audit(game_db, replay=True) == ledger
                 assert next(e["data"]["month"] for e in client.get("/records").json()["entities"] if e["kind"] == "calendar") == 10
@@ -134,8 +139,6 @@ def test_month_advances_after_reopening(
                 client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
                 client.post("/actions", json={"action": "retry"}).raise_for_status()
             state = client.get("/state").json()["game"]
-            assert state["date"] == {"id": "world", "year": year, "month": month}
-            assert next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "calendar") == state["date"]
             assert (state["running"], state["pending"], state["failure"]) == (
                 False,
                 None,
@@ -148,22 +151,22 @@ def test_month_advances_after_reopening(
             if first == "sources-write":
                 urgent = [p for p in state["petitions"] if p["source"] == "urgent"]
                 assert [p["signer"] for p in urgent] == ["王体乾", "黄立极"]
-                assert all(not p["blocking"] for p in state["petitions"])
+                assert state["face"] == "month" and state["date"]["month"] == 10 + index
+                assert all(p["blocking"] for p in state["petitions"])
+                assert len(finals) == index
                 people = {
                     e["key"]: e["id"]
                     for e in audit(game_db)["entities"]
                     if e["kind"] == "person"
                 }
-                assert all(
-                    p["entity_id"] == people[p["signer"]] for p in state["petitions"]
-                )
+                assert {p["source"] for p in state["petitions"]} == {"urgent", "impeachment", "simulation"}
+                assert all(p["entity_id"] == people[p["signer"]] for p in state["petitions"] if p["source"] != "simulation")
                 assert all(
                     p["target"] in people
                     for p in state["petitions"]
                     if p["source"] == "impeachment"
                 )
             for petition in state["petitions"]:
-                calls = len(received)
                 assert (
                     client.post(
                         "/actions",
@@ -175,8 +178,17 @@ def test_month_advances_after_reopening(
                     ).status_code
                     == 204
                 )
-                assert len(received) == calls
-                assert client.get("/state").json()["game"]["date"] == state["date"]
+                assert len(received) == index + 1
+            client.portal.call(client.app.state.web.game.drain)
+            if first == "sources-write":
+                assert len(finals) == index + 1
+                assert {c["petition_id"]: c["option"] for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]} == {
+                    p["id"]: 2 if p["source"] == "impeachment" else 0 for p in state["petitions"]
+                }
+            state = client.get("/state").json()["game"]
+            assert state["date"] == {"id": "world", "year": year, "month": month}
+            assert state["petitions"] == []
+            assert next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "calendar") == state["date"]
             ledger = audit(game_db.parent / save)
             months = (year - 1627) * 12 + month - 10
             assert len([f for f in ledger["facts"] if f["kind"] == "urgent"]) == months
@@ -209,18 +221,8 @@ def test_month_advances_after_reopening(
             assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == months
             assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == months
             assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == months
-            material = json.loads(
-                received[-1].parts[0].content
-            )
-            assert {c["petition_id"] for c in material["context"]["prior_choices"]} == {
-                f["detail"]["petition_id"]
-                for f in ledger["facts"]
-                if f["kind"] == "choice" and f["detail"]["date"] == material["date"]
-            }
-            assert all(
-                c["petition"]["id"] == c["petition_id"]
-                for c in material["context"]["prior_choices"]
-            )
+            assert len(received) == months
+            assert len(finals) == (months if first == "sources-write" else 0)
             calendar = next(
                 e["id"] for e in ledger["entities"] if e["kind"] == "calendar"
             )

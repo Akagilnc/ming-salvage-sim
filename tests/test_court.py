@@ -273,8 +273,8 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
             assert [f["detail"]["amount"] for f in ledger["facts"] if f["kind"] == "monthly_income" and f["detail"]["account"] == name] == [amount]
             assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == {"节慎库": 600000, "常盈库": 1200000}[name] + amount * 10000
         case = json.loads((RECORDED / "cabinet_wei.json").read_text())["cases"]
-        # Month boundaries exercise new chief, seal-holder alone, failed landing,
-        # and neither holder. Joining the cabinet is a local prerequisite only.
+        # The urgent writers are in office before this month's declaration lands.
+        # Joining the cabinet is a local prerequisite only.
         for name, expected, month in (("chief_swap", ["施凤来"], 12), ("chief_exit", [], 1), ("chief_join", ["崔呈秀"], 1), ("chief_invalid", ["崔呈秀"], 2), ("chief_vacancy", [], 3)):
             received = []
             urgent = []
@@ -288,14 +288,14 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
             else:
                 steps["Declaration"] = replaying([json.dumps(case[name], ensure_ascii=False)] * 2, received)
                 client.post("/actions", json={"action": "month"}).raise_for_status()
-                assert (not urgent) == (name == "chief_vacancy")
+                assert {p["key"] for p in json.loads(urgent[0].parts[0].content)["speakers"]} == {
+                    *held[("内阁首辅", "")], *held[("司礼监掌印太监", "")],
+                }
             state = client.get("/state").json()["game"]
             assert (state["failure"], state["date"]["month"]) == (None, month)
             ledger = audit(game_db)
             held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
             assert held[("内阁首辅", "")] == expected
-            if urgent:
-                assert {p["key"] for p in json.loads(urgent[0].parts[0].content)["speakers"]} == {*expected, "王体乾"}
             if name == "chief_swap":
                 assert "黄立极" in held[("内阁大学士", "")]
                 assert any(f["kind"] == "displaced" and f["detail"]["office"] == "内阁首辅" and f["entity_id"] == people["黄立极"]["id"] for f in ledger["facts"])

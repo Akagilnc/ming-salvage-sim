@@ -330,10 +330,8 @@ def entity_exposure(
 def fact_exposure(
     identity: Identity, accounts: Select[Any]
 ) -> ColumnElement[str]:
-    if identity == "audit":
+    if identity in ("audit", "world"):
         return literal("full")
-    if identity == "world":
-        return case((F.kind != "forecast", "full"))
     access = decree_access(identity, E.id)
     origin = decree_access(identity, F.detail["origin_ref"].as_string())
     endorsement = decree_access(identity, F.detail["decree_id"].as_string())

@@ -328,7 +328,6 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                      {p["id"] for p in state["game"]["petitions"]})
                     for state in state_updates(events)
                 ] == [
-                    (True, "choose", 10, {p["id"] for p in game["petitions"]}),
                     (not game["petitions"], "month" if not game["petitions"] else None,
                      10, {p["id"] for p in game["petitions"]}),
                     *([(False, None, 10 if path == "choice-error" else 11, set())]
@@ -585,25 +584,11 @@ def committed(db, product, action, snapshots, session):
                 source.backup(target)
 
 
-@pytest.mark.parametrize("case,game_db", [
-    (("say", "turn", False), "first_night"),
-    (("say", "turn", True), "first_night"),
-    (("translation", "unhandled", False), "spoken_night"),
-    (("month", "advanced", False), "opening_db"),
-    (("choose", "choice", False), "rejected_month"),
-    (("month", "month_draft", False), "opening_db"),
-    (("choose", "advanced", False), "rejected_month"),
-], indirect=["game_db"])
-@pytest.mark.usefixtures("clock")
-def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
+def freeze_action(game_db, case, steps):
     """Freeze real commits, not a normally drained save or hand-written events."""
     action, product, dismiss = case
-    preparing = product == "month_draft" or (action == "choose" and product == "advanced")
-    if preparing:
-        steps["simulation" if product == "month_draft" else "urgent"] = TestModel(
-            call_tools=[],
-            custom_output_text=(RECORDED / ("month_petition.txt" if product == "month_draft" else "sources_urgent.txt")).read_text(),
-        )
+    if product == "month_draft":
+        steps["simulation"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_petition.txt").read_text())
     setting = {"time_of_day": "子时", "location": "文华殿"}
     if action == "say":
         # Two declares across a transient failure: books keep the successful run's setting.
@@ -630,13 +615,60 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         if action == "choose":
             request.update(petition=client.get("/state").json()["game"]["petitions"][0]["id"],
                            option=3 if product == "advanced" else 0)
-        event.listen(Session, "after_commit", capture)
+        if product == "choice":
+            # Re-enter through HTTP at the model boundaries, without timers.
+            attempts, cancelled, closed = [], [], []
+
+            async def write(messages):
+                attempts.append(json.loads(messages[0].parts[0].content)["context"]["choices"][0]["option"])
+                if len(attempts) == 1:
+                    event.listen(Session, "after_commit", capture)
+                    try:
+                        async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as http:
+                            (await http.post("/actions", json=request)).raise_for_status()
+                        async with asyncio.timeout(1):
+                            await asyncio.Event().wait()
+                    except asyncio.CancelledError:
+                        cancelled.append(attempts[0])
+                        raise
+                return RECORDED_REPLIES["month_final"]
+
+            async def translate(messages):
+                async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as http:
+                    closed.append((await http.post("/actions", json={**request, "option": 1})).status_code)
+                return RECORDED_REPLIES["Declaration"]
+
+            steps["month_final"] = replaying(write)
+            steps["Declaration"] = replaying(translate)
+        else:
+            event.listen(Session, "after_commit", capture)
         try:
-            client.post("/actions", json=request).raise_for_status()
+            client.post("/actions", json={**request, "option": 3} if product == "choice" else request).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
         finally:
             event.remove(Session, "after_commit", capture)
         assert client.get("/state").json()["game"]["failure"] is None
+        if product == "choice":
+            assert (attempts, cancelled, closed) == ([3, 0], [3], [400])
+            steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]] * 4)
+    return snapshots, request, setting
+
+
+@pytest.mark.parametrize("case,game_db", [
+    (("say", "turn", False), "first_night"),
+    (("say", "turn", True), "first_night"),
+    (("translation", "unhandled", False), "spoken_night"),
+    (("month", "advanced", False), "opening_db"),
+    (("choose", "choice", False), "rejected_month"),
+    (("month", "month_draft", False), "opening_db"),
+    (("choose", "advanced", False), "rejected_month"),
+], indirect=["game_db"])
+@pytest.mark.usefixtures("clock")
+def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
+    action, product, dismiss = case
+    snapshots, request, setting = freeze_action(game_db, case, steps)
+    resumed = []
+    steps["month_final"] = replaying([RECORDED_REPLIES["month_final"]], resumed)
     model_invocations = counted(steps)
     for stage, path in snapshots.items():
         before = audit(path)
@@ -664,9 +696,17 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
                 assert after == before
             if action == "choose":
                 assert [f["detail"]["option"] for f in after["facts"] if f["kind"] == "choice"] == [request["option"]]
-        if preparing:
-            assert (len([f for f in after["facts"] if f["kind"] == "forecast"]) if product == "month_draft"
-                    else len(model_invocations["deliberation"])) == (len(state["petitions"][0]["options"]) if product == "month_draft" else 1)
+            if product == "choice":
+                assert [json.loads(m.parts[0].content)["context"]["choices"][0]["option"] for m in resumed] == [0]
+                assert not any(f["kind"] == "endorsed" for f in after["facts"])
+                decree = next(e["id"] for e in after["entities"] if e["kind"] == "decree")
+                assert any(f["kind"] == "landed" and f["entity_id"] == decree for f in after["facts"])
+                client.post("/actions", json={"action": "month"}).raise_for_status()
+                assert client.get("/state").json()["game"]["date"]["month"] == 12
+                assert not model_invocations["deliberation"]
+        if product == "month_draft":
+            assert state["petitions"] and not model_invocations["month_final"]
+            assert not any(f["kind"] == "forecast" for f in after["facts"])
             model_invocations.clear()
             with TestClient(create_app(path.parent)) as client:
                 client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
@@ -743,28 +783,22 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
+        before = audit(game_db)
         if failures == 3 or status == 429 or isinstance(status, str):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
                 else "ModelRateLimitError" if status == 429 else "ModelServerError"
             )
-            before = audit(game_db)
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
-            assert name != "urgent" or not [  # The only urgent producer failed: none of its petitions landed.
-                f for f in before["facts"] if f["kind"] == "petition" and f["detail"]["source"] == "urgent"
-            ]
             if source:
-                factions = len(
-                    [e for e in before["entities"] if e["kind"] == "faction"]
-                )
-                assert len([f for f in before["facts"] if f["kind"] == "gazette"]) == 1
+                assert not state["petitions"]
+                assert not any(f["kind"] in {"gazette", "month_final", "petition"} for f in before["facts"])
                 assert len(
                     [f for f in before["facts"] if f["kind"] == "impeachment"]
-                ) == factions - (name == "impeachment")
+                ) == sum(e["kind"] == "faction" for e in before["entities"]) - (name == "impeachment")
             assert state["date"]["month"] == 10
             if name == "gazette":
-                before = audit(game_db)
                 assert (
                     len([f for f in before["facts"] if f["kind"] == "month_accounts"])
                     == 1
@@ -779,6 +813,11 @@ def test_month_transport_retry_is_bounded_and_persistent(
             client.post("/actions", json={"action": "continue"})
             assert client.get("/state").json()["game"]["failure"] == state["failure"]
             client.post("/actions", json={"action": "retry"})
+        petitions = client.get("/state").json()["game"]["petitions"]
+        assert {p["source"] for p in petitions} == ({name} if source else set())
+        for p in petitions:
+            client.post("/actions", json={"action": "choose", "petition": p["id"], "option": 0}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
         assert state["date"]["month"] == 11
         assert state["failure"] is None
@@ -789,12 +828,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         assert len([f for f in ledger["facts"] if f["kind"] == "impeachment"]) == len(
             [e for e in ledger["entities"] if e["kind"] == "faction"]
         )
-        if source:
-            assert all(
-                f in ledger["facts"]
-                for f in before["facts"]
-                if f["kind"] != "interaction"
-            )
+        assert all(f in ledger["facts"] for f in before["facts"] if f["kind"] != "interaction")
         assert len([f for f in ledger["facts"] if f["kind"] == "month_accounts"]) == 1
         if name == "gazette":
             assert {

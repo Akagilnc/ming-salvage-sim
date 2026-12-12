@@ -101,7 +101,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                         "scene": scene,
                         "night": state["night"],
                         "month_running": state["running"]
-                        and state["pending"]["action"] in {"month", "choose"},
+                        and state["pending"]["action"] == "month",
                         "month_error": {
                             key: failure["payload"][key]
                             for key in ("type", "message", "log")

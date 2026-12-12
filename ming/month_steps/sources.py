@@ -1,4 +1,4 @@
-"""Month-end urgent drafting and faction petitions; choices act next month."""
+"""Current-month urgent drafts and faction petitions, one product per source."""
 
 from collections import defaultdict
 from typing import Any, cast
@@ -13,7 +13,7 @@ from ming.middle.court import Court
 from ming.middle.concepts import ACTING
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import gather_or_raise, invoke
-from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, PetitionOption, SignedPetition, known, next_month, prepare
+from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, PetitionOption, SignedPetition, known, prepare
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
 from ming.middle.rules import fail
@@ -48,14 +48,14 @@ class Sources:
         Agent(
             name=kind, output_type=PromptedOutput(output),
             deps_type=Materials, tools=[read_records], retries=1,
-            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻；按输入人物立场写下月开局的奏折。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
+            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻；按输入人物立场写本月奏折。public_decrees 是本月已成明旨，verdict 为空是尚未议完，知旨不等于已经执行。皇帝已经裁定的事不再请裁；去留已定，不再问罢留，但旧案尚未裁过的请求仍可呈。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
         ) for kind, output in (("urgent", Urgencies), ("impeachment", Impeachments))
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
 
-    async def run(self, calendar: EntityView) -> None:
+    async def run(self, calendar: EntityView, public: list[dict[str, Any]]) -> None:
         pending: dict[int, Officials] = {}
         requests: dict[int, tuple[EntityView, str, dict[str, object]]] = {}
         sources = [
@@ -92,7 +92,7 @@ class Sources:
         if not pending:
             return
         await gather_or_raise(*(
-            self.call(source, kind, identity, {**inputs, "context": character_input(context)})
+            self.call(source, kind, identity, {**inputs, "context": {**character_input(context), "public_decrees": public}})
             for index, (identity, inputs) in prepare(self.court, pending, {}, date=calendar.data).items()
             for source, kind, context in [requests[index]]
         ))
@@ -111,7 +111,6 @@ class Sources:
         )
         self.court.log.info("%s output: %s", kind, result.output.model_dump_json())
         date = inputs["date"]
-        available = {**date, **next_month(date)}
         people = {e.key: e.id for e in self.court.read.entities(
             "audit", kind="person", key=[p.signer for p in result.output.petitions],
         )} if result.output.petitions else {}
@@ -123,18 +122,14 @@ class Sources:
                 else item.options,
                 id=uuid4(),
                 entity_id=people[item.signer],
-                available=available,
-                blocking=False,
+                available=date,
+                blocking=True,
                 source=kind,
                 ordinal=index,
             )
             for index, item in enumerate(result.output.petitions)
         ]
-        record_product(
-            self.court, source.id, kind,
-            {"petitions": [str(p.id) for p in petitions], "date": date},
-            petitions=petitions,
-        )
+        record_product(self.court, source.id, kind, {"date": date}, petitions=petitions)
 
 
 @Sources.urgent.output_validator

@@ -113,6 +113,9 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
 
 
 def recorded_stream(binary: str, name: str) -> bytes:
+    # The frozen zero-fork response is {text} on both native channels.
+    if name == "month_final":
+        name = "simulation"
     format_ = "sse" if binary == "codex" else "jsonl"
     return stream_bytes(RECORDED / "channels" / binary / f"{name}.{format_}.gz")
 
@@ -567,9 +570,15 @@ def test_cli_channel_reaches_its_host(
     if month_options is not None:
         actions += [{"action": action} for action in ("dismiss", "drain", "month", "drain")]
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(action) for action in actions)))
-    main(["audience", "--db", str(game_db), "--backend", backend, "--model", name,
-          "--effort", "medium", *(month_options or [])])
+    argv = ["audience", "--db", str(game_db), "--backend", backend, "--model", name,
+            "--effort", "medium", *(month_options or [])]
+    main(argv)
     state = json.loads(capsys.readouterr().out.splitlines()[-1])
+    if state["petitions"]:
+        actions = [{"action": "choose", "petition": p["id"], "option": 0} for p in state["petitions"]]
+        monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(a) for a in [*actions, {"action": "drain"}])))
+        main(argv)
+        state = json.loads(capsys.readouterr().out.splitlines()[-1])
     if backend == "api":
         assert json.loads(bodies[0].content)["model"] == "" and bodies[0].url.path.endswith("/responses")
         assert state["month_error"]["type"] == "ModelRequestRejectedError"
@@ -610,21 +619,32 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
         assert client.post("/actions", json={"action": "new"}).status_code == 409
 
 
+def play_month(client):
+    game = client.app.state.web.game
+    client.post("/actions", json={"action": "month"}).raise_for_status()
+    for petition in client.get("/state").json()["game"]["petitions"]:
+        client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
+    client.portal.call(game.drain)
+    return client.get("/state").json()
+
+
 # Model calls a month makes, by agent (impeachment asks each of the seven factions); the waiting tip adds none.
-MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulation": 1, "gazette": 1})
+DRAFT_CALLS = Counter({"urgent": 1, "impeachment": 7, "simulation": 1})
+MONTH_CALLS = DRAFT_CALLS + Counter({"Declaration": 1, "gazette": 1})
+NATIVE_MONTH = MONTH_CALLS + Counter({"month_final": 1})
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
-    (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
-    (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
+    (("pi", None), "opening_db", NATIVE_MONTH + Counter({"scene": 1, "NightDeclaration": 1})),
+    (("codex", None), "opening_db", NATIVE_MONTH), (("api", None), "opening_db", NATIVE_MONTH),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
-    (("codex", "after"), "opening_db", MONTH_CALLS),
+    (("codex", "after"), "opening_db", NATIVE_MONTH),
     # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
-    (("codex", "before"), "opening_db", Counter({"simulation": 1})),
+    (("codex", "before"), "opening_db", DRAFT_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
-    (("codex", "length"), "opening_db", Counter({"simulation": 1})),
+    (("codex", "length"), "opening_db", DRAFT_CALLS),
     (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 3})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
@@ -664,12 +684,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
         if backend in {"pi", "claude-cli"}:
             client.post("/actions", json={"action": "dismiss"}).raise_for_status()
             client.portal.call(app.state.web.game.drain)
-        client.post("/actions", json={"action": "month"}).raise_for_status()
-        state = client.get("/state").json()
-        for petition in state["game"]["petitions"]:
-            client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
-        client.portal.call(app.state.web.game.drain)
-        state = client.get("/state").json()
+        state = play_month(client)
     failure = state["game"]["failure"]
     assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
         (None, 11) if drop in {None, "after"} else (("month", "ModelConnectionError"), 10)
@@ -732,8 +747,7 @@ def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch,
             calls.clear()
             settings["month_model"] = {"backend": "pi", "model": PI_MODEL, "effort": "high"}
             client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            state = client.get("/state").json()
+            state = play_month(client)
             assert state["game"]["failure"] is None
             assert state["game"]["date"]["month"] == 12
             assert calls
@@ -809,7 +823,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
         (delay,) = clock
         assert delay == 1 if failure == 500 else 2.5 <= delay <= 5
-        client.post("/actions", json={"action": "month"}).raise_for_status()
+        play_month(client)
         updates = state_updates(events)
         assert updates
         if reopen:
@@ -900,7 +914,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     assert calls
     # The output contract the host receives accepts an option with a note and refuses one without.
     schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
-               for args, _ in calls if "--json-schema" in args]
+               for args, info in calls if info["agent"] == "simulation" and "--json-schema" in args]
     assert schemas or backend != "grok"
     assert [tuple(schema.is_valid({"text": "本月", "petitions": [{"signer": "黄立极", "text": "奏", "options": [option]}]})
                   for option in ({"title": "准", "note": "照办"}, {"title": "准"})) for schema in schemas] == [(True, False)] * len(schemas)

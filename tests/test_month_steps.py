@@ -33,9 +33,7 @@ def test_returned_urgent_waits_through_vacancy(
     other_save = game_db.with_name("other.sqlite")
     copyfile(game_db, other_save)
     received = []
-    steps["simulation"] = replaying(
-        [RECORDED_REPLIES["simulation"]] * 5, received
-    )
+    steps["month_final"] = replaying([RECORDED_REPLIES["month_final"]], received)
     steps["urgent"] = replaying([(RECORDED / "sources_urgent.txt").read_text()])
     drafting = []
     with reopening(game_db.parent) as reopen:
@@ -50,20 +48,24 @@ def test_returned_urgent_waits_through_vacancy(
         monkeypatch.undo()
         petitions = client.get("/state").json()["game"]["petitions"]
         original = petitions[0]
-        for index, petition in enumerate(petitions):
-            client.post(
-                "/actions",
-                json={
-                    "action": "choose",
-                    "petition": petition["id"],
-                    "option": len(petition["options"]) - 1 if index == 0 else 0,
-                },
-            ).raise_for_status()
+        revised = {"action": "choose", "petition": petitions[1]["id"], "option": len(petitions[1]["options"]) - 1}
+        client.post("/actions", json=revised).raise_for_status()
+        client.post("/actions", json={**revised, "option": 0}).raise_for_status()
+        client = reopen()
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        assert not received and client.get("/state").json()["game"]["petitions"] == [original]
+        client.post("/actions", json={
+            "action": "choose", "petition": original["id"], "option": len(original["options"]) - 1,
+        }).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         assert [(row["petition"]["id"], row["awaiting_drafter"]) for row in
                 client.get("/state").json()["game"]["returned_petitions"]] == [(original["id"], False)]
         choices = {f["detail"]["petition_id"]: f["detail"] for f in audit(game_db)["facts"] if f["kind"] == "choice"}
         assert {key: choice["disposition"] for key, choice in choices.items()} == {
             original["id"]: "returned", petitions[1]["id"]: None,
+        }
+        assert {c["petition_id"]: c["option"] for c in json.loads(received[0].parts[0].content)["context"]["choices"]} == {
+            original["id"]: len(original["options"]) - 1, petitions[1]["id"]: 0,
         }
         # The signer reads in his own history the title the emperor chose, with its date only.
         signer = petitions[1]["signer"]
@@ -73,7 +75,7 @@ def test_returned_urgent_waits_through_vacancy(
         assert [f["detail"] for f in own["facts"] if f["kind"] == "choice"] == [
             {"text": petitions[1]["options"][0]["title"], "date": choices[petitions[1]["id"]]["date"]}
         ]
-        for phase, month in (("vacancy", 12), ("appointment", 1)):
+        for phase, month in (("vacancy", 12), ("appointment", 12)):
             case = json.loads((RECORDED / f"sources_{phase}.json").read_text())
             steps["scene"] = replaying(ModelMessagesTypeAdapter.validate_python(case["scene_responses"]))
             steps["NightDeclaration"] = replaying([case["declaration"]])
@@ -114,10 +116,7 @@ def test_returned_urgent_waits_through_vacancy(
                         if p["revision_of"]
                     ] == [("曹化淳", original["id"])]
                     assert state["returned_petitions"] == []
-            material = json.loads(received[-1].parts[0].content)["context"]
-            assert {p["petition_id"] for p in material["prior_choices"]} == (
-                {petitions[1]["id"]} if phase == "vacancy" else set()
-            )
+            assert len(received) == 1
             client = reopen()
             client.post("/actions", json={"action": "load", "save": game_db.name})
             assert client.get("/state").json()["game"] == state
@@ -133,7 +132,7 @@ def test_returned_urgent_waits_through_vacancy(
             other.post("/actions", json={"action": "load", "save": other_save.name}).raise_for_status()
             other.post("/actions", json={"action": "month"}).raise_for_status()
             other_state = other.get("/state").json()["game"]
-            assert (other_state["failure"], other_state["date"]["month"]) == (None, 11)
+            assert (other_state["failure"], other_state["date"]["month"]) == (None, 10)
             assert {p["signer"] for p in other_state["petitions"]} == {"黄立极", "王体乾"}
             assert [p.model_response_object()["appointments"][0]["holders"]
                     for m in drafting for p in m.parts if isinstance(p, ToolReturnPart)] == [["王体乾"]]
@@ -141,20 +140,20 @@ def test_returned_urgent_waits_through_vacancy(
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
-@pytest.mark.parametrize("option,forecast_failure,game_db", [
+@pytest.mark.parametrize("option,final_failure,game_db", [
     (0, False, "rejected_month"), (1, False, "rejected_month"),
     (2, False, "rejected_month"), (0, True, "rejected_night"),
 ], indirect=["game_db"])
-def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, option, forecast_failure):
+def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, option, final_failure):
     received = []
-    if forecast_failure:
-        steps["month_final"] = replaying([RuntimeError("candidate unavailable")] * 5 + [RECORDED_REPLIES["simulation"]] * 4, received)
+    if final_failure:
+        steps["month_final"] = replaying([RuntimeError("final unavailable"), RECORDED_REPLIES["month_final"]], received)
         steps["gazette"] = replaying([RuntimeError("gazette unavailable"), *[RECORDED_REPLIES["gazette"]] * 2])
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
         before = audit(game_db)
-        if forecast_failure:
+        if final_failure:
             assert client.get("/state").json()["game"]["petitions"] == []
             assert not [f for f in before["facts"] if f["kind"] in {"month_draft", "month_final", "simulation"}]
             client.post("/actions", json={"action": "month"}).raise_for_status()
@@ -166,11 +165,11 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
         petition = state["petitions"][0]
         assert petition["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
         ledger = audit(game_db)
-        assert len([f for f in ledger["facts"] if f["kind"] == "forecast"]) == (0 if forecast_failure else 4)
+        assert not received and not any(f["kind"] == "forecast" for f in ledger["facts"])
         assert not [f for f in ledger["facts"] if f["kind"] in {"endorsed", "month_final"}]
         client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
-        if forecast_failure:
+        if final_failure:
             assert client.get("/state").json()["game"]["failure"]["payload"]["type"] == "RuntimeError"
             for final_exists in (False, True):
                 assert bool([f for f in audit(game_db)["facts"] if f["kind"] == "month_final"]) == final_exists
@@ -178,12 +177,11 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
                 client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
                 client.post("/actions", json={"action": "retry"}).raise_for_status()
                 client.portal.call(client.app.state.web.game.drain)
-                assert len(received) == 6
-            # Each candidate reads its own item; the formal final and its retry read the chosen one.
-            page = [[(index, item["title"], item["note"])] for index, item in enumerate(petition["options"])]
+                assert len(received) == 2
+            selected = petition["options"][option]
             choices = [[(c["option"], c["title"], c["note"]) for c in json.loads(m.parts[0].content)["context"]["choices"]]
                        for m in received]
-            assert (sorted(choices[:4]), choices[4:]) == (page, [page[option]] * 2)
+            assert choices == [[(option, selected["title"], selected["note"])]] * 2
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["failure"], state["petitions"]) == (11, None, [])
         assert client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).status_code == 400

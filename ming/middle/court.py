@@ -184,7 +184,7 @@ class Court:
         changes: Item | None = None,
         *,
         words: str = "",
-        related: Sequence[FactView] = (),
+        related: Sequence[tuple[FactView, Item | None]] = (),
     ) -> Entity:
         """Commit all supplied events together, including related entities."""
         if isinstance(entity, UUID):
@@ -193,10 +193,10 @@ class Court:
             row = next(iter(self._ledger.entities(kind=entity[0], key=entity[1], query=ENTITY_ROWS.with_only_columns(E.id))), None)
             target = self._ledger.get(row["id"]) if row else Entity(*entity, "", {})
         targets = {target.id: target}
-        for fact in related:
+        for fact, update in related:
             if fact.entity_id not in targets:
                 targets[fact.entity_id] = self._ledger.get(fact.entity_id)
-            targets[fact.entity_id].record(fact.kind, fact.emperor_words, fact.detail)
+            targets[fact.entity_id].record(fact.kind, fact.emperor_words, fact.detail, update)
         for kind, detail in events:
             target.record(kind, words, detail, changes)
         self._ledger.commit(list(targets.values()))
@@ -231,10 +231,8 @@ class Court:
             for f in self._ledger.read(queries.returned_petitions(visible_on))
         )
 
-    def returned_petition_ids(self, ids: list[str] | None = None) -> set[str]:
+    def returned_petition_ids(self) -> set[str]:
         query = queries.returned_petitions().with_only_columns(F.detail["id"].as_string().label("id"))
-        if ids is not None:
-            query = query.where(F.detail["id"].as_string().in_(ids))
         return {row["id"] for row in self._ledger.read(query)}
 
     def interactions(self, date: Item) -> dict[str, Item]:

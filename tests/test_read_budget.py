@@ -111,7 +111,8 @@ def test_http_read_work_ignores_unrelated_history(
             # Read-only opening no longer accidentally warms the calendar by
             # writing redundant action states. A first write must reconstruct
             # this aggregate's Created event plus its own recorded facts.
-            expected = 0 if action == "state" else 1 + sum(f["entity_id"] == calendar for f in ledger["facts"])
+            # A second month click while awaiting choices is also read-only.
+            expected = 1 + sum(f["entity_id"] == calendar for f in ledger["facts"]) if action == "choose" else 0
             assert reads["event_rows"] == expected
             budgets.append((reads["budget"][0], reads["budget"][1] - expected))
 

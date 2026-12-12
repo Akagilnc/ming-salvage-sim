@@ -202,20 +202,6 @@ class Records:
         ).order_by(None).order_by(F.position)
         return project_facts(self._ledger, identity, {}, query)
 
-    def has_unmatched(self, identity: Identity, kind: str, response: str, link: tuple[str, str]) -> bool:
-        query = self._unmatched_query(identity, kind, response, link)
-        return bool(self._ledger.read(query.with_only_columns(F.position).order_by(None).limit(1), view_parameters(identity)))
-
-    def related_details(
-        self, kind: str, related: str, link: tuple[str, str], *, date: Item, detail: Item,
-    ) -> tuple[tuple[Item, Item], ...]:
-        """Audit details joined by their recorded references, bounded before loading."""
-        other = F.position.table.alias("related").c
-        query = FACT_ROWS.with_only_columns(F.detail, other.detail.label("related")).join(
-            other.position.table, F.detail[link[0]].as_string() == other.detail[link[1]].as_string(),
-        ).where(other.kind == related, *queries.matching_details(other.detail, detail))
-        return tuple((row["detail"], row["related"]) for row in self._ledger.facts(kind=kind, date=date, query=query))
-
     def without_events(self, kind: str, data: Item, event: str, date: Item) -> tuple[EntityView, ...]:
         """Audit rows without the specified event outside the supplied month."""
         query = queries.without_events(kind, data, event, date)
