@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import JSON, Select, func, select
+from sqlalchemy import Select, select
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -286,10 +286,8 @@ class Records:
         return sources
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
-        readers = known_people(E.data).subquery()
-        return {row["id"]: sorted(row["people"]) for row in self._ledger.read(select(
-            E.id, select(func.json_group_array(readers.c.person, type_=JSON)).scalar_subquery().label("people"),
-        ).where(E.id.in_(ids)))} if ids else {}
+        query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
+        return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
 
     def office_holders(self, offices: tuple[str, ...] | None = None) -> tuple[Item, ...]:
         query = ENTITY_ROWS.with_only_columns(E.key).where(E.kind == "person")
