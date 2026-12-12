@@ -622,7 +622,10 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
 def play_month(client):
     game = client.app.state.web.game
     client.post("/actions", json={"action": "month"}).raise_for_status()
-    for petition in client.get("/state").json()["game"]["petitions"]:
+    state = client.get("/state").json()
+    if not state["game"]["petitions"]:
+        return state
+    for petition in state["game"]["petitions"]:
         client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
     client.portal.call(game.drain)
     return client.get("/state").json()
@@ -823,20 +826,19 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         assert tools and all(t["entities"][0]["key"] == "王承恩" for t in tools)
         (delay,) = clock
         assert delay == 1 if failure == 500 else 2.5 <= delay <= 5
-        play_month(client)
+        state = play_month(client)
         updates = state_updates(events)
         assert updates
         if reopen:
-            state = client.get("/state").json()
             assert (state["save"], state["game"]["date"]["month"]) == (other.name, 10)
             assert all(update["save"] == other.name and update["game"]["night"] is None
                        and update["game"]["date"]["month"] == 10 for update in updates)
             client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+            state = client.get("/state").json()
         else:
             latest = updates[-1]
             assert (latest["save"], latest["game"]["date"]["month"], latest["game"]["running"]) == (game_db.name, 11, False)
-        state = client.get("/state").json()["game"]
-        assert (state["failure"], state["date"]["month"]) == (None, 11)
+        assert (state["game"]["failure"], state["game"]["date"]["month"]) == (None, 11)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
         assert client.get("/state").json()["game"]["failure"] is None

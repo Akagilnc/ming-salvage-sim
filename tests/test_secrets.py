@@ -181,13 +181,12 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     checked = set()
     started, completed = [], []
     release = asyncio.Event()
-    precompute = True
     reads = None
     for name in received:
         async def respond(messages, name=name):
             # Leave both verdicts unfinished for the real month batch, rather
             # than accidentally testing only already-persisted precomputation.
-            if name == "deliberation" and precompute:
+            if name == "deliberation" and reads is None:
                 return ModelHTTPError(429, "recorded")
             if name in {"deliberation", "urgent", "impeachment", "secret_report"} and not any(
                 isinstance(p, ToolReturnPart) for m in messages for p in m.parts
@@ -250,17 +249,17 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         assert not received["urgent"] and not received["impeachment"]
-        precompute = False
         court = client.app.state.web.game.court.read
         public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
         public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
         with measure_reads(count_rows=False) as reads:
             client.post("/actions", json={"action": "month"}).raise_for_status()
-            assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
+            petitions = client.get("/state").json()["game"]["petitions"]
+            assert {p["entity_id"] for p in petitions} == {
                 str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
             }
             client.post("/actions", json={
-                "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
+                "action": "choose", "petition": petitions[0]["id"], "option": 1,
             }).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
         for name in ("urgent", "impeachment"):

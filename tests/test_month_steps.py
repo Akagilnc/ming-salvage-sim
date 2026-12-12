@@ -152,8 +152,8 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
-        before = audit(game_db)
         if final_failure:
+            before = audit(game_db)
             assert client.get("/state").json()["game"]["petitions"] == []
             assert not [f for f in before["facts"] if f["kind"] in {"month_draft", "month_final", "simulation"}]
             client.post("/actions", json={"action": "month"}).raise_for_status()

@@ -159,7 +159,7 @@ class Month:
                     return
                 draft = next(f.detail["output"] for f in products if f.kind == "month_draft")
             else:
-                draft = self.court.read.facts("audit", entity_id=calendar.id, kind="month_draft", date=date)[0].detail["output"]
+                draft = self.court.read.month_output(calendar, "month_draft")
             final = await self.finalize(calendar, draft, published)
         await self.landing.run(calendar, final)
         self.court.settle_accounts(calendar)

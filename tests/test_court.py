@@ -247,8 +247,8 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
             next(e["data"] for e in returned["entities"] if e["key"] == "郭允厚")
         )
         client.post("/actions", json={"action": "month"}).raise_for_status()
-        assert client.get("/state").json()["game"]["failure"] is None
-        assert client.get("/state").json()["game"]["date"]["month"] == 11
+        state = client.get("/state").json()["game"]
+        assert (state["failure"], state["date"]["month"]) == (None, 11)
         assert urgent
         assert {p["key"] for p in json.loads(urgent[0].parts[0].content)["speakers"]} == {"黄立极", "王体乾"}
         if acting:
@@ -284,7 +284,6 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 client.post("/actions", json={"action": "open"}).raise_for_status()
                 client.post("/actions", json={"action": "dismiss"}).raise_for_status()
                 client.portal.call(client.app.state.web.game.drain)
-                assert client.get("/state").json()["game"]["night"]["result"] == "translated"
             else:
                 steps["Declaration"] = replaying([json.dumps(case[name], ensure_ascii=False)] * 2, received)
                 client.post("/actions", json={"action": "month"}).raise_for_status()
@@ -293,6 +292,8 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 }
             state = client.get("/state").json()["game"]
             assert (state["failure"], state["date"]["month"]) == (None, month)
+            if name == "chief_join":
+                assert state["night"]["result"] == "translated"
             ledger = audit(game_db)
             held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
             assert held[("内阁首辅", "")] == expected

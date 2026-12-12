@@ -102,10 +102,11 @@ def test_http_read_work_ignores_unrelated_history(
                 )
                 client.portal.call(app.state.web.game.drain)
             assert response.status_code == (200 if action == "state" else 204)
-            assert client.get("/state").json()["game"]["failure"] is None
+            state = (response if action == "state" else client.get("/state")).json()["game"]
+            assert state["failure"] is None
             if action == "choose":
                 assert (
-                    len(client.get("/state").json()["game"]["petitions"])
+                    len(state["petitions"])
                     == len(json.loads(petitions)["petitions"]) - 1
                 )
             # Read-only opening no longer accidentally warms the calendar by

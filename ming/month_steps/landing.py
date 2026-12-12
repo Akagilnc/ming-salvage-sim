@@ -35,7 +35,7 @@ class Landing:
                 self.agent,
                 json.dumps({
                     "date": calendar.data, "scope": "month",
-                    "month_final": month_final if month_final is not None else self.court.read.facts("audit", entity_id=calendar.id, kind="month_final", date=calendar.data)[0].detail["output"],
+                    "month_final": month_final if month_final is not None else self.court.read.month_output(calendar, "month_final"),
                     "decrees": landing_materials(self.court, date=calendar.data),
                 }, ensure_ascii=False),
                 calendar.id, model=self.model(),

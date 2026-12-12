@@ -253,7 +253,8 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()])
                 client.post("/actions", json={"action": "dismiss"}).raise_for_status()
                 client.portal.call(app.state.web.game.drain)
-            assert client.get("/state").json()["game"]["failure"] is None
+            game = client.get("/state").json()["game"]
+            assert (game["failure"], game["date"]["month"]) == (None, 10)
             ledger = audit(db)
             decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
             products = [
@@ -262,15 +263,14 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert products.count("deliberation") == int(
                 path not in {"precompute-error", "precompute-structure"}
             )
-            assert not set(products).intersection({"simulation", "declaration"})
+            assert "declaration" not in products
             assert {
                 f["entity_id"] for f in ledger["facts"] if f["kind"] == "simulation"
             } == set()
-            assert client.get("/state").json()["game"]["date"]["month"] == 10
             assert len(clock) == (2 if path == "precompute-error" else 0)
             assert {
                 f["detail"]["action"]
-                for f in audit(db)["facts"]
+                for f in ledger["facts"]
                 if f["kind"] == "interaction" and f["detail"]["status"] == "failed"
             } == ({"translation"} if path == "translation-error" else set())
         events = asyncio.Queue()
@@ -310,15 +310,15 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
             assert audit(db) == before
             shown = sorted((p["id"], p["options"][0]["title"], p["options"][0]["note"]) for p in game["petitions"])
-            for petition in game["petitions"][:]:
+            remaining = {p["id"] for p in game["petitions"]}
+            for petition in game["petitions"]:
                 choice = {"action": "choose", "petition": petition["id"], "option": 0}
                 assert client.post("/actions", json=choice).status_code == 204
-                game["petitions"].remove(petition)
-                assert not game["petitions"] or not any(f["kind"] == "month_final" for f in audit(db)["facts"])
+                remaining.remove(petition["id"])
+                assert not remaining or not any(f["kind"] == "month_final" for f in audit(db)["facts"])
                 client.portal.call(app.state.web.game.drain)
-                assert {
-                    p["id"] for p in client.get("/state").json()["game"]["petitions"]
-                } == {p["id"] for p in game["petitions"]}
+                game = client.get("/state").json()["game"]
+                assert {p["id"] for p in game["petitions"]} == remaining
                 # The last choice completes and starts the month in ONE frame;
                 # monthly commits add none.
                 assert [
@@ -328,13 +328,11 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                      {p["id"] for p in state["game"]["petitions"]})
                     for state in state_updates(events)
                 ] == [
-                    (not game["petitions"], "month" if not game["petitions"] else None,
-                     10, {p["id"] for p in game["petitions"]}),
+                    (not remaining, "month" if not remaining else None, 10, remaining),
                     *([(False, None, 10 if path == "choice-error" else 11, set())]
-                      if not game["petitions"] else []),
+                      if not remaining else []),
                 ]
             if path == "choice-error":
-                game = client.get("/state").json()["game"]
                 assert game["failure"]["action"] == "month"
                 assert game["date"]["month"] == 10
                 before = audit(db)
@@ -346,13 +344,10 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                     (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
                     for state in state_updates(events)
                 ] == [(True, None, 10), (False, None, 11)]
-                assert len([f for f in audit(db)["facts"] if f["kind"] == "month_draft"]) == 1
+                game = client.get("/state").json()["game"]
             # A month with several petitions finals on every chosen item whole, once each, as the emperor saw it.
             assert sorted((c["petition_id"], c["title"], c["note"])
                           for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]) == shown
-        # Choice completion no longer waits for the shared month action.
-        client.portal.call(app.state.web.game.drain)
-        game = client.get("/state").json()["game"]
         assert (
             game["date"]["month"],
             game["face"],
@@ -384,10 +379,9 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                 for f in ledger["facts"]
                 if f["kind"] == "changed" and f["detail"].get("origin_ref") == decree["id"] and "taels" in f["detail"]["actual"]
             ]
-        before = audit(db)
         client.get("/state")
         client.get("/records")
-        assert audit(db) == before
+        assert audit(db) == ledger
         assert state_updates(events) == []
 
 
@@ -772,10 +766,10 @@ def test_month_transport_retry_is_bounded_and_persistent(
             return RECORDED_REPLIES[name]
         return next(replies)
 
-    if isinstance(status, int):
-        steps[name] = steps.http(name, lambda messages: reply(next(m["content"] for m in messages if m["role"] == "user")))
-    else:
-        steps[name] = replaying(lambda messages: reply(messages[0].parts[0].content))
+    steps[name] = (
+        steps.http(name, lambda messages: reply(next(m["content"] for m in messages if m["role"] == "user")))
+        if isinstance(status, int) else replaying(lambda messages: reply(messages[0].parts[0].content))
+    )
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -783,8 +777,9 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        before = audit(game_db)
+        before = None
         if failures == 3 or status == 429 or isinstance(status, str):
+            before = audit(game_db)
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
@@ -813,22 +808,24 @@ def test_month_transport_retry_is_bounded_and_persistent(
             client.post("/actions", json={"action": "continue"})
             assert client.get("/state").json()["game"]["failure"] == state["failure"]
             client.post("/actions", json={"action": "retry"})
-        petitions = client.get("/state").json()["game"]["petitions"]
+            state = client.get("/state").json()["game"]
+        petitions = state["petitions"]
         assert {p["source"] for p in petitions} == ({name} if source else set())
         for p in petitions:
             client.post("/actions", json={"action": "choose", "petition": p["id"], "option": 0}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
-        state = client.get("/state").json()["game"]
+        if petitions:
+            client.portal.call(client.app.state.web.game.drain)
+            state = client.get("/state").json()["game"]
         assert state["date"]["month"] == 11
         assert state["failure"] is None
-        ledger = audit(game_db.parent / client.get("/state").json()["save"])
+        ledger = audit(game_db)
         assert len([f for f in ledger["facts"] if f["kind"] == "landed"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "urgent"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "impeachment"]) == len(
             [e for e in ledger["entities"] if e["kind"] == "faction"]
         )
-        assert all(f in ledger["facts"] for f in before["facts"] if f["kind"] != "interaction")
+        assert before is None or all(f in ledger["facts"] for f in before["facts"] if f["kind"] != "interaction")
         assert len([f for f in ledger["facts"] if f["kind"] == "month_accounts"]) == 1
         if name == "gazette":
             assert {

@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
-from typing import Any, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
 from sqlalchemy import JSON, Select, and_, func, select
@@ -222,6 +222,12 @@ class Records:
         if has is not None:
             query = query.where(F.detail[has].as_string().is_not(None))
         return tuple(row["entity_id"] for row in self._ledger.facts(kind=kind, date=date, query=query, parameters=view_parameters(identity)))
+
+    def month_output(self, calendar: EntityView, kind: Literal["month_draft", "month_final"]) -> Item:
+        return self._ledger.facts(
+            entity_id=calendar.id, kind=kind, date=calendar.data,
+            query=FACT_ROWS.with_only_columns(F.detail["output"].label("output")),
+        )[0]["output"]
 
     def journeys_due(self, date: Item) -> tuple[Item, ...]:
         return self._ledger.read(journeys_due(date).with_only_columns(
