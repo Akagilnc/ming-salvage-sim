@@ -44,7 +44,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         *(json.dumps({"action": "choose", "petition": petition["id"], "option": option})
           for option in (-1, len(petition["options"]), "0", 0.5, True)),
         '{"action":"choose","petition":"00000000-0000-0000-0000-000000000000","option":0}',
-        '{"action":"say","words":"退朝后说话"}',
+        '{"action":"say","words":"退朝后说话"}', '{"action":"open"}',
     ]
     invocations = counted(steps)
     with TestClient(create_app(game_db.parent)) as client:
@@ -65,7 +65,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     assert rows[-1]["petitions"] == pending["petitions"]
     main(["read", "--db", db, "--identity", "audit"])
     ledger.append(json.loads(capsys.readouterr().out))
-    assert statuses == [([400] * 14 + [409], None)] * 2
+    assert statuses == [([400] * 14 + [409, 409], None)] * 2
     assert ledger == [before] * 2
     assert not invocations
     alternate = str(copyfile(game_db, game_db.with_name("choose.sqlite")))
@@ -153,13 +153,18 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     petition = json.loads(capsys.readouterr().out)["petitions"][0]
     steps["scene"] = replaying([RuntimeError("scene unavailable")])
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(r) for r in [
-        {"action": "open"}, {"action": "say", "words": "召对"},
-        {"action": "choose", "petition": petition["id"], "option": 0},
+        {"action": "open"}, {"action": "choose", "petition": petition["id"], "option": 0},
+        {"action": "drain"}, {"action": "open"}, {"action": "say", "words": INVALID_RECORDING["emperor_words"]},
     ])))
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows[0] == {"night": None}
-    # Preserve the accepted retry and its turn commit, with month still pending.
+    assert rows[1]["error"]["status"] == 409
+    assert rows[3]["night"] is None and rows[3]["date"]["month"] == 11
+    opened = rows[4]["night"]
+    assert opened["closed"] is False
+    assert rows[5]["month_error"]["type"] == "RuntimeError"
+    # Interrupt the accepted retry and its turn commit on the new month's desk.
     snapshots = {entry: Path(db).with_name(f"retry-{entry}.sqlite") for entry in ("accepted", "product")}
     capture = partial(committed, db, "turn", "say", snapshots)
     steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=RECORDED_REPLIES["scene"])
@@ -178,12 +183,15 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         main(["audience", "--db", str(alternate), "--backend", "claude-cli"])
         rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         if entry == "accepted":
-            assert rows[-1]["date"]["month"] == 10
+            assert rows[-1]["date"]["month"] == 11
+            assert rows[-1]["night"]["id"] == rows[0]["night"] == opened["id"]
             assert rows[-1]["month_error"]["type"] == "RuntimeError"
             steps["scene"] = TestModel(call_tools=["dismiss"], custom_output_text=RECORDED_REPLIES["scene"])
             monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"retry"}\n{"action":"drain"}\n{"action":"state"}\n'))
             main(["audience", "--db", str(alternate), "--backend", "claude-cli"])
             rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+            assert rows[-1]["night"]["closed"] is True
+            assert [turn["emperor_words"] for turn in rows[-1]["night"]["turns"]] == [INVALID_RECORDING["emperor_words"]]
         else:
             assert rows[-1]["night"]["closed"] is False
             assert rows[-1]["night"]["date"] == {"year": 1627, "month": 11}

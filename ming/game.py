@@ -273,7 +273,14 @@ class Game:
         self.notify("state", state)
         return state
 
-    def night_action(self, action: str, *, present: bool = False, date: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    def open_night(self, facts: ActionFacts, *, automatic: bool = False) -> bool:
+        if self.face(facts) == "month":
+            if automatic:
+                return False
+            raise InvalidAction("核账期间不能新开召对")
+        return self.audience.open(facts.calendar)
+
+    def night_action(self, action: str) -> dict[str, Any] | None:
         if action == "dismiss":
             night = self.court.latest_night()
             if night is None:
@@ -290,8 +297,9 @@ class Game:
         else:
             if self.busy():
                 raise InvalidAction("这一步还在进行")
-            if self.audience.open(date=date):
-                state = self.presentation() if present else None
+            facts = self.actions()
+            if self.open_night(facts):
+                state = self.presentation(facts._replace(night=self.court.night(self.audience.night_id), reported=None))
                 self.notify("state", state)
                 return state
         return None

@@ -150,8 +150,8 @@ class Court:
             )
         )
 
-    def scene_material(self) -> dict[str, object]:
-        calendar = self.read.calendar()
+    def scene_material(self, calendar: EntityView | None = None) -> dict[str, object]:
+        calendar = self.read.calendar() if calendar is None else calendar
         latest = self._ledger.facts(
             entity_id=calendar.id,
             kind="gazette",

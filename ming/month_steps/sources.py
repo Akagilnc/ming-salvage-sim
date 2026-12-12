@@ -62,11 +62,9 @@ class Sources:
             (calendar, "urgent", None),
             *((f, "impeachment", f.key) for f in self.court.read.entities("audit", kind="faction")),
         ]
-        produced = {(f.entity_id, f.kind) for f in self.court.read.facts(
-            "audit", entity_id=[source.id for source, _, _ in sources],
-            kind=("urgent", "impeachment"), date=calendar.data,
-        )}
-        sources = [(source, kind, faction) for source, kind, faction in sources if (source.id, kind) not in produced]
+        # Urgent belongs to the calendar, each impeachment to its own faction.
+        produced = set(self.court.read.fact_ids("audit", ("urgent", "impeachment"), date=calendar.data))
+        sources = [entry for entry in sources if entry[0].id not in produced]
         if not sources:
             return
         holders: dict[str | None, list[str]] = defaultdict(list)

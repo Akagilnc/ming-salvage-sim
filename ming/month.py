@@ -54,7 +54,7 @@ class Month:
         return {i["payload"]["petition"]: i["payload"]["option"] for i in items.values() if i["action"] == "choose"}
 
     def pending(self, calendar: EntityView, choices: dict[str, int]) -> list[dict[str, Any]]:
-        pending = [f.detail for f in month_petitions(self.court, calendar.data) if f.detail["id"] not in choices]
+        pending = [f.detail for f in month_petitions(self.court, calendar.data, choices)]
         return [{k: v for k, v in p.items() if k != "date"} for p in sorted(pending, key=lambda p: p["ordinal"])]
 
     def validate(self, payload: dict[str, Any], calendar: EntityView) -> None:

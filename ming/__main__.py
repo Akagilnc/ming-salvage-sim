@@ -70,8 +70,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
         facts = game.actions()
     latest = facts.night or court.latest_night()
     night = str(latest.id) if latest else None
-    if not facts.failures and game.face(facts._replace(night=latest)) != "month":
-        game.night_action("open", date=facts.calendar.data)
+    if not facts.failures and game.open_night(facts._replace(night=latest), automatic=True):
         night = str(game.audience.night_id)
     try:
         print(json.dumps({"night": night}), flush=True)
@@ -82,7 +81,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 if request.action == "drain":
                     await game.drain()
                 elif request.action in {"open", "dismiss"}:
-                    state = game.night_action(request.action, present=True)
+                    state = game.night_action(request.action)
                 elif request.action != "state":
                     payload = request.model_dump(mode="json", exclude={"action"}, exclude_unset=True)
                     if request.action == "choose":

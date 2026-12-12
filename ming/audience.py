@@ -25,7 +25,7 @@ from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightSetting, NightView
 from ming.middle.opening import CONTENT
 from ming.middle.records import read_records
-from ming.middle.view import Officials
+from ming.middle.view import EntityView, Officials
 
 
 class Audience:
@@ -71,19 +71,21 @@ class Audience:
                 pending["translation"] = item
         return pending
 
-    def open(self, night: NightHeader | None = None, *, date: dict[str, Any] | None = None) -> bool:
+    def open(self, source: NightHeader | EntityView) -> bool:
         previous = self._night_id
-        if night is None:
-            self._night_id, created = self.court.open_night(date=date)
-            closed = False
+        if isinstance(source, NightHeader):
+            calendar = None
+            self._night_id, created, closed = source.id, False, source.closed
         else:
-            self._night_id, created, closed = night.id, False, night.closed
+            calendar = source
+            self._night_id, created = self.court.open_night(date=calendar.data)
+            closed = False
         if previous != self._night_id:
             self._system = None
         if not closed and self._system is None:
             self._system = ModelRequest(parts=[
                 SystemPromptPart(SCENE_RULES),
-                SystemPromptPart(json.dumps(self.court.scene_material(), ensure_ascii=False)),
+                SystemPromptPart(json.dumps(self.court.scene_material(calendar), ensure_ascii=False)),
             ])
         if not closed and not created and self.court.read.has_facts(self.night_id, "dismiss_requested", date=None):
             self._dismiss_requested = self.night_id

@@ -3,10 +3,10 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
-from typing import Any
+from typing import Any, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import JSON, Select, func, select
+from sqlalchemy import JSON, Select, and_, func, select
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -33,6 +33,12 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
+
+
+class FactSelection(TypedDict, total=False):
+    entity_id: UUID | list[UUID] | None
+    kind: str | tuple[str, ...] | None
+    date: Item | None
 
 
 class Records:
@@ -157,16 +163,16 @@ class Records:
         }
 
     def facts(
-        self, identity: Identity, *,
-        entity_id: UUID | list[UUID] | None = None,
-        kind: str | tuple[str, ...] | None = None, date: Item | None = None,
-        detail: Item | None = None,
+        self, identity: Identity, *, detail: Item | None = None, exclude: Item | None = None,
+        **selection: Unpack[FactSelection],
     ) -> tuple[FactView, ...]:
-        if entity_id == [] or any(value == [] for value in (detail or {}).values()):
+        if selection.get("entity_id") == [] or any(value == [] for value in (detail or {}).values()):
             return ()
         query, _ = self._sources(identity)
         query = query.where(*queries.matching_details(F.detail, detail or {}))
-        return project_facts(self._ledger, identity, {"entity_id": entity_id, "kind": kind, "date": date}, query)
+        if exclude:
+            query = query.where(~and_(*queries.matching_details(F.detail, exclude)))
+        return project_facts(self._ledger, identity, dict(selection), query)
 
     def has_facts(
         self, entity_id: UUID, kind: str | tuple[str, ...], *, date: Item | None,
@@ -208,7 +214,7 @@ class Records:
         return tuple(EntityView.model_validate(row) for row in self._ledger.read(query))
 
     def fact_ids(
-        self, identity: Identity, kind: str, *, date: Item | None = None,
+        self, identity: Identity, kind: str | tuple[str, ...], *, date: Item | None = None,
         has: str | None = None,
     ) -> tuple[UUID, ...]:
         query, _ = self._sources(identity)
