@@ -41,6 +41,7 @@
   outline-offset: 2px;
 }
 .decision-document .decision-option-label { color: #5a241d; }
+.decision-document .decision-option-hint { color: #70563c; font-weight: 400; font-size: 0.9rem; }
 
 .decision-head { margin-bottom: 8px; }
 

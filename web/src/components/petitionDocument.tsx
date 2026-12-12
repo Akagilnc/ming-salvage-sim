@@ -20,7 +20,8 @@ function OptionList(props: { petition: Petition; choosing: boolean; onChoose: (o
     <span className="decision-section-label">内阁票拟</span>
     <div className="decision-options">
       {props.petition.options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
-        <span className="decision-option-label"><MarkdownText>{option}</MarkdownText></span>
+        <span className="decision-option-label"><MarkdownText>{`拟批：${option.title}`}</MarkdownText></span>
+        <span className="decision-option-hint"><MarkdownText>{option.note}</MarkdownText></span>
       </button>)}
     </div>
   </div>;

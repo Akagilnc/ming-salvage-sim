@@ -163,10 +163,11 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
 def test_http_month_dispatches_choices_and_retries_missing_step(
     game_db: Path, path: str, steps, audit, clock
 ) -> None:
+    finals: list = []
     if path in {"multiple-petitions", "choice-error"}:
         steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
         steps["month_final"] = replaying(
-            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]]
+            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]], finals
         )
     else:
         steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
@@ -308,6 +309,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
             assert not [f for f in client.get("/records").json()["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
             assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
             assert audit(db) == before
+            shown = sorted((p["id"], p["options"][0]["title"], p["options"][0]["note"]) for p in game["petitions"])
             for petition in game["petitions"][:]:
                 choice = {"action": "choose", "petition": petition["id"], "option": 0}
                 assert client.post("/actions", json=choice).status_code == 204
@@ -332,22 +334,25 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
                     *([(False, None, 10 if path == "choice-error" else 11, set())]
                       if not game["petitions"] else []),
                 ]
+            if path == "choice-error":
+                game = client.get("/state").json()["game"]
+                assert game["failure"]["action"] == "month"
+                assert game["date"]["month"] == 10
+                before = audit(db)
+                assert not [f for f in before["facts"] if f["kind"] == "month_final"]
+                client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
+                assert state_updates(events) == []  # Selecting the current save is a no-op.
+                client.post("/actions", json={"action": "retry"}).raise_for_status()
+                assert [
+                    (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
+                    for state in state_updates(events)
+                ] == [(True, None, 10), (False, None, 11)]
+                assert len([f for f in audit(db)["facts"] if f["kind"] == "month_draft"]) == 1
+            # A month with several petitions finals on every chosen item whole, once each, as the emperor saw it.
+            assert sorted((c["petition_id"], c["title"], c["note"])
+                          for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]) == shown
         # Choice completion no longer waits for the shared month action.
         client.portal.call(app.state.web.game.drain)
-        if path == "choice-error":
-            game = client.get("/state").json()["game"]
-            assert game["failure"]["action"] == "month"
-            assert game["date"]["month"] == 10
-            before = audit(db)
-            assert not [f for f in before["facts"] if f["kind"] == "month_final"]
-            client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
-            assert state_updates(events) == []  # Selecting the current save is a no-op.
-            client.post("/actions", json={"action": "retry"}).raise_for_status()
-            assert [
-                (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
-                for state in state_updates(events)
-            ] == [(True, None, 10), (False, None, 11)]
-            assert len([f for f in audit(db)["facts"] if f["kind"] == "month_draft"]) == 1
         game = client.get("/state").json()["game"]
         assert (
             game["date"]["month"],
@@ -678,6 +683,9 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
         (429, 1, 0, "simulation"),
         (500, 3, 2, "gazette"),
         ("structure", 2, 0, "simulation"),
+        ("sentence", 2, 0, "urgent"),
+        ("blank", 2, 0, "urgent"),
+        ("unnoted", 2, 0, "urgent"),
         *[
             (status, attempts, waits, name)
             for name in ("urgent", "impeachment")
@@ -694,17 +702,27 @@ def test_month_transport_retry_is_bounded_and_persistent(
 ) -> None:
     status, failures, waits, name = case
     source = name in {"urgent", "impeachment"}
-    bad = (
-        json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
-        if source and isinstance(status, str)
-        else [
+    good = (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]
+    if status == "blank":  # The recorded reply with one option's note, then its title, left as whitespace only.
+        bad = []
+        for field in ("note", "title"):
+            broken = json.loads(good)
+            broken["petitions"][0]["options"][0][field] = "　 "
+            bad.append(json.dumps(broken, ensure_ascii=False))
+    elif status == "unnoted":  # The recorded reply with one option's note key left out, on both attempts.
+        broken = json.loads(good)
+        del broken["petitions"][0]["options"][0]["note"]
+        bad = [json.dumps(broken, ensure_ascii=False)] * failures
+    elif source and isinstance(status, str):
+        bad = json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
+    else:
+        bad = [
             (RECORDED / "simulation_invalid.txt").read_text()
             if status == "structure"
             else status
             for _ in range(failures)
         ]
-    )
-    replies = iter([*bad, (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]])
+    replies = iter([*bad, good])
 
     def reply(prompt):
         if name == "impeachment" and json.loads(prompt)["context"]["faction"] != "阉党":
@@ -722,7 +740,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        if failures == 3 or status in (429, "structure", "name"):
+        if failures == 3 or status == 429 or isinstance(status, str):
             assert state["failure"]["payload"]["type"] == (
                 "UnexpectedModelBehavior"
                 if isinstance(status, str)
@@ -730,6 +748,9 @@ def test_month_transport_retry_is_bounded_and_persistent(
             )
             before = audit(game_db)
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
+            assert name != "urgent" or not [  # The only urgent producer failed: none of its petitions landed.
+                f for f in before["facts"] if f["kind"] == "petition" and f["detail"]["source"] == "urgent"
+            ]
             if source:
                 factions = len(
                     [e for e in before["entities"] if e["kind"] == "faction"]
