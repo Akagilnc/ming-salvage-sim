@@ -271,6 +271,10 @@ def affair_funds(names: References, remittances: set[str], projected: dict[tuple
         projected["affair", prior[row["entity_id"]]]["funds"] = row["balance"] or 0
 
 
+def funding_recipient(name: str) -> Item:
+    return EntityRef(entity_type="affair", entity=name).model_dump()
+
+
 def register_funding(
     names: References,
     facts: list[Fact],
@@ -292,18 +296,20 @@ def register_funding(
     )):
         names.rows["account", row["key"]] = row
         accounts.add(row["key"])
-    for name, source in grants.items():
-        recipient = EntityRef(entity_type="affair", entity=name).model_dump()
-        for key in sorted(accounts):
-            account = known("account", key)
-            payment_order = list(account.data.get("payment_order", []))
-            if account.key == source:
-                if recipient not in payment_order:
-                    payment_order.append(recipient)
-            elif recipient in payment_order:
-                payment_order.remove(recipient)
-            if payment_order != account.data.get("payment_order", []):
-                record(account, "payment_order", {"recipient": name}, {"payment_order": payment_order})
+    for key in sorted(accounts):
+        account = known("account", key)
+        for name, source in grants.items():
+            order: list[str | Item] = account.data.get("payment_order", [])
+            position = next((i for i, item in enumerate(order) if isinstance(item, dict)
+                             and item["entity_type"] == "affair" and item["entity"] == name), None)
+            if account.key == source and position is None:
+                updated = [*order, funding_recipient(name)]
+            elif account.key != source and position is not None:
+                updated = order.copy()
+                updated.pop(position)
+            else:
+                continue
+            record(account, "payment_order", {"recipient": name}, {"payment_order": updated})
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:

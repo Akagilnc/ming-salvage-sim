@@ -30,7 +30,7 @@ from ming.middle.declaration import (
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import APPOINTMENT_ROLES, References, incumbency_record, office_pairs
 from ming.middle.rules import check_rules, fail, name_expected
-from ming.middle.dispatch import Translation, prepare
+from ming.middle.dispatch import Translation, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.reading import LandingSource
 from ming.middle.invoke import invoke
@@ -142,7 +142,7 @@ def check(out: Declaration, names: References) -> None:
     check_rules(out, names)
 
 
-def check_funding(out: Declaration, names: References) -> dict[str, Item]:
+def check_funding(out: Declaration, names: References) -> dict[str, list[Item]]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
     funding = {r["key"]: r["funding"] for r in names.ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
@@ -154,7 +154,11 @@ def check_funding(out: Declaration, names: References) -> dict[str, Item]:
         if ("account", account) not in names.rows:
             fail(f"facts[{i}].changes[{j}].value.account", account, name_expected(names, "account", account), "出款库用账本正名，重交整份。")
         change.value = funding[key] = {**change.value, "account": account}
-    return funding
+    recipients: dict[str, list[Item]] = {account: [] for account in accounts}
+    for key, grant in funding.items():
+        if grant["account"] in recipients:
+            recipients[grant["account"]].append(funding_recipient(key))
+    return recipients
 
 
 def check_fiscal(out: Declaration, names: References) -> None:
@@ -237,8 +241,7 @@ def check_fiscal(out: Declaration, names: References) -> None:
                         if account == fact.entity
                     ]
                     + (["军饷"] if fact.entity == "国库" else [])
-                    + [EntityRef(entity_type="affair", entity=key).model_dump()
-                       for key, grant in funding.items() if grant["account"] == fact.entity]
+                    + funding[fact.entity]
                 )
                 # A complete order: every choice exactly once.
                 value = change.value
