@@ -110,7 +110,8 @@ def office_pairs(
     )} if missing else {}
     missing.difference_update(seats)
     if names is not None:
-        names.aliases.update((("incumbency", key), key) for key in missing)
+        # A bare title is not a stored seat key, even when it lacks a territory.
+        names.aliases.update((("incumbency", key), key) for key in values if key not in seats)
         names.rows.update((("incumbency", key), row) for key, row in seats.items())
     prefixes: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for value in missing:

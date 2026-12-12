@@ -14,7 +14,7 @@ from ming.middle.appointments import ALIASES, NameIndex, incumbency_record, name
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
-from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters
+from ming.middle.view import APPOINTMENT_ACCESS, ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters
 
 if TYPE_CHECKING:
     from ming.middle.reading import Records
@@ -126,7 +126,8 @@ class RecordQuery:
         pending = set(prior.values()).difference(matches_index.resolved)
         keys = [incumbency_record(pair, [])[0] for matches in pending if matches and (pair := office_resolution(matches))]
         if keys:
-            ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
+            seats = ENTITY_ROWS.where(E.kind == "incumbency", APPOINTMENT_ACCESS[identity_key(self.identity)])
+            ids.update((entity_id, None) for entity_id in self.additional_ids(seats.params(**view_parameters(self.identity)), keys, ids))
         yield from self.material("incumbency", list(ids), date, cursor, len(names))
 
     def material(self, kind: str | None, ids: list[UUID], date: Item | None, cursor: RecordCursor, prefix: int | None = None) -> Generator[PageRow]:

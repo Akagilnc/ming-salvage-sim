@@ -191,13 +191,11 @@ def prepare(
         for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
             association = (
-                {"affair_id": str(known("affair", fact.affair).id)}
-                if fact.affair is not None
+                {"affair_id": str(entity.id)} if payment and entity.kind == "affair"
+                else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
             detail = money_amounts(fact, entity, projected, limits) if payment else values[i]
-            if payment and entity.kind == "affair":
-                association.setdefault("affair_id", str(entity.id))
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,

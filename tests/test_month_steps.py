@@ -468,7 +468,7 @@ def test_remitted_pay_reduces_army_arrears_only_as_distributed(game_db, steps):
         {**second, "create": True, "changes": [], "text": "另案起解"},
         {**treasury, "changes": [{"field": "taels", "value": -300000, "counterpart": second, "purpose": "专项"}]},
         {**distribution, "changes": [{**payment, "value": -400000}]},
-        {**distribution, **second, "changes": [{**payment, "value": -300000}]},
+        {**distribution, **second, "affair": first["entity"], "changes": [{**payment, "value": -300000}]},
     ]
     with reopening(game_db.parent) as reopen:
         client = reopen()
