@@ -58,6 +58,28 @@ def named(
     ).label("matches")).group_by(E.id))
 
 
+def index_matches(
+    kind: str, values: Iterable[str], rows: Sequence[Item], names: References | None,
+) -> dict[str, list[Item]]:
+    """Keep all candidates for title parsing, but prefer canonical keys for direct references."""
+    matches: dict[str, list[Item]] = defaultdict(list)
+    for row in rows:
+        for value in {row["key"], *row["matches"]}:
+            matches[value].append(row)
+        if names is not None:
+            # A different alias can lead back to an already loaded appointment row.
+            names.rows.setdefault((kind, row["key"]), row)
+    if names is not None:
+        for value in values:
+            if (kind, value) in names.rows:
+                continue
+            found = matches.get(value, [])
+            names.aliases[kind, value] = found[0]["key"] if len(found) == 1 else value
+            if len(found) > 1 and kind not in CATALOGUE_KINDS:
+                names.ambiguous[kind, value] = {row["key"]: row["aliases"] for row in found}
+    return matches
+
+
 def office_pairs(
     ledger: Ledger, values: set[str],
     visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
@@ -65,11 +87,8 @@ def office_pairs(
 ) -> dict[str, tuple[list[tuple[str, str]], Item]]:
     """Resolve a batch of titles, then only the prefixes of matching external offices."""
     suffixes = {value[i:] for value in values for i in range(len(value))}
-    titles: dict[str, list[Item]] = defaultdict(list)
     offices = named(ledger, "office", list(suffixes), query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
-    for row in offices:
-        for name in {row["key"], *row["matches"]}:
-            titles[name].append(row)
+    titles = index_matches("office", suffixes, offices, names)
     missing = values - titles.keys()
     query = SEAT_ROWS if names is not None else ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA)
     seats = {r["key"]: r for r in ledger.entities(
@@ -79,8 +98,7 @@ def office_pairs(
     if names is not None:
         names.aliases.update((("incumbency", key), key) for key in missing)
         names.rows.update((("incumbency", key), row) for key, row in seats.items())
-        names.rows.update((("office", row["key"]), row) for row in offices)
-        unknown = {seat["data"]["office"] for seat in seats.values()} - {r["key"] for r in offices}
+        unknown = {seat["data"]["office"] for seat in seats.values() if ("office", seat["data"]["office"]) not in names.rows}
         if unknown:
             names.rows.update((("office", row["key"]), row) for row in ledger.entities(
                 kind="office", query=OFFICE_ROWS.where(E.key.in_(unknown)),
@@ -93,10 +111,11 @@ def office_pairs(
                     prefixes[value[:i]].append((value, office["key"]))
     pairs: dict[str, set[tuple[str, str]]] = defaultdict(set)
     if prefixes:
-        for row in named(ledger, "territory", list(prefixes), query=ENTITY_ROWS.with_only_columns(E.key)):
-            for name in {row["key"], *row["matches"]}:
-                for value, key in prefixes.get(name, ()):
-                    pairs[value].add((key, row["key"]))
+        territories = named(ledger, "territory", list(prefixes), query=ENTITY_ROWS.with_only_columns(E.id, E.key))
+        locations = index_matches("territory", prefixes, territories, names)
+        for name, candidates in prefixes.items():
+            for value, key in candidates:
+                pairs[value].update((key, row["key"]) for row in locations[name])
     return {value: office_resolution(ledger, titles[value], seats.get(value), pairs[value], visible) for value in values}
 
 
@@ -164,20 +183,13 @@ class References:
                 self.rows[row["kind"], row["key"]] = row
         missing: dict[str, list[str]] = defaultdict(list)
         for kind, value in pending - self.rows.keys():
-            self.aliases[kind, value] = value
-            if kind not in {"affair", "decree", "incumbency"}:
+            if kind in {"affair", "decree", "incumbency"}:
+                self.aliases[kind, value] = value
+            else:
                 missing[kind].append(value)
         for kind, values in missing.items():
-            matches: dict[str, dict[str, list[str]]] = defaultdict(dict)
-            for row in named(self.ledger, kind, values, query=REFERENCE_ROWS, aliases_only=True):
-                self.rows[kind, row["key"]] = row
-                for match in row["matches"]:
-                    matches[match][row["key"]] = row["aliases"]
-            for value, found in matches.items():
-                if len(found) == 1:
-                    self.aliases[kind, value] = next(iter(found))
-                else:
-                    self.ambiguous[kind, value] = found
+            rows = named(self.ledger, kind, values, query=REFERENCE_ROWS, aliases_only=True)
+            index_matches(kind, values, rows, self)
         return [self.aliases.get(pair, pair[1]) for pair in requested]
 
 
