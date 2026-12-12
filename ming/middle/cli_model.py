@@ -8,7 +8,9 @@ only the superseded native call.
 import asyncio
 import json
 import os
+import signal
 import socket
+import subprocess
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from typing import Any, Protocol, cast
@@ -41,6 +43,12 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ModelSettings
+
+if sys.platform == "win32":
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetConsoleWindow.restype = ctypes.c_void_p
 
 GROK_MAX_OUTPUT = 256 * 1024 * 1024
 # Compat scans are the CLI's own switches. User MCP under ~/.grok has no
@@ -144,14 +152,29 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
 
 @asynccontextmanager
 async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio.subprocess.Process]:
+    # A launcher and its host may both hold the stream open. Isolate this call.
+    if sys.platform == "win32":
+        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        options["process_group"] = 0
     proc = await asyncio.create_subprocess_exec(*command, **options)
     try:
         yield proc
     finally:
         if proc.returncode is None:
-            if os.name == "posix":
+            if sys.platform == "win32":
+                # The windowed desktop has no console; Ctrl+Break needs a shared one.
+                attach = not kernel32.GetConsoleWindow()
+                if attach and not kernel32.AttachConsole(proc.pid):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    proc.send_signal(signal.CTRL_BREAK_EVENT)
+                finally:
+                    if attach and not kernel32.FreeConsole():
+                        raise ctypes.WinError(ctypes.get_last_error())
+            else:
                 with suppress(ProcessLookupError):
-                    proc.terminate()
+                    os.killpg(proc.pid, signal.SIGTERM)
             # Reap the child even if the departing reader is cancelled again.
             reaping = asyncio.create_task(proc.communicate())
             with CancelScope(shield=True):
