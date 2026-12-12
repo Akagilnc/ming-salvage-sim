@@ -722,6 +722,9 @@ def test_month_transport_retry_is_bounded_and_persistent(
             else status
             for _ in range(failures)
         ]
+    # Synthetic input: the recorded urgent name replies with their signer set to a ledger person outside this month's urgent roster.
+    bad = [json.dumps({"petitions": [{**p, "signer": "郭允厚"} for p in json.loads(text)["petitions"]]},
+                      ensure_ascii=False) for text in bad] if (name, status) == ("urgent", "name") else bad
     replies = iter([*bad, good])
 
     def reply(prompt):

@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from ming.middle.court import Court
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
@@ -255,15 +256,34 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 
 
 @pytest.mark.parametrize("game_db", ["interim_backed_night"], indirect=True)
-@pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital"])
+# approved: a 准 verdict signed by someone outside the ledger is accepted as is (it never becomes a petition);
+# held: a world fork shares the month with the rejected decree; withdrawn: a verdict signed by a ledger person's alias is
+# redone, the feedback naming that person and aliases; unknown: a fork signer outside the ledger twice stops the month
+# like any failed call, its feedback naming no one.
+@pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
 def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, case):
     rejected = case != "approved"
-    replies = json.loads((RECORDED / "night_interim.json").read_text())["replies"]
-    steps["NightDeclaration"] = replaying(replies)
-    steps["deliberation"] = replaying([
-        (RECORDED / "deliberation_vital.txt").read_text() if case == "vital"
-        else (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"]
-    ])
+    steps["NightDeclaration"] = replaying(json.loads((RECORDED / "night_interim.json").read_text())["replies"])
+    text = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
+        (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
+    verdict = json.loads(text)
+    withdrawn = []
+    if case == "withdrawn":
+        court = Court(game_db)
+        aliases = court.read.entities("audit", kind="person", key=verdict["signer"])[0].data["aliases"]
+        court.close()
+        withdrawn = [("signer", next(name for name in aliases if name != verdict["signer"]), {"person": {verdict["signer"]: aliases}})]
+    received = []
+    steps["deliberation"] = replaying(
+        ([json.dumps({**verdict, "signer": withdrawn[0][1] if withdrawn else "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
+        + [text] * rejected,
+        received,
+    )
+    draft = (RECORDED / "month_petition.txt").read_text() if case in {"held", "unknown"} else RECORDED_REPLIES["simulation"]
+    if case == "unknown":
+        fork = json.loads(draft)
+        draft = json.dumps({**fork, "petitions": [{**p, "signer": "查无此人"} for p in fork["petitions"]]}, ensure_ascii=False)
+    steps["simulation"] = replaying([draft] * (2 if case == "unknown" else 1), received)
     steps["Declaration"] = replaying(json.loads((RECORDED / f"month_interim_{'rejected' if rejected else 'approved'}.json").read_text())["replies"])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -271,8 +291,21 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["petitions"] == []
         client.post("/actions", json={"action": "month"}).raise_for_status()
-        if rejected:
-            petition = client.get("/state").json()["game"]["petitions"][0]
+        feedback = [(content["field"], content["current"], content["expected"]) for content in retried(received)]
+        if case == "unknown":
+            state = client.get("/state").json()["game"]
+            assert (state["failure"]["payload"]["type"], state["date"]["month"], state["petitions"]) == (
+                "UnexpectedModelBehavior", 10, [])
+            assert feedback == [("petitions[0].signer", "查无此人", {"catalogue": "person"})]
+            return
+        assert feedback == withdrawn
+        petitions = client.get("/state").json()["game"]["petitions"]
+        assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
+            [("deliberation", verdict["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))
+        for petition in petitions:
+            if petition["source"] == "simulation":
+                client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
+                continue
             assert len(petition["options"]) == (2 if case == "vital" else 3)
             client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0 if case == "vital" else 2 if case == "held" else 1}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
@@ -283,8 +316,9 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         assert len([f for f in ledger["facts"] if f["kind"] == "interim" and f["entity_id"] == decree["id"]]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] == decree["id"]]) == int(not rejected)
         assert len([f for f in ledger["facts"] if f["kind"] == "attempted" and f["entity_id"] == decree["id"]]) == int(rejected)
-        assert [f["detail"]["disposition"] for f in ledger["facts"] if f["kind"] == "choice"] == (
-            ["held" if case == "held" else "withdrawn"] if rejected else []
+        assert {p["signer"] for p in petitions} <= {e["key"] for e in ledger["entities"] if e["kind"] == "person"}
+        assert sorted((f["detail"]["petition_id"], f["detail"]["disposition"]) for f in ledger["facts"] if f["kind"] == "choice") == sorted(
+            (p["id"], None if p["source"] == "simulation" else "held" if case == "held" else "withdrawn") for p in petitions
         )
         effects = [f for f in ledger["facts"] if f["kind"] == "changed" and f["detail"].get("origin_ref") == decree["id"]]
         assert len([f for f in effects if "imperial_prestige" in f["detail"]["actual"]]) == int(not rejected)
@@ -424,7 +458,8 @@ def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
   + [pytest.param(("switch", *FUNDED_AFFAIRS[2][:2]), FUNDED_AFFAIRS[2][2], id="switch-官俸_base")], indirect=["game_db"])
 def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, case):
     case, name, account = case
-    funding = {"amount": 500000, "account": account, **({"until": {"year": 1627, "month": 11}} if case == "until" else {})}
+    # The until case names the treasury by its opening alias; it lands on the ledger key.
+    funding = {"amount": 500000, "account": "太仓" if case == "until" else account, **({"until": {"year": 1627, "month": 11}} if case == "until" else {})}
     shared = case in {"regular", "reduce", "stop", "reorder", "switch"}
     declaration = {"facts": [] if shared else [{"entity_type": "affair", "entity": name, "create": True, "changes": [{"field": "monthly_funding", "value": funding}], "text": "每月拨五十万两"}]}
     if case in {"factor", "defer"}:

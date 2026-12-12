@@ -4,13 +4,13 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
-from pydantic_ai import Agent, PromptedOutput
+from pydantic_ai import Agent, PromptedOutput, RunContext
 from pydantic_ai.models import Model
 
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import gather_or_raise, invoke
-from ming.month_steps.materials import Deliberation, prepare
+from ming.month_steps.materials import Deliberation, known, prepare
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
 from ming.month_steps.products import record_product
@@ -70,3 +70,11 @@ class Deliberations:
         }
         record_product(self.court, decree.id, "deliberation", {**verdict, "date": inputs["date"]})
         return verdict
+
+
+@Deliberations.agent.output_validator
+def signer(ctx: RunContext[Materials], output: Deliberation) -> Deliberation:
+    """Only a verdict that is not 准 becomes a mid-month petition, so only its signer is checked."""
+    if output.verdict != "准":
+        known(ctx.deps.court, {"signer": output.signer})
+    return output

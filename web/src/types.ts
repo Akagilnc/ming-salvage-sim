@@ -23,7 +23,7 @@ export interface Night {
 export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; message?: string; type?: string } }
 export interface PetitionOption { title: string; note: string }
 export interface Petition { id: string; text: string; options: PetitionOption[]; blocking: boolean; signer?: string | null; target?: string | null; revision_of?: string | null }
-export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; model: string; base_url: string; api_key: string; effort: string }
+export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null }
 export interface Snapshot {
   navigation: number;

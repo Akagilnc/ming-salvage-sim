@@ -49,6 +49,10 @@ def parser() -> argparse.ArgumentParser:
                 help=("Month channel falls back to the main channel unless complete"
                       if prefix else "Main channel for audience and night translation"),
             )
+            sub.add_argument(
+                f"--{prefix}interface", choices=get_args(Settings.model_fields["interface"].annotation),
+                default=Settings.model_fields["interface"].default, help="API backend: Responses or Chat Completions",
+            )
             for field in ("model", "base_url", "api_key", "effort"):
                 sub.add_argument(
                     f"--{prefix}{field.replace('_', '-')}",

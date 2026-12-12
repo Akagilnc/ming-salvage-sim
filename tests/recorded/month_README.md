@@ -1,5 +1,16 @@
 # 月推进边界录音
 
+## #2060 续奏上奏人（契约迁移，不冒充新录音）
+
+月草稿岔路口奏疏与外廷议处的声明各多一栏 `signer`（账本正名）。以下录件（选项已是下节 #2064 重录的 `{title, note}` 原话）的这一栏是人工补的结构化测试输入，不是原生模型输出；其余文字一字未动，原生卷仍以下文各节的归档为真源：
+
+- `month_petition.txt`：岔路口 1 份，`signer` 黄立极。
+- `month_multiple_petitions.txt`：岔路口 6 份，依次黄立极、郭允厚、郭允厚、郭允厚、王体乾、黄立极。
+- `month_fiscal_{1631,1631-haiku,1640}.json`：`simulation` 中带岔路的那份，`signer` 毕自严。
+- `deliberation.txt`、`deliberation_rejected.txt`：`signer` 黄立极；`deliberation_vital.txt`：施凤来。`deliberation_invalid.txt` 本是故意不合格的录件，不动。
+
+所补人名均为开局账本里的人，过得了新加的核人。真实模型在这两处交不交、交得对不对，见本票 P11 抓取，不由这些录件证明。
+
 ## #2064 票拟选项契约迁移（2026-12-10）
 
 原卷：`~/.ak-roles/books/Ming_LLM/2064/runs/01a26037-bd83-7011-8913-8aaa10a7205d@coder/evidence/rerecord/`，脚本 `record.py`。

@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
-import { AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
+import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
 import { DecisionPage, DeskFurniture, DeskMenu, PetitionsModal, ReadingFurniture, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { gazetteMasthead, gazetteRecordMasthead, SettlementGazettePanel } from './components/gazetteDocument';
@@ -75,6 +75,9 @@ export function App() {
     setError(''); selectPanel(next);
   }
   const follow = React.useRef(true);
+  // A night the scene model closed stays on its scroll until the player leaves it; 散夜 leaves at once. Not kept across reloads.
+  const [lingering, setLingering] = React.useState<{ navigation: number; night: string } | null>(null);
+  const dismissed = React.useRef<string | null>(null);
 
   async function refresh(value: Snapshot) {
     const request = ++refreshing.current;
@@ -85,7 +88,14 @@ export function App() {
         setReading({ navigation: value.navigation, page: 'latest' });
         if (panel) setPanel(null);
       }
+      const closed = value.game?.night;
+      // A failed last turn is reported on the desk instead (ADR 0158, 2026-12-07).
+      if (before?.navigation === value.navigation && before.game?.face === 'audience' && value.game?.face !== 'audience'
+        && closed?.closed && closed.id === before.game.night?.id && closed.id !== dismissed.current && !value.game?.reported) {
+        setLingering({ navigation: value.navigation, night: closed.id });
+      }
       if (before?.navigation !== value.navigation) {
+        setLingering(null);
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
         selectPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
@@ -122,6 +132,12 @@ export function App() {
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); follow.current = true; }
+    const night = value.action === 'dismiss' ? previous.current?.game?.night?.id ?? null : null;
+    if (value.action === 'dismiss') {
+      // One 散夜 per night: a repeated click joins the request already sent for it.
+      if (night !== null && dismissed.current === night) return;
+      dismissed.current = night;
+    }
     try {
       const result = await act(value);
       if (navigating) shared = result.navigation ?? shared;
@@ -129,7 +145,11 @@ export function App() {
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
       if (value.action === 'new' || value.action === 'continue' || value.action === 'load') { setPanel(null); setReading(value.action === 'new' ? { navigation: shared, page: 'latest' } : null); }
-    } catch (reason) { if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message); }
+    } catch (reason) {
+      // A 散夜 that never took effect leaves the night to whoever closes it next.
+      if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
+      if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
+    }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
       if (value.action === 'choose') {
@@ -153,6 +173,9 @@ export function App() {
   const acting = busy || game.running;
   const night = game.night;
   const audience = game.face === 'audience';
+  const closedScroll = !audience && lingering?.navigation === snapshot.navigation
+    && game.night?.closed === true && game.night.id === lingering.night;
+  const onScroll = audience || closedScroll;
   const month = game.face === 'month';
   const deskActionDisabled = acting || month;
   const turns = night?.turns ?? [];
@@ -172,9 +195,9 @@ export function App() {
   const drawerOpen = panelTitle(panel) !== null;
   const rescripts = month && game.pending?.action !== 'month' && !game.failure ? game.petitions : [];
   // Drawer and the menu popover sit above the rescript page, which sits above petitions and the stage.
-  const top = drawerOpen ? 'drawer' : audience ? 'face' : panel === 'menu' ? 'menu' : rescripts.length > 0 ? 'rescript' : panel === 'petitions' ? 'petitions' : 'face';
+  const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : rescripts.length > 0 ? 'rescript' : panel === 'petitions' ? 'petitions' : 'face';
   // The chat row is the audience with no issue open. Every other landing uses the desk row.
-  const form = audience && readingPage === null ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
+  const form = onScroll && readingPage === null ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
   const toggle = (name: Panel) => () => setPanel(panel === name ? null : name);
   const mainMenu = () => void action({ action: 'menu' });
   const retry = () => void action({ action: 'retry' });
@@ -227,9 +250,9 @@ export function App() {
   const hallPane = <HallPane setting={night?.setting ?? null} year={game.date.year} month={game.date.month} hall={hall} />;
   const foot = <>
     {top === 'face' ? rows : null}
-    <AudienceComposer
+    {closedScroll ? <AudienceClosed onLeave={() => setLingering(null)} /> : <AudienceComposer
       input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
-      onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />
+      onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />}
   </>;
   const readingSheet = (text: string, streaming: boolean, record: Record<string, unknown> | undefined) => <SettlementGazettePanel
     text={text} streaming={streaming}
@@ -253,9 +276,9 @@ export function App() {
       {sheet}
       {readingMenu}
     </main>;
-    if (audience) return <AudienceFace
+    if (onScroll) return <AudienceFace
       header={header} hall={hallPane} said={said} foot={foot} drawer={recordDrawer}
-      live={text.delta} names={hall} people={people}
+      live={audience ? text.delta : ''} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
     const monthGazette = String(monthGazetteRecord?.text ?? text.gazette);
     const monthSheet = Boolean(month && monthGazette);

@@ -5,7 +5,7 @@ from typing import Any, NamedTuple
 from collections.abc import Callable
 from uuid import UUID, uuid4
 
-from pydantic_ai import Agent, PromptedOutput
+from pydantic_ai import Agent, PromptedOutput, RunContext
 from pydantic_ai.models import Model
 
 from ming.middle.court import Court
@@ -14,7 +14,7 @@ from ming.middle.concepts import (
     INTERIM, MONTH_DRAFT, MONTH_FINAL, PEOPLE, PREVIEW, SECRET, VERDICT,
 )
 from ming.middle.invoke import invoke
-from ming.month_steps.materials import MonthText, PendingPetition, Simulation, as_petition, landing_materials, month_petitions, prior_choices, prompt
+from ming.month_steps.materials import MonthText, PendingPetition, Simulation, known, as_petition, landing_materials, month_petitions, prior_choices, prompt
 from ming.middle.view import EntityView, character_input
 from ming.middle.records import Materials, read_records
 from ming.month_steps.products import record_product
@@ -76,7 +76,7 @@ class Simulations:
             if verdict["verdict"] == "准":
                 continue
             petitions.append(PendingPetition(
-                text=verdict["text"],
+                text=verdict["text"], signer=verdict["signer"],
                 options=deliberation_options(decree, verdict),
                 id=uuid4(), entity_id=decree.id, available=calendar.data,
                 blocking=True, source="deliberation",
@@ -172,3 +172,9 @@ class Simulations:
         while tasks := [task for task in self.tasks.values() if not task.done()]:
             # Candidate failures are logged, not promoted to failed emperor actions.
             await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@Simulations.draft_agent.output_validator
+def signers(ctx: RunContext[Materials], output: Simulation) -> Simulation:
+    known(ctx.deps.court, {f"petitions[{i}].signer": p.signer for i, p in enumerate(output.petitions)})
+    return output

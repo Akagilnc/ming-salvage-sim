@@ -9,7 +9,7 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   const [value, setValue] = React.useState(initial);
   return <form className="settings" onSubmit={event => { event.preventDefault(); onSave(value); }}>
     {(['main', 'month'] as const).map(slot => {
-      const channel = slot === 'main' ? value : value.month_model ?? { backend: '', model: '', base_url: '', api_key: '', effort: '' };
+      const channel = slot === 'main' ? value : value.month_model ?? { backend: '', interface: 'responses', model: '', base_url: '', api_key: '', effort: '' };
       const update = (patch: Partial<Settings>) => setValue(slot === 'main' ? { ...value, ...patch } : { ...value, month_model: { ...channel, ...patch } });
       const required = requiredSettings[channel.backend] ?? [];
       return <fieldset key={slot}>
@@ -21,6 +21,9 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
         </select></label>
         <label>{labels.model}{required.includes('model') && '（必填）'}<input required={slot === 'main' && required.includes('model')} value={channel.model} onChange={event => update({ model: event.target.value })} /></label>
         {channel.backend === 'api' && <>
+          <label>接口<select value={channel.interface} onChange={event => update({ interface: event.target.value as Settings['interface'] })}>
+            <option value="responses">OpenAI 官方（Responses）</option><option value="chat">其他兼容服务（Chat Completions）</option>
+          </select></label>
           <label>{labels.base_url}（必填）<input required={slot === 'main' && required.includes('base_url')} type="url" value={channel.base_url} onChange={event => update({ base_url: event.target.value })} /></label>
           <label>API Key<input type="password" autoComplete="off" value={channel.api_key} onChange={event => update({ api_key: event.target.value })} /></label>
         </>}

@@ -109,16 +109,24 @@ def office_pairs(
     }
 
 
+def owners(kind: str, value: str, names: Mapping[str, Mapping[str, Sequence[str]]]) -> dict[str, Sequence[str]]:
+    """Every entry of this kind whose key is the value or whose aliases list it."""
+    return {key: aliases for key, aliases in names.get(kind, {}).items() if value == key or value in aliases}
+
+
 def reference_key(
     ledger: Ledger, kind: str, value: str,
     names: Mapping[str, Mapping[str, Sequence[str]]],
-) -> str:
+) -> tuple[str, dict[str, Sequence[str]]]:
+    """The only owner's key, else the value as given; with the ledger entries found, for feedback.
+
+    An incumbency key is derived from its office and territory, so it names a seat, not a ledger entry.
+    """
     if kind == "incumbency":
         pairs, resolution = office_pairs(ledger, value)
-        matches = [incumbency_record(pair, [])[0] for pair in pairs] if resolution["status"] == "resolved" else []
-    else:
-        matches = [key for key, aliases in names.get(kind, {}).items() if value == key or value in aliases]
-    return matches[0] if len(matches) == 1 else value
+        return (incumbency_record(pairs[0], [])[0] if resolution["status"] == "resolved" else value), {}
+    found = owners(kind, value, names)
+    return (next(iter(found)) if len(found) == 1 else value), found
 
 
 def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
