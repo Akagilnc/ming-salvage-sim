@@ -16,7 +16,7 @@ from ming.middle.appointments import ALIASES, catalogue, exact_names, incumbency
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
-from ming.middle.view import APPOINTMENT_ACCESS, CATALOGUE_ROWS, ENTITY_EXPOSURE, PERSONAL, Officials, character_input, entities, identity_key, project, view_parameters, visible_appointments
+from ming.middle.view import APPOINTMENT_ACCESS, CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, character_input, entities, identity_key, project, view_parameters, visible_appointments, with_exposure
 
 if TYPE_CHECKING:
     from ming.middle.reading import Records
@@ -43,18 +43,17 @@ class RecordQuery:
     def visible(self, kind: str | None, events: CTE, *, dated: bool = False) -> Select[Any]:
         # Only narrow identity decisions are shared. Bodies stay on the ledger
         # until the pager asks for the corresponding authorized positions.
-        permissions = select(E.id, ENTITY_EXPOSURE[identity_key(self.identity)].label("exposure"))
+        query = with_exposure(ENTITY_ROWS, ENTITY_EXPOSURE[identity_key(self.identity)], visible_only=False)
         if kind is not None:
-            permissions = permissions.where(E.kind == kind)
-        allowed = permissions.cte("permissions").prefix_with("MATERIALIZED").c
-        ids = select(events.c.entity_id).where(events.c.exposure.is_not(None))
+            query = query.where(E.kind == kind)
+        ids = select(events.c.entity_id)
         if isinstance(self.identity, Officials) and kind in (None, "affair"):
             targets = func.json_each(func.json_array(events.c.entity_id, events.c.link)).table_valued("value")
             ids = ids.join(targets, true()).with_only_columns(targets.c.value)
         eligible = E.id.in_(ids)
         if not dated:
-            eligible = or_(allowed.exposure.is_not(None), eligible)
-        return ENTITY_ROWS.join(allowed.id.table, E.id == allowed.id).add_columns(allowed.exposure).where(eligible)
+            eligible = or_(query.selected_columns.exposure.is_not(None), eligible)
+        return query.where(eligible)
 
     def directory(self, kind: str | None, date: Item | None, scope: RecordScope) -> Select[Any]:
         facts = self.facts if date is None else self.facts.where(facts_in_month(date))
@@ -172,7 +171,7 @@ class RecordQuery:
         facts = select(
             literal("fact").label("type"), event.entity_id.label("id"), event.position, event.entity_order,
             event.exposure, select(affair.key).where(affair.id == event.link).scalar_subquery().label("affair"),
-        ).where(event.exposure.is_not(None))
+        )
         if targets is None:
             return facts.order_by(event.entity_order, event.position)
         target = targets.c
@@ -198,10 +197,9 @@ class RecordQuery:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         facts = self.facts.add_columns((facts_in_month(date) if date else true()).label("in_month"))
         if kind is not None:
-            related = E.kind == kind
-            if kind == "affair" and isinstance(self.identity, Officials):
-                related = or_(related, PERSONAL)
-            facts = facts.where(related)
+            # The exposure decides which person facts actually link to a case.
+            kinds = (kind, "person") if kind == "affair" and isinstance(self.identity, Officials) else (kind,)
+            facts = facts.where(E.kind.in_(kinds))
         events = facts.cte("events").prefix_with("MATERIALIZED")
         targets, candidates = self.lookup(kind, keys, events)
         positions = self.positions(events, targets).offset(max(0, cursor.row - 1)).subquery()

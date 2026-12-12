@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select, bindparam, case, func, literal, or_, select, type_coerce
+from sqlalchemy import Select, bindparam, case, func, literal, or_, select, true, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import Item, Ledger
@@ -40,7 +40,6 @@ CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE).add_columns(literal("full").label(
 # knowledge can add a second lookup target to a visible event.
 AFFAIR_ID = F.detail["affair_id"].as_string()
 PERSONAL = F.detail["audience"].as_string() == "personal"
-PERSONAL_AFFAIR = case((PERSONAL, func.replace(AFFAIR_ID, "-", "")))
 MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
@@ -402,7 +401,7 @@ def fact_exposure(
         rules.append((E.id.in_(accounts) & F.kind.in_(("changed", "received")), "text"))
     return case(
         (origin["secret"] & ~origin["handled"] & F.detail["discovered"].as_boolean().is_(True), None),
-        (PERSONAL, case((E.key.in_(READ_PEOPLE), "dated")) if isinstance(identity, Officials) else None),
+        (PERSONAL, case((E.key.in_(READ_PEOPLE), "personal")) if isinstance(identity, Officials) else None),
         (or_(E.kind == "incumbency", F.kind.in_(("appointed", "displaced")))
          & origin["secret"] & ~origin["known"], None),
         ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
@@ -410,12 +409,21 @@ def fact_exposure(
     )
 
 
+def with_exposure(query: Select[Any], exposure: ColumnElement[str], *, visible_only: bool = True) -> Select[Any]:
+    # SQLite expands a labelled expression again in WHERE. Bind its single
+    # value as a row so filtering and projection read the same decision.
+    decision = func.json_each(func.json_array(exposure)).table_valued("value")
+    query = query.join(decision, true()).add_columns(decision.c.value.label("exposure"))
+    return query.where(decision.c.value.is_not(None)) if visible_only else query
+
+
 def fact_sources(
     identity: Identity, *, cutoff: int | None = None, indexed: bool = False,
 ) -> Select[Any]:
     """One query for live controls and immutable facts at the opening cutoff."""
-    exposure = FACT_EXPOSURE[identity_key(identity)]
-    query = FACT_ROWS.add_columns(exposure.label("exposure"))
+    query = with_exposure(FACT_ROWS, FACT_EXPOSURE[identity_key(identity)])
+    exposure = query.selected_columns.exposure
+    link = case((exposure == "personal", func.replace(AFFAIR_ID, "-", ""))) if isinstance(identity, Officials) else literal(None)
     if identity != "audit":
         query = query.where(AVAILABLE)
     if identity == "emperor" and cutoff is not None:
@@ -424,31 +432,29 @@ def fact_sources(
             live, ENTITY_ORDER, F.position,
         )
     if indexed:
-        # Page navigation filters by the materialized exposure, not the expression.
         return query.with_only_columns(
-            F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), exposure.label("exposure"),
-            (PERSONAL_AFFAIR if isinstance(identity, Officials) else literal(None)).label("link"),
+            F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), exposure, link.label("link"),
         ).order_by(None)
     if isinstance(identity, Officials):
         affair = E.id.table.alias().c
         query = query.add_columns(E.key.label("person"), select(affair.key).where(
-            affair.id == PERSONAL_AFFAIR,
-        ).correlate(E.id.table, F.position.table).scalar_subquery().label("affair"))
-    return query.where(exposure.is_not(None))
+            affair.id == link,
+        ).correlate_except(affair.id.table).scalar_subquery().label("affair"))
+    return query
 
 
 def project(identity: Identity, item: Item) -> FactView:
     """Project one row, shared by complete reads and demand-driven model pages."""
     detail = item["detail"]
     if identity not in ("audit", "world"):
-        if item["exposure"] in ("text", "dated"):
+        if item["exposure"] in ("text", "dated", "personal"):
             detail = {
                 # A choice keeps the chosen option's title as its one line.
                 "text": detail["title"] if item["kind"] == "choice" else detail.get("text", ""),
                 **{
                     k: v
                     for k, v in detail.items()
-                    if item["exposure"] == "dated"
+                    if item["exposure"] != "text"
                     and k in (
                         {"date", "office", "territory", "holders", "acting", "role"}
                         | ({"decree_id", "endorser", "form"} if item["kind"] == "endorsed" else set())
@@ -480,8 +486,7 @@ APPOINTMENT_ACCESS = {key: appointment_access(identity) for key, identity in IDE
 WITNESSED_NIGHT = E.id.in_(witnessed_nights(READ_PEOPLE, select(E.id)).correlate(None))
 ACCOUNTS = {key: owned_accounts(identity) for key, identity in IDENTITIES.items()}
 ENTITY_EXPOSURE = {key: entity_exposure(identity, ACCOUNTS[key]) for key, identity in IDENTITIES.items()}
-ENTITY_SOURCES = {key: ENTITY_ROWS.add_columns(exposure.label("exposure")).where(exposure.is_not(None))
-                  for key, exposure in ENTITY_EXPOSURE.items()}
+ENTITY_SOURCES = {key: with_exposure(ENTITY_ROWS, exposure) for key, exposure in ENTITY_EXPOSURE.items()}
 FACT_EXPOSURE = {key: fact_exposure(identity, ACCOUNTS[key]) for key, identity in IDENTITIES.items()}
 AVAILABLE = or_(CALENDAR.is_(None), available_on({
     "year": CALENDAR["year"].as_integer(), "month": CALENDAR["month"].as_integer(),
