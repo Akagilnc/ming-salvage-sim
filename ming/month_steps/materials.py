@@ -84,9 +84,9 @@ def next_month(date: dict[str, Any]) -> dict[str, Any]:
     return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
 
 
-def month_petitions(court: Court, date: dict[str, Any], choices: dict[str, int] | None = None) -> tuple[FactView, ...]:
-    return court.read.facts("audit", kind="petition", date=date, detail={"blocking": True},
-                            exclude={"id": list(choices)} if choices else None)
+def month_petitions(date: dict[str, Any], choices: dict[str, int] | None = None) -> dict[str, Any]:
+    return {"kind": "petition", "date": date, "detail": {"blocking": True},
+            "exclude": {"id": list(choices)} if choices else None}
 
 
 def pending_pushes(court: Court, date: dict[str, Any]) -> tuple[tuple[EntityView, dict[str, Any]], ...]:

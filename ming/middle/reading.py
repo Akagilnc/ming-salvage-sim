@@ -6,7 +6,8 @@ from functools import partial
 from typing import Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import JSON, Select, and_, func, select
+from sqlalchemy import JSON, Integer, Select, func, select
+from sqlalchemy.sql.functions import Function
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -169,21 +170,27 @@ class Records:
         if selection.get("entity_id") == [] or any(value == [] for value in (detail or {}).values()):
             return ()
         query, _ = self._sources(identity)
-        query = query.where(*queries.matching_details(F.detail, detail or {}))
-        if exclude:
-            query = query.where(~and_(*queries.matching_details(F.detail, exclude)))
+        query = query.where(*queries.matching_details(F.detail, detail or {}, exclude))
         return project_facts(self._ledger, identity, dict(selection), query)
 
     def has_facts(
-        self, entity_id: UUID, kind: str | tuple[str, ...], *, date: Item | None,
-        detail: Item | None = None,
+        self, entity_id: UUID | None, kind: str | tuple[str, ...], *, date: Item | None,
+        detail: Item | None = None, exclude: Item | None = None,
     ) -> bool:
         return bool(self._ledger.facts(
             entity_id=entity_id, kind=kind, date=date,
             query=FACT_ROWS.with_only_columns(F.position).where(
-                *queries.matching_details(F.detail, detail or {}),
+                *queries.matching_details(F.detail, detail or {}, exclude),
             ).order_by(None).limit(1),
         ))
+
+    def petition_option_count(self, date: Item, petition_id: str) -> int:
+        count = Function("json_array_length", F.detail, "$.options", type_=Integer)
+        rows = self._ledger.facts(
+            kind="petition", date=date,
+            query=FACT_ROWS.with_only_columns(count.label("count")).where(F.detail["id"].as_string() == petition_id).limit(1),
+        )
+        return rows[0]["count"] if rows else 0
 
     def entities(
         self, identity: Identity, *,

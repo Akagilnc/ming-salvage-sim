@@ -53,13 +53,15 @@ class Month:
     def choices(items: dict[str, dict[str, Any]]) -> dict[str, int]:
         return {i["payload"]["petition"]: i["payload"]["option"] for i in items.values() if i["action"] == "choose"}
 
+    def waiting(self, calendar: EntityView, choices: dict[str, int]) -> bool:
+        return self.court.read.has_facts(None, **month_petitions(calendar.data, choices))
+
     def pending(self, calendar: EntityView, choices: dict[str, int]) -> list[dict[str, Any]]:
-        pending = [f.detail for f in month_petitions(self.court, calendar.data, choices)]
+        pending = [f.detail for f in self.court.read.facts("audit", **month_petitions(calendar.data, choices))]
         return [{k: v for k, v in p.items() if k != "date"} for p in sorted(pending, key=lambda p: p["ordinal"])]
 
     def validate(self, payload: dict[str, Any], calendar: EntityView) -> None:
-        petitions = self.court.read.facts("audit", kind="petition", date=calendar.data, detail={"id": payload["petition"]})
-        if not petitions or not 0 <= payload["option"] < len(petitions[0].detail["options"]):
+        if not 0 <= payload["option"] < self.court.read.petition_option_count(calendar.data, payload["petition"]):
             raise ValueError("not a petition option")
         # The writer can have returned before its awaiting caller gets CPU to commit.
         if (self.writing is not None and self.writing.done() and not self.writing.cancelling()
@@ -70,8 +72,8 @@ class Month:
         if self.writing is not None and not self.writing.cancelling():
             self.writing.cancel()
 
-    def presentation(self, calendar: EntityView, choices: dict[str, int]) -> dict[str, Any]:
-        """The month's share of the screen; Game owns the action state around it."""
+    def presentation(self, calendar: EntityView) -> dict[str, Any]:
+        """Additional desk material for the web snapshot."""
         returned = self.court.returned_petitions(visible_on=calendar.data)
         awaiting_drafter = bool(returned) and not self.court.read.office_holders(PETITION_OFFICES)
         previous = {"year": calendar.data["year"] - (calendar.data["month"] == 1),
@@ -80,7 +82,6 @@ class Month:
             "unhandled_monthly": [{"entity_id": str(entity_id)} for entity_id in self.court.read.fact_ids(
                 "audit", "unhandled", date=previous, has="monthly",
             )],
-            "petitions": self.pending(calendar, choices),
             "returned_petitions": [{"petition": f.detail, "awaiting_drafter": awaiting_drafter} for f in returned],
         }
 
@@ -147,7 +148,7 @@ class Month:
         date = calendar.data
         final = None
         if not self.court.read.has_facts(calendar.id, "month_final", date=date):
-            published = month_petitions(self.court, date)
+            published = self.court.read.facts("audit", **month_petitions(date))
             if not published:
                 await self.draft(calendar, speculative=False)
                 products = self.court.read.facts("audit", kind=("urgent", "impeachment", "month_draft"), date=date)
