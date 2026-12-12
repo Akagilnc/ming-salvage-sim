@@ -37,6 +37,19 @@
 
 其他阶段仍用上表 #1964 原卷。Pi 的旧 `Declaration` 事件所携历史提示中仍有 `month_end` 字样；它不是当前返回的声明字段，不参与 `Simulation` 校验，未加工原卷来消除该字样。
 
+## #2064 票拟选项契约迁移（2026-12-10）
+
+原卷：`~/.ak-roles/books/Ming_LLM/2064/runs/01a26037-bd83-7011-8913-8aaa10a7205d@coder/evidence/channels/`，脚本 `record-channels.py`（复用 #1964 观察器；httpx2 2.18 不再经 `aiter_raw` 读流，改在 `response.stream` 上原样旁记字节）。
+
+| 渠道 | urgent | impeachment |
+| --- | --- | --- |
+| Codex | `codex-231754/001-urgent/response.sse` | `codex-231754/002-impeachment/response.sse` |
+| Pi | `pi-231621/001-urgent/stdout.jsonl` | `pi-231621/002-impeachment/stdout.jsonl` |
+
+从 HTTP 新开局、过月进入；仅急务与阉党弹劾两次真调，其余模型边界回放既有录件。输入附该来源迁移前的模型原话（`git show HEAD:tests/recorded/sources_{urgent,impeachment}.txt`），要求按当前输出契约重交：正文、署名人、被劾人不变，每个选项拆成标题与一行说明，个数、次序与意思不变。两局均到十一月且无失败；原生响应 gzip 后解压与源文件逐字节相同。Codex/Pi 逐次 `gpt-6.1-sol`、medium，未改宿主或席位配置。
+
+Grok 未迁移，月相关录件退役：本机 grok 2.0.13 以 cursor.com 登录，对 `--json-schema` 报「does not apply to Cursor-managed inference」退出 1（`grok-231624/`；逐次旗 `grok-4.7` 同样退出 1，`grok-233436/`；陛下 2026-12-10 新加 x.ai 登录后重试仍同，`grok-234713/`；`grok models` 见 `grok-models.txt`）。旧形状的 `grok/urgent`、`grok/impeachment` 已不合当前契约，又不得手改，经陛下准许删去（源卷 `a45c2e6b-8c9a-4f56-85fb-73324ee40299`，user `c4145386-e12e-420b-8d15-9993cf52470f`，陛下选「准许删除」，该项原文：「准许本票删除用例和无消费者录件，接受暂时没有整月回放覆盖。」）；唯一读它们的 `test_subscription_month_completes[grok]` 一并删去，此后 `grok/simulation`、`grok/Declaration`、`grok/gazette` 再无消费者，同删。上表 #1964 与 #1980 的 Grok 月份录件只留作历史来源。Grok 现存 `scene`、`NightDeclaration` 仍供召对通道用例。Grok 过月通道回放待宿主能结构化调用时整月真调重录补回。
+
 ## 尚未覆盖
 
 Grok 成功退出时带 stderr 警告尚无原生样本；测试在进程边界注入警告，与原生 stdout 回放共同验证 failure 为 None，不冒充原生警告录件。

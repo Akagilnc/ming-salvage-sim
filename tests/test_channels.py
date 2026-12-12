@@ -16,6 +16,7 @@ from functools import partial
 from shutil import copyfile
 
 import httpx2
+from jsonschema import Draft202012Validator
 import pytest
 from mcp import Client
 from openai.types.responses import (
@@ -614,7 +615,6 @@ MONTH_CALLS = Counter({"Declaration": 1, "urgent": 1, "impeachment": 7, "simulat
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
-    (("grok", None), "opening_db", MONTH_CALLS),
     (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
     (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
@@ -630,7 +630,6 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     backend, drop = channel
     tmp_path = game_db.parent
     template = opening_template()
-    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     opening_template().parent.mkdir(parents=True, exist_ok=True)
@@ -694,7 +693,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             assert args[args.index(flag) + 1] == "medium"
         else:
             assert args[0] == ("claude" if backend == "claude-cli" else backend)
-            flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
+            flag = {"claude-cli": "--effort", "pi": "--thinking"}[backend]
             assert args[args.index(flag) + 1] == "high"
     # A completed answer is never asked for again: no request of a run repeats an earlier one.
     assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
@@ -899,6 +898,12 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
+    # The output contract the host receives accepts an option with a note and refuses one without.
+    schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
+               for args, _ in calls if "--json-schema" in args]
+    assert schemas or backend != "grok"
+    assert [tuple(schema.is_valid({"text": "本月", "petitions": [{"signer": "黄立极", "text": "奏", "options": [option]}]})
+                  for option in ({"title": "准", "note": "照办"}, {"title": "准"})) for schema in schemas] == [(True, False)] * len(schemas)
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"

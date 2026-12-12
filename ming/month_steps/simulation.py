@@ -86,20 +86,21 @@ class Simulations:
 
     async def forecast(
         self, petition: PendingPetition, option: int, calendar: EntityView,
-        inputs: dict[str, Any] | None = None,
+        prepared: tuple[dict[str, Any], dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        if inputs is None:
+        if prepared is None:
             existing = next((f.detail for f in self.court.read.facts(
                 "audit", kind="forecast", date=calendar.data, detail={"petition_id": str(petition.id)},
             ) if f.detail["option"] == option), None)
             if existing is not None:
                 return existing
-            inputs = self.context(calendar, final=True)
+            prepared = self.context(calendar, final=True), character_input(petition.model_dump(mode="json"))
+        # One candidate batch shares the inputs and the petition material; each call adds its own option.
+        inputs, material = prepared
         result = await self.call({
             **inputs, "context": {
                 **inputs["context"],
-                "choices": [{"petition": character_input(petition.model_dump(mode="json")),
-                             "option": option, "text": petition.options[option]}],
+                "choices": [{"petition": material, "option": option, **material["options"][option]}],
             },
         }, final=True)
         result.update(petition_id=str(petition.id), option=option)
@@ -131,12 +132,13 @@ class Simulations:
             else:
                 inputs = prompt(self.court, "world", {"draft": produced.product["output"]}, date=calendar.data)
                 inputs["context"] = {**produced.inputs["context"], **inputs["context"]}
+            prepared = inputs, character_input(petition.model_dump(mode="json"))
         except Exception:
             # Preparing optional candidates has the same failure contract as running them.
             self.court.log.exception("month candidate preparation failed")
             return
         for option in options:
-            task = self.tasks[petition.id, option] = asyncio.create_task(self.forecast(petition, option, calendar, inputs))
+            task = self.tasks[petition.id, option] = asyncio.create_task(self.forecast(petition, option, calendar, prepared))
             task.add_done_callback(self.log_failure)
 
     async def final(self, calendar: EntityView, produced: Draft | None) -> dict[str, Any]:

@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
@@ -35,9 +35,21 @@ def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) 
             )
 
 
+class PetitionOption(StrictModel):
+    title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话。")
+    note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
+
+    @field_validator("title", "note")
+    @classmethod
+    def visible(cls, text: str) -> str:
+        if not text.strip():
+            raise ValueError("must carry visible text, not only whitespace")
+        return text
+
+
 class Petition(StrictModel):
     text: str
-    options: list[str] = Field(min_length=1)
+    options: list[PetitionOption] = Field(min_length=1)
 
 
 class SignedPetition(Petition):

@@ -13,7 +13,7 @@ from ming.middle.court import Court
 from ming.middle.concepts import ACTING
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import gather_or_raise, invoke
-from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, SignedPetition, known, next_month, prepare
+from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, PetitionOption, SignedPetition, known, next_month, prepare
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
 from ming.middle.rules import fail
@@ -28,7 +28,7 @@ class UrgentPetition(SignedPetition):
 class ImpeachmentPetition(SignedPetition):
     signer: str = Field(description="发难者的账本正名")
     target: str = Field(description="被劾人的账本正名")
-    options: list[str] = Field(
+    options: list[PetitionOption] = Field(
         min_length=3,
         max_length=3,
         description="依次为顺水推舟办人、压下、查实再办，三项措辞由发难者写",

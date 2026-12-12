@@ -2,7 +2,7 @@
 
 ## #2060 续奏上奏人（契约迁移，不冒充新录音）
 
-月草稿岔路口奏疏与外廷议处的声明各多一栏 `signer`（账本正名）。以下录件的这一栏是人工补的结构化测试输入，不是原生模型输出；其余文字一字未动，原生卷仍以下文各节的归档为真源：
+月草稿岔路口奏疏与外廷议处的声明各多一栏 `signer`（账本正名）。以下录件（选项已是下节 #2064 重录的 `{title, note}` 原话）的这一栏是人工补的结构化测试输入，不是原生模型输出；其余文字一字未动，原生卷仍以下文各节的归档为真源：
 
 - `month_petition.txt`：岔路口 1 份，`signer` 黄立极。
 - `month_multiple_petitions.txt`：岔路口 6 份，依次黄立极、郭允厚、郭允厚、郭允厚、王体乾、黄立极。
@@ -10,6 +10,18 @@
 - `deliberation.txt`、`deliberation_rejected.txt`：`signer` 黄立极；`deliberation_vital.txt`：施凤来。`deliberation_invalid.txt` 本是故意不合格的录件，不动。
 
 所补人名均为开局账本里的人，过得了新加的核人。真实模型在这两处交不交、交得对不对，见本票 P11 抓取，不由这些录件证明。
+
+## #2064 票拟选项契约迁移（2026-12-10）
+
+原卷：`~/.ak-roles/books/Ming_LLM/2064/runs/01a26037-bd83-7011-8913-8aaa10a7205d@coder/evidence/rerecord/`，脚本 `record.py`。
+每个选项由一句话改为 `{title, note}`。生产 Agent（`Simulations.draft_agent`、`Sources.urgent`、`Sources.impeachment`）收到冻结旧稿，仅按新输出 schema 重交：正文、署名人、被劾人、`revision_of` 及选项个数、次序与各项意思不变，每项拆成标题与一行说明。本机 `pi` 逐次 `openai-codex/gpt-6.1-sol`、medium，调用经只记不改的 pi 转发器抓下（`rerecord/pi-capture/`），未改宿主或席位配置。`out/<夹具名>/` 存输入、原生 `messages.json`、各次回复 `replies.json` 与结局；夹具取原生回复原样，未手改字。
+
+- `month_petition.txt`、`month_multiple_petitions.txt`、`sources_urgent.txt`、`sources_impeachment.txt`：`replies.json` 第 1 份。
+- 三份 `month_fiscal_*.json`：只替换 `simulation[0]`（月草稿），定稿只交正文不受影响。
+- `sources_revision.txt`：第 1 份。开局存档里曹化淳不在任、无发回原案，生产校验按预期拒收，取首份未经校验反馈的原话。
+- `sources_*-name.json`：两次完整回复原样取出；迁移指令要求不改人名，两份均保留坏正名，仍走正名校验重交耗尽。
+- `sources_urgent-sentence.json`：迁移前的旧 `sources_urgent.txt` 原话（每项只有一句话、无说明）两份，钉「选项须是标题＋说明两部分，一句话的旧形状校验重交耗尽后停住」；同 `simulation_invalid.txt` 的先例，是原样错误材料，不是新录音。它不单独钉 `note` 字段必填：以开发指令要求模型只写标题、不写说明，两次真调（`rerecord/note-attempt1-migrated-manuscript/`、`rerecord/note/`）模型仍每项写了说明，没录到「有标题无说明」的原话。`note` 必填改由 `tests/test_channels.py::test_process_failure_stops_month` 的 grok 案核：它拿过月真实发给宿主的 `--json-schema` 校验同一个最小回复：选项有标题与说明时合法，只去掉说明即不合法。
+- 迁移只证明新契约能真调、真交，不证明模型自主拟出的说明质量；`night_ordering.json` 内的 `simulation` 键无消费者，未迁移。
 
 ## #1980 月时间线开发录音（2026-10-26）
 
