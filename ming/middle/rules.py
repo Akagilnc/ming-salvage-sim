@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true, type_coerce
 
 from ming.ledger import ENTITY_COLUMNS as E, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue, owners, reference_key
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue, reference_key
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
@@ -75,7 +75,7 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
 def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
     for i, fact in enumerate(out.facts):
         if fact.affair is not None and fact.affair not in names.get("affair", {}):
-            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names, owners("affair", fact.affair, names)),
+            fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names, {}),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
         seen = [change.field for change in fact.changes
                 if (fact.entity_type, change.field) != ("account", "taels")]
