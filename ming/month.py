@@ -32,7 +32,6 @@ class Month:
         self.deliberations = Deliberations(court, model)
         self.simulations = Simulations(court, model)
         self.writing: asyncio.Task[dict[str, Any]] | None = None
-        self.options: dict[str, int] = {}
         self.landing = Landing(court, model)
         self.gazette = Gazette(court, model, on_delta)
         self.sources = Sources(court, model)
@@ -50,7 +49,7 @@ class Month:
                 "entities": [e.model_dump(mode="json") for e in snapshot],
             })
 
-    def pending(self, calendar: EntityView, choices: set[str]) -> list[dict[str, Any]]:
+    def pending(self, calendar: EntityView, choices: dict[str, int]) -> list[dict[str, Any]]:
         pending = [f.detail for f in month_petitions(self.court, calendar.data) if f.detail["id"] not in choices]
         return [{k: v for k, v in p.items() if k != "date"} for p in sorted(pending, key=lambda p: p["ordinal"])]
 
@@ -63,11 +62,11 @@ class Month:
                 or self.court.read.has_facts(calendar.id, "month_final", date=calendar.data)):
             raise ValueError("month already written")
 
-    def revise(self, payload: dict[str, Any]) -> None:
-        if self.writing is not None and not self.writing.cancelling() and self.options[payload["petition"]] != payload["option"]:
+    def revise(self) -> None:
+        if self.writing is not None and not self.writing.cancelling():
             self.writing.cancel()
 
-    def presentation(self, calendar: EntityView, choices: set[str]) -> dict[str, Any]:
+    def presentation(self, calendar: EntityView, choices: dict[str, int]) -> dict[str, Any]:
         """The month's share of the screen; Game owns the action state around it."""
         returned = self.court.returned_petitions(visible_on=calendar.data)
         awaiting_drafter = bool(returned) and not self.court.read.office_holders(PETITION_OFFICES)
@@ -114,9 +113,8 @@ class Month:
         output = draft
         related: list[tuple[FactView, dict[str, Any] | None]] = []
         while petitions:
-            items = self.court.interactions(date)
-            self.options = {i["payload"]["petition"]: i["payload"]["option"] for i in items.values() if i["action"] == "choose"}
-            choices = [choice(p.detail, self.options[p.detail["id"]]) for p in petitions]
+            _, options = self.court.interactions(date)
+            choices = [choice(p.detail, options[p.detail["id"]]) for p in petitions]
             task = self.writing = asyncio.create_task(self.simulations.final(calendar, draft, petitions, choices))
             try:
                 output = await task

@@ -145,8 +145,8 @@ def test_returned_urgent_waits_through_vacancy(
     (2, False, "rejected_month"), (0, True, "rejected_night"),
 ], indirect=["game_db"])
 def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, option, final_failure):
-    received = []
     if final_failure:
+        received = []
         steps["month_final"] = replaying([RuntimeError("final unavailable"), RECORDED_REPLIES["month_final"]], received)
         steps["gazette"] = replaying([RuntimeError("gazette unavailable"), *[RECORDED_REPLIES["gazette"]] * 2])
     with reopening(game_db.parent) as reopen:
@@ -158,6 +158,7 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
             assert not [f for f in before["facts"] if f["kind"] in {"month_draft", "month_final", "simulation"}]
             client.post("/actions", json={"action": "month"}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
+            assert not received
         state = client.get("/state").json()["game"]
         assert state["failure"] is None
         assert state["date"]["month"] == 10
@@ -165,8 +166,7 @@ def test_rejected_decree_is_forced_withdrawn_or_held(game_db, steps, audit, opti
         petition = state["petitions"][0]
         assert petition["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
         ledger = audit(game_db)
-        assert not received and not any(f["kind"] == "forecast" for f in ledger["facts"])
-        assert not [f for f in ledger["facts"] if f["kind"] in {"endorsed", "month_final"}]
+        assert not [f for f in ledger["facts"] if f["kind"] in {"forecast", "endorsed", "month_final"}]
         client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         if final_failure:

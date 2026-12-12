@@ -84,12 +84,13 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 elif request.action in {"open", "dismiss"}:
                     state = game.night_action(request.action, present=True)
                 elif request.action != "state":
-                    task = game.start(
-                        request.action, request.model_dump(mode="json", exclude={"action"}, exclude_unset=True),
-                        retry_same=True,
-                    )
-                    if task is not None and request.action != "month":
-                        scene, _ = await asyncio.shield(task)
+                    payload = request.model_dump(mode="json", exclude={"action"}, exclude_unset=True)
+                    if request.action == "choose":
+                        state = game.choose(payload)
+                    else:
+                        task = game.start(request.action, payload, retry_same=True)
+                        if task is not None and request.action != "month":
+                            scene, _ = await asyncio.shield(task)
             except InvalidAction as error:
                 print(json.dumps({"error": {"status": error.status, "message": str(error)}}, ensure_ascii=False), flush=True)
                 continue
@@ -121,13 +122,12 @@ async def conversation(court: Court, settings: Configuration) -> None:
 
 async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model)
-    await game.command(
+    state = await game.command(
         args.command,
         {"petition": str(args.petition), "option": args.option}
         if args.command == "choose"
         else {},
     )
-    state = game.presentation()
     print(
         json.dumps(
             {"date": state["date"], "petitions": state["petitions"]}, ensure_ascii=False

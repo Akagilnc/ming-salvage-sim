@@ -235,12 +235,17 @@ class Court:
         query = queries.returned_petitions().with_only_columns(F.detail["id"].as_string().label("id"))
         return {row["id"] for row in self._ledger.read(query)}
 
-    def interactions(self, date: Item) -> dict[str, Item]:
-        return {
-            f["detail"]["key"]: f["detail"]
-            for f in self._ledger.read(queries.interactions(date))
-        }
-
+    def interactions(self, date: Item) -> tuple[dict[str, Item], dict[str, int]]:
+        actions: dict[str, Item] = {}
+        choices: dict[str, int] = {}
+        for fact in self._ledger.read(queries.interactions(date)):
+            item = fact["detail"]
+            if item["action"] == "choose":
+                payload = item["payload"]
+                choices[payload["petition"]] = payload["option"]
+            else:
+                actions[item["key"]] = item
+        return actions, choices
 
     def close(self) -> None:
         self._ledger.close()
