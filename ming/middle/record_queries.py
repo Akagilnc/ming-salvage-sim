@@ -8,7 +8,7 @@ from itertools import batched, chain, islice
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, case, column, func, literal, or_, select, true, type_coerce, union_all, values
+from sqlalchemy import ColumnElement, Select, case, column, func, literal, or_, select, true, type_coerce, union_all, values
 from sqlalchemy.sql.selectable import CTE
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
@@ -56,21 +56,19 @@ class RecordQuery:
                 F.position == opening["position"],
             ).correlate(None)
 
-    def event_ids(self, kind: str | None, events: CTE) -> Select[Any]:
+    def eligible(self, kind: str | None, events: CTE, exposed: ColumnElement[bool] | None) -> ColumnElement[bool]:
         ids = select(events.c.entity_id)
         if isinstance(self.identity, Officials) and kind in (None, "affair"):
             links = func.json_each(func.json_array(events.c.entity_id, events.c.link)).table_valued("value")
             ids = ids.join(links, true()).with_only_columns(links.c.value)
-        return ids
+        evidence = E.id.in_(ids)
+        return evidence if exposed is None else or_(exposed, evidence)
 
     def visible(self, kind: str | None, events: CTE, *, targets: Select[Any] | None = None, dated: bool = False) -> Select[Any]:
         # Only narrow identity decisions are shared. Bodies stay on the ledger
         # until the pager asks for the corresponding authorized positions.
         query = with_exposure(self.targets if targets is None else targets, ENTITY_EXPOSURE[identity_key(self.identity)], visible_only=False)
-        eligible = E.id.in_(self.event_ids(kind, events))
-        if not dated:
-            eligible = or_(query.selected_columns.exposure.is_not(None), eligible)
-        return query.where(eligible)
+        return query.where(self.eligible(kind, events, None if dated else query.selected_columns.exposure.is_not(None)))
 
     def directory(self, kind: str | None, date: Item | None, scope: RecordScope) -> Select[Any]:
         facts = visible_facts(self.identity, self.facts, indexed=True, attached=self.parameters.get("attached"))
@@ -186,44 +184,36 @@ class RecordQuery:
         ).where(~select(selected_rows).exists())
         return select(union_all(select(positions.subquery()), miss).subquery()), checked
 
-    def visible_names(self, kind: str | None, entries: dict[UUID, str]) -> set[UUID]:
-        """Names need neither holder profiles nor balance access. Only hidden entities need event evidence."""
-        targets = self.targets.where(E.id.in_(entries))
-        seats = {key for key, category in entries.items() if category == "incumbency"}
-        grants = dict(self.parameters, read_kind=kind)
-        if (seats or "decree" in entries.values()) and grants["identity"] in ("public", "official"):
-            pending = seats - grants["checked_seats"]
-            appointment_access(self.ledger, grants, [E.id.in_(pending)] if pending else [], targets)
+    def visible_names(self, kind: str | None, targets: Select[Any], known: set[UUID]) -> Select[Any]:
+        """Only names not already visible need evidence from their own or linked events."""
+        if kind in (None, "decree") and self.parameters["identity"] in ("public", "official"):
+            self.parameters["read_kind"] = kind
+            pending = targets.where(E.id.not_in(known)).order_by(None)
+            seats = pending.where(E.kind == "incumbency", E.id.not_in(self.parameters["checked_seats"]))
+            appointment_access(
+                self.ledger, self.parameters, [E.id.in_(seats.with_only_columns(E.id))] if kind is None else [],
+                pending.where(E.kind == "decree"),
+            )
+            if kind is None and isinstance(self.identity, Officials) and self.parameters["hidden_seats"]:
+                hidden_seats = pending.where(E.id.in_(self.parameters["hidden_seats"])).with_only_columns(E.id)
+                decree_access(self.ledger, self.parameters, (), history=self.facts.where(E.id.in_(hidden_seats)))
         self.parameters["read_kind"] = kind or "office"
-        visible = with_exposure(targets, ENTITY_EXPOSURE[identity_key(self.identity)])
-        allowed = {row["id"] for row in self.ledger.scan(visible.with_only_columns(E.id), self.parameters)}
-        if missing := entries.keys() - allowed:
-            history = self.history(kind, self.targets.where(E.id.in_(missing)))
-            if isinstance(self.identity, Officials) and seats & missing:
-                decree_access(self.ledger, grants, (), history=history)
-            events = visible_facts(self.identity, history, indexed=True).cte()
-            found = select(E.id).where(E.id.in_(missing), E.id.in_(self.event_ids(kind, events)))
-            allowed.update(row["id"] for row in self.ledger.scan(found, self.parameters))
-        return allowed
+        exposed = ENTITY_EXPOSURE[identity_key(self.identity)].is_not(None)
+        if known:
+            exposed = case((E.id.in_(known), True), else_=exposed)
+        names = targets.with_only_columns(E.id, exposed.label("visible")).order_by(None).cte("names").prefix_with("MATERIALIZED").c
+        hidden = self.targets.where(E.id.in_(select(names.id).where(~names.visible)))
+        events = visible_facts(self.identity, self.history(kind, hidden), indexed=True).cte()
+        return self.targets.join(names.id.table, E.id == names.id).where(self.eligible(kind, events, names.visible))
 
-    def suggestions(self, kind: str | None, keys: list[str], checked: set[str], known: set[UUID]) -> Select[Any] | None:
+    def suggestions(self, kind: str | None, keys: list[str], checked: set[str], known: set[UUID]) -> Select[Any]:
         names = self.targets.with_only_columns(E.kind, E.key, ALIASES)
         if self.direct_names:
             return matching_names(names, keys)
-        candidates = matching_names(names.where(or_(E.key.not_in(checked), E.id.in_(known))), keys).with_only_columns(
-            E.id, E.kind, ENTITY_ORDER.label("position"),
-        )
-        allowed: set[UUID] = set()
-        remaining = candidates
-        while len(allowed) < CANDIDATE_LIMIT:
-            rows = self.ledger.read(remaining.limit(CANDIDATE_LIMIT - len(allowed)))
-            if not rows:
-                break
-            remaining = candidates.where(ENTITY_ORDER > rows[-1]["position"])
-            allowed.update(row["id"] for row in rows if row["id"] in known)
-            if pending := {row["id"]: row["kind"] for row in rows if row["id"] not in known}:
-                allowed.update(self.visible_names(kind, pending))
-        return names.where(E.id.in_(allowed)) if allowed else None
+        # Apply the suggestion cap to visible names, never to the unfiltered SQL subquery.
+        matches = matching_names(names.where(or_(E.key.not_in(checked), E.id.in_(known))), keys)
+        visible = self.visible_names(kind, matches.limit(None), known)
+        return visible.with_only_columns(E.kind, E.key, ALIASES).limit(CANDIDATE_LIMIT)
 
     def candidate_fields(self, page: TextPage, candidates: Item) -> Item:
         """Locate paths only for candidates already selected by the visible read."""
@@ -326,7 +316,7 @@ class RecordQuery:
             if query is None or first and first["type"] == "miss":
                 known = {row["id"] for row in chain([first] if first else [], rows) if row["id"]}
                 near = self.suggestions(kind, keys, checked, known)
-                candidates = catalogue(self.ledger.read(page.clip(near))) if near is not None else {}
+                candidates = catalogue(self.ledger.read(page.clip(near), self.parameters))
                 if not candidates:
                     return {"status": "not_found"}
                 result: Item = {"status": "not_found", "names_and_aliases": self.candidate_fields(page, candidates)}
@@ -408,10 +398,8 @@ class RecordQuery:
                 if kind in {"office", "incumbency"}:
                     visible = CATALOGUE_ROWS.where(*selection)
                 else:
-                    rows = self.ledger.read(self.targets.where(*selection).with_only_columns(E.id, E.kind))
-                    allowed = self.visible_names(kind, {row["id"]: row["kind"] for row in rows})
-                    visible = self.targets.where(E.id.in_(allowed))
-                aliases = self.ledger.read(page.clip(visible.with_only_columns(ALIASES)))
+                    visible = self.visible_names(kind, self.targets.where(*selection), set())
+                aliases = self.ledger.read(page.clip(visible.with_only_columns(ALIASES)), self.parameters)
                 page.source = ENTITY_ROWS.where(*selection).with_only_columns(ALIASES)
                 source = lambda _: (page.render(row) for row in aliases)
             elif cursor.text.column == "data" and entity[0] == "office" and kind in {None, "office", "incumbency"}:
