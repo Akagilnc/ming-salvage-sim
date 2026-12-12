@@ -91,7 +91,9 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
         if normalized:
             names.identify(kind, values)
         elif kind == "incumbency":
-            names.identify(kind, (names.seat(value)[0] for value in values))
+            # Direct keys (including misses) were checked during seat resolution.
+            derived = {names.seat(value)[0] for value in values}
+            names.identify(kind, derived.difference(values))
         else:
             names.lookup(kind, values)
     return names

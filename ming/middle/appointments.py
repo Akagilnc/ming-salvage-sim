@@ -76,8 +76,11 @@ def office_pairs(
     incumbencies: tuple[Item, ...] = ()
     if not exact:
         incumbencies = ledger.entities(
-            kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(PAIR_DATA),
+            kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA),
         ) if not records else ((records["incumbency", value],) if ("incumbency", value) in records else ())
+        if references is not None and not records and incumbencies:
+            references.records["incumbency", value] = incumbencies[0]
+            references.keys.setdefault("incumbency", {})[value] = []
     pairs: set[tuple[str, str]] = set()
     if exact:
         pairs.update((row["key"], "") for row in exact)
