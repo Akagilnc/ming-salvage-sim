@@ -100,20 +100,27 @@ def check_endorsements(
                 )
 
 
+@dataclass
+class DeclarationRecords:
+    rows: Rows
+    resolved: Resolved
+    appointments: tuple[Item, ...]
+
+
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, owner: Entity, records: tuple[Rows, Resolved], turns: tuple[TurnView, ...],
+    ledger: Ledger, result: Declaration | Unhandled, owner: Entity, records: DeclarationRecords, turns: tuple[TurnView, ...],
 ) -> Translation:
-    rows = records[0]
+    rows = records.rows
     sources = Records(ledger).landing_sources(owner.data) if owner.kind == "calendar" else []
-    existing = {(kind, key): row for kind in ("office", "incumbency")
-                for key, row in rows.get(kind, {}).items() if "data" in row}
+    # A report or receipt can name a seat without providing a cabinet snapshot.
+    existing = {(row["kind"], row["key"]): row for row in records.appointments}
     existing[owner.kind, owner.key] = owner.snapshot()
     rows.setdefault("decree", {}).update((row["key"], row) for row, _mode, _events, _interim in sources)
     changed = {(owner.kind, owner.key): owner}
     fact_origin: Item = {}
     date = owner.data if owner.kind == "calendar" else ledger.entities(kind="calendar", key="world")[0]["data"]
     existing["calendar", "world"] = {"data": date}
-    words = check_decrees(result, turns, *records, len(sources))
+    words = check_decrees(result, turns, rows, records.resolved, len(sources))
 
     def known(kind: str, key: str) -> Entity:
         pair = kind, key
@@ -170,7 +177,7 @@ def prepare(
             if entity.kind == "incumbency":
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
             record(entity, "changed", detail, detail["changes"])
-            if entity.kind in {"office", "incumbency"}:
+            if records.appointments and entity.kind in {"office", "incumbency"}:
                 retire_chief(existing, known, record, {**association, "text": fact.text}, check_chief(fact, i, existing))
             if (i, j) not in values:
                 record_receipts(fact, detail, date, known, record)
@@ -222,13 +229,14 @@ def calculated_values(
     """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
     expenses: set[str] = set()
     people: set[str] = set()
+    chief = existing.get(("incumbency", CHIEF))
     for fact in facts:
         entity = known(fact.entity_type, fact.entity)
         for change in fact.changes:
             if entity.kind == "incumbency":
                 people.update(entity.data[change.field])
                 people.update(change.value)
-            if entity.kind == "office" and change.field == "department" and (chief := existing.get(("incumbency", CHIEF))):
+            if chief and entity.kind == "office" and change.field == "department":
                 people.update(person for role in APPOINTMENT_ROLES for person in chief["data"][role])
             if change.counterpart is not None:
                 recipient = known(change.counterpart.entity_type, change.counterpart.entity)
