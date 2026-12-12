@@ -34,9 +34,14 @@ def catalogue(records: Iterable[Item]) -> dict[str, dict[str, list[str]]]:
 
 
 def incumbency_record(pair: Sequence[str], holders: list[str]) -> tuple[str, Item]:
-    return json.dumps(pair, ensure_ascii=False), {
-        "office": pair[0], "territory": pair[1], "holders": holders, "acting": [],
-    }
+    # Recovery of a new seat has the archived key but no ledger row yet.
+    if isinstance(pair, str):
+        key = pair
+        office, territory = json.loads(key)
+    else:
+        key = json.dumps(pair, ensure_ascii=False)
+        office, territory = pair
+    return key, {"office": office, "territory": territory, "holders": holders, "acting": []}
 
 
 def named(
@@ -143,6 +148,7 @@ class References:
     """Canonical rows and name resolutions of one candidate, including misses."""
     ledger: Ledger
     rows: dict[tuple[str, str], Item]
+    seats: dict[str, Item] = field(default_factory=dict[str, Item])
     aliases: dict[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
     ambiguous: dict[tuple[str, str], dict[str, list[str]]] = field(
         default_factory=dict[tuple[str, str], dict[str, list[str]]],

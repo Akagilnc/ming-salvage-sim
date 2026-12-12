@@ -1,5 +1,6 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
+import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
@@ -210,15 +211,16 @@ class Court:
         result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, sources), model)
         if isinstance(result, Unhandled):
             result = self.restore_declaration(result, source, sources)
-        self.log.info("translation output: %s", result.declaration.model_dump_json())
+        self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
         return result
 
     def restore_declaration(
         self, declaration: Declaration | Unhandled, source: UUID, sources: Sequence[LandingSource],
+        *, archived: Item | None = None,
     ) -> Translation:
         """Recalculate an archived, already normalized declaration without model validation."""
         names = resolve_entities(self._ledger, declaration, sources, archived=True)
-        return prepare(names, declaration, self._ledger.get(source), sources)
+        return prepare(names, declaration, self._ledger.get(source), sources, archived=archived)
 
     def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
         dispatch(self._ledger, result, monthly)

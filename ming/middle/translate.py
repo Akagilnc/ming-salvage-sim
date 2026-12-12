@@ -76,12 +76,18 @@ def resolve_entities(
     seats = {r.entity for r in refs if r.entity_type == "incumbency"} if not archived else set[str]()
     if seats:
         results = office_pairs(names.ledger, seats, records=names.rows)
+        keys: dict[tuple[str, str], str] = {}
         for i, ref in enumerate(refs):
             if ref.entity_type != "incumbency":
                 continue
             pairs, resolution = results[ref.entity]
             if resolution["status"] == "resolved":
-                ref.entity = incumbency_record(pairs[0], [])[0]
+                pair = pairs[0]
+                if pair not in keys:
+                    key, data = incumbency_record(pair, [])
+                    keys[pair] = key
+                    names.seats[key] = data
+                ref.entity = keys[pair]
             elif isinstance(ref, Fact) and not ref.create:
                 fail(f"facts[{i}].entity", ref.entity, resolution, "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
     for ref, key in zip(refs, names.resolve((r.entity_type, r.entity) for r in refs)):
@@ -250,7 +256,7 @@ def check_fiscal(out: Declaration, names: References) -> None:
 
 
 def check_appointment(fact: Fact, path: str, names: References) -> None:
-    office = names.rows["office", json.loads(fact.entity)[0]]
+    office = names.rows["office", names.seats[fact.entity]["office"]]
     for j, change in enumerate(fact.changes):
         if change.field not in APPOINTMENT_ROLES:
             continue

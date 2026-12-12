@@ -39,11 +39,13 @@ class Landing:
                 }, ensure_ascii=False),
                 calendar.id, model=self.model(), sources=sources,
             )
-            product: dict[str, object] = {"result": result.declaration.model_dump(mode="json"), "unhandled": isinstance(result.declaration, Unhandled)}
-            self.court.record(result.owner, [("declaration", {**product, "date": calendar.data})])
+            self.court.record(result.owner, [("declaration", {
+                "result": result.snapshot, "unhandled": result.unhandled, "date": calendar.data,
+            })])
         else:
             product = declarations[0].detail
             result = self.court.restore_declaration(
-                (Unhandled if product["unhandled"] else Declaration).model_validate(product["result"]), calendar.id, sources,
+                (Unhandled if product["unhandled"] else Declaration).model_validate(product["result"]),
+                calendar.id, sources, archived=product["result"],
             )
         self.court.land(result, monthly="landed")

@@ -1,6 +1,5 @@
 """Land a whole declaration, query rows and events in the same transaction."""
 
-import json
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -28,7 +27,8 @@ from ming.middle.travel import journey_distances, move_person
 @dataclass
 class Translation:
     """Output-function return value: the declaration and its native working objects."""
-    declaration: Declaration | Unhandled
+    snapshot: Item
+    unhandled: bool
     owner: Entity
     targets: dict[tuple[str, str], Entity]
     words: str
@@ -102,6 +102,7 @@ def check_endorsements(
 
 def prepare(
     names: References, result: Declaration | Unhandled, owner: Entity, sources: Sequence[LandingSource],
+    *, archived: Item | None = None,
 ) -> Translation:
     ledger = names.ledger
     existing = {(owner.kind, owner.key): owner.snapshot()}
@@ -117,7 +118,9 @@ def prepare(
             if row := names.rows.get(pair):
                 changed[pair] = ledger.get(row["id"])
             else:
-                data: Item = incumbency_record(json.loads(key), [])[1] if kind == "incumbency" else {}
+                data: Item = {}
+                if kind == "incumbency":
+                    data = incumbency_record(key, [])[1] if archived is not None else names.seats[key]
                 changed[pair] = Entity(*pair, "", data)
             existing[pair] = changed[pair].snapshot()
         return changed[pair]
@@ -143,7 +146,7 @@ def prepare(
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(names, entries, existing, known)
-        appointment_context(names, existing)
+        chief_key = appointment_context(names, existing)
         distances = journey_distances(ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
         limits: dict[tuple[str, str, str], float] = {}
         for i, payment, fact in entries:
@@ -166,8 +169,11 @@ def prepare(
             if entity.kind == "incumbency":
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
             record(entity, "changed", detail, detail["changes"])
-            if entity.kind in {"office", "incumbency"}:
-                retire_chief(existing, known, record, {**association, "text": fact.text}, check_chief(fact, i, existing))
+            if chief_key is not None and entity.kind in {"office", "incumbency"}:
+                retire_chief(
+                    existing["incumbency", chief_key], known, record, {**association, "text": fact.text},
+                    check_chief(fact, i, existing, chief_key),
+                )
             if payment:
                 record_receipts(fact, detail, date, known, record)
         fact_origin = {}
@@ -188,22 +194,24 @@ def prepare(
             not isinstance(result, Unhandled),
         ):
             record(entity, kind, detail)
-    return Translation(result, owner, changed, words, date)
+    return Translation(
+        archived if archived is not None else result.model_dump(mode="json"),
+        isinstance(result, Unhandled), owner, changed, words, date,
+    )
 
 
 def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None = None) -> None:
     # Reports have no calculations; append them after any intervening source write.
-    if isinstance(work.declaration, Declaration):
-        for report in work.declaration.reports:
-            work.targets[report.entity_type, report.entity].record(
-                "reported", work.words,
-                {"origin_ref": str(work.owner.id), "date": work.date, **report.model_dump()},
-            )
+    for report in work.snapshot.get("reports", ()):
+        work.targets[report["entity_type"], report["entity"]].record(
+            "reported", work.words,
+            {"origin_ref": str(work.owner.id), "date": work.date, **report},
+        )
     work.owner.record(
-        "unhandled" if isinstance(work.declaration, Unhandled) else (monthly or "translated"),
+        "unhandled" if work.unhandled else (monthly or "translated"),
         work.words,
         {"origin_ref": str(work.owner.id), "date": work.date,
-         "result": work.declaration.model_dump(mode="json"), "monthly": monthly},
+         "result": work.snapshot, "monthly": monthly},
     )
     ledger.commit(list(work.targets.values()))
 
@@ -390,7 +398,7 @@ def decree_disposition(
             if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
 
 
-def appointment_context(names: References, existing: dict[tuple[str, str], Item]) -> None:
+def appointment_context(names: References, existing: dict[tuple[str, str], Item]) -> str | None:
     """Only affected seats can displace people. Cabinet changes also require chief eligibility."""
     seats = [row for (kind, _), row in existing.items() if kind == "incumbency"]
     offices = {row["data"]["office"] for row in seats}
@@ -415,18 +423,16 @@ def appointment_context(names: References, existing: dict[tuple[str, str], Item]
             if row["data"]["office"] == "内阁首辅":
                 seats.append(row)
     names.resolve(("person", person) for seat in seats for role in APPOINTMENT_ROLES for person in seat["data"][role])
+    return next((seat["key"] for seat in seats if seat["data"]["office"] == "内阁首辅"), None)
 
 
 def retire_chief(
-    existing: dict[tuple[str, str], Item],
+    chief: Item,
     known: Callable[[str, str], Entity],
     record: Callable[[Entity, str, Item, Item], None],
     association: Item,
     eligible: set[str],
 ) -> None:
-    chief = existing.get(("incumbency", incumbency_record(("内阁首辅", ""), [])[0]))
-    if not chief:
-        return
     changes: Item = {role: [] for role in APPOINTMENT_ROLES
                if chief["data"][role] and chief["data"][role][0] not in eligible}
     if changes:

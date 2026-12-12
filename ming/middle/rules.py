@@ -104,9 +104,9 @@ def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Ent
     return route
 
 
-def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item]) -> set[str]:
+def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item], chief_key: str) -> set[str]:
     eligible = cabinet_members(existing)
-    if fact.entity_type == "incumbency" and json.loads(fact.entity)[0] == "内阁首辅":
+    if fact.entity_type == "incumbency" and fact.entity == chief_key:
         for j, change in enumerate(fact.changes):
             for k, person in enumerate(change.value):
                 if person not in eligible:
