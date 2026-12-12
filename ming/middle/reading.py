@@ -64,7 +64,7 @@ class Records:
         """Visible keys and aliases of entries whose key or alias is exactly one of these names."""
         return catalogue(named(self._ledger, kind, values, query=ENTITY_SOURCES[identity_key(identity)].with_only_columns(
             E.id, E.kind, E.key, ALIASES,
-        ).params(**view_parameters(identity, kind)))).get(kind, {})
+        ).params(**view_parameters(self._ledger, identity, kind)))).get(kind, {})
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
@@ -72,9 +72,10 @@ class Records:
 
     def office_records(
         self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
-        prepare: Callable[[Select[Any]], Select[Any]] | None = None,
+        prepare: Callable[[Select[Any]], Select[Any]] | None = None, parameters: Item | None = None,
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
+        visible_seats = partial(visible_appointments, parameters or view_parameters(self._ledger, identity, "incumbency"))
         results: dict[str, Item] = {}
         resolved: dict[tuple[str, str], Item] = {}
         offices: dict[str, list[Item]] = {}
@@ -82,7 +83,7 @@ class Records:
         office_keys = None
         for name in keys:
             if name not in results:
-                pairs, resolution = office_pairs(self._ledger, name, partial(visible_appointments, self._ledger, identity))
+                pairs, resolution = office_pairs(self._ledger, name, visible_seats)
                 if resolution["status"] == "territory_required":
                     results[name] = resolution
                 elif resolution["status"] == "office_not_found":
@@ -98,7 +99,7 @@ class Records:
                 else:
                     record_key, data = incumbency_record(pairs[0], [])
                     rows = self._ledger.entities(kind="incumbency", key=record_key)
-                    visible = visible_appointments(self._ledger, identity, rows)
+                    visible = visible_seats(rows)
                     if rows and not visible:
                         results[name] = resolved[pairs[0]] = {"status": "not_found", "message": "未找到"}
                     else:
@@ -143,13 +144,17 @@ class Records:
 
     def _material(self, identity: Identity, selection: Item) -> Item:
         query, opening = self._sources(identity, snapshot=True)
+        parameters = view_parameters(self._ledger, identity, selection.get("kind"))
         query = query.where(E.kind == selection["kind"]) if "kind" in selection else query
         query = query.where(E.key.in_(selection["keys"])) if "keys" in selection else query
+        date = selection.pop("date", None)
         return {
             "entities": [e.model_dump(mode="json") for e in entities(
-                self._ledger, identity, {k: v for k, v in selection.items() if k != "date"}, opening=opening,
+                self._ledger, identity, {**selection, "parameters": parameters}, opening=opening,
             )],
-            "facts": [fact.model_dump(mode="json") for fact in project_facts(self._ledger, identity, {"date": selection.get("date")}, query)],
+            "facts": [fact.model_dump(mode="json") for fact in project_facts(
+                self._ledger, identity, {"date": date}, query, parameters,
+            )],
         }
 
     def facts(
@@ -200,7 +205,7 @@ class Records:
 
     def has_unmatched(self, identity: Identity, kind: str, response: str, link: tuple[str, str]) -> bool:
         query = self._unmatched_query(identity, kind, response, link)
-        return bool(self._ledger.read(query.with_only_columns(F.position).order_by(None).limit(1), view_parameters(identity)))
+        return bool(self._ledger.read(query.with_only_columns(F.position).order_by(None).limit(1), view_parameters(self._ledger, identity)))
 
     def related_details(
         self, kind: str, related: str, link: tuple[str, str], *, date: Item, detail: Item,
@@ -225,7 +230,7 @@ class Records:
         query = query.with_only_columns(F.entity_id)
         if has is not None:
             query = query.where(F.detail[has].as_string().is_not(None))
-        return tuple(row["entity_id"] for row in self._ledger.facts(kind=kind, date=date, query=query, parameters=view_parameters(identity)))
+        return tuple(row["entity_id"] for row in self._ledger.facts(kind=kind, date=date, query=query, parameters=view_parameters(self._ledger, identity)))
 
     def journeys_due(self, date: Item) -> tuple[Item, ...]:
         return self._ledger.read(journeys_due(date).with_only_columns(

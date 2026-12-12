@@ -82,7 +82,7 @@ class RecordQuery:
             group = E.data[field].as_string()
             query = query.with_only_columns(group.label(field), func.count().label("count")).order_by(None).group_by(group).order_by(group)
         counts: Counter[str] = Counter()
-        with closing(self.ledger.scan(query.offset(max(0, cursor.row - 1)), view_parameters(self.identity, kind or "office"))) as rows:
+        with closing(self.ledger.scan(query.offset(max(0, cursor.row - 1)), self.parameters)) as rows:
             if cursor.row and next(rows, None) is None:
                 return {"status": "invalid_cursor"}
             page = record_page(lambda _: self.listing(rows, counts), cursor, positioned=True)
@@ -131,11 +131,18 @@ class RecordQuery:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         ids: dict[UUID, None] = {}
         previous = dict.fromkeys(names[:cursor.row])
-        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], office_view=lambda office: (
-            entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)}) for entity in entities(
-                self.ledger, self.identity, {"kind": "office", "key": office, "query": CATALOGUE_ROWS}, opening=self.snapshot, prepare=page,
-            )
-        ), prepare=page.clip), start=cursor.row):
+        records = self.reader.office_records(
+            self.identity, names[cursor.row:], parameters=self.parameters, prepare=page.clip,
+            office_view=lambda office: (
+                entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)})
+                for entity in entities(
+                    self.ledger, self.identity,
+                    {"kind": "office", "key": office, "query": CATALOGUE_ROWS, "parameters": self.parameters},
+                    opening=self.snapshot, prepare=page,
+                )
+            ),
+        )
+        for index, record in enumerate(records, start=cursor.row):
             previous.pop(names[index], None)
             ids.update((UUID(item["entity_id"]), None) for item in record.get("appointments", ()) if item["entity_id"] is not None)
             page.cursor = page.cursor.model_copy(update={"row": index})
@@ -145,13 +152,13 @@ class RecordQuery:
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         keys: list[str] = []
         for name in previous:
-            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.identity))
+            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.parameters))
             if resolution["status"] == "resolved":
                 keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
         if keys:
             prior = select(E.id).where(E.kind == "incumbency", E.key.in_(keys), ~E.id.in_(ids),
-                                       APPOINTMENT_ACCESS[identity_key(self.identity)])
-            ids.update((row["id"], None) for row in self.ledger.read(prior, view_parameters(self.identity)))
+                                       APPOINTMENT_ACCESS)
+            ids.update((row["id"], None) for row in self.ledger.read(prior, self.parameters))
         offset = max(0, cursor.row - len(names))
         if not ids and not offset:
             return
@@ -159,7 +166,7 @@ class RecordQuery:
         if date is not None:
             facts = facts.where(facts_in_month(date))
         query = self.positions(facts.cte().prefix_with("MATERIALIZED")).offset(max(0, offset - 1))
-        with closing(self.ledger.scan(query, view_parameters(self.identity))) as rows:
+        with closing(self.ledger.scan(query, self.parameters)) as rows:
             if offset and next(rows, None) is None:
                 yield {"status": "invalid_cursor"}
                 return
@@ -196,10 +203,6 @@ class RecordQuery:
     def named_page(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Item:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         facts = self.facts.add_columns((facts_in_month(date) if date else true()).label("in_month"))
-        if kind is not None:
-            # The exposure decides which person facts actually link to a case.
-            kinds = (kind, "person") if kind == "affair" and isinstance(self.identity, Officials) else (kind,)
-            facts = facts.where(E.kind.in_(kinds))
         events = facts.cte("events").prefix_with("MATERIALIZED")
         targets, candidates = self.lookup(kind, keys, events)
         positions = self.positions(events, targets).offset(max(0, cursor.row - 1)).subquery()
@@ -210,7 +213,7 @@ class RecordQuery:
         ).where(~select(targets).exists())
         exact = select(positions, literal(None).label("kind"), literal(None).label("key"), literal(None, JSON).label("aliases"))
         query = select(union_all(exact, miss).subquery())
-        with closing(self.ledger.scan(query, view_parameters(self.identity, kind or "office"))) as rows:
+        with closing(self.ledger.scan(query, self.parameters)) as rows:
             first = next(rows, None)
             if first and first["type"] == "miss":
                 result: Item = {"status": "not_found"}
@@ -244,7 +247,7 @@ class RecordQuery:
                 if category == "entity":
                     allowed = {row["id"]: row["exposure"] for _, row in selected}
                     views = stack.enter_context(closing(entities(
-                        self.ledger, self.identity, {"kind": kind, "night_turns": False, "ids": list(allowed),
+                        self.ledger, self.identity, {"kind": kind, "night_turns": False, "ids": list(allowed), "parameters": self.parameters,
                             "query": ENTITY_ROWS.add_columns(case(allowed, value=E.id).label("exposure"))},
                         opening=self.snapshot, prepare=page,
                     )))
@@ -279,6 +282,13 @@ class RecordQuery:
         if (scope.department is not None and kind != "office" or
                 (scope.region is not None or scope.level is not None) and kind != "territory"):
             return {"status": "invalid_scope"}
+        target = "incumbency" if key and kind == "office" else kind
+        self.parameters = view_parameters(self.ledger, self.identity, target, directory=not key)
+        self.parameters["read_kind"] = kind or "office"
+        if target is not None:
+            # Only personal exposure can link a person fact to the requested affair.
+            kinds = (target, "person") if target == "affair" and isinstance(self.identity, Officials) else (target,)
+            self.facts = self.facts.where(E.kind.in_(kinds))
         source: Callable[[RecordCursor], Generator[PageRow]]
         if key and cursor.text is not None and cursor.text.entity is not None:
             entity = cursor.text.entity
@@ -286,13 +296,14 @@ class RecordQuery:
             if cursor.text.column == "aliases":
                 visible = CATALOGUE_ROWS if kind in {"office", "incumbency"} else self.visible(kind, self.facts.cte())
                 selection = (E.kind == entity[0], E.key == entity[1])
-                aliases = self.ledger.read(page.clip(visible.where(*selection).with_only_columns(ALIASES)),
-                                           view_parameters(self.identity, kind or "office"))
+                aliases = self.ledger.read(page.clip(visible.where(*selection).with_only_columns(ALIASES)), self.parameters)
                 page.source = ENTITY_ROWS.where(*selection).with_only_columns(ALIASES)
                 source = lambda _: (page.render(row) for row in aliases)
             elif cursor.text.column == "data" and entity[0] == "office" and kind in {None, "office", "incumbency"}:
                 source = lambda _: (page.render({"entities": [row.model_dump(mode="json")]}) for row in entities(
-                    self.ledger, self.identity, {"kind": "office", "key": entity[1], "query": CATALOGUE_ROWS}, opening=self.snapshot, prepare=page,
+                    self.ledger, self.identity,
+                    {"kind": "office", "key": entity[1], "query": CATALOGUE_ROWS, "parameters": self.parameters},
+                    opening=self.snapshot, prepare=page,
                 ))
             else:
                 return {"status": "invalid_cursor"}

@@ -273,6 +273,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert_model_read_tools(received, tools, model_invocations, court, continuations)
 
 
+@pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
 def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     affair, other, hidden = "陕赈", "陕道", "陕察"
     witness, outsider = "王体乾", "王承恩"
@@ -283,6 +284,9 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     facts.extend({"entity_type": "person", "entity": person, "create": False, "changes": [],
                   "affair": key, "audience": "personal", "text": "查明起解" * 2000}
                  for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
+    # The handler (王承恩) and the subject cannot pool partial access to a discovery.
+    facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
+                  "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
     steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": "已封贮"},
     ]})])
@@ -298,7 +302,10 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         if step == "scene":
             script.extend([
                 ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
-                ModelResponse(parts=[ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both")]),
+                ModelResponse(parts=[
+                    ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
+                    ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
+                ]),
             ])
         messages[step] = []
         steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
@@ -335,7 +342,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
             assert not result["one"]["entities"]
             assert [f["detail"]["person"] for f in result["one"]["facts"]] == [witness]
         else:
-            assert result["one"] == result["absent"]
+            assert result["one"] == result["absent"] == result["joint"]
             assert {f["detail"].get("person") for f in result["both"]["facts"]} == {witness, outsider, None}
 
 
