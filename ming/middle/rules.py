@@ -14,7 +14,7 @@ from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, CHIEF_OFFICE, Res
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
-from ming.middle.travel import SPEEDS, journey_route
+from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 
 
@@ -99,12 +99,10 @@ def check_rules(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved
 
 
 def check_journey(
-    distances: Callable[[str], Item], fact: Fact, path: str, person: Entity, changes: Item,
+    route: tuple[str, float] | tuple[str, None] | None, fact: Fact, path: str, person: Entity, changes: Item,
 ) -> tuple[str, float] | None:
-    try:
-        route = journey_route(distances, person.data, changes)
-    except KeyError as exc:
-        fail(path + ".location", exc.args[0], {"origin": person.data["location"], "distance": "required"},
+    if route is not None and route[1] is None:
+        fail(path + ".location", route[0], {"origin": person.data["location"], "distance": "required"},
              "账本缺本程里程，无法计算到达日，重交整份。")
     if route is not None and "departure_day" not in changes:
         fail(path + ".departure_day", None, {"field": "departure_day", "type": "integer"},

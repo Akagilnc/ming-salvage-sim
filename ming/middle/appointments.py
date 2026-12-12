@@ -10,7 +10,7 @@ from sqlalchemy.sql.elements import BindParameter, ColumnElement
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 
 Rows = dict[str, dict[str, Item]]
-Resolved = dict[tuple[str, str], tuple[str, Item]]
+Resolved = dict[tuple[str, str | tuple[str, str]], tuple[str, Item]]
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -38,10 +38,12 @@ def catalogue(records: Iterable[Item]) -> dict[str, dict[str, list[str]]]:
     return result
 
 
-def incumbency_record(pair: Sequence[str], holders: list[str]) -> tuple[str, Item]:
-    return json.dumps(pair, ensure_ascii=False), {
-        "office": pair[0], "territory": pair[1], "holders": holders, "acting": [],
-    }
+def incumbency_record(pair: tuple[str, str] | str, holders: list[str]) -> tuple[str, Item]:
+    if isinstance(pair, str):
+        key, pair = pair, json.loads(pair)
+    else:
+        key = json.dumps(pair, ensure_ascii=False)
+    return key, {"office": pair[0], "territory": pair[1], "holders": holders, "acting": []}
 
 
 def named(
@@ -95,12 +97,9 @@ def resolve_names(
         elif value in rows.get("incumbency", {}):
             data = rows["incumbency"][value]["data"]
             pairs.add((data["office"], data["territory"]))
-        result = seat_result(pairs, exact, territories)
-        key = value
-        if result["status"] == "resolved":
-            key, result["vacancy"] = incumbency_record(next(iter(pairs)), [])
-            if visible is None:
-                derived.add(key)
+        key, result = seat_result(value, pairs, exact, territories, resolved)
+        if visible is None and result["status"] == "resolved":
+            derived.add(key)
         resolved["incumbency", value] = key, result
     # Raw keys, including misses, have already been probed together above.
     derived.difference_update(direct)
@@ -145,12 +144,20 @@ def match_names(ledger: Ledger, kind: str, values: set[str], rows: Rows) -> Reso
     return {(kind, value): (next(iter(found)) if len(found) == 1 else value, found) for value, found in matches.items()}
 
 
-def seat_result(pairs: set[tuple[str, str]], exact: Item, territories: dict[str, set[str]]) -> Item:
+def seat_result(
+    value: str, pairs: set[tuple[str, str]], exact: Item, territories: dict[str, set[str]], resolved: Resolved,
+) -> tuple[str, Item]:
     if territories.keys() & exact.keys():
         choices = sorted({name for key in exact for name in territories.get(key, ())})
-        return {"status": "territory_required", "territories": choices, "pairs": []}
-    return {
-        "status": "resolved" if len(pairs) == 1 else "territory_required" if pairs else "office_not_found",
+        return value, {"status": "territory_required", "territories": choices, "pairs": []}
+    if len(pairs) == 1:
+        pair = next(iter(pairs))
+        if ("incumbency", pair) not in resolved:
+            key, vacancy = incumbency_record(pair, [])
+            resolved["incumbency", pair] = key, {"status": "resolved", "vacancy": vacancy}
+        return resolved["incumbency", pair]
+    return value, {
+        "status": "territory_required" if pairs else "office_not_found",
         "territories": sorted({territory for _, territory in pairs}),
         "pairs": [{"office": office, "territory": territory} for office, territory in sorted(pairs)],
     }

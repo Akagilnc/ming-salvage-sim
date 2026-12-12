@@ -1,7 +1,6 @@
 """Physical journey arithmetic; game months have thirty days (ADR 0163)."""
 
 from collections.abc import Callable
-from functools import cache
 from math import ceil
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
@@ -16,22 +15,21 @@ CLEARED_JOURNEY = {
 }
 
 
-def journey_distances(ledger: Ledger) -> Callable[[str], Item]:
-    """Share one distance row per actual origin within this declaration."""
-    @cache
-    def distances(origin: str) -> Item:
-        rows = ledger.entities(kind="distance", key=origin, query=ENTITY_ROWS.with_only_columns(E.data))
-        return rows[0]["data"] if rows else {}
-    return distances
-
-
-def journey_route(distances: Callable[[str], Item], data: Item, changes: Item) -> tuple[str, float] | None:
-    """The sole departure decision and route lookup for validation and landing."""
+def journey_route(
+    ledger: Ledger, existing: dict[tuple[str, str], Item], data: Item, changes: Item,
+) -> tuple[str, float] | tuple[str, None] | None:
+    """No departure is distinct from a departure with missing mileage."""
     destination: str = changes.get("location", data.get("location", ""))
     if (not data.get("location") or data.get("transit_to")
             or changes.get("status") not in (None, "active") or destination == data["location"]):
         return None
-    return destination, distances(data["location"])[destination]
+    origin = data["location"]
+    if ("distance", origin) not in existing:
+        rows = ledger.entities(kind="distance", key=origin, query=ENTITY_ROWS.with_only_columns(E.data))
+        if not rows:
+            return destination, None
+        existing["distance", origin] = rows[0]
+    return destination, existing["distance", origin]["data"].get(destination)
 
 
 def move_person(

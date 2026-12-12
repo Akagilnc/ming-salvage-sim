@@ -3,7 +3,6 @@
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
-from functools import cache
 from typing import Any, cast
 
 from pydantic import ValidationError
@@ -31,7 +30,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.queries import CATALOGUE
 from ming.middle.opening import REFERENCES
-from ming.middle.appointments import OFFICE_ROWS, APPOINTMENT_ROLES, Resolved, Rows, resolve_names
+from ming.middle.appointments import OFFICE_ROWS, APPOINTMENT_ROLES, Resolved, Rows, incumbency_record, resolve_names
 from ming.middle.rules import check_rules, fail, name_expected, owned
 from ming.middle.dispatch import DeclarationRecords, Translation, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -81,7 +80,7 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
         for fact in out.facts:
             register_target(rows, fact)
             if fact.entity_type == "incumbency" and fact.changes:
-                requested.setdefault("office", set()).add(json.loads(fact.entity)[0])
+                requested.setdefault("office", set()).add(rows["incumbency"][fact.entity]["data"]["office"])
         keys = [(kind, key) for kind, values in requested.items() if kind in rows for key in values]
         if keys:
             for row in ledger.read(ENTITY_ROWS.with_only_columns(
@@ -91,8 +90,8 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
         return DeclarationRecords(rows, {})
     resolved = resolve_names(ledger, requested, rows)
     # Raw incumbency keys bypass title resolution. Only a role change needs the office itself.
-    missing = {pair["office"] for f in out.facts if f.entity_type == "incumbency" and f.changes
-               for pair in resolved["incumbency", f.entity][1]["pairs"]} - rows.get("office", {}).keys()
+    missing = {seat["office"] for f in out.facts if f.entity_type == "incumbency" and f.changes
+               if (seat := resolved["incumbency", f.entity][1].get("vacancy"))} - rows.get("office", {}).keys()
     if missing:
         for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(E.key.in_(missing))):
             rows["office"][row["key"]] = row
@@ -135,10 +134,14 @@ def field_names(out: Declaration, requested: dict[str, set[str]]) -> FieldRefere
     return references, groups
 
 
-def register_target(rows: Rows, fact: Fact) -> None:
-    """Only explicit creations and first appointments may lack a ledger ID."""
-    if fact.create or fact.entity_type == "incumbency":
-        rows.setdefault(fact.entity_type, {}).setdefault(fact.entity, {})
+def register_target(rows: Rows, fact: Fact, vacancy: Item | None = None) -> None:
+    """Only archived declarations lack the spelling resolution for a first appointment."""
+    if fact.create:
+        rows.setdefault(fact.entity_type, {})[fact.entity] = {"data": {}}
+    elif fact.entity_type == "incumbency" and fact.entity not in rows.setdefault("incumbency", {}):
+        if vacancy is None:
+            _, vacancy = incumbency_record(fact.entity, [])
+        rows["incumbency"][fact.entity] = {"data": vacancy}
 
 
 def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, references: FieldReferences) -> None:
@@ -172,8 +175,8 @@ def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, refe
                 {"create": fact.entity not in known, **name_expected(ledger, fact.entity_type, fact.entity, rows, found)},
                 "按 expected 类别用 read_records 查正名或参考候选核对 entity 与 create；确无该实体不得换成另一实体，重交整份。",
             )
-        register_target(rows, fact)
         if fact.create:
+            register_target(rows, fact)
             found[fact.entity] = []
         for j, change in enumerate(fact.changes):
             if change.field not in fields[fact.entity_type]:
@@ -235,22 +238,13 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
         ("account", "army_order"): ["国库"],
-    }
-    if ("region", "fiscal_surcharge") in fields:
         # json_type distinguishes an absent key from a JSON null, as in settling().
-        targets["region", "fiscal_surcharge"] = [
+        ("region", "fiscal_surcharge"): [
             r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(E.key).where(
                 func.json_type(E.data, f"$.fiscal.{SETTLEMENT}").is_not(None),
             ))
-        ]
-
-    @cache
-    def armies() -> list[str]:
-        attributes = func.json_each(E.data).table_valued("key", "value")
-        return [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
-            E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
-        ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])]
-
+        ] if ("region", "fiscal_surcharge") in fields else [],
+    }
     endings: dict[str, list[str]] = {r["key"]: r["labels"] or [] for r in ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["terminal_reason_labels"].label("labels"),
     ).where(E.key.in_([f.entity for f in out.facts if f.entity_type == "historical_event"
@@ -287,8 +281,13 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                 "payment_order",
                 "army_order",
             }:
+                if change.field == "army_order" and ("army", "army_order") not in targets:
+                    attributes = func.json_each(E.data).table_valued("key", "value")
+                    targets["army", "army_order"] = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
+                        E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
+                    ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])]
                 choices = (
-                    armies() if change.field == "army_order"
+                    targets["army", "army_order"] if change.field == "army_order"
                     else [
                         key
                         for key, account in expenses.items()
@@ -317,7 +316,7 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
     key, resolution = resolved["incumbency", fact.entity]
     if resolution["status"] != "resolved":
         fail(path + ".entity", fact.entity, resolution, "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
-    office = resolution["pairs"][0]["office"]
+    office = resolution["vacancy"]["office"]
     fact.entity = key
     for j, change in enumerate(fact.changes):
         if change.field not in APPOINTMENT_ROLES:
@@ -333,6 +332,7 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
         for k, person in enumerate(holders):
             if person not in rows.get("person", {}):
                 fail(f"{field}[{k}]", person, owned("person", members[k][1]), "在任者用 read_records 查 person 正名，重交整份。")
+    register_target(rows, fact, resolution["vacancy"])
 
 
 def check_references(out: Declaration, ledger: Ledger, rows: Rows, resolved: Resolved, references: FieldReferences) -> None:

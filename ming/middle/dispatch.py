@@ -1,6 +1,5 @@
 """Land a whole declaration, query rows and events in the same transaction."""
 
-import json
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -22,8 +21,8 @@ from ming.middle.night import TurnView
 from ming.middle.reading import Records
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned
 from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
-from ming.middle.appointments import APPOINTMENT_ROLES, CHIEF, CHIEF_OFFICE, Resolved, Rows, cabinet_members, incumbency_record
-from ming.middle.travel import journey_distances, move_person
+from ming.middle.appointments import APPOINTMENT_ROLES, CHIEF, CHIEF_OFFICE, Resolved, Rows, cabinet_members
+from ming.middle.travel import journey_route, move_person
 
 
 @dataclass
@@ -127,11 +126,7 @@ def prepare(
             return owner
         if pair not in work.targets:
             row = records.rows[kind][key]
-            if row:
-                work.targets[pair] = ledger.get(row["id"])
-            else:
-                data: Item = incumbency_record(json.loads(key), [])[1] if kind == "incumbency" else {}
-                work.targets[pair] = Entity(*pair, "", data)
+            work.targets[pair] = ledger.get(row["id"]) if "id" in row else Entity(*pair, "", row["data"])
             existing[pair] = work.targets[pair].snapshot()
         return work.targets[pair]
 
@@ -155,7 +150,6 @@ def prepare(
     ]
     if isinstance(result, Declaration):
         values, projected, retirements = calculated_values(ledger, result.facts, existing, known, records.rows)
-        distances = journey_distances(ledger)
         limits: dict[tuple[str, str, str], float] = {}
         previous: dict[str, str | None] = {}
         for i, fact, detail in values:
@@ -175,7 +169,8 @@ def prepare(
                 **({"origin_ref": str(decrees[fact.decree][0])} if fact.decree is not None else {}),
             }
             if entity.kind == "person":
-                move_person(entity, detail["changes"], check_journey(distances, fact, f"facts[{i}]", entity, detail["nominal"]), record, work.date)
+                route = journey_route(ledger, existing, entity.data, detail["nominal"])
+                move_person(entity, detail["changes"], check_journey(route, fact, f"facts[{i}]", entity, detail["nominal"]), record, work.date)
             if entity.kind == "incumbency":
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
             record(entity, "changed", detail, detail["changes"])
