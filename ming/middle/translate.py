@@ -28,7 +28,9 @@ from ming.middle.declaration import (
     Unhandled,
 )
 from ming.middle.opening import REFERENCES
-from ming.middle.appointments import APPOINTMENT_ROLES, References, incumbency_record, office_pairs
+from ming.middle.appointments import (
+    APPOINTMENT_ROLES, OfficeMatches, References, incumbency_record, office_feedback, office_pairs, office_resolution,
+)
 from ming.middle.rules import check_rules, fail, name_expected
 from ming.middle.dispatch import Translation, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -75,21 +77,24 @@ def resolve_entities(
     ]
     seats = {r.entity for r in refs if r.entity_type == "incumbency"} if not archived else set[str]()
     if seats:
-        results = office_pairs(names.ledger, seats, names=names)
-        keys: dict[tuple[str, str], str] = {}
+        candidates = office_pairs(ledger, seats, names=names)
+        keys: dict[OfficeMatches, str | None] = {}
         for i, ref in enumerate(refs):
             if ref.entity_type != "incumbency":
                 continue
-            pairs, resolution = results[ref.entity]
-            if resolution["status"] == "resolved":
-                pair = pairs[0]
-                if pair not in keys:
+            matches = candidates[ref.entity]
+            if matches not in keys:
+                if pair := office_resolution(matches):
                     key, data = incumbency_record(pair, [])
-                    keys[pair] = key
                     names.seats[key] = data
-                ref.entity = keys[pair]
+                    keys[matches] = key
+                else:
+                    keys[matches] = None
+            if (key := keys[matches]) is not None:
+                ref.entity = key
             elif isinstance(ref, Fact) and not ref.create:
-                fail(f"facts[{i}].entity", ref.entity, resolution, "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
+                fail(f"facts[{i}].entity", ref.entity, office_feedback(ledger, matches),
+                     "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
     for ref, key in zip(refs, names.resolve((r.entity_type, r.entity) for r in refs)):
         ref.entity = key
     # Affair links already use canonical keys. Appointees also need IDs on archive recovery.

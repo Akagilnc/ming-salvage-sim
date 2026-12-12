@@ -10,11 +10,11 @@ from uuid import UUID
 from sqlalchemy import Select, case, func, literal, or_, select, true, type_coerce, union_all
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, incumbency_record, named, office_pairs
+from ming.middle.appointments import ALIASES, incumbency_record, named, office_pairs, office_resolution
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
-from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters, visible_appointments
+from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters
 
 if TYPE_CHECKING:
     from ming.middle.reading import Records
@@ -121,11 +121,8 @@ class RecordQuery:
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
-        keys: list[str] = []
-        prior = office_pairs(self.ledger, set(previous), partial(visible_appointments, self.ledger, self.identity)) if previous else {}
-        for pairs, resolution in prior.values():
-            if resolution["status"] == "resolved":
-                keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
+        prior = office_pairs(self.ledger, set(previous)) if previous else {}
+        keys = [incumbency_record(pair, [])[0] for matches in set(prior.values()) if (pair := office_resolution(matches))]
         if keys:
             ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
         yield from self.material("incumbency", list(ids), date, cursor, len(names))

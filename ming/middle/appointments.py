@@ -80,12 +80,12 @@ def index_matches(
     return matches
 
 
-def office_pairs(
-    ledger: Ledger, values: set[str],
-    visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
-    *, names: References | None = None,
-) -> dict[str, tuple[list[tuple[str, str]], Item]]:
-    """Resolve a batch of titles, then only the prefixes of matching external offices."""
+# None is a missing external territory; the empty string is a complete capital appointment.
+type OfficeMatches = frozenset[tuple[str, str | None]]
+
+
+def office_pairs(ledger: Ledger, values: set[str], *, names: References | None = None) -> dict[str, OfficeMatches]:
+    """Match titles, stored seat keys and qualified names to their full sets of candidates."""
     suffixes = {value[i:] for value in values for i in range(len(value))}
     offices = named(ledger, "office", list(suffixes), query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
     titles = index_matches("office", suffixes, offices, names)
@@ -109,14 +109,18 @@ def office_pairs(
             for office in titles.get(value[i:], ()):
                 if office["external"]:
                     prefixes[value[:i]].append((value, office["key"]))
-    pairs: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    pairs: dict[str, set[tuple[str, str | None]]] = defaultdict(set)
+    for value in values & titles.keys():
+        pairs[value].update((row["key"], None if row["external"] else "") for row in titles[value])
+    for value, seat in seats.items():
+        pairs[value].add((seat["data"]["office"], seat["data"]["territory"]))
     if prefixes:
         territories = named(ledger, "territory", list(prefixes), query=ENTITY_ROWS.with_only_columns(E.id, E.key))
         locations = index_matches("territory", prefixes, territories, names)
         for name, candidates in prefixes.items():
             for value, key in candidates:
                 pairs[value].update((key, row["key"]) for row in locations[name])
-    return {value: office_resolution(ledger, titles[value], seats.get(value), pairs[value], visible) for value in values}
+    return {value: frozenset(pairs[value]) for value in values}
 
 
 OFFICE_NAMES = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data["external"].as_boolean().label("external"))
@@ -128,26 +132,30 @@ OFFICE_ROWS = OFFICE_NAMES.add_columns(
 SEAT_ROWS = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data)
 
 
-def office_resolution(
-    ledger: Ledger, exact: list[Item], seat: Item | None, pairs: set[tuple[str, str]],
-    visible: Callable[[Sequence[Item]], Sequence[Item]] | None,
-) -> tuple[list[tuple[str, str]], Item]:
-    if any(row["external"] for row in exact):
+def office_resolution(matches: OfficeMatches) -> tuple[str, str] | None:
+    if len(matches) == 1:
+        office, territory = next(iter(matches))
+        if territory is not None:
+            return office, territory
+    return None
+
+
+def office_feedback(
+    ledger: Ledger, matches: OfficeMatches, visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
+) -> Item:
+    """Only a requested diagnostic needs to look up possible territories."""
+    pairs = [(office, territory) for office, territory in matches if territory is not None]
+    if len(pairs) != len(matches):
         incumbencies = ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA).where(
-            E.data["office"].as_string().in_([row["key"] for row in exact])
+            E.data["office"].as_string().in_([office for office, _ in matches])
         ))
-        return [], {"status": "territory_required", "territories": sorted({
+        return {"status": "territory_required", "territories": sorted({
             row["data"]["territory"] for row in (visible(incumbencies) if visible else incumbencies)
         }), "pairs": []}
-    if exact:
-        pairs.update((row["key"], "") for row in exact)
-    elif seat:
-        pairs.add((seat["data"]["office"], seat["data"]["territory"]))
-    ordered = sorted(pairs)
-    return ordered, {
-        "status": "resolved" if len(pairs) == 1 else "territory_required" if pairs else "office_not_found",
+    return {
+        "status": "territory_required" if pairs else "office_not_found",
         "territories": sorted({territory for _, territory in pairs}),
-        "pairs": [{"office": office, "territory": territory} for office, territory in ordered],
+        "pairs": [{"office": office, "territory": territory} for office, territory in sorted(pairs)],
     }
 
 
