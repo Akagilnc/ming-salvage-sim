@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials, character_input
 from ming.web import create_app
-from tests.test_court import reopening, replaying
+from tests.test_court import record_results, reopening, replaying
 from tests.test_read_budget import measure_reads
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
@@ -271,6 +271,67 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert not court.facts("public", kind="reported")
         assert not court.facts("emperor", kind="reported")
         assert_model_read_tools(received, tools, model_invocations, court, continuations)
+
+
+def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
+    affair, other, hidden = "陕赈", "陕道", "陕察"
+    witness, outsider = "王体乾", "王承恩"
+    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": "抵陕"}
+             for key in (affair, other, hidden)]
+    facts.extend({"entity_type": "person", "entity": person, "create": False, "changes": [],
+                  "affair": key, "text": "查明起解" * 2000}
+                 for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
+    steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
+        {"entity_type": "affair", "entity": other, "audience": "official", "text": "已封贮"},
+    ]})])
+    queries = {
+        "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
+        "secret": {"kind": "affair", "key": hidden}, "absent": {"kind": "affair", "key": "无此事"},
+        "one": {"kind": "affair", "key": affair}, "news": {"kind": "affair", "key": other},
+        "people": {"kind": "person", "key": [witness, outsider]},
+    }
+    messages, continuations = {}, {}
+    for step in ("urgent", "scene"):
+        script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
+        if step == "scene":
+            script.extend([
+                ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
+                ModelResponse(parts=[ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both")]),
+            ])
+        messages[step] = []
+        steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
+    with TestClient(create_app(game_db.parent)) as client:
+        for action in ({"action": "load", "save": game_db.name}, {"action": "month"}, {"action": "open"},
+                       {"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}):
+            client.post("/actions", json=action).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
+        assert client.get("/state").json()["game"]["failure"] is None
+    for step, history in messages.items():
+        returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
+        assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
+        result = record_results(
+            {p.tool_call_id: p.args_as_dict() for m in history for p in m.parts if isinstance(p, ToolCallPart)},
+            {key: p.model_response_object() for key, p in returned.items()},
+            continuations,
+        )
+        keys = {affair, other} if step == "urgent" else {other}
+        assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == keys
+        assert result["secret"] == result["absent"] == {"status": "not_found"}
+        assert {e["key"] for e in result["people"]["entities"]} == {witness, outsider}
+        assert [(f["detail"]["person"], f["detail"]["affair"]) for f in result["people"]["facts"] if f["kind"] == "changed"] == [
+            (witness, affair) if step == "urgent" else (outsider, other)
+        ]
+        assert not result["news"]["entities"]
+        assert {(f["kind"], f["detail"]["affair"], f["detail"].get("person")) for f in result["news"]["facts"]} == (
+            {("reported", other, None)} if step == "urgent" else {("reported", other, None), ("changed", other, outsider)}
+        )
+        if step == "urgent":
+            assert {"kind": "affair"} in json.loads(history[0].parts[0].content)["catalogue"]["catalogue"]
+            assert not result["one"]["entities"]
+            assert [f["detail"]["person"] for f in result["one"]["facts"]] == [witness]
+        else:
+            assert result["one"] == result["absent"]
+            assert {f["detail"].get("person") for f in result["both"]["facts"]} == {witness, outsider, None}
 
 
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)

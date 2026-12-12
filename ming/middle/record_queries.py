@@ -14,7 +14,7 @@ from ming.middle.appointments import ALIASES, incumbency_record, named, office_p
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
-from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters, visible_appointments
+from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, PERSONAL_AFFAIR, VISIBLE_IDS, Officials, character_input, entities, identity_key, project, view_parameters, visible_appointments
 
 if TYPE_CHECKING:
     from ming.middle.reading import Records
@@ -43,6 +43,10 @@ class RecordQuery:
         if date is not None:
             facts = facts.where(facts_in_month(date))
         ids = facts.with_only_columns(F.entity_id).order_by(None)
+        if isinstance(self.identity, Officials) and kind in (None, "affair"):
+            # One visible experience is indexed under both witness and affair.
+            targets = func.json_each(func.json_array(F.entity_id, PERSONAL_AFFAIR)).table_valued("value")
+            ids = ids.join(targets, true()).with_only_columns(targets.c.value)
         eligible = E.id.in_(ids)
         if date is None:
             eligible = or_(eligible, E.id.in_(VISIBLE_IDS[identity_key(self.identity)]))
@@ -133,7 +137,10 @@ class RecordQuery:
     def material(self, kind: str | None, ids: list[UUID], date: Item | None, cursor: RecordCursor, prefix: int | None = None) -> Generator[PageRow]:
         if not ids:
             return
-        facts = self.facts.where(F.entity_id.in_(ids))
+        selected = F.entity_id.in_(ids)
+        if isinstance(self.identity, Officials) and kind in (None, "affair"):
+            selected = or_(selected, PERSONAL_AFFAIR.in_([value.hex for value in ids]))
+        facts = self.facts.where(selected)
         if date is not None:
             facts = facts.where(facts_in_month(date))
         sources: list[Select[Any]] = []
@@ -163,12 +170,12 @@ class RecordQuery:
             positions = enumerate(rows, start=max(cursor.row, prefix))
             if cursor.clipped:
                 # A previously measured row that did not fit the preceding page.
-                yield from self.pieces(tuple(islice(positions, 1)), cursor, facts, kind)
+                yield from self.pieces(tuple(islice(positions, 1)), cursor, kind)
                 cursor = cursor.model_copy(update={"clipped": False})
             for batch in batched(positions, 1 if cursor.text or cursor.character else 64):
-                yield from self.pieces(batch, cursor, facts, kind)
+                yield from self.pieces(batch, cursor, kind)
 
-    def pieces(self, batch: tuple[tuple[int, Item], ...], cursor: RecordCursor, facts: Select[Any], kind: str | None) -> Generator[PageRow]:
+    def pieces(self, batch: tuple[tuple[int, Item], ...], cursor: RecordCursor, kind: str | None) -> Generator[PageRow]:
         with ExitStack() as stack:
             for category in ("entity", "fact", "turn"):
                 selected = [(index, row) for index, row in batch if row["type"] == category]
@@ -185,7 +192,8 @@ class RecordQuery:
                     records = (({"turns": [{"night_id": str(item["entity_id"]), **turn_view(item).model_dump(mode="json")}]}, item)
                                for item in self.ledger.read(page.clip(TURN_ROWS.where(F.position.in_([row["position"] for _, row in selected])))))
                 else:
-                    rows = stack.enter_context(closing(self.ledger.scan(page.clip(facts.where(
+                    # Positions already resolve names, affair links and dates. Only project those rows.
+                    rows = stack.enter_context(closing(self.ledger.scan(page.clip(self.facts.where(
                         F.position.in_([row["position"] for _, row in selected]),
                     ).order_by(None).order_by(ENTITY_ORDER, F.position).params(**view_parameters(self.identity))))))
                     records = (({"entities": [], "facts": [project(self.identity, item).model_dump(mode="json")]}, item)

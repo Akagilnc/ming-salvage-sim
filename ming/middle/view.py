@@ -33,6 +33,10 @@ APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=T
 HELD_BY = held_by(APPOINTED_PEOPLE)
 EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
+# Only a person's own account points to an affair as knowledge. The same
+# reference on a payment or an appointment is not a grant to read the case.
+PERSONAL_AFFAIR = case(((E.kind == "person") & (F.kind == "changed"),
+                        func.replace(F.detail["affair_id"].as_string(), "-", "")))
 MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
@@ -380,7 +384,8 @@ def fact_exposure(
                         "arrived",
                         "audience_admitted",
                     )
-                ),
+                )
+                & PERSONAL_AFFAIR.is_(None),
                 "dated",
             ),
         ]
@@ -407,6 +412,11 @@ def fact_sources(
     """One query for live controls and immutable facts at the opening cutoff."""
     exposure = FACT_EXPOSURE[identity_key(identity)]
     query = FACT_ROWS.add_columns(exposure.label("exposure")).where(exposure.is_not(None))
+    if isinstance(identity, Officials):
+        affair = E.id.table.alias().c
+        query = query.add_columns(E.key.label("person"), select(affair.key).where(
+            affair.id == PERSONAL_AFFAIR,
+        ).correlate(E.id.table, F.position.table).scalar_subquery().label("affair"))
     if identity != "audit":
         query = query.where(AVAILABLE)
     if identity == "emperor" and cutoff is not None:
@@ -435,6 +445,11 @@ def project(identity: Identity, item: Item) -> FactView:
                     )
                 },
             }
+            if item.get("affair") is not None:
+                detail.update(person=item["person"], affair=item["affair"])
+            elif item["kind"] == "reported" and item["detail"].get("entity_type") == "affair":
+                report = item["detail"]
+                detail.update(affair=report["entity"], date=report["date"], audience=report["audience"])
         elif item["exposure"] == "empty":
             detail = {}
     return FactView.model_validate({**item, "detail": detail,
