@@ -399,9 +399,12 @@ def fact_exposure(
         rules.append((F.kind == "unhandled", "empty"))
     if isinstance(identity, Officials):
         rules.append((E.id.in_(accounts) & F.kind.in_(("changed", "received")), "text"))
+    personal = (PERSONAL, case((E.key.in_(READ_PEOPLE), "personal")) if isinstance(identity, Officials) else None)
     return case(
-        (origin["secret"] & ~origin["handled"] & F.detail["discovered"].as_boolean().is_(True), None),
-        (PERSONAL, case((E.key.in_(READ_PEOPLE), "personal")) if isinstance(identity, Officials) else None),
+        # A discovery grants the finding, not the underlying entity or another person's knowledge.
+        (F.detail["discovered"].as_boolean().is_(True) & origin["secret"],
+         case((~origin["handled"], None), personal, else_="dated")),
+        personal,
         (or_(E.kind == "incumbency", F.kind.in_(("appointed", "displaced")))
          & origin["secret"] & ~origin["known"], None),
         ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
