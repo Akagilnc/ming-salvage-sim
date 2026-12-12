@@ -104,7 +104,7 @@ class Game:
 
     def actions(
         self, *, full_night: bool = False, pending_nights: tuple[UUID, ...] | None = None,
-        calendar: EntityView | None = None, night: NightHeader | None = None,
+        calendar: EntityView | None = None, night: NightHeader | None = None, screen: str | None = None,
     ) -> ActionFacts:
         """Synchronous action materials; never carried into scheduled work."""
         calendar = self.court.read.calendar() if calendar is None else calendar
@@ -114,16 +114,22 @@ class Game:
             night = next(iter(self.court.nights()), None)
         elif night is None and "say" in items:
             night = self.court.latest_night()
+        failed = {key: item for key, item in items.items() if item["status"] == "failed"}
         if pending_nights is None and "translation" in items:
             pending_nights = self.court.pending_nights()
-        pending = self.audience.pending_actions(
-            items, night, pending_nights=pending_nights or (),
+        # A turn is pushed on acceptance only on the web. Translation retries
+        # and explicit JSONL opens also return a screen before any task runs.
+        if screen == "retry":
+            show_turns = self.emit is not None if "say" in failed else "translation" in failed
+        else:
+            show_turns = screen == "open" or (screen == "say" and self.emit is not None and not failed)
+        pending, night = self.audience.pending_actions(
+            items, night, pending_nights=pending_nights or (), show_turns=show_turns,
         )
-        said = items.get("say")
-        reported = said if (said and said["status"] == "failed" and night and night.closed
-                            and said["payload"]["night_id"] == str(night.id)) else None
+        said = failed.get("say")
+        reported = said if (said and night and night.closed and said["payload"]["night_id"] == str(night.id)) else None
         items = {key: item for key, item in items.items() if key in pending or key == "month"}
-        failures = tuple(sorted((i for i in items.values() if i["status"] == "failed"),
+        failures = tuple(sorted((failed[key] for key in items if key in failed),
                                 key=lambda i: i["action"] == "translation"))
         return ActionFacts(calendar, night, items, choices, pending_nights, failures, reported)
 
@@ -214,14 +220,16 @@ class Game:
             return None, self.choose(payload)
         if self.busy():
             raise InvalidAction("这一步还在进行")
-        facts = self.actions() if facts is None else facts
+        blank = action == "say" and not payload.get("words", "").strip()
+        if facts is None:
+            facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
         waiting = action == "month" and "month" in facts.interactions and not facts.failures
         if facts.night is None and (not waiting or immediate):
             facts = facts._replace(night=self.court.latest_night())
         if waiting:
             return None, self.presentation(facts) if immediate else None
-        action, payload = self.accept(action, payload, facts, retry_same=retry_same)
+        action, payload = self.accept(action, payload, facts, retry_same=retry_same, blank=blank)
         item = self.interaction(action, "accepted", payload, calendar=facts.calendar)
         task = asyncio.create_task(self.execute(action, payload, starting=action == "month", return_state=return_state))
         if action == "translation":
@@ -286,9 +294,7 @@ class Game:
                     self.notify("state", state)
                 return state
         else:
-            if return_state and latest is not None and not latest.closed:
-                latest = self.court.night(latest)
-            facts = self.actions(night=latest)
+            facts = self.actions(night=latest, screen=action if return_state else None)
             night, created = self.open_night(facts)
             if created or return_state:
                 state = self.presentation(facts._replace(night=night, reported=None))
@@ -298,7 +304,7 @@ class Game:
         return None
 
     def accept(
-        self, action: str, payload: dict[str, Any], facts: ActionFacts, *, retry_same: bool,
+        self, action: str, payload: dict[str, Any], facts: ActionFacts, *, retry_same: bool, blank: bool,
     ) -> tuple[str, dict[str, Any]]:
         calendar, night, interactions, _, pending_nights, failures, _ = facts
         failure = (next(iter(failures), None) if action == "retry" else
@@ -317,7 +323,7 @@ class Game:
             raise InvalidAction("请重试未完成的动作")
         opened = night is not None and not night.closed
         if action == "say":
-            if not payload.get("words", "").strip() or night is None or not opened:
+            if blank or night is None or not opened:
                 raise InvalidAction("请在召对中说话")
             payload.update(night_id=str(night.id), turn_id=str(uuid4()))
         elif opened:

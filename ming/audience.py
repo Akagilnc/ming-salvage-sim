@@ -56,12 +56,14 @@ class Audience:
         return self._night_id
 
     def pending_actions(
-        self, items: dict[str, Any], night: NightHeader | None, *, pending_nights: tuple[UUID, ...],
-    ) -> dict[str, Any]:
+        self, items: dict[str, Any], night: NightHeader | None, *, pending_nights: tuple[UUID, ...], show_turns: bool,
+    ) -> tuple[dict[str, Any], NightHeader | None]:
         pending: dict[str, Any] = {}
         if item := items.get("say"):
             payload = item["payload"]
             if night and not night.closed and str(night.id) == payload["night_id"]:
+                if show_turns:
+                    night = self.court.night(night)
                 said = (any(t.id == payload["turn_id"] for t in night.turns) if isinstance(night, NightView)
                         else self.court.read.has_facts(night.id, "turn", date=None, detail={"id": payload["turn_id"]}))
                 if not said or self.court.read.has_facts(night.id, "dismiss_requested", date=None):
@@ -69,7 +71,7 @@ class Audience:
         if item := items.get("translation"):
             if set(item["payload"]["nights"]) & {str(n) for n in pending_nights}:
                 pending["translation"] = item
-        return pending
+        return pending, night
 
     def open(self, night: NightHeader, calendar: EntityView | None = None) -> None:
         if night.id != self._night_id:
