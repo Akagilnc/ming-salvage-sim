@@ -13,7 +13,7 @@ from ming.ledger import ENTITY_COLUMNS as E, Entity, Item, Ledger
 from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, cabinet_members, catalogue, reference_key
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
-from ming.middle.fields import FIELDS
+from ming.middle.fields import FIELDS, FIELDS_BY_KIND
 from ming.middle.travel import SPEEDS, journey_route
 Names = dict[str, dict[str, list[str]]]
 
@@ -77,8 +77,7 @@ def check_rules(ledger: Ledger, out: Declaration, names: Names) -> None:
         if fact.affair is not None and fact.affair not in names.get("affair", {}):
             fail(f"facts[{i}].affair", fact.affair, name_expected(ledger, "affair", fact.affair, names, {}),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
-        seen = [change.field for change in fact.changes
-                if (fact.entity_type, change.field) != ("account", "taels")]
+        seen = [change.field for change in fact.changes if change.field != "taels"]
         if len(set(seen)) != len(seen):
             fail(f"facts[{i}].changes", [field for field in seen if seen.count(field) > 1],
                  "每个字段只出现一次", "删掉重名的字段变更，重交整份，不能静默丢项。")
@@ -122,20 +121,26 @@ def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item]) -
 def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
     for j, change in enumerate(fact.changes):
         path = f"facts[{index}].changes[{j}]"
-        if (fact.entity_type, change.field) != ("account", "taels"):
+        if change.field != "taels":
             if change.counterpart is not None:
                 fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
-                     "删掉 counterpart。它只属于账户 taels，重交整份。")
+                     "删掉 counterpart。它只属于 taels，重交整份。")
             continue
+        if fact.entity_type == "affair":
+            if change.counterpart is None or change.counterpart.entity_type != "army":
+                fail(path + ".counterpart", change.model_dump()["counterpart"], {"entity_type": "army", "entity": "军队正名"},
+                     "事务给散须填收饷军队，按 read_records 核对正名，重交整份。")
+            if change.purpose != "补欠":
+                fail(path + ".purpose", change.purpose, ["补欠"], "事务转付只报实散补欠，重交整份。")
         if change.counterpart is None:
             if change.value < 0:
-                fail(path + ".counterpart", None, {"entity_type": list(names), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
+                fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
             continue
         kind = change.counterpart.entity_type
-        if kind not in names:
-            fail(path + ".counterpart.entity_type", kind, list(names), "收方类型改成 expected，重交整份。")
+        if kind not in names and kind not in FIELDS_BY_KIND:
+            fail(path + ".counterpart.entity_type", kind, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
         change.counterpart.entity, found = reference_key(ledger, kind, change.counterpart.entity, names)
-        if change.counterpart.entity not in names[kind]:
+        if change.counterpart.entity not in names.get(kind, {}):
             fail(path + ".counterpart.entity", change.counterpart.entity, name_expected(ledger, kind, change.counterpart.entity, names, found),
                  "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
         if kind in {"army", "fiscal"} and change.purpose is None:
@@ -147,17 +152,19 @@ def check_money(ledger: Ledger, fact: Fact, names: Names, index: int) -> None:
 
 
 def money_amounts(
-    fact: Fact, account: Entity, projected: dict[tuple[str, str], Item],
+    fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
     limits: dict[tuple[str, str, str], float],
 ) -> Item:
-    """Policy post-values set caps; the working account already has prior payments."""
+    """Only the working projection holds unspent remittances, never the entity."""
     change = fact.changes[0]
-    amount = -min(-change.value, max(0, account.data.get("taels", 0))) if change.value <= 0 else change.value
+    source = projected[payer.kind, payer.key]
+    balance = source["funds"] if payer.kind == "affair" else payer.data.get("taels", 0)
+    amount = -min(-change.value, max(0, balance)) if change.value <= 0 else change.value
     reason = "balance" if amount != change.value else None
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
     row = projected.get(recipient) if recipient else None
     if (recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}
-            and has_obligation(change.purpose, recipient[0], row["data"])):
+            and (payer.kind == "affair" or has_obligation(change.purpose, recipient[0], row["data"]))):
         key = (*recipient, change.purpose)
         if key not in limits:
             limits[key] = max(0, row["data"].get("arrears", 0) if change.purpose == "补欠"
@@ -168,7 +175,11 @@ def money_amounts(
             reason = "obligation"
         amount = -min(-amount, limits[key])
         limits[key] += amount
-    return {**field_values(fact, account.data, amount), "limit_reason": reason}
+    if payer.kind == "affair":
+        source["funds"] += amount
+    if row is not None and "funds" in row:
+        row["funds"] -= amount
+    return {**field_values(fact, payer.data, amount), "limit_reason": reason}
 
 
 def field_values(
@@ -182,7 +193,7 @@ def field_values(
         actual["taels"] = amount
     for field, value in actual.items():
         rule = FIELDS[fact.entity_type, field]
-        if rule.mode == "delta" and (fact.entity_type, field) != ("account", "taels"):
+        if rule.mode == "delta" and field != "taels":
             value += data.get(field, 0)
         if rule.bounds is not None:
             value = min(rule.bounds[1], max(rule.bounds[0], value))
@@ -191,6 +202,9 @@ def field_values(
         actual["payment_policy"] = {key: min(1, max(0, value)) if key in {"factor", "defer"} else value
                                     for key, value in actual["payment_policy"].items()}
     changes = dict(actual)
-    if fact.entity_type == "account" and "taels" in changes:
-        changes["taels"] += data.get("taels", 0)
+    if amount is not None:
+        if fact.entity_type == "account":
+            changes["taels"] += data.get("taels", 0)
+        else:
+            del changes["taels"]
     return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": "world"}

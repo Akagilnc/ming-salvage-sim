@@ -451,6 +451,51 @@ def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
             for f in audit(game_db)["facts"] if f["kind"] == "month_open"][-2:] == views[:2]
 
 
+@pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
+def test_remitted_pay_reduces_army_arrears_only_as_distributed(game_db, steps):
+    army = "关宁军 / 宁锦防线"
+    first = {"entity_type": "affair", "entity": "关宁五十万两补饷解运"}
+    treasury = {"entity_type": "account", "entity": "国库", "create": False, "text": "起解"}
+    shipment = [
+        {**first, "create": True, "changes": [], "text": "起解在途"},
+        {**treasury, "changes": [{"field": "taels", "value": -500000, "counterpart": first, "purpose": "专项"}]},
+    ]
+    payment = {"field": "taels", "value": -200000, "purpose": "补欠",
+               "counterpart": {"entity_type": "army", "entity": army}}
+    distribution = {**first, "create": False, "text": "实散", "changes": [payment]}
+    second = {"entity_type": "affair", "entity": "续解关宁三十万两"}
+    follow_up = [
+        {**second, "create": True, "changes": [], "text": "另案起解"},
+        {**treasury, "changes": [{"field": "taels", "value": -300000, "counterpart": second, "purpose": "专项"}]},
+        {**distribution, "changes": [{**payment, "value": -400000}]},
+        {**distribution, **second, "changes": [{**payment, "value": -300000}]},
+    ]
+    with reopening(game_db.parent) as reopen:
+        client = reopen()
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        for facts, debt in [(shipment, 60), ([distribution], 40), (follow_up, 0)]:
+            steps["Declaration"] = replaying([json.dumps({"facts": facts})])
+            client.post("/actions", json={"action": "month"}).raise_for_status()
+            assert client.get("/state").json()["game"]["failure"] is None
+            client = reopen()
+            client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+            read = client.app.state.web.game.court.read
+            assert read.entities("audit", kind="army", key=army)[0].data["arrears"] == debt
+        ledger = read.read_records("audit", key=["国库", first["entity"], second["entity"], army])
+        entities = {e["id"]: e["key"] for e in ledger["entities"]}
+        assert sorted((entities[f["entity_id"]], f["detail"]["actual"]["taels"]) for f in ledger["facts"]
+                      if f["kind"] == "changed" and "taels" in f["detail"]["actual"]) == sorted([
+            ("国库", -500000), (first["entity"], -200000), ("国库", -300000),
+            (first["entity"], -300000), (second["entity"], -100000),
+        ])
+        receipts = [f["detail"] for f in ledger["facts"] if f["kind"] == "received" and entities[f["entity_id"]] == army]
+        assert all(entities[d["affair_id"]] == d["source"] for d in receipts)
+        assert [(d["source"], d["nominal"], d["actual"], d["limit_reason"]) for d in receipts] == [
+            (first["entity"], 200000, 200000, None), (first["entity"], 400000, 300000, "balance"),
+            (second["entity"], 300000, 100000, "obligation"),
+        ]
+
+
 @pytest.mark.parametrize("case,game_db", [
     pytest.param((case, *FUNDED_AFFAIRS[0][:2]), FUNDED_AFFAIRS[0][2] if case in {"regular", "reduce", "stop", "reorder"} else "opening_db", id=case)
     for case in ("regular", "until", "factor", "defer", "reduce", "stop", "reorder", "shortage", "resume", "invalid_account")

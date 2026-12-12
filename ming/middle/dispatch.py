@@ -149,20 +149,20 @@ def prepare(
         (row["id"], row["key"]) for row, _mode, _events, _interim in sources
     ]
     if isinstance(result, Declaration):
-        values, projected = calculated_values(ledger, result.facts, existing, known)
+        entries = list(landing_facts(result.facts))
+        values, projected = calculated_values(ledger, entries, existing, known)
         distances = journey_distances(ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
         limits: dict[tuple[str, str, str], float] = {}
-        for i, j, fact in landing_facts(result.facts):
+        for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
             association = (
                 {"affair_id": str(known("affair", fact.affair).id)}
                 if fact.affair is not None
                 else {}
             )
-            if (i, j) in values:
-                detail = values[i, j]
-            else:
-                detail = money_amounts(fact, entity, projected, limits)
+            detail = money_amounts(fact, entity, projected, limits) if payment else values[i]
+            if payment and entity.kind == "affair":
+                association.setdefault("affair_id", str(entity.id))
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
@@ -174,9 +174,8 @@ def prepare(
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
             record(entity, "changed", detail, detail["changes"])
             if entity.kind in {"office", "incumbency"}:
-                eligible = check_chief(fact, i, existing)
-                retire_chief(existing, known, record, {**association, "text": fact.text}, eligible)
-            if (i, j) not in values:
+                retire_chief(existing, known, record, {**association, "text": fact.text}, check_chief(fact, i, existing))
+            if payment:
                 record_receipts(fact, detail, date, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
@@ -220,14 +219,18 @@ def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None = No
 
 
 def calculated_values(
-    ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
+    ledger: Ledger, entries: list[tuple[int, bool, Fact]], existing: dict[tuple[str, str], Item],
     known: Callable[[str, str], Entity],
-) -> tuple[dict[tuple[int, int], Item], dict[tuple[str, str], Item]]:
+) -> tuple[dict[int, Item], dict[tuple[str, str], Item]]:
     """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
     expenses: set[str] = set()
-    for fact in facts:
-        known(fact.entity_type, fact.entity)
-        for change in fact.changes:
+    remittances: dict[UUID, str] = {}
+    for _, payment, fact in entries:
+        entity = known(fact.entity_type, fact.entity)
+        if payment:
+            if entity.kind == "affair":
+                remittances[entity.id] = entity.key
+            change = fact.changes[0]
             if change.counterpart is not None:
                 recipient = known(change.counterpart.entity_type, change.counterpart.entity)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
@@ -242,14 +245,29 @@ def calculated_values(
         for row in ledger.entities(kind="building"):
             existing.setdefault((row["kind"], row["key"]), row)
     projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
-    values: dict[tuple[int, int], Item] = {}
-    for i, j, fact in landing_facts(facts):
-        if fact.entity_type == "account" and any(c.field == "taels" for c in fact.changes):
-            continue
-        data = projected[fact.entity_type, fact.entity]["data"]
-        values[i, j] = field_values(fact, data, None)
-        data.update(values[i, j]["changes"])
+    if remittances:
+        affair_funds(ledger, remittances, projected)
+    values: dict[int, Item] = {}
+    for i, payment, fact in entries:
+        if not payment:
+            data = projected[fact.entity_type, fact.entity]["data"]
+            values[i] = field_values(fact, data, None)
+            data.update(values[i]["changes"])
     return values, projected
+
+
+def affair_funds(ledger: Ledger, remittances: dict[UUID, str], projected: dict[tuple[str, str], Item]) -> None:
+    """Receipts are positive scalars; distributions are signed deltas in taels."""
+    amount = case(
+        (F.kind == "received", F.detail["actual"].as_float()),
+        else_=F.detail["actual"]["taels"].as_float(),
+    )
+    funds = {row["entity_id"]: row["balance"] for row in ledger.facts(
+        entity_id=list(remittances), kind=("received", "changed"),
+        query=select(F.entity_id, func.sum(amount).label("balance")).group_by(F.entity_id),
+    )}
+    for entity_id, key in remittances.items():
+        projected["affair", key]["funds"] = funds.get(entity_id) or 0
 
 
 def register_funding(
@@ -284,14 +302,18 @@ def register_funding(
                 record(account, "payment_order", {"recipient": name}, {"payment_order": payment_order})
 
 
-def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, int, Fact]]:
-    """Account deltas retain their original (fact, change) indices and order."""
+def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
+    """Keep ordinary fields together and process each payment in declaration order."""
     for i, fact in enumerate(facts):
-        if fact.entity_type == "account" and any(c.field == "taels" for c in fact.changes):
-            for j, change in enumerate(fact.changes):
-                yield i, j, fact.model_copy(update={"changes": [change]})
-        else:
-            yield i, -1, fact
+        fields = [c for c in fact.changes if c.field != "taels"]
+        if len(fields) == len(fact.changes):
+            yield i, False, fact
+            continue
+        if fields:
+            yield i, False, fact.model_copy(update={"changes": fields})
+        for change in fact.changes:
+            if change.field == "taels":
+                yield i, True, fact.model_copy(update={"changes": [change]})
 
 
 def record_decrees(
@@ -355,9 +377,7 @@ def record_receipts(
                     "source": fact.entity,
                     "purpose": change.purpose,
                     "limit_reason": detail["limit_reason"],
-                    "affair_id": str(known("affair", fact.affair).id)
-                    if fact.affair is not None
-                    else None,
+                    "affair_id": detail.get("affair_id"),
                     "audience": "world",
                 },
                 changes,

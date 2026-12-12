@@ -29,7 +29,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.queries import CATALOGUE
 from ming.middle.opening import REFERENCES
-from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, catalogue, incumbency_record, office_pairs, reference_key
+from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, catalogue, incumbency_record, named, office_pairs, reference_key
 from ming.middle.rules import Names, check_rules, fail, name_expected
 from ming.middle.dispatch import Translation, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -66,15 +66,37 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled) -> dict[tu
     if isinstance(out, Unhandled) or not (out.facts or out.reports or out.decree_events or isinstance(out, NightDeclaration) and out.decrees):
         return {}
     appointment_kinds = ("office", "incumbency") if any(f.entity_type == "incumbency" for f in out.facts) else ()
-    records = ledger.read(CATALOGUE.with_only_columns(
+    references = [*out.facts, *out.reports, *(c.counterpart for f in out.facts for c in f.changes if c.counterpart)]
+    requested = {kind: {r.entity for r in references if r.entity_type == kind} for kind in ("army", "affair")}
+    requested["affair"].update(f.affair for f in out.facts if f.affair is not None)
+    kinds = {r.entity_type for r in references} - requested.keys()
+    kinds.update(target for f in out.facts for c in f.changes if (target := REFERENCES.get((f.entity_type, c.field))))
+    if appointment_kinds:
+        kinds.update(("office", "territory", "person"))
+    if isinstance(out, NightDeclaration) or "decree" in kinds:
+        kinds.add("person")
+    if any(c.field == "monthly_funding" for f in out.facts for c in f.changes):
+        kinds.add("account")
+    records = ledger.read(CATALOGUE.where(E.kind.in_(kinds)).with_only_columns(
         E.id, E.kind, E.key, ALIASES, E.data["external"].as_boolean().label("external"),
         type_coerce(case((E.kind.in_(appointment_kinds), func.json_object(
             "multiple", E.data["multiple"].as_boolean(), "department", E.data["department"].as_string(),
             "office", E.data["office"].as_string(), "territory", E.data["territory"].as_string(),
             "holders", E.data["holders"], "acting", E.data["acting"],
         )), else_="{}"), JSON).label("data"),
-    ))
-    return {(row["kind"], row["key"]): row for row in records}
+    )) if kinds else ()
+    result = {(row["kind"], row["key"]): row for row in records}
+    # Exact references use entity_kind_key. Only armies can have an alternate name.
+    query = ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES)
+    for kind, keys in requested.items():
+        if keys:
+            for row in ledger.entities(kind=kind, query=query.where(E.key.in_(keys))):
+                result[kind, row["key"]] = row
+    missing = [key for key in requested["army"] if ("army", key) not in result]
+    if missing:
+        for row in named(ledger, "army", missing, query=query):
+            result["army", row["key"]] = row
+    return result
 
 
 def check(ledger: Ledger, out: Declaration, records: dict[tuple[str, str], Item], names: Names) -> None:
