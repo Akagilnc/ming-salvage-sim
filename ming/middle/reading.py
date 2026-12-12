@@ -21,7 +21,7 @@ from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
-    EntityView, FactView, Identity, ENTITY_SOURCES, VISIBLE_IDS, MONTH_OPEN_QUERY,
+    EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, visible_appointments,
     view_parameters,
 )
@@ -47,9 +47,9 @@ class Records:
             query = query.add_columns(F.detail)
         return next(iter(self._ledger.read(query)), None)
 
-    def _sources(self, identity: Identity, *, snapshot: bool = False) -> tuple[Select[Any], Item | None]:
+    def _sources(self, identity: Identity, *, snapshot: bool = False, indexed: bool = False) -> tuple[Select[Any], Item | None]:
         opening = self._opening(identity, snapshot=snapshot)
-        return fact_sources(identity, cutoff=opening["position"] if opening else None), opening
+        return fact_sources(identity, cutoff=opening["position"] if opening else None, indexed=indexed), opening
 
     def opening_snapshot(self) -> tuple[EntityView, ...] | None:
         """Capture the emperor's entities only if no current opening exists; never write."""
@@ -66,11 +66,6 @@ class Records:
             E.id, E.kind, E.key, ALIASES,
         ).params(**view_parameters(identity, kind)))).get(kind, {})
 
-    def office_names(self, identity: Identity) -> Select[Any]:
-        return ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(
-            E.kind.in_(("office", "territory")), E.id.in_(VISIBLE_IDS[identity_key(identity)]),
-        ).params(**view_parameters(identity, "office"))
-
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
@@ -83,7 +78,7 @@ class Records:
         results: dict[str, Item] = {}
         resolved: dict[tuple[str, str], Item] = {}
         offices: dict[str, list[Item]] = {}
-        names = self.office_names(identity)
+        names = CATALOGUE_ROWS.with_only_columns(E.kind, E.key, ALIASES)
         office_keys = None
         for name in keys:
             if name not in results:
@@ -130,7 +125,7 @@ class Records:
         """The model query contract, independent of Agent transport and deps."""
         scope, numeric = options or (RecordScope(), False)
         cursor = (scope.read or RecordCursor()).model_copy(update=scope.after.model_dump(exclude_unset=True) if scope.after else {})
-        return RecordQuery(self, self._ledger, identity, self._sources(identity), numeric=numeric).run(
+        return RecordQuery(self, self._ledger, identity, self._sources(identity, indexed=True), numeric=numeric).run(
             kind, key, date, scope=scope, cursor=cursor,
         )
 

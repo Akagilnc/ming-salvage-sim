@@ -314,7 +314,7 @@ def page_row(row: Item, *, raw: bool = False, clipped: bool = False) -> tuple[It
 
 def record_page(
     rows: Callable[[RecordCursor], Generator[PageRow]], cursor: RecordCursor,
-    *, empty: Item | None = None, raw: bool = False,
+    *, empty: Item | None = None, raw: bool = False, positioned: bool = False,
 ) -> Item:
     """Validate positions and combine bounded pieces (or a raw field substring).
 
@@ -364,7 +364,7 @@ def record_page(
                 "clipped": piece[3] and low < len(text),
             }).model_dump(exclude={"text"})
             break
-        if not result and not raw and cursor.row and not cursor.character:
+        if not result and not positioned and not raw and cursor.row and not cursor.character:
             with closing(rows(cursor.model_copy(update={"row": cursor.row - 1}))) as previous:
                 result = empty if next(previous, None) is not None else {"status": "invalid_cursor"}
     return result or ({"status": "invalid_cursor"} if cursor.character or raw else empty)

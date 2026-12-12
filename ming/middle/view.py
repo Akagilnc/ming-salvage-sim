@@ -33,6 +33,9 @@ APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=T
 HELD_BY = held_by(APPOINTED_PEOPLE)
 EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
+# Explicit reference-table reads are public, including their aliases and descriptions.
+REFERENCE = E.kind.in_(CATALOGUE_KINDS)
+CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE).add_columns(literal("full").label("exposure"))
 # An affair link identifies the case, not a witness. Only explicit personal
 # knowledge can add a second lookup target to a visible event.
 AFFAIR_ID = F.detail["affair_id"].as_string()
@@ -200,7 +203,7 @@ def entities(
         )
         return
     parameters = view_parameters(identity, selection.get("kind") or ("office" if prepare is not None else None))
-    query = opening if isinstance(opening, Select) else ENTITY_SOURCES[identity_key(identity)]
+    query = opening if isinstance(opening, Select) else selection.pop("query", ENTITY_SOURCES[identity_key(identity)])
     query = query.where(query.selected_columns.kind == selection["kind"]) if selection.get("kind") is not None else query
     query = query.where(query.selected_columns.key == selection["key"]) if selection.get("key") is not None else query
     query = query.where(query.selected_columns.key.in_(keys)) if keys is not None else query
@@ -312,14 +315,14 @@ def entity_exposure(
     if identity == "audit":
         return literal("full")
     if identity == "world":
-        return case((READ_KIND.is_not(None) | E.kind.not_in(CATALOGUE_KINDS), "full"))
+        return case((READ_KIND.is_not(None) | ~REFERENCE, "full"))
     rules = [
         (E.id.in_(accounts), "full"),
         (E.kind == "person", "person"),
         (E.kind.in_(("gazette", "calendar")), "full"),
         (decree_access(identity, E.id)["known"], "decree"),
     ]
-    rules.append((READ_KIND.in_(CATALOGUE_KINDS) & E.kind.in_(CATALOGUE_KINDS), "full"))
+    rules.append((READ_KIND.in_(CATALOGUE_KINDS) & REFERENCE, "full"))
     rules.insert(0, ((E.kind == "incumbency") & APPOINTMENT_ACCESS[identity_key(identity)], "full"))
     if isinstance(identity, Officials):
         rules.append((WITNESSED_NIGHT, "night"))
@@ -347,7 +350,7 @@ def fact_exposure(
         if isinstance(identity, Officials)
         else ("public",)
     )
-    # A person reads his own history except for world-only case facts below.
+    # A case link does not change the visibility of physical consequences.
     # Person-side decree links surface through the decree entity instead.
     rules: list[tuple[ColumnElement[bool], str]] = (
         [
@@ -399,8 +402,7 @@ def fact_exposure(
         rules.append((E.id.in_(accounts) & F.kind.in_(("changed", "received")), "text"))
     return case(
         (origin["secret"] & ~origin["handled"] & F.detail["discovered"].as_boolean().is_(True), None),
-        ((E.kind == "person") & (F.kind == "changed") & AFFAIR_ID.is_not(None),
-         case((PERSONAL & E.key.in_(READ_PEOPLE), "dated")) if isinstance(identity, Officials) else None),
+        (PERSONAL, case((E.key.in_(READ_PEOPLE), "dated")) if isinstance(identity, Officials) else None),
         (or_(E.kind == "incumbency", F.kind.in_(("appointed", "displaced")))
          & origin["secret"] & ~origin["known"], None),
         ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
@@ -409,16 +411,11 @@ def fact_exposure(
 
 
 def fact_sources(
-    identity: Identity, *, cutoff: int | None = None,
+    identity: Identity, *, cutoff: int | None = None, indexed: bool = False,
 ) -> Select[Any]:
     """One query for live controls and immutable facts at the opening cutoff."""
     exposure = FACT_EXPOSURE[identity_key(identity)]
-    query = FACT_ROWS.add_columns(exposure.label("exposure")).where(exposure.is_not(None))
-    if isinstance(identity, Officials):
-        affair = E.id.table.alias().c
-        query = query.add_columns(E.key.label("person"), select(affair.key).where(
-            affair.id == PERSONAL_AFFAIR,
-        ).correlate(E.id.table, F.position.table).scalar_subquery().label("affair"))
+    query = FACT_ROWS.add_columns(exposure.label("exposure"))
     if identity != "audit":
         query = query.where(AVAILABLE)
     if identity == "emperor" and cutoff is not None:
@@ -426,7 +423,18 @@ def fact_sources(
         query = query.where(or_(live, F.position < cutoff)).order_by(None).order_by(
             live, ENTITY_ORDER, F.position,
         )
-    return query
+    if indexed:
+        # Page navigation filters by the materialized exposure, not the expression.
+        return query.with_only_columns(
+            F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), exposure.label("exposure"),
+            (PERSONAL_AFFAIR if isinstance(identity, Officials) else literal(None)).label("link"),
+        ).order_by(None)
+    if isinstance(identity, Officials):
+        affair = E.id.table.alias().c
+        query = query.add_columns(E.key.label("person"), select(affair.key).where(
+            affair.id == PERSONAL_AFFAIR,
+        ).correlate(E.id.table, F.position.table).scalar_subquery().label("affair"))
+    return query.where(exposure.is_not(None))
 
 
 def project(identity: Identity, item: Item) -> FactView:
@@ -474,7 +482,6 @@ ACCOUNTS = {key: owned_accounts(identity) for key, identity in IDENTITIES.items(
 ENTITY_EXPOSURE = {key: entity_exposure(identity, ACCOUNTS[key]) for key, identity in IDENTITIES.items()}
 ENTITY_SOURCES = {key: ENTITY_ROWS.add_columns(exposure.label("exposure")).where(exposure.is_not(None))
                   for key, exposure in ENTITY_EXPOSURE.items()}
-VISIBLE_IDS = {key: source.with_only_columns(E.id).order_by(None) for key, source in ENTITY_SOURCES.items()}
 FACT_EXPOSURE = {key: fact_exposure(identity, ACCOUNTS[key]) for key, identity in IDENTITIES.items()}
 AVAILABLE = or_(CALENDAR.is_(None), available_on({
     "year": CALENDAR["year"].as_integer(), "month": CALENDAR["month"].as_integer(),

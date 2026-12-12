@@ -320,9 +320,12 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == keys
         assert result["secret"] == result["absent"] == {"status": "not_found"}
         assert {e["key"] for e in result["people"]["entities"]} == {witness, outsider}
-        assert [(f["detail"]["person"], f["detail"]["affair"]) for f in result["people"]["facts"] if f["kind"] == "changed"] == [
-            (witness, affair) if step == "urgent" else (outsider, other)
-        ]
+        people = {e["key"]: e["id"] for e in result["people"]["entities"]}
+        person = witness if step == "urgent" else outsider
+        assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"))
+                       for f in result["people"]["facts"] if f["kind"] == "changed") == Counter([
+            (people[witness], None, None), (people[person], person, affair if step == "urgent" else other),
+        ])
         assert not result["news"]["entities"]
         assert {(f["kind"], f["detail"]["affair"], f["detail"].get("person")) for f in result["news"]["facts"]} == (
             {("reported", other, None)} if step == "urgent" else {("reported", other, None), ("changed", other, outsider)}
