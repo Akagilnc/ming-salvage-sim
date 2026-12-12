@@ -23,7 +23,6 @@ from ming.middle.declaration import (
     FIELD_SCHEMAS,
     Change,
     Declaration,
-    EntityRef,
     Fact,
     NightDeclaration,
     Unhandled,
@@ -32,7 +31,7 @@ from ming.middle.queries import CATALOGUE
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import OFFICE_ROWS, APPOINTMENT_ROLES, Resolved, Rows, incumbency_record, resolve_names
 from ming.middle.rules import check_rules, fail, name_expected, owned
-from ming.middle.dispatch import DeclarationRecords, Translation, prepare
+from ming.middle.dispatch import DeclarationRecords, Translation, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND
@@ -191,7 +190,9 @@ def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, refe
     check_rules(ledger, out, rows, resolved)
 
 
-def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> dict[str, str]:
+def check_funding(
+    ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, expenses: Item,
+) -> dict[str, list[str | Item]]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
     source = E.data["monthly_funding"]["account"].as_string()
@@ -208,7 +209,12 @@ def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolv
         change.value = {**change.value, "account": account}
         if accounts:
             funding[fact.entity] = account
-    return funding
+    return {
+        account: [key for key, payer in expenses.items() if payer == account]
+        + (["军饷"] if account == "国库" else [])
+        + [funding_recipient(rows, name) for name, payer in funding.items() if payer == account]
+        for account in accounts
+    }
 
 
 def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> None:
@@ -232,7 +238,7 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
         E.key, *(E.data[key].as_string().label(key) for key in needed),
     )) if needed else []
     expenses = {r["key"]: r.get("account") for r in config if r.get("direction") == "expense"}
-    funding = check_funding(ledger, out, rows, resolved)
+    orders = check_funding(ledger, out, rows, resolved, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
@@ -286,17 +292,7 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                     targets["army", "army_order"] = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
                         E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
                     ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])]
-                choices = (
-                    targets["army", "army_order"] if change.field == "army_order"
-                    else [
-                        key
-                        for key, account in expenses.items()
-                        if account == fact.entity
-                    ]
-                    + (["军饷"] if fact.entity == "国库" else [])
-                    + [EntityRef(entity_type="affair", entity=key).model_dump()
-                       for key, account in funding.items() if account == fact.entity]
-                )
+                choices = targets["army", "army_order"] if change.field == "army_order" else orders[fact.entity]
                 # A complete order: every choice exactly once.
                 value = change.value
                 if not (

@@ -316,6 +316,14 @@ def calculated_values(
     return values, projected, retirements
 
 
+def funding_recipient(rows: Rows, name: str) -> Item:
+    """Only affairs in this declaration can also need automatic registration."""
+    row = rows.get("affair", {}).get(name, {})
+    if "recipient" not in row:
+        row["recipient"] = EntityRef(entity_type="affair", entity=name).model_dump()
+    return row["recipient"]
+
+
 def register_funding(
     ledger: Ledger, rows: Rows,
     previous: dict[str, str | None],
@@ -332,7 +340,7 @@ def register_funding(
             kind="account", query=ENTITY_ROWS.with_only_columns(E.id, E.key).where(E.key.in_(missing)),
         ))
     for name, source in grants.items():
-        recipient = EntityRef(entity_type="affair", entity=name).model_dump()
+        recipient = funding_recipient(rows, name)
         for key in sorted({source, previous[name] or source}):
             account = known("account", key)
             payment_order = list(account.data.get("payment_order", []))
