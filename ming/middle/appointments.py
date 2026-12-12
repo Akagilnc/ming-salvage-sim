@@ -61,30 +61,32 @@ def named(
 def office_pairs(
     ledger: Ledger, values: set[str],
     visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
-    *, records: dict[tuple[str, str], Item] | None = None,
+    *, names: References | None = None,
 ) -> dict[str, tuple[list[tuple[str, str]], Item]]:
     """Resolve a batch of titles, then only the prefixes of matching external offices."""
     suffixes = {value[i:] for value in values for i in range(len(value))}
     titles: dict[str, list[Item]] = defaultdict(list)
-    offices = named(ledger, "office", list(suffixes), query=OFFICE_ROWS if records is not None else OFFICE_NAMES)
+    offices = named(ledger, "office", list(suffixes), query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
     for row in offices:
         for name in {row["key"], *row["matches"]}:
             titles[name].append(row)
     missing = values - titles.keys()
-    query = SEAT_ROWS if records is not None else ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA)
+    query = SEAT_ROWS if names is not None else ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA)
     seats = {r["key"]: r for r in ledger.entities(
         kind="incumbency", query=query.where(E.key.in_(missing)),
     )} if missing else {}
-    if records is not None:
-        records.update((("incumbency", key), row) for key, row in seats.items())
-        records.update((("office", row["key"]), row) for row in offices)
+    missing.difference_update(seats)
+    if names is not None:
+        names.aliases.update((("incumbency", key), key) for key in missing)
+        names.rows.update((("incumbency", key), row) for key, row in seats.items())
+        names.rows.update((("office", row["key"]), row) for row in offices)
         unknown = {seat["data"]["office"] for seat in seats.values()} - {r["key"] for r in offices}
         if unknown:
-            records.update((("office", row["key"]), row) for row in ledger.entities(
+            names.rows.update((("office", row["key"]), row) for row in ledger.entities(
                 kind="office", query=OFFICE_ROWS.where(E.key.in_(unknown)),
             ))
     prefixes: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for value in missing - seats.keys():
+    for value in missing:
         for i in range(1, len(value)):
             for office in titles.get(value[i:], ()):
                 if office["external"]:
@@ -179,13 +181,14 @@ class References:
         return [self.aliases.get(pair, pair[1]) for pair in requested]
 
 
+def cabinet_office(key: str, data: Item) -> bool:
+    return key != "内阁首辅" and data.get("department") == "内阁"
+
+
 def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
     """Derive eligible members from the caller's current appointment snapshot."""
-    offices = {key for (kind, key), row in records.items()
-               if kind == "office" and row["data"].get("department") == "内阁"
-               and key != "内阁首辅"}
     return {person for (kind, _), row in records.items() if kind == "incumbency"
-            and row["data"]["office"] in offices
+            and cabinet_office(office := row["data"]["office"], records["office", office]["data"])
             for role in APPOINTMENT_ROLES for person in row["data"][role]}
 
 

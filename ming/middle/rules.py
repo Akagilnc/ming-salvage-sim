@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, References, cabinet_members, catalogue
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, References, cabinet_members, cabinet_office, catalogue
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
@@ -104,9 +104,18 @@ def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Ent
     return route
 
 
-def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item], chief_key: str) -> set[str]:
-    eligible = cabinet_members(existing)
-    if fact.entity_type == "incumbency" and fact.entity == chief_key:
+def check_chief(
+    fact: Fact, index: int, existing: dict[tuple[str, str], Item], before: Item, eligible: set[str] | None,
+) -> set[str]:
+    after = existing[fact.entity_type, fact.entity]["data"]
+    if fact.entity_type == "office":
+        changed = cabinet_office(fact.entity, before) != cabinet_office(fact.entity, after)
+    else:
+        office = after["office"]
+        changed = before != after and cabinet_office(office, existing["office", office]["data"])
+    if eligible is None or changed:
+        eligible = cabinet_members(existing)
+    if fact.entity_type == "incumbency" and after["office"] == "内阁首辅":
         for j, change in enumerate(fact.changes):
             for k, person in enumerate(change.value):
                 if person not in eligible:

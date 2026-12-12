@@ -75,7 +75,7 @@ def resolve_entities(
     ]
     seats = {r.entity for r in refs if r.entity_type == "incumbency"} if not archived else set[str]()
     if seats:
-        results = office_pairs(names.ledger, seats, records=names.rows)
+        results = office_pairs(names.ledger, seats, names=names)
         keys: dict[tuple[str, str], str] = {}
         for i, ref in enumerate(refs):
             if ref.entity_type != "incumbency":
