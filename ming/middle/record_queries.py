@@ -10,11 +10,11 @@ from uuid import UUID
 from sqlalchemy import Select, case, func, literal, or_, select, true, type_coerce, union_all
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, incumbency_record, named, office_pairs
+from ming.middle.appointments import ALIASES, named
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
-from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters, visible_appointments
+from ming.middle.view import ENTITY_EXPOSURE, ENTITY_SOURCES, VISIBLE_IDS, character_input, entities, identity_key, project, view_parameters
 
 if TYPE_CHECKING:
     from ming.middle.reading import Records
@@ -107,7 +107,8 @@ class RecordQuery:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         ids: dict[UUID, None] = {}
         previous = dict.fromkeys(names[:cursor.row])
-        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], office_view=lambda office: (
+        lookup = self.reader.office_lookup(self.identity)
+        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], lookup, office_view=lambda office: (
             entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)}) for entity in entities(
                 self.ledger, self.identity, {"kind": "office", "key": office}, opening=self.snapshot, prepare=page,
             )
@@ -121,13 +122,12 @@ class RecordQuery:
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
-        keys: list[str] = []
-        for name in previous:
-            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.identity))
-            if resolution["status"] == "resolved":
-                keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
-        if keys:
-            ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
+        if previous:
+            matches = lookup(set(previous))
+            prior = (matches["incumbency", name] for name in previous)
+            keys = [key for key, result in prior if result["status"] == "resolved"]
+            if keys:
+                ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
         yield from self.material("incumbency", list(ids), date, cursor, len(names))
 
     def material(self, kind: str | None, ids: list[UUID], date: Item | None, cursor: RecordCursor, prefix: int | None = None) -> Generator[PageRow]:

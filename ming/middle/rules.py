@@ -98,8 +98,9 @@ def check_rules(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved
         check_money(ledger, fact, rows, resolved, i)
 
 
-def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Entity) -> tuple[str, float] | None:
-    changes = {c.field: c.value for c in fact.changes}
+def check_journey(
+    distances: Callable[[str], Item], fact: Fact, path: str, person: Entity, changes: Item,
+) -> tuple[str, float] | None:
     try:
         route = journey_route(distances, person.data, changes)
     except KeyError as exc:

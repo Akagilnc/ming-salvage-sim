@@ -1,5 +1,6 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
+import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
@@ -208,7 +209,7 @@ class Court:
         result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, turns), model)
         if isinstance(result, Unhandled):
             result = self.restore_declaration(result, source, turns)
-        self.log.info("translation output: %s", result.declaration.model_dump_json())
+        self.log.info("translation output: %s", json.dumps(result.declaration, ensure_ascii=False, separators=(",", ":")))
         return result
 
     def restore_declaration(
@@ -221,10 +222,7 @@ class Court:
     def land(
         self, result: Translation, *, recorded: Entity | None = None, monthly: LandingMode | None = None,
     ) -> None:
-        if recorded is not None:
-            result.owner = recorded
-            result.targets[recorded.kind, recorded.key] = recorded
-        dispatch(self._ledger, result, monthly)
+        dispatch(self._ledger, result, monthly, recorded)
 
     def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:
         return tuple(

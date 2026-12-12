@@ -1,10 +1,10 @@
 """Physical journey arithmetic; game months have thirty days (ADR 0163)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
+from functools import cache
 from math import ceil
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.declaration import Fact
 
 SPEEDS = {"常速": 45, "加急": 85, "押运": 45}
 CLEARED_JOURNEY = {
@@ -16,25 +16,22 @@ CLEARED_JOURNEY = {
 }
 
 
-def journey_distances(ledger: Ledger, facts: Sequence[Fact], people: Mapping[str, Item]) -> dict[str, Item]:
-    """Read current and declared places without simulating the journey lifecycle."""
-    moving = {fact.entity for fact in facts if fact.entity_type == "person"
-              if any(change.field == "location" for change in fact.changes)}
-    origins = {location for name in moving if (location := people.get(name, {}).get("location"))}
-    origins.update(change.value for fact in facts if fact.entity_type == "person"
-                   for change in fact.changes if change.field == "location" and isinstance(change.value, str))
-    return {row["key"]: row["data"] for row in ledger.entities(
-        kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(origins)),
-    )} if origins else {}
+def journey_distances(ledger: Ledger) -> Callable[[str], Item]:
+    """Share one distance row per actual origin within this declaration."""
+    @cache
+    def distances(origin: str) -> Item:
+        rows = ledger.entities(kind="distance", key=origin, query=ENTITY_ROWS.with_only_columns(E.data))
+        return rows[0]["data"] if rows else {}
+    return distances
 
 
-def journey_route(distances: Mapping[str, Item], data: Item, changes: Item) -> tuple[str, float] | None:
+def journey_route(distances: Callable[[str], Item], data: Item, changes: Item) -> tuple[str, float] | None:
     """The sole departure decision and route lookup for validation and landing."""
     destination: str = changes.get("location", data.get("location", ""))
     if (not data.get("location") or data.get("transit_to")
             or changes.get("status") not in (None, "active") or destination == data["location"]):
         return None
-    return destination, distances.get(data["location"], {})[destination]
+    return destination, distances(data["location"])[destination]
 
 
 def move_person(

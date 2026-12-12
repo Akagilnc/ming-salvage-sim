@@ -40,8 +40,9 @@ class Landing:
                 }, ensure_ascii=False),
                 calendar.id, model=self.model(),
             )
-            product: dict[str, object] = {"result": result.declaration.model_dump(mode="json"), "unhandled": isinstance(result.declaration, Unhandled)}
-            recorded = record_product(self.court, calendar.id, "declaration", {**product, "date": calendar.data})
+            recorded = record_product(self.court, calendar.id, "declaration", {
+                "result": result.declaration, "unhandled": result.unhandled, "date": calendar.data,
+            })
         else:
             product = declarations[0].detail
             result = self.court.restore_declaration(

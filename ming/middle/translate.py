@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from functools import cache
 from typing import Any, cast
 
 from pydantic import ValidationError
@@ -18,7 +19,7 @@ from pydantic_ai.exceptions import ToolRetryError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, RetryFeedbackPart
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
-from ming.middle.fiscal import OUTPUT_METRICS, levers, payable_army, settling
+from ming.middle.fiscal import OUTPUT_METRICS, SETTLEMENT, levers, payable_army
 from ming.middle.declaration import (
     FIELD_SCHEMAS,
     Change,
@@ -187,12 +188,13 @@ def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, refe
     check_rules(ledger, out, rows, resolved)
 
 
-def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> dict[str, Item]:
+def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> dict[str, str]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
-    funding = {r["key"]: r["funding"] for r in ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
-        E.key, E.data["monthly_funding"].label("funding"),
-    ).where(E.data["monthly_funding"]["account"].as_string().in_(accounts)))} if accounts else {}
+    source = E.data["monthly_funding"]["account"].as_string()
+    funding = {r["key"]: r["account"] for r in ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
+        E.key, source.label("account"),
+    ).where(source.in_(accounts)))} if accounts else {}
     for i, j, fact, change in (
         (i, j, fact, change) for i, fact in enumerate(out.facts) if fact.entity_type == "affair"
         for j, change in enumerate(fact.changes) if change.field == "monthly_funding"
@@ -200,7 +202,9 @@ def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolv
         account, found = resolved["account", change.value["account"]]
         if account not in rows.get("account", {}):
             fail(f"facts[{i}].changes[{j}].value.account", account, owned("account", found), "出款库用账本正名，重交整份。")
-        change.value = funding[fact.entity] = {**change.value, "account": account}
+        change.value = {**change.value, "account": account}
+        if accounts:
+            funding[fact.entity] = account
     return funding
 
 
@@ -215,30 +219,38 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
             fail(f"facts[{i}].changes[{j}].value", change.value, schema.model_json_schema(),
                  f"按 expected 的 schema 修正 {change.field}，重交整份。")
     fields = {(f.entity_type, c.field) for f in out.facts for c in f.changes}
-    config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
-        "budget_role", E.data["budget_role"].as_string(),
-        "direction", E.data["direction"].as_string(), "account", E.data["account"].as_string(),
-    ), JSON).label("data"))) if fields & {("fiscal", "value"), ("fiscal", "payment_policy"), ("account", "payment_order")} else []
-    expenses = {
-        r["key"]: r["data"]["account"]
-        for r in config
-        if r["data"].get("direction") == "expense"
+    columns = {
+        ("fiscal", "value"): ("budget_role",),
+        ("fiscal", "payment_policy"): ("direction",),
+        ("account", "payment_order"): ("direction", "account"),
     }
+    needed = dict.fromkeys(key for field in columns if field in fields for key in columns[field])
+    config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(
+        E.key, *(E.data[key].as_string().label(key) for key in needed),
+    )) if needed else []
+    expenses = {r["key"]: r.get("account") for r in config if r.get("direction") == "expense"}
     funding = check_funding(ledger, out, rows, resolved)
     # A fiscal lever only on an entity the month accounts read it from.
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
         ("account", "army_order"): ["国库"],
-        ("region", "fiscal_surcharge"): [
-            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(E.key, E.data))
-            if settling(r["data"])
-        ] if ("region", "fiscal_surcharge") in fields else [],
     }
-    armies = [
-        r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(E.key, E.data))
-        if payable_army(r["data"])
-    ] if ("account", "army_order") in fields else []
+    if ("region", "fiscal_surcharge") in fields:
+        # json_type distinguishes an absent key from a JSON null, as in settling().
+        targets["region", "fiscal_surcharge"] = [
+            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(E.key).where(
+                func.json_type(E.data, f"$.fiscal.{SETTLEMENT}").is_not(None),
+            ))
+        ]
+
+    @cache
+    def armies() -> list[str]:
+        attributes = func.json_each(E.data).table_valued("key", "value")
+        return [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
+            E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
+        ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])]
+
     endings: dict[str, list[str]] = {r["key"]: r["labels"] or [] for r in ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["terminal_reason_labels"].label("labels"),
     ).where(E.key.in_([f.entity for f in out.facts if f.entity_type == "historical_event"
@@ -276,7 +288,7 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                 "army_order",
             }:
                 choices = (
-                    armies if change.field == "army_order"
+                    armies() if change.field == "army_order"
                     else [
                         key
                         for key, account in expenses.items()
@@ -284,7 +296,7 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                     ]
                     + (["军饷"] if fact.entity == "国库" else [])
                     + [EntityRef(entity_type="affair", entity=key).model_dump()
-                       for key, grant in funding.items() if grant["account"] == fact.entity]
+                       for key, account in funding.items() if account == fact.entity]
                 )
                 # A complete order: every choice exactly once.
                 value = change.value

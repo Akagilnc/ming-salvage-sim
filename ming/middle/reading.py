@@ -13,7 +13,7 @@ from ming.ledger import (
     FACT_ROWS, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import ALIASES, catalogue, named, office_pairs, incumbency_record
+from ming.middle.appointments import ALIASES, Resolved, Rows, catalogue, named, resolve_names
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
@@ -33,6 +33,9 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
+
+
+OfficeLookup = Callable[[set[str]], Resolved]
 
 
 class Records:
@@ -71,23 +74,30 @@ class Records:
             E.kind.in_(("office", "territory")), E.id.in_(VISIBLE_IDS[identity_key(identity)]),
         ).params(**view_parameters(identity, "office"))
 
+    def office_lookup(self, identity: Identity) -> OfficeLookup:
+        """One lazy catalogue for this identity and page, including prior headers."""
+        rows: Rows = {"office": {}, "territory": {}, "incumbency": {}}
+        resolved: Resolved = {}
+        visible = partial(visible_appointments, self._ledger, identity)
+        return lambda keys: resolve_names(self._ledger, {"incumbency": keys}, rows, resolved=resolved, visible=visible)
+
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
+        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, self.office_lookup(identity)))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
 
     def office_records(
-        self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
+        self, identity: Identity, keys: list[str], lookup: OfficeLookup, *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
         prepare: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
         results: dict[str, Item] = {}
-        resolved: dict[tuple[str, str], Item] = {}
+        resolved: dict[str, Item] = {}
         offices: dict[str, list[Item]] = {}
         names = self.office_names(identity)
         office_keys = None
         for name in keys:
             if name not in results:
-                pairs, resolution = office_pairs(self._ledger, name, partial(visible_appointments, self._ledger, identity))
+                record_key, resolution = lookup({name})["incumbency", name]
                 if resolution["status"] == "territory_required":
                     results[name] = resolution
                 elif resolution["status"] == "office_not_found":
@@ -97,17 +107,16 @@ class Records:
                             office_keys = self._ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
                         candidates = matching_offices(names, name, ledger=self._ledger, prepare=prepare, office_keys=office_keys)
                     results[name] = {"status": "office_not_found", "names_and_aliases": candidates}
-                elif pairs[0] in resolved:
-                    results[name] = resolved[pairs[0]]
+                elif record_key in resolved:
+                    results[name] = resolved[record_key]
                 else:
-                    record_key, data = incumbency_record(pairs[0], [])
                     rows = self._ledger.entities(kind="incumbency", key=record_key)
                     visible = visible_appointments(self._ledger, identity, rows)
                     if rows and not visible:
-                        results[name] = resolved[pairs[0]] = {"status": "not_found", "message": "未找到"}
+                        results[name] = resolved[record_key] = {"status": "not_found", "message": "未找到"}
                     else:
-                        data = visible[0]["data"] if visible else data
-                        results[name] = resolved[pairs[0]] = {
+                        data = visible[0]["data"] if visible else resolution["vacancy"]
+                        results[name] = resolved[record_key] = {
                             "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
                             "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
                             "entities": [], "facts": [],
