@@ -15,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, NameIndex, OfficeMatches, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+    ALIASES, NameIndex, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
@@ -84,7 +84,7 @@ class Records:
         ).params(**view_parameters(identity, "office"))
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, {}))
+        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, NameIndex()))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
 
     def office_records(
@@ -93,7 +93,7 @@ class Records:
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
         results: dict[str, Item] = {}
-        resolved: dict[OfficeMatches, Item] = {}
+        resolved = index.resolved
         offices: dict[str, list[Item]] = {}
         names = self.office_names(identity)
         office_keys = None

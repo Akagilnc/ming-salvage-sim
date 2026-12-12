@@ -59,7 +59,14 @@ def named(
     ).label("matches")).group_by(E.id))
 
 
-type NameIndex = dict[str, dict[str, list[Item]]]
+# None is a missing external territory; the empty string is a complete capital appointment.
+type OfficeMatches = frozenset[tuple[str, str | None]]
+
+
+@dataclass
+class NameIndex:
+    spellings: dict[str, dict[str, list[Item]]] = field(default_factory=dict[str, dict[str, list[Item]]])
+    resolved: dict[OfficeMatches, Item] = field(default_factory=dict[OfficeMatches, Item])
 
 
 def index_matches(
@@ -67,7 +74,7 @@ def index_matches(
     *, index: NameIndex | None = None,
 ) -> dict[str, list[Item]]:
     """Index complete searches (including misses), not keys seen only through an alias."""
-    matches: dict[str, list[Item]] = {} if index is None else index.setdefault(kind, {})
+    matches: dict[str, list[Item]] = {} if index is None else index.spellings.setdefault(kind, {})
     pending = set(values) - matches.keys()
     if not pending:
         return matches
@@ -87,10 +94,6 @@ def index_matches(
             if len(found) > 1 and kind not in CATALOGUE_KINDS:
                 names.ambiguous[kind, value] = {row["key"]: row["aliases"] for row in found}
     return matches
-
-
-# None is a missing external territory; the empty string is a complete capital appointment.
-type OfficeMatches = frozenset[tuple[str, str | None]]
 
 
 def office_pairs(
