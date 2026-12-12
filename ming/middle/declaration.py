@@ -87,7 +87,7 @@ DecreeRef = Annotated[
 
 class Fact(StrictModel):
     entity_type: str = Field(description="账本实体类型，如 person、army、affair")
-    entity: str = Field(description="实体的账本正名或新实体的名字")
+    entity: str = Field(description="实体的账本正名或新实体的名字。新建事务（affair）按整件事取名，换了阶段仍须名实相符；当下进度写在 text 里，不写进正名。")
     create: bool = Field(description="是否新建；已有实体填 false")
     affair: str | None = Field(
         default=None,
