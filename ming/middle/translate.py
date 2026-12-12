@@ -30,7 +30,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.queries import CATALOGUE
 from ming.middle.opening import REFERENCES
-from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, Resolved, Rows, resolve_names
+from ming.middle.appointments import OFFICE_ROWS, APPOINTMENT_ROLES, Resolved, Rows, resolve_names
 from ming.middle.rules import check_rules, fail, name_expected, owned
 from ming.middle.dispatch import DeclarationRecords, Translation, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -66,7 +66,7 @@ CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "i
 def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normalized: bool = False) -> DeclarationRecords:
     """Check a fresh declaration or recover the keys of an already checked one."""
     if isinstance(out, Unhandled):
-        return DeclarationRecords({}, {}, ())
+        return DeclarationRecords({}, {})
     requested: dict[str, set[str]] = {}
     counterparts = (c.counterpart for f in out.facts for c in f.changes if c.counterpart is not None)
     for ref in (*out.facts, *out.reports, *counterparts):
@@ -76,28 +76,27 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
             requested.setdefault("affair", set()).add(fact.affair)
     references: FieldReferences = ([], []) if normalized else field_names(out, requested)
     rows: Rows = {row["kind"]: {} for row in ledger.read(CATALOGUE)} if any(requested.values()) else {}
-    appointments: tuple[Item, ...] = ()
-    if any(f.entity_type == "incumbency" for f in out.facts):
-        appointments = ledger.read(ENTITY_ROWS.where(E.kind.in_(rows.keys() & {"office", "incumbency"})).with_only_columns(
-            E.id, E.kind, E.key, ALIASES, E.data["external"].as_boolean().label("external"),
-            type_coerce(func.json_object(
-                "multiple", E.data["multiple"].as_boolean(), "department", E.data["department"].as_string(),
-                "office", E.data["office"].as_string(), "territory", E.data["territory"].as_string(),
-                "holders", E.data["holders"], "acting", E.data["acting"],
-            ), JSON).label("data"),
-        ))
-        for row in appointments:
-            rows[row["kind"]][row["key"]] = row
     if normalized:
-        keys = [(kind, key) for kind, values in requested.items() if kind in rows
-                and not (appointments and kind in {"office", "incumbency"}) for key in values]
+        for fact in out.facts:
+            register_target(rows, fact)
+            if fact.entity_type == "incumbency" and fact.changes:
+                requested.setdefault("office", set()).add(json.loads(fact.entity)[0])
+        keys = [(kind, key) for kind, values in requested.items() if kind in rows for key in values]
         if keys:
-            for row in ledger.read(ENTITY_ROWS.with_only_columns(E.kind, E.key, E.id).where(tuple_(E.kind, E.key).in_(keys))):
+            for row in ledger.read(ENTITY_ROWS.with_only_columns(
+                E.kind, E.key, E.id, E.data["department"].as_string().label("department"),
+            ).where(tuple_(E.kind, E.key).in_(keys))):
                 rows[row["kind"]][row["key"]] = row
-        return DeclarationRecords(rows, {}, appointments)
-    resolved = resolve_names(ledger, requested, rows, appointments=bool(appointments))
+        return DeclarationRecords(rows, {})
+    resolved = resolve_names(ledger, requested, rows)
+    # Raw incumbency keys bypass title resolution. Only a role change needs the office itself.
+    missing = {pair["office"] for f in out.facts if f.entity_type == "incumbency" and f.changes
+               for pair in resolved["incumbency", f.entity][1]["pairs"]} - rows.get("office", {}).keys()
+    if missing:
+        for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(E.key.in_(missing))):
+            rows["office"][row["key"]] = row
     check(ledger, out, rows, resolved, references)
-    return DeclarationRecords(rows, resolved, appointments)
+    return DeclarationRecords(rows, resolved)
 
 
 FieldReferences = tuple[list[tuple[str, str, Change]], list[tuple[str, Any]]]
@@ -135,6 +134,12 @@ def field_names(out: Declaration, requested: dict[str, set[str]]) -> FieldRefere
     return references, groups
 
 
+def register_target(rows: Rows, fact: Fact) -> None:
+    """Only explicit creations and first appointments may lack a ledger ID."""
+    if fact.create or fact.entity_type == "incumbency":
+        rows.setdefault(fact.entity_type, {}).setdefault(fact.entity, {})
+
+
 def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, references: FieldReferences) -> None:
     fields = FIELDS_BY_KIND
     for i, fact in enumerate(out.facts):
@@ -166,10 +171,9 @@ def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, refe
                 {"create": fact.entity not in known, **name_expected(ledger, fact.entity_type, fact.entity, rows, found)},
                 "按 expected 类别用 read_records 查正名或参考候选核对 entity 与 create；确无该实体不得换成另一实体，重交整份。",
             )
-        if fact.create or fact.entity_type == "incumbency":
-            rows.setdefault(fact.entity_type, known).setdefault(fact.entity, {})
-            if fact.create:
-                found[fact.entity] = []
+        register_target(rows, fact)
+        if fact.create:
+            found[fact.entity] = []
         for j, change in enumerate(fact.changes):
             if change.field not in fields[fact.entity_type]:
                 fail(
@@ -301,7 +305,7 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
     key, resolution = resolved["incumbency", fact.entity]
     if resolution["status"] != "resolved":
         fail(path + ".entity", fact.entity, resolution, "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
-    office = rows["office"][resolution["pairs"][0]["office"]]
+    office = resolution["pairs"][0]["office"]
     fact.entity = key
     for j, change in enumerate(fact.changes):
         if change.field not in APPOINTMENT_ROLES:
@@ -312,7 +316,7 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
             fail(field, change.value, {"type": "array", "items": {"type": "string"}}, "holders 写完整人名名单，重交整份。")
         members = [resolved["person", person] for person in cast(list[str], value)]
         change.value = holders = [person for person, _ in members]
-        if not office["data"]["multiple"] and len(holders) > 1:
+        if not rows["office"][office]["multiple"] and len(holders) > 1:
             fail(field, holders, {"maxItems": 1}, "一员只能任一人，重交整份。")
         for k, person in enumerate(holders):
             if person not in rows.get("person", {}):

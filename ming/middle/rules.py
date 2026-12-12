@@ -7,10 +7,10 @@ from difflib import get_close_matches
 from typing import Any, Never
 
 from pydantic_ai import ModelRetry
-from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true, type_coerce
+from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, Resolved, Rows, cabinet_members, catalogue
+from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, Resolved, Rows, catalogue
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
@@ -63,13 +63,7 @@ def name_expected(
     not_found = {"status": "not_found", "tool": "read_records"}
     if kind not in rows:
         return not_found
-    if kind == "office" and rows[kind] and "data" in next(iter(rows[kind].values())):
-        names = [(key, row["aliases"]) for key, row in rows[kind].items()]
-        entries = func.json_each(literal(names, type_=JSON)).table_valued("key", "value")
-        entry = type_coerce(entries.c.value, JSON)
-        query = select(literal(kind).label("kind"), entry[0].as_string().label("key"), entry[1].label("aliases")).order_by(entries.c.key)
-    else:
-        query = ENTITY_ROWS.where(E.kind == kind).with_only_columns(E.kind, E.key, ALIASES)
+    query = ENTITY_ROWS.where(E.kind == kind).with_only_columns(E.kind, E.key, ALIASES)
     return matching_names(query, [value], ledger=ledger) or not_found
 
 
@@ -115,15 +109,12 @@ def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Ent
     return route
 
 
-def check_chief(fact: Fact, index: int, existing: dict[tuple[str, str], Item]) -> set[str]:
-    eligible = cabinet_members(existing)
-    if fact.entity_type == "incumbency" and json.loads(fact.entity)[0] == "内阁首辅":
-        for j, change in enumerate(fact.changes):
-            for k, person in enumerate(change.value):
-                if person not in eligible:
-                    fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(eligible),
-                         "首辅须为在任阁臣；可在同份声明中先任大学士，再任首辅。重交整份。")
-    return eligible
+def check_chief(fact: Fact, index: int, eligible: Mapping[str, int]) -> None:
+    for j, change in enumerate(fact.changes):
+        for k, person in enumerate(change.value):
+            if not eligible.get(person):
+                fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(p for p in eligible if eligible[p]),
+                     "首辅须为在任阁臣；可在同份声明中先任大学士，再任首辅。重交整份。")
 
 
 def check_money(ledger: Ledger, fact: Fact, rows: Rows, resolved: Resolved, index: int) -> None:
