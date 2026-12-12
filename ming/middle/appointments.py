@@ -52,9 +52,9 @@ def named(
     return ledger.entities(kind=kind, query=exact_names(query, values).group_by(E.id))
 
 
-def exact_names(query: Select[Any], values: list[str], labels: ColumnElement[Any] = ALIASES) -> Select[Any]:
+def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
     requested = func.json_each(literal(values, type_=JSON)).table_valued("value")
-    aliases = func.json_each(labels).table_valued("value")
+    aliases = func.json_each(ALIASES).table_valued("value")
     key = query.selected_columns.key
     return query.join_from(key.table, requested, or_(
         key == requested.c.value,

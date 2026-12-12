@@ -164,6 +164,7 @@ def appointment_access(
     # departmental accounts that reader must also hold the office.
     restricted: dict[UUID, set[str]] = {}
     for row in roles:
+        parameters["checked_seats"].add(row["entity_id"])
         readers = row["handlers"]
         if row["decree"] is not None:
             if readers is None:
@@ -370,7 +371,7 @@ def account_grants(
     independent = select(readers.c.value).where(or_(readers.c.value.in_(READ_PEOPLE), readers.c.value.in_(factions))).exists()
     accounts = targets.where(E.kind == "account").with_only_columns(
         E.id, independent.label("independent"), E.data["department"].as_string().label("department"),
-    ).order_by(None).cte().prefix_with("MATERIALIZED").c
+    ).order_by(None).cte("accounts").prefix_with("MATERIALIZED").c
     office = E.id.table.alias().c
     seats = select(E.id.label("seat"), office.data["department"].as_string().label("department"),
                    *(E.data[role].label(role) for role in APPOINTMENT_ROLES)).join_from(
@@ -586,7 +587,7 @@ IDENTITIES: dict[str, Identity] = {
 IDENTITIES["official"] = Officials(people=[])
 WITNESSED_NIGHT = E.id.in_(witnessed_nights(READ_PEOPLE, select(E.id)).correlate(None))
 VISIBLE_DECREES = {
-    key: select(query.cte().prefix_with("MATERIALIZED"))
+    key: select(query.cte("visible_decrees").prefix_with("MATERIALIZED"))
     for key, query in {
         "official": select(func.json_each(bindparam("known_decrees", type_=JSON)).table_valued("value").c.value),
         "public": select(E.id).where(public_decree()),

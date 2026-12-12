@@ -154,11 +154,8 @@ def prepare(
         groups[identity.model_dump_json()].append(index)
     prepared: dict[int, tuple[Officials, dict[str, Any]]] = {}
     for indices in groups.values():
-        common, facts = court.read.initial(pending[indices[0]], by_origin={
-            "kind": ("changed", "received", "reported", "unhandled"),
-            "date": date, "detail": {"origin_ref": [origins[i] for i in indices]},
-        } if origins else None)
-        inputs = character_input({"date": date, "context": context, **common})
+        inputs, facts = initial_inputs(court, pending[indices[0]], context, date=date,
+                                       origins=[origins[i] for i in indices] if origins else None)
         for i in indices:
             prepared[i] = pending[i], {**inputs, "context": {"facts": [
                 f.model_dump(mode="json", exclude={"emperor_words"}) for f in facts[origins[i]]
@@ -166,6 +163,14 @@ def prepare(
     return {i: prepared[i] for i in pending}
 
 
+def initial_inputs(
+    court: Court, identity: Identity, context: Any, *, date: dict[str, Any], origins: list[str] | None = None,
+) -> tuple[dict[str, Any], dict[str, list[FactView]]]:
+    common, facts = court.read.initial(identity, by_origin={
+        "kind": ("changed", "received", "reported", "unhandled"), "date": date, "detail": {"origin_ref": origins},
+    } if origins else None)
+    return character_input({"date": date, "context": context, **common}), facts
+
+
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
-    common, _ = court.read.initial(identity)
-    return character_input({"date": date, "context": context, **common})
+    return initial_inputs(court, identity, context, date=date)[0]
