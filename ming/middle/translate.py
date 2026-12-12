@@ -142,7 +142,7 @@ def check(out: Declaration, names: References) -> None:
     check_rules(out, names)
 
 
-def check_funding(out: Declaration, names: References) -> dict[str, list[Item]]:
+def check_funding(out: Declaration, names: References, expenses: dict[str, str]) -> dict[str, list[str | Item]]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
     funding = {r["key"]: r["funding"] for r in names.ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
@@ -154,11 +154,18 @@ def check_funding(out: Declaration, names: References) -> dict[str, list[Item]]:
         if ("account", account) not in names.rows:
             fail(f"facts[{i}].changes[{j}].value.account", account, name_expected(names, "account", account), "出款库用账本正名，重交整份。")
         change.value = funding[key] = {**change.value, "account": account}
-    recipients: dict[str, list[Item]] = {account: [] for account in accounts}
+    if not accounts:
+        return {}
+    orders: dict[str, list[str | Item]] = {account: [] for account in accounts}
+    for key, account in expenses.items():
+        if account in orders:
+            orders[account].append(key)
+    if "国库" in orders:
+        orders["国库"].append("军饷")
     for key, grant in funding.items():
-        if grant["account"] in recipients:
-            recipients[grant["account"]].append(funding_recipient(key))
-    return recipients
+        if grant["account"] in orders:
+            orders[grant["account"]].append(funding_recipient(key))
+    return orders
 
 
 def check_fiscal(out: Declaration, names: References) -> None:
@@ -182,7 +189,7 @@ def check_fiscal(out: Declaration, names: References) -> None:
         for r in config
         if r["data"].get("direction") == "expense"
     }
-    funding = check_funding(out, names)
+    orders = check_funding(out, names, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
@@ -233,16 +240,7 @@ def check_fiscal(out: Declaration, names: References) -> None:
                 "payment_order",
                 "army_order",
             }:
-                choices = (
-                    armies if change.field == "army_order"
-                    else [
-                        key
-                        for key, account in expenses.items()
-                        if account == fact.entity
-                    ]
-                    + (["军饷"] if fact.entity == "国库" else [])
-                    + funding[fact.entity]
-                )
+                choices = armies if change.field == "army_order" else orders[fact.entity]
                 # A complete order: every choice exactly once.
                 value = change.value
                 if not (
