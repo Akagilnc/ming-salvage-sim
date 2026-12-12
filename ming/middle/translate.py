@@ -29,7 +29,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.queries import CATALOGUE
 from ming.middle.opening import REFERENCES
-from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, catalogue, incumbency_record, office_pairs, owners, reference_key
+from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, catalogue, incumbency_record, office_pairs, reference_key
 from ming.middle.rules import Names, check_rules, fail, name_expected
 from ming.middle.dispatch import Translation, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -137,10 +137,10 @@ def check_funding(ledger: Ledger, out: Declaration, names: Names) -> dict[str, I
         for j, change in enumerate(fact.changes):
             if change.field != "monthly_funding":
                 continue
-            account = change.value["account"]
+            account, found = reference_key(ledger, "account", change.value["account"], names)
             if account not in names["account"]:
-                fail(f"facts[{i}].changes[{j}].value.account", account, name_expected(ledger, "account", account, names, owners("account", account, names)), "出款库用账本正名，重交整份。")
-            funding[fact.entity] = change.value
+                fail(f"facts[{i}].changes[{j}].value.account", account, name_expected(ledger, "account", account, names, found), "出款库用账本正名，重交整份。")
+            change.value = funding[fact.entity] = {**change.value, "account": account}
     return funding
 
 

@@ -458,7 +458,8 @@ def test_affair_status_decides_what_the_emperor_reads(game_db, steps, audit):
   + [pytest.param(("switch", *FUNDED_AFFAIRS[2][:2]), FUNDED_AFFAIRS[2][2], id="switch-官俸_base")], indirect=["game_db"])
 def test_month_pays_affair_from_declaration_month(game_db, steps, audit, clock, case):
     case, name, account = case
-    funding = {"amount": 500000, "account": account, **({"until": {"year": 1627, "month": 11}} if case == "until" else {})}
+    # The until case names the treasury by its opening alias; it lands on the ledger key.
+    funding = {"amount": 500000, "account": "太仓" if case == "until" else account, **({"until": {"year": 1627, "month": 11}} if case == "until" else {})}
     shared = case in {"regular", "reduce", "stop", "reorder", "switch"}
     declaration = {"facts": [] if shared else [{"entity_type": "affair", "entity": name, "create": True, "changes": [{"field": "monthly_funding", "value": funding}], "text": "每月拨五十万两"}]}
     if case in {"factor", "defer"}:
