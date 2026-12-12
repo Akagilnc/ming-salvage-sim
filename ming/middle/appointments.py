@@ -2,15 +2,14 @@
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from sqlalchemy import JSON, Select, case, func, literal, or_, select, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 
-if TYPE_CHECKING:
-    from ming.middle.rules import References
+Rows = dict[str, dict[str, Item]]
+Resolved = dict[tuple[str, str], tuple[str, Item]]
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -56,52 +55,101 @@ def named(
 def office_pairs(
     ledger: Ledger, value: str,
     visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,
-    *, references: "References | None" = None,
 ) -> tuple[list[tuple[str, str]], Item]:
     """Resolve once for both queries and landing; candidates are caller-visible rows."""
-    records = references.appointments if references else {}
-    find = references.named if references else partial(named, ledger)
-    exact = find("office", value)
-    if exact and any(row["external"] for row in exact):
-        offices = {row["key"] for row in exact}
+    rows: Rows = {"office": {}, "territory": {}, "incumbency": {}}
+    matches = resolve_names(ledger, {"incumbency": {value}}, rows, landing=False)
+    _, result = matches["incumbency", value]
+    if result["status"] == "territory_required" and not result["pairs"]:
         incumbencies = ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA).where(
-            E.data["office"].as_string().in_(offices)
-        )) if not records else tuple(
-            row for (kind, _), row in records.items()
-            if kind == "incumbency" and row["data"]["office"] in offices
-        )
-        return [], {"status": "territory_required", "territories": sorted({
-            row["data"]["territory"] for row in (visible(incumbencies) if visible else incumbencies)
-        }), "pairs": []}
-    incumbencies: tuple[Item, ...] = ()
-    if not exact:
-        incumbencies = ledger.entities(
-            kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA),
-        ) if not records else ((records["incumbency", value],) if ("incumbency", value) in records else ())
-        if references is not None and not records and incumbencies:
-            references.records["incumbency", value] = incumbencies[0]
-            references.keys.setdefault("incumbency", {})[value] = []
-    pairs: set[tuple[str, str]] = set()
-    if exact:
-        pairs.update((row["key"], "") for row in exact)
-    elif incumbencies:
-        pairs.update((row["data"]["office"], row["data"]["territory"]) for row in incumbencies)
-    else:
+            E.data["office"].as_string().in_(matches["office", value][1].keys())
+        ))
+        result["territories"] = sorted({row["data"]["territory"] for row in (visible(incumbencies) if visible else incumbencies)})
+    return [(p["office"], p["territory"]) for p in result["pairs"]], result
+
+
+def resolve_names(
+    ledger: Ledger, requested: dict[str, set[str]], rows: Rows, *, appointments: bool = False, landing: bool = True,
+) -> Resolved:
+    """Resolve each spelling once. Only unresolved compound titles need territory prefixes."""
+    seats = requested.pop("incumbency", set())
+    titles = requested.pop("office", set()) | seats
+    resolved = match_names(ledger, "office", titles, rows, complete=appointments)
+    direct = {value for value in seats if not resolved["office", value][1]}
+    if direct and not appointments and "incumbency" in rows:
+        for row in ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, E.key, PAIR_DATA).where(E.key.in_(direct))):
+            rows["incumbency"][row["key"]] = row
+    prefixes = office_prefixes(ledger, direct - rows.get("incumbency", {}).keys(), rows, appointments)
+    if prefixes:
+        requested.setdefault("territory", set()).update(prefix for pairs in prefixes.values() for _, prefix in pairs)
+    for kind, values in requested.items():
+        resolved.update(match_names(ledger, kind, values, rows))
+    derived: set[str] = set()
+    for value in seats:
+        exact = resolved["office", value][1]
+        pairs = {(office, territory) for office, prefix in prefixes.get(value, [])
+                 for territory in resolved["territory", prefix][1]}
+        if exact:
+            pairs.update((key, "") for key in exact)
+        elif value in rows.get("incumbency", {}):
+            data = rows["incumbency"][value]["data"]
+            pairs.add((data["office"], data["territory"]))
+        result = seat_result(pairs, exact, rows)
+        key = value
+        if landing and result["status"] == "resolved":
+            key = incumbency_record(next(iter(pairs)), [])[0]
+            derived.add(key)
+        resolved["incumbency", value] = key, result
+    # Raw keys, including misses, have already been probed together above.
+    derived.difference_update(direct)
+    if derived and not appointments and "incumbency" in rows:
+        for row in ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, E.key).where(E.key.in_(derived))):
+            rows["incumbency"][row["key"]] = row
+    return resolved
+
+
+def office_prefixes(ledger: Ledger, values: set[str], rows: Rows, complete: bool) -> dict[str, list[tuple[str, str]]]:
+    if not values or "office" not in rows:
+        return {}
+    offices = rows["office"]
+    if not complete:
+        names = func.json_each(literal(list(values), type_=JSON)).table_valued("value")
         aliases = func.json_each(ALIASES).table_valued("value")
-        query = ENTITY_ROWS.with_only_columns(E.key, type_coerce(
-            func.json_group_array(aliases.c.value).filter(aliases.c.value.is_not(None)), JSON,
-        ).label("aliases")).outerjoin(aliases, func.substr(literal(value), -func.length(aliases.c.value)) == aliases.c.value).where(
-            E.data["external"].as_boolean().is_(True), or_(
-                func.substr(literal(value), -func.length(E.key)) == E.key, aliases.c.value.is_not(None),
-            ),
-        ).group_by(E.id)
-        for office in (ledger.entities(kind="office", query=query) if not records
-                       else (row for (kind, _), row in records.items() if kind == "office" and row["external"])):
-            for title in dict.fromkeys([office["key"], *office["aliases"]]):
-                if title and value.endswith(title):
-                    for territory in find("territory", value[:-len(title)]):
-                        pairs.add((office["key"], territory["key"]))
-    return sorted(pairs), {
+        suffix = select(names.c.value).where(or_(
+            func.substr(names.c.value, -func.length(E.key)) == E.key,
+            select(aliases.c.value).where(func.substr(names.c.value, -func.length(aliases.c.value)) == aliases.c.value)
+            .correlate_except(aliases).exists(),
+        )).correlate_except(names).exists()
+        offices.update((r["key"], r) for r in ledger.entities(kind="office", query=ENTITY_ROWS.with_only_columns(
+            E.id, E.key, ALIASES, E.data["external"].as_boolean().label("external"),
+        ).where(E.data["external"].as_boolean().is_(True), E.key.not_in(offices.keys()), suffix)))
+    titles = [(key, title) for key, row in offices.items() if row["external"]
+              for title in dict.fromkeys([key, *row["aliases"]]) if title]
+    return {value: [(key, value[:-len(title)]) for key, title in titles if value.endswith(title)] for value in values}
+
+
+def match_names(ledger: Ledger, kind: str, values: set[str], rows: Rows, *, complete: bool = False) -> Resolved:
+    if not values:
+        return {}
+    matches: dict[str, Item] = {value: {} for value in values}
+    if not complete and kind in rows:
+        query = ENTITY_ROWS.with_only_columns(E.id, E.key, ALIASES)
+        if kind == "office":
+            query = query.add_columns(E.data["external"].as_boolean().label("external"))
+        for row in named(ledger, kind, list(values), query=query):
+            rows[kind][row["key"]] = row
+    for key, row in rows.get(kind, {}).items():
+        for value in values.intersection([key, *row.get("matches", row["aliases"])]):
+            matches[value][key] = row["aliases"]
+    return {(kind, value): (next(iter(found)) if len(found) == 1 else value, found) for value, found in matches.items()}
+
+
+def seat_result(pairs: set[tuple[str, str]], exact: Item, rows: Rows) -> Item:
+    if any(rows["office"][key]["external"] for key in exact):
+        territories = sorted({row["data"]["territory"] for row in rows.get("incumbency", {}).values()
+                              if row["data"]["office"] in exact})
+        return {"status": "territory_required", "territories": territories, "pairs": []}
+    return {
         "status": "resolved" if len(pairs) == 1 else "territory_required" if pairs else "office_not_found",
         "territories": sorted({territory for _, territory in pairs}),
         "pairs": [{"office": office, "territory": territory} for office, territory in sorted(pairs)],
