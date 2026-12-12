@@ -16,6 +16,7 @@ from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
 from ming.middle.travel import SPEEDS, journey_route
 Names = dict[str, dict[str, list[str]]]
+CANDIDATE_LIMIT = 5
 
 
 def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
@@ -25,7 +26,7 @@ def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
     return names.where(select(requested.c.value).where(requested.c.value != "", or_(
         func.instr(names.selected_columns.key, requested.c.value) > 0,
         select(aliases.c.value).where(func.instr(aliases.c.value, requested.c.value) > 0).correlate_except(aliases).exists(),
-    )).correlate_except(requested).exists()).limit(5)
+    )).correlate_except(requested).exists()).limit(CANDIDATE_LIMIT)
 
 
 def matching_offices(

@@ -146,26 +146,26 @@ def landing_materials(court: Court, *, include_history: bool = True, date: dict[
 
 def prepare(
     court: Court, pending: dict[int, Officials], context: Any, *, date: dict[str, Any],
+    origins: dict[int, str] | None = None,
 ) -> dict[int, tuple[Officials, dict[str, Any]]]:
     """Share unchanged inputs by complete identity only within this pending batch."""
-    inputs: dict[str, dict[str, Any]] = {}
-    prepared: dict[int, tuple[Officials, dict[str, Any]]] = {}
+    groups: dict[str, list[int]] = defaultdict(list)
     for index, identity in pending.items():
-        key = identity.model_dump_json()
-        if key not in inputs:
-            inputs[key] = prompt(court, identity, context, date=date)
-        prepared[index] = identity, inputs[key]
-    return prepared
+        groups[identity.model_dump_json()].append(index)
+    prepared: dict[int, tuple[Officials, dict[str, Any]]] = {}
+    for indices in groups.values():
+        common, facts = court.read.initial(pending[indices[0]], by_origin={
+            "kind": ("changed", "received", "reported", "unhandled"),
+            "date": date, "detail": {"origin_ref": [origins[i] for i in indices]},
+        } if origins else None)
+        inputs = character_input({"date": date, "context": context, **common})
+        for i in indices:
+            prepared[i] = pending[i], {**inputs, "context": {"facts": [
+                f.model_dump(mode="json", exclude={"emperor_words"}) for f in facts[origins[i]]
+            ]}} if origins else inputs
+    return {i: prepared[i] for i in pending}
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
-    speakers = {e.key: e.model_dump(mode="json") for e in court.read.entities(
-        identity, kind="person", key=identity.people,
-    )} if isinstance(identity, Officials) and identity.people else {}
-    return character_input({
-        "date": date,
-        "context": context,
-        "catalogue": court.read.query(identity),
-        **({"speakers": [speakers[name] for name in identity.people if name in speakers]}
-           if isinstance(identity, Officials) else {}),
-    })
+    common, _ = court.read.initial(identity)
+    return character_input({"date": date, "context": context, **common})
