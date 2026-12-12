@@ -30,8 +30,8 @@ from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
     APPOINTMENT_ROLES, OFFICE_ROWS, OfficeMatches, References, incumbency_record, office_feedback, office_pairs, office_resolution,
 )
-from ming.middle.rules import check_changes, check_rules, fail, name_expected
-from ming.middle.dispatch import Translation, funding_recipient, prepare
+from ming.middle.rules import MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected
+from ming.middle.dispatch import Translation, check_decree_links, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.reading import LandingSource
 from ming.middle.invoke import invoke
@@ -70,6 +70,7 @@ def resolve_entities(
     names = References(ledger, {("decree", s.row["key"]): s.row for s in sources})
     if isinstance(out, Unhandled):
         return names
+    check_decree_links(out, len(sources))
     refs: list[Fact | EntityRef] = [
         *out.facts, *out.reports,
         *(c.counterpart for f in out.facts for c in f.changes if c.field == "taels" and c.counterpart),
@@ -278,9 +279,8 @@ def check_appointments(changes: Iterable[tuple[int, Fact]], names: References) -
                 fail(f"facts[{i}].changes[{j}].value", change.value, {"maxItems": 1}, "一员只能任一人，重交整份。")
 
 
-def resolve_members(names: References, lists: Iterable[Any]) -> None:
-    members = [(cast(list[Any], group), i, value) for group in lists if isinstance(group, list)
-               for i, value in enumerate(cast(list[Any], group)) if isinstance(value, str)]
+def resolve_members(names: References, lists: Iterable[list[str]]) -> None:
+    members = [(group, i, value) for group in lists for i, value in enumerate(group)]
     for (group, i, _), key in zip(members, names.resolve(("person", value) for _, _, value in members)):
         group[i] = key
 
@@ -288,13 +288,11 @@ def resolve_members(names: References, lists: Iterable[Any]) -> None:
 def check_references(out: Declaration, names: References) -> None:
     fields = [(i, j, c, kind) for i, f in enumerate(out.facts) for j, c in enumerate(f.changes)
               if (kind := REFERENCES.get((f.entity_type, c.field))) and (c.field == "location" or c.value != "")]
-    keys = iter(names.resolve((kind, c.value) for _, _, c, kind in fields if isinstance(c.value, str)))
-    for i, j, change, kind in fields:
-        if isinstance(change.value, str):
-            change.value = next(keys)
-        if not isinstance(change.value, str) or (kind, change.value) not in names.rows:
-            fail(f"facts[{i}].changes[{j}].value", change.value, name_expected(names, kind, str(change.value)),
-                 "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体。")
+    keys = names.resolve((kind, c.value) for _, _, c, kind in fields)
+    for (i, j, change, kind), key in zip(fields, keys):
+        if (kind, key) not in names.rows:
+            fail(f"facts[{i}].changes[{j}].value", key, name_expected(names, kind, key), REFERENCE_ACTION)
+        change.value = key
     people = [(f"facts[{i}].changes[{j}].value", change.value) for i, fact in enumerate(out.facts)
               for j, change in enumerate(fact.changes) if (fact.entity_type, change.field) == ("decree", "people")]
     for i, report in enumerate(out.reports):
@@ -308,19 +306,10 @@ def check_references(out: Declaration, names: References) -> None:
     if isinstance(out, NightDeclaration):
         people.extend((f"decrees[{i}].people", decree.people) for i, decree in enumerate(out.decrees))
     resolve_members(names, (value for _, value in people))
-    for path, value in people:
-        if not isinstance(value, list):
-            fail(
-                path,
-                value,
-                name_expected(names, "person", ""),
-                "people 改成名单，用 read_records 查 person 正名填入成员，重交整份。",
-            )
-        members = cast(list[Any], value)
+    for path, members in people:
         for i, person in enumerate(members):
-            if not isinstance(person, str) or ("person", person) not in names.rows:
-                fail(f"{path}[{i}]", person, name_expected(names, "person", str(person)),
-                     "people 里的名字用 read_records 查 person 正名，重交整份。确无此人不得换成另一人。")
+            if ("person", person) not in names.rows:
+                fail(f"{path}[{i}]", person, name_expected(names, "person", person), MEMBER_ACTION)
 
 
 def declaration_agent(

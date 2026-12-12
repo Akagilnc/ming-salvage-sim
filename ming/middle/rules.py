@@ -15,6 +15,7 @@ from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
+from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS, journey_route
 Names = dict[str, dict[str, list[str]]]
 
@@ -80,10 +81,12 @@ def check_rules(out: Declaration, names: References) -> None:
             if recipient is None or (recipient.entity_type, recipient.entity) in names.rows:
                 continue
             path = f"facts[{i}].changes[{j}].counterpart"
-            if recipient.entity_type not in FIELDS_BY_KIND:
-                fail(path + ".entity_type", recipient.entity_type, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
             fail(path + ".entity", recipient.entity, name_expected(names, recipient.entity_type, recipient.entity),
                  "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
+
+
+REFERENCE_ACTION = "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体。"
+MEMBER_ACTION = "people 里的名字用 read_records 查 person 正名，重交整份。确无此人不得换成另一人。"
 
 
 def check_changes(fact: Fact, index: int) -> None:
@@ -113,10 +116,23 @@ def check_changes(fact: Fact, index: int) -> None:
             fail(path + ".value", value, speeds, "行速用 expected 中的档名，重交整份。")
         if (fact.entity_type, change.field) == ("building", "output_metric") and value not in OUTPUT_METRICS:
             fail(path + ".value", value, OUTPUT_METRICS, "output_metric 改成 expected 里的计量，重交整份。")
-        if fact.entity_type == "incumbency" and change.field in APPOINTMENT_ROLES:
-            if not isinstance(value, list) or not all(isinstance(p, str) for p in cast(list[Any], value)):
-                fail(path + ".value", change.value, {"type": "array", "items": {"type": "string"}}, "holders 写完整人名名单，重交整份。")
+        check_reference_value(fact.entity_type, change, path + ".value")
         check_money(fact, change, path)
+
+
+def check_reference_value(entity_type: str, change: Change, path: str) -> None:
+    value = change.value
+    if entity_type == "incumbency" and change.field in APPOINTMENT_ROLES:
+        if not isinstance(value, list) or not all(isinstance(p, str) for p in cast(list[Any], value)):
+            fail(path, change.value, {"type": "array", "items": {"type": "string"}}, "holders 写完整人名名单，重交整份。")
+    elif (entity_type, change.field) == ("decree", "people"):
+        if not isinstance(value, list):
+            fail(path, value, owned("person", {}), "people 改成名单，用 read_records 查 person 正名填入成员，重交整份。")
+        for k, person in enumerate(cast(list[Any], value)):
+            if not isinstance(person, str):
+                fail(f"{path}[{k}]", person, owned("person", {}), MEMBER_ACTION)
+    elif not isinstance(value, str) and (kind := REFERENCES.get((entity_type, change.field))):
+        fail(path, value, owned(kind, {}), REFERENCE_ACTION)
 
 
 def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Entity) -> tuple[str, float] | None:
@@ -156,7 +172,11 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
         if change.value < 0:
             fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
         return
-    if change.counterpart.entity_type in {"army", "fiscal"} and change.purpose is None:
+    kind = change.counterpart.entity_type
+    # The imported calendar is addressable even though it has no writable fields.
+    if kind not in FIELDS_BY_KIND and kind != "calendar":
+        fail(path + ".counterpart.entity_type", kind, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
+    if kind in {"army", "fiscal"} and change.purpose is None:
         fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
              "付给军队或财政科目的款补上 purpose，重交整份。")
     if change.value > 0:

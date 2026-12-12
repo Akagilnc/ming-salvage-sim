@@ -18,7 +18,7 @@ from ming.middle.declaration import (
     Unhandled,
 )
 from ming.middle.reading import LandingSource
-from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, name_expected
+from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, name_expected, owned
 from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, References, cabinet_members, cabinet_office
 from ming.middle.travel import journey_distances, move_person
@@ -36,34 +36,41 @@ class Translation:
     owner_events: list[tuple[str, Item, Item | None]]
 
 
-def check_decrees(
-    ledger: Ledger, out: Declaration | Unhandled, owner: Entity, names: References, count: int,
-) -> str:
-    # One turn read supplies both validation IDs and the landing's emperor words.
-    turns = ledger.facts(
-        entity_id=owner.id,
-        kind="turn", query=FACT_ROWS.with_only_columns(F.emperor_words, F.detail["id"].as_string().label("turn_id")),
-    ) if owner.kind != "calendar" else ()
-    count = len(out.decrees) if isinstance(out, NightDeclaration) else count
-    labeled = (("facts", out.facts), ("decree_events", out.decree_events)) if isinstance(out, Declaration) else ()
-    for label, items in labeled:
+HANDLER_ACTION = "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。"
+ENDORSER_ACTION = "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。"
+
+
+def check_decree_links(out: Declaration, count: int) -> None:
+    if isinstance(out, NightDeclaration):
+        count = len(out.decrees)
+        for i, decree in enumerate(out.decrees):
+            if decree.secret and decree.handler is None:
+                fail(f"decrees[{i}].handler", None, owned("person", {}), HANDLER_ACTION)
+            for j, endorsement in enumerate(decree.endorsements):
+                if endorsement.form == "御笔手敕" and endorsement.endorser != "御笔":
+                    fail(f"decrees[{i}].endorsements[{j}].endorser", endorsement.endorser, ["御笔"], ENDORSER_ACTION)
+    for label, items in (("facts", out.facts), ("decree_events", out.decree_events)):
         for i, item in enumerate(items):
             ref = item.decree
             path = f"{label}[{i}].decree"
             if (ref is None and (isinstance(item, DecreeEvent) or item.discovered)) or (ref is not None and not 0 <= ref < count):
                 fail(path, ref, "decrees 的零基下标", "使用所属旨意在 decrees 中的下标，重交整份。")
+
+
+def check_decrees(ledger: Ledger, out: Declaration | Unhandled, owner: Entity, names: References) -> str:
+    # One turn read supplies both validation IDs and the landing's emperor words.
+    turns = ledger.facts(
+        entity_id=owner.id,
+        kind="turn", query=FACT_ROWS.with_only_columns(F.emperor_words, F.detail["id"].as_string().label("turn_id")),
+    ) if owner.kind != "calendar" else ()
     if isinstance(out, NightDeclaration) and out.decrees:
-        handlers = [d for d in out.decrees if d.secret and d.handler is not None]
+        handlers = [d for d in out.decrees if d.secret]
         for decree, person in zip(handlers, names.resolve(("person", cast(str, d.handler)) for d in handlers)):
             decree.handler = person
         for i, decree in enumerate(out.decrees):
-            if decree.secret:
-                if decree.handler is None or ("person", decree.handler) not in names.rows:
-                    fail(
-                        f"decrees[{i}].handler", decree.handler,
-                        name_expected(names, "person", decree.handler or ""),
-                        "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。",
-                    )
+            if decree.secret and ("person", decree.handler) not in names.rows:
+                fail(f"decrees[{i}].handler", decree.handler,
+                     name_expected(names, "person", cast(str, decree.handler)), HANDLER_ACTION)
             if decree.turn > len(turns):
                 fail(
                     f"decrees[{i}].turn",
@@ -91,14 +98,9 @@ def check_endorsements(
                     sorted(turn_ids),
                     "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
                 )
-            imperial = endorsement.form == "御笔手敕"
-            if (endorsement.endorser != "御笔" if imperial else ("person", endorsement.endorser) not in names.rows):
-                fail(
-                    path + ".endorser",
-                    endorsement.endorser,
-                    ["御笔"] if imperial else name_expected(names, "person", endorsement.endorser),
-                    "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。",
-                )
+            if endorsement.form != "御笔手敕" and ("person", endorsement.endorser) not in names.rows:
+                fail(path + ".endorser", endorsement.endorser,
+                     name_expected(names, "person", endorsement.endorser), ENDORSER_ACTION)
 
 
 def prepare(
@@ -107,7 +109,7 @@ def prepare(
 ) -> Translation:
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
-    words = check_decrees(names.ledger, result, owner, names, len(sources))
+    words = check_decrees(names.ledger, result, owner, names)
     work = Translation(
         snapshot=archived if archived is not None else result.model_dump(mode="json"),
         unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},
