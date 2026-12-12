@@ -22,6 +22,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 import uvicorn
+from anyio import CancelScope
 from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -120,7 +121,9 @@ async def court_server(
             yield f"http://127.0.0.1:{listener.getsockname()[1]}/mcp"
         finally:
             server.should_exit = True
-            await asyncio.shield(serving)
+            # A cancelled model run must not close the listener under uvicorn.
+            with CancelScope(shield=True):
+                await serving
 
 
 def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[str, bytes]:
@@ -151,9 +154,10 @@ async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio
                     proc.terminate()
             # Reap the child even if the departing reader is cancelled again.
             reaping = asyncio.create_task(proc.communicate())
-            while not reaping.done():
-                with suppress(asyncio.CancelledError):
-                    await asyncio.shield(reaping)
+            with CancelScope(shield=True):
+                while not reaping.done():
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.shield(reaping)
             reaping.result()
 
 
