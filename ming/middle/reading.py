@@ -6,15 +6,15 @@ from functools import partial
 from typing import Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import JSON, Integer, Select, func, select
+from sqlalchemy import Integer, Select, select
 from sqlalchemy.sql.functions import Function
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
-    FACT_ROWS, Item, Ledger,
+    FACT_ROWS, Item, Ledger, fact_selection,
 )
 from ming.middle import queries
-from ming.middle.appointments import ALIASES, named, office_pairs, incumbency_record
+from ming.middle.appointments import ALIASES, catalogue, named, office_pairs, incumbency_record
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
@@ -22,9 +22,9 @@ from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
-    EntityView, FactView, Identity, ENTITY_SOURCES, VISIBLE_IDS, MONTH_OPEN_QUERY,
+    EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, visible_appointments,
-    view_parameters,
+    view_parameters, visible_facts,
 )
 
 
@@ -54,9 +54,14 @@ class Records:
             query = query.add_columns(F.detail)
         return next(iter(self._ledger.read(query)), None)
 
-    def _sources(self, identity: Identity, *, snapshot: bool = False) -> tuple[Select[Any], Item | None]:
+    def _sources(
+        self, identity: Identity, *, snapshot: bool = False, detail: Item | None = None, **selection: Any,
+    ) -> tuple[Select[Any], Item | None]:
         opening = self._opening(identity, snapshot=snapshot)
-        return fact_sources(identity, cutoff=opening["position"] if opening else None), opening
+        query = fact_sources(identity, cutoff=opening["position"] if opening else None)
+        if detail:
+            query = query.where(*queries.matching_details(F.detail, detail))
+        return fact_selection(query, **selection), opening
 
     def opening_snapshot(self) -> tuple[EntityView, ...] | None:
         """Capture the emperor's entities only if no current opening exists; never write."""
@@ -69,14 +74,16 @@ class Records:
 
     def named(self, identity: Identity, kind: str, values: list[str]) -> tuple[Item, ...]:
         """Visible IDs, keys and aliases matching these names."""
-        return named(self._ledger, kind, values, query=ENTITY_SOURCES[identity_key(identity)].with_only_columns(
-            E.id, E.kind, E.key, ALIASES,
-        ).params(**view_parameters(identity, kind)))
-
-    def office_names(self, identity: Identity) -> Select[Any]:
-        return ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(
-            E.kind.in_(("office", "territory")), E.id.in_(VISIBLE_IDS[identity_key(identity)]),
-        ).params(**view_parameters(identity, "office"))
+        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES))
+        if identity == "audit" or not rows:
+            return rows
+        selection = E.id.in_([row["id"] for row in rows])
+        parameters = view_parameters(self._ledger, identity, kind, targets=(
+            ENTITY_ROWS.where(selection) if kind in ("incumbency", "decree") else None
+        ))
+        query = ENTITY_SOURCES[identity_key(identity)].where(selection).with_only_columns(E.id)
+        visible = {row["id"] for row in self._ledger.scan(query, parameters)}
+        return tuple(row for row in rows if row["id"] in visible)
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
@@ -87,18 +94,20 @@ class Records:
         prepare: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
+        visible_seats = partial(visible_appointments, self._ledger, identity)
         results: dict[str, Item] = {}
         resolved: dict[tuple[str, str], Item] = {}
         offices: dict[str, list[Item]] = {}
-        names = self.office_names(identity)
+        names = CATALOGUE_ROWS.with_only_columns(E.kind, E.key, ALIASES)
         office_keys = None
         for name in keys:
             if name not in results:
-                pairs, resolution = office_pairs(self._ledger, name, partial(visible_appointments, self._ledger, identity))
+                pairs, resolution = office_pairs(self._ledger, name, visible_seats)
                 if resolution["status"] == "territory_required":
                     results[name] = resolution
                 elif resolution["status"] == "office_not_found":
-                    candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
+                    query = matching_names(names.where(E.kind == "office"), [name])
+                    candidates = catalogue(self._ledger.read(prepare(query) if prepare else query))
                     if not candidates:
                         if office_keys is None:
                             office_keys = self._ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
@@ -109,7 +118,7 @@ class Records:
                 else:
                     record_key, data = incumbency_record(pairs[0], [])
                     rows = self._ledger.entities(kind="incumbency", key=record_key)
-                    visible = visible_appointments(self._ledger, identity, rows)
+                    visible = visible_seats(rows)
                     if rows and not visible:
                         results[name] = resolved[pairs[0]] = {"status": "not_found", "message": "未找到"}
                     else:
@@ -153,14 +162,14 @@ class Records:
             return reader._material(identity, selection)
 
     def _material(self, identity: Identity, selection: Item) -> Item:
-        query, opening = self._sources(identity, snapshot=True)
-        query = query.where(E.kind == selection["kind"]) if "kind" in selection else query
-        query = query.where(E.key.in_(selection["keys"])) if "keys" in selection else query
+        query, opening = self._sources(identity, snapshot=True, date=selection.pop("date", None))
+        if "kind" in selection:
+            query = query.where(E.kind == selection["kind"])
+        if "keys" in selection:
+            query = query.where(E.key.in_(selection["keys"]))
         return {
-            "entities": [e.model_dump(mode="json") for e in entities(
-                self._ledger, identity, {k: v for k, v in selection.items() if k != "date"}, opening=opening,
-            )],
-            "facts": [fact.model_dump(mode="json") for fact in project_facts(self._ledger, identity, {"date": selection.get("date")}, query)],
+            "entities": [e.model_dump(mode="json") for e in entities(self._ledger, identity, selection, opening=opening)],
+            "facts": [fact.model_dump(mode="json") for fact in project_facts(self._ledger, identity, query)],
         }
 
     def facts(
@@ -169,9 +178,9 @@ class Records:
     ) -> tuple[FactView, ...]:
         if selection.get("entity_id") == [] or any(value == [] for value in (detail or {}).values()):
             return ()
-        query, _ = self._sources(identity)
+        query, _ = self._sources(identity, **selection)
         query = query.where(*queries.matching_details(F.detail, detail or {}, exclude))
-        return project_facts(self._ledger, identity, dict(selection), query)
+        return project_facts(self._ledger, identity, query)
 
     def has_facts(
         self, entity_id: UUID | None, kind: str | tuple[str, ...], *, date: Item | None,
@@ -213,7 +222,7 @@ class Records:
         query = self._unmatched_query(identity, kind, response, link).where(
             *queries.matching_details(F.detail, detail or {}),
         ).order_by(None).order_by(F.position)
-        return project_facts(self._ledger, identity, {}, query)
+        return project_facts(self._ledger, identity, query)
 
     def without_events(self, kind: str, data: Item, event: str, date: Item) -> tuple[EntityView, ...]:
         """Audit rows without the specified event outside the supplied month."""
@@ -224,11 +233,11 @@ class Records:
         self, identity: Identity, kind: str | tuple[str, ...], *, date: Item | None = None,
         has: str | None = None,
     ) -> tuple[UUID, ...]:
-        query, _ = self._sources(identity)
-        query = query.with_only_columns(F.entity_id)
+        query, _ = self._sources(identity, kind=kind, date=date)
         if has is not None:
             query = query.where(F.detail[has].as_string().is_not(None))
-        return tuple(row["entity_id"] for row in self._ledger.facts(kind=kind, date=date, query=query, parameters=view_parameters(identity)))
+        parameters = view_parameters(self._ledger, identity, history=query)
+        return tuple(row["entity_id"] for row in self._ledger.scan(visible_facts(identity, query).with_only_columns(F.entity_id), parameters))
 
     def month_output(self, calendar: EntityView, kind: Literal["month_draft", "month_final"]) -> Item:
         return self._ledger.facts(
@@ -290,10 +299,8 @@ class Records:
         return sources
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
-        readers = known_people(E.data).subquery()
-        return {row["id"]: sorted(row["people"]) for row in self._ledger.read(select(
-            E.id, select(func.json_group_array(readers.c.person, type_=JSON)).scalar_subquery().label("people"),
-        ).where(E.id.in_(ids)))} if ids else {}
+        query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
+        return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
 
     def office_holders(self, offices: tuple[str, ...] | None = None) -> tuple[Item, ...]:
         query = ENTITY_ROWS.with_only_columns(E.key).where(E.kind == "person")

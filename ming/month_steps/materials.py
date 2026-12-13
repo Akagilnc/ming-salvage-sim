@@ -125,15 +125,7 @@ def landing_materials(court: Court, *, include_history: bool = True, date: dict[
 def prepare(
     court: Court, pending: dict[int, Officials], context: Any, *, date: dict[str, Any],
 ) -> dict[int, tuple[Officials, dict[str, Any]]]:
-    """Share unchanged inputs by complete identity only within this pending batch."""
-    inputs: dict[str, dict[str, Any]] = {}
-    prepared: dict[int, tuple[Officials, dict[str, Any]]] = {}
-    for index, identity in pending.items():
-        key = identity.model_dump_json()
-        if key not in inputs:
-            inputs[key] = prompt(court, identity, context, date=date)
-        prepared[index] = identity, inputs[key]
-    return prepared
+    return {i: (identity, prompt(court, identity, context, date=date)) for i, identity in pending.items()}
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:

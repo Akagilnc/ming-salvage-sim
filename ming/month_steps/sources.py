@@ -55,7 +55,7 @@ class Sources:
         Agent(
             name=kind, output_type=PromptedOutput(output),
             deps_type=PetitionMaterials, tools=[read_records], retries=1,
-            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻；按输入人物立场写本月奏折。public_decrees 是本月已成明旨，verdict 为空是尚未议完，知旨不等于已经执行。皇帝已经裁定的事不再请裁；去留已定，不再问罢留，但旧案尚未裁过的请求仍可呈。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
+            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻，旧案可点 affair 查有无新消息；按输入人物立场写本月奏折。public_decrees 是本月已成明旨，verdict 为空是尚未议完，知旨不等于已经执行。皇帝已经裁定的事不再请裁；去留已定，不再问罢留，但旧案尚未裁过的请求仍可呈。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
         ) for kind, output in (("urgent", Urgencies), ("impeachment", Impeachments))
     )
 

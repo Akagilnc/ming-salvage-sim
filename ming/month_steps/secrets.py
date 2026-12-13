@@ -46,7 +46,7 @@ class Secrets:
                 "facts": [
                     f.model_dump(mode="json", exclude={"emperor_words"})
                     for f in self.court.read.facts(
-                        "audit", kind=("changed", "received", "reported", "unhandled"),
+                        identity, kind=("changed", "received", "reported", "unhandled"),
                         date=inputs["date"], detail={"origin_ref": str(decree.id)},
                     )
                 ],

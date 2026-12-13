@@ -16,8 +16,7 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials, character_input
 from ming.web import create_app
-from tests.test_court import reopening, replaying
-from tests.test_read_budget import measure_reads
+from tests.test_court import record_results, reopening, replaying
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
@@ -159,17 +158,18 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     received = {name: [] for name in ("scene", "NightDeclaration", "Declaration", "simulation", "deliberation", "urgent", "impeachment", "secret_report", "gazette")}
     tools = {name: [] for name in received}
     model_invocations = {name: [] for name in received}
+    report = "官报：户部实存银若干。"
     outputs = {
         "scene": "done",
         # Spec boundary: two public tasks share readers, and a second secret task
-        # shares the recorded night's handler. No production grouping is replaced.
+        # shares the recorded night's handler.
         "NightDeclaration": json.dumps({"facts": [], "decrees": [
             *[{"text": "", "origin": origin, "secret": False, "turn": 1, "people": ["王体乾"]} for origin in ("emperor", "minister")],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
         ]}),
         "Declaration": json.dumps({"facts": [], "decree_events": [], "reports": [{
             "entity_type": "incumbency", "entity": "户部尚书",
-            "text": "官报：户部实存银若干。", "audience": "official",
+            "text": report, "audience": "official",
         }]}),
         "urgent": RECORDED_REPLIES["urgent"],
         "impeachment": RECORDED_REPLIES["impeachment"],
@@ -178,15 +178,14 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     continuations = {}
     running = Counter()
     overlap = set()
-    checked = set()
     started, completed = [], []
     release = asyncio.Event()
-    reads = None
+    precompute = True
     for name in received:
         async def respond(messages, name=name):
             # Leave both verdicts unfinished for the real month batch, rather
             # than accidentally testing only already-persisted precomputation.
-            if name == "deliberation" and reads is None:
+            if name == "deliberation" and precompute:
                 return ModelHTTPError(429, "recorded")
             if name in {"deliberation", "urgent", "impeachment", "secret_report"} and not any(
                 isinstance(p, ToolReturnPart) for m in messages for p in m.parts
@@ -194,14 +193,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
                 deps = get_current_run_context().deps
                 data = json.loads(messages[0].parts[0].content)
                 assert [e["key"] for e in data["speakers"]] == deps.identity.people
-                identity = (tuple(deps.identity.people), deps.identity.exclude_secrets)
                 if name == "deliberation":
                     started.append(data["context"]["decree"]["id"])
-                if reads is not None and identity not in checked:
-                    # The whole group's preparation precedes its first model call.
-                    # Check before the test's own visibility query below.
-                    assert reads["catalogues"][identity] == 1, identity
-                    checked.add(identity)
                 assert data["catalogue"] == deps.court.read.query(deps.identity)
             if name in {"deliberation", "impeachment", "secret_report"}:
                 running[name] += 1
@@ -248,20 +241,19 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         client.post("/actions", json={"action": "say", "words": "目前陕西巡抚可有？最高长官是谁？"}).raise_for_status()
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
+        precompute = False
         assert not received["urgent"] and not received["impeachment"]
         court = client.app.state.web.game.court.read
         public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
         public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
-        with measure_reads(count_rows=False) as reads:
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            petitions = client.get("/state").json()["game"]["petitions"]
-            assert {p["entity_id"] for p in petitions} == {
-                str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
-            }
-            client.post("/actions", json={
-                "action": "choose", "petition": petitions[0]["id"], "option": 1,
-            }).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
+            str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
+        }
+        client.post("/actions", json={
+            "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
+        }).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         for name in ("urgent", "impeachment"):
             for m in received[name]:
                 if m.kind == "request" and m.parts[0].part_kind == "user-prompt":
@@ -270,13 +262,93 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert overlap == {"deliberation", "impeachment", "secret_report"}
         assert client.get("/state").json()["game"]["failure"] is None
         reports = court.facts(Officials(people=["郭允厚"]), kind="reported")
-        assert reports
+        assert {f.detail["text"] for f in reports} == {report}
         assert {f.entity_id for f in reports} == {
             e.id for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书"
         }
         assert not court.facts("public", kind="reported")
         assert not court.facts("emperor", kind="reported")
         assert_model_read_tools(received, tools, model_invocations, court, continuations)
+
+
+@pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
+def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
+    affair, other, hidden = "陕赈", "陕道", "陕察"
+    witness, outsider = "王体乾", "王承恩"
+    text = {"arrival": "抵陕", "change": "所涉人物的变动", "personal": "查明起解" * 2000, "report": "已封贮"}
+    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": text["arrival"],
+              **({"decree": 0, "discovered": True} if key == other else {})}
+             for key in (affair, other, hidden)]
+    facts.append({"entity_type": "person", "entity": witness, "create": False, "affair": hidden,
+                  "changes": [{"field": "loyalty", "value": 70}], "text": text["change"]})
+    facts.extend({"entity_type": "person", "entity": person, "create": False, "changes": [],
+                  "affair": key, "audience": "personal", "text": text["personal"]}
+                 for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
+    # The handler (王承恩) and the subject cannot pool partial access to a discovery.
+    facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
+                  "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
+    steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
+        {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
+    ]})])
+    queries = {
+        "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
+        "secret": {"kind": "affair", "key": hidden}, "absent": {"kind": "affair", "key": "无此事"},
+        "one": {"kind": "affair", "key": affair}, "news": {"kind": "affair", "key": other},
+        "people": {"kind": "person", "key": [witness, outsider]},
+    }
+    messages, continuations = {}, {}
+    for step in ("urgent", "scene"):
+        script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
+        if step == "scene":
+            script.extend([
+                ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
+                ModelResponse(parts=[
+                    ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
+                    ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
+                ]),
+            ])
+        messages[step] = []
+        steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
+    with TestClient(create_app(game_db.parent)) as client:
+        for action in ({"action": "load", "save": game_db.name}, {"action": "month"}, {"action": "open"},
+                       {"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}):
+            client.post("/actions", json=action).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
+        assert client.get("/state").json()["game"]["failure"] is None
+        assert client.app.state.web.game.court.read.query("emperor", **queries["news"])["facts"] == []
+    for step, history in messages.items():
+        returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
+        assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
+        result = record_results(
+            {p.tool_call_id: p.args_as_dict() for m in history for p in m.parts if isinstance(p, ToolCallPart)},
+            {key: p.model_response_object() for key, p in returned.items()},
+            continuations,
+        )
+        assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == (
+            {affair, other} if step == "urgent" else {other}
+        )
+        assert result["secret"] == result["absent"] == {"status": "not_found"}
+        assert {e["key"] for e in result["people"]["entities"]} == {witness, outsider}
+        people = {e["key"]: e["id"] for e in result["people"]["entities"]}
+        assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"), f["detail"]["text"])
+                       for f in result["people"]["facts"] if f["kind"] == "changed") == Counter([
+            (people[witness], None, None, text["change"]),
+            (people[witness], witness, affair, text["personal"]) if step == "urgent" else
+            (people[outsider], outsider, other, text["personal"]),
+        ])
+        assert not result["news"]["entities"]
+        expected = {"news": [("reported", other, None, text["report"])]}
+        if step == "urgent":
+            assert {"kind": "affair"} in json.loads(history[0].parts[0].content)["catalogue"]["catalogue"]
+            assert not result["one"]["entities"]
+            expected["one"] = [("changed", affair, witness, text["personal"])]
+        else:
+            assert result["one"] == result["absent"] == result["joint"]
+            expected["news"].extend([("changed", other, outsider, text["personal"]), ("changed", None, None, text["arrival"])])
+            expected["both"] = [*expected["news"], ("changed", affair, witness, text["personal"])]
+        for label, rows in expected.items():
+            assert Counter((f["kind"], f["detail"].get("affair"), f["detail"].get("person"), f["detail"]["text"])
+                           for f in result[label]["facts"]) == Counter(rows)
 
 
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)

@@ -150,21 +150,19 @@ class Ledger:
         query: Select[Any] = FACT_ROWS,
         parameters: Item | None = None,
     ) -> tuple[Item, ...]:
-        if entity_id is not None:
-            query = query.where(
-                FactRow.entity_id.in_(entity_id)
-                if isinstance(entity_id, list)
-                else FactRow.entity_id == entity_id
-            )
-        if kind is not None:
-            query = query.where(
-                FactRow.kind.in_(kind)
-                if isinstance(kind, tuple)
-                else FactRow.kind == kind
-            )
-        if date is not None:
-            query = query.where(facts_in_month(date))
-        return self.read(query, parameters)
+        return self.read(fact_selection(query, entity_id=entity_id, kind=kind, date=date), parameters)
 
     def get(self, entity_id: UUID) -> Entity:
         return self.events.repository.get(entity_id)
+
+
+def fact_selection(
+    query: Select[Any], *, entity_id: UUID | list[UUID] | None = None,
+    kind: str | tuple[str, ...] | None = None, date: Item | None = None,
+) -> Select[Any]:
+    if entity_id is not None:
+        query = query.where(FactRow.entity_id.in_(entity_id)
+                            if isinstance(entity_id, list) else FactRow.entity_id == entity_id)
+    if kind is not None:
+        query = query.where(FactRow.kind.in_(kind) if isinstance(kind, tuple) else FactRow.kind == kind)
+    return query.where(facts_in_month(date)) if date is not None else query
