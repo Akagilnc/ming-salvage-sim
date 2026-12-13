@@ -189,7 +189,7 @@ class Game:
         item = facts.interactions.get("month")
         petitions = self.month.pending(facts.calendar, facts.choices) if item else []
         self.reopen(facts, self.running(facts.interactions, waiting=bool(petitions)))
-        if action == "month" and (not item or item["status"] == "failed"):
+        if action == "month" and (not item or facts.failures):
             if self.busy() or self.background:
                 await self.drain()
                 facts = self.actions()

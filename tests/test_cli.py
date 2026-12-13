@@ -24,7 +24,7 @@ from tests.test_web import committed, counted, state_updates
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)
 def test_cli_preserves_jsonl_and_resumes_failed_month(
-    game_db: Path, steps, monkeypatch, capsys, opening_db
+    game_db: Path, steps, monkeypatch, capsys: pytest.CaptureFixture[str], opening_db
 ) -> None:
     steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
     steps["simulation"] = replaying([(RECORDED / "month_petition.txt").read_text()])
@@ -147,6 +147,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     steps["simulation"] = replaying(
         [
             (RECORDED / "month_petition.txt").read_text(),
+            RECORDED_REPLIES["simulation"],
         ]
     )
     main(["month", "--db", db, "--backend", "claude-cli"])
@@ -198,16 +199,22 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
             assert rows[0]["night"] == rows[-1]["night"]["id"]
         assert rows[-1]["date"]["month"] == 11
         assert rows[-1]["month_error"] is None
-    steps["NightDeclaration"] = replaying([RuntimeError("translation unavailable")])
+    steps["NightDeclaration"] = replaying(
+        [RuntimeError("translation unavailable")] * 2 + [(RECORDED / "night_empty.txt").read_text()]
+    )
     monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"dismiss"}\n{"action":"drain"}\n'))
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     before = rows[-1]["night"]
     assert before["closed"] is True
     assert rows[-1]["month_error"]["type"] == "RuntimeError"
-    monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"state"}\n'))
+    monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"state"}\n{"action":"month"}\n{"action":"drain"}\n'))
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows[0] == {"night": before["id"]}
-    assert rows[-1]["night"]["closed"] is True
-    assert rows[-1]["month_error"]["type"] == "RuntimeError"
+    for row in (rows[1], rows[-1]):
+        assert row["night"]["closed"] is True
+        assert row["month_error"]["type"] == "RuntimeError"
+        assert row["date"]["month"] == 11
+    main(["month", "--db", db])
+    assert json.loads(capsys.readouterr().out)["date"]["month"] == 12
