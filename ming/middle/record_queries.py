@@ -93,15 +93,11 @@ class RecordQuery:
             page = record_page(partial(self.listing, query, kind, date), cursor)
             if "next" not in page or field is None or getattr(scope, field) is not None:
                 return {"status": "not_found"} if page == {"catalogue": []} and kind and date is None and not scope.after else page
+            cursor = RecordCursor(grouped=True)
         if field is None:
             return {"status": "invalid_cursor"}
-        groups = query.with_only_columns(E.data[field].as_string().label(field))
-        if not cursor.grouped:
-            # On overflow, group only the entries remaining at this row.
-            groups = groups.offset(cursor.row)
-            cursor = RecordCursor(grouped=True)
-        group = groups.subquery().c[field]
-        query = select(group, func.count().label("count")).group_by(group).order_by(group)
+        group = E.data[field].as_string()
+        query = query.with_only_columns(group.label(field), func.count().label("count")).order_by(None).group_by(group).order_by(group)
         return record_page(partial(self.listing, query, kind, date), cursor)
 
     def listing(self, query: Select[Any], kind: str | None, date: Item | None, cursor: RecordCursor) -> Generator[Item]:

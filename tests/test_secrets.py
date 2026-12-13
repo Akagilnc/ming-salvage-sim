@@ -158,6 +158,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     received = {name: [] for name in ("scene", "NightDeclaration", "Declaration", "simulation", "deliberation", "urgent", "impeachment", "secret_report", "gazette")}
     tools = {name: [] for name in received}
     model_invocations = {name: [] for name in received}
+    report = "官报：户部实存银若干。"
     outputs = {
         "scene": "done",
         # Spec boundary: two public tasks share readers, and a second secret task
@@ -168,7 +169,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         ]}),
         "Declaration": json.dumps({"facts": [], "decree_events": [], "reports": [{
             "entity_type": "incumbency", "entity": "户部尚书",
-            "text": "官报：户部实存银若干。", "audience": "official",
+            "text": report, "audience": "official",
         }]}),
         "urgent": RECORDED_REPLIES["urgent"],
         "impeachment": RECORDED_REPLIES["impeachment"],
@@ -254,7 +255,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert overlap == {"deliberation", "impeachment", "secret_report"}
         assert client.get("/state").json()["game"]["failure"] is None
         reports = court.facts(Officials(people=["郭允厚"]), kind="reported")
-        assert reports
+        assert {f.detail["text"] for f in reports} == {report}
         assert {f.entity_id for f in reports} == {
             e.id for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书"
         }
@@ -267,19 +268,20 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
 def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     affair, other, hidden = "陕赈", "陕道", "陕察"
     witness, outsider = "王体乾", "王承恩"
-    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": "抵陕",
+    text = {"arrival": "抵陕", "change": "所涉人物的变动", "personal": "查明起解" * 2000, "report": "已封贮"}
+    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": text["arrival"],
               **({"decree": 0, "discovered": True} if key == other else {})}
              for key in (affair, other, hidden)]
     facts.append({"entity_type": "person", "entity": witness, "create": False, "affair": hidden,
-                  "changes": [{"field": "loyalty", "value": 70}], "text": "所涉人物的变动"})
+                  "changes": [{"field": "loyalty", "value": 70}], "text": text["change"]})
     facts.extend({"entity_type": "person", "entity": person, "create": False, "changes": [],
-                  "affair": key, "audience": "personal", "text": "查明起解" * 2000}
+                  "affair": key, "audience": "personal", "text": text["personal"]}
                  for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
     # The handler (王承恩) and the subject cannot pool partial access to a discovery.
     facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
                   "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
     steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
-        {"entity_type": "affair", "entity": other, "audience": "official", "text": "已封贮"},
+        {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
     ]})])
     queries = {
         "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
@@ -315,29 +317,31 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
             {key: p.model_response_object() for key, p in returned.items()},
             continuations,
         )
-        keys = {affair, other} if step == "urgent" else {other}
-        assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == keys
+        assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == (
+            {affair, other} if step == "urgent" else {other}
+        )
         assert result["secret"] == result["absent"] == {"status": "not_found"}
         assert {e["key"] for e in result["people"]["entities"]} == {witness, outsider}
         people = {e["key"]: e["id"] for e in result["people"]["entities"]}
-        person = witness if step == "urgent" else outsider
-        assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"))
+        assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"), f["detail"]["text"])
                        for f in result["people"]["facts"] if f["kind"] == "changed") == Counter([
-            (people[witness], None, None), (people[person], person, affair if step == "urgent" else other),
+            (people[witness], None, None, text["change"]),
+            (people[witness], witness, affair, text["personal"]) if step == "urgent" else
+            (people[outsider], outsider, other, text["personal"]),
         ])
         assert not result["news"]["entities"]
-        assert {(f["kind"], f["detail"].get("affair"), f["detail"].get("person")) for f in result["news"]["facts"]} == (
-            {("reported", other, None)} if step == "urgent" else {
-                ("reported", other, None), ("changed", other, outsider), ("changed", None, None),
-            }
-        )
+        expected = {"news": [("reported", other, None, text["report"])]}
         if step == "urgent":
             assert {"kind": "affair"} in json.loads(history[0].parts[0].content)["catalogue"]["catalogue"]
             assert not result["one"]["entities"]
-            assert [f["detail"]["person"] for f in result["one"]["facts"]] == [witness]
+            expected["one"] = [("changed", affair, witness, text["personal"])]
         else:
             assert result["one"] == result["absent"] == result["joint"]
-            assert {f["detail"].get("person") for f in result["both"]["facts"]} == {witness, outsider, None}
+            expected["news"].extend([("changed", other, outsider, text["personal"]), ("changed", None, None, text["arrival"])])
+            expected["both"] = [*expected["news"], ("changed", affair, witness, text["personal"])]
+        for label, rows in expected.items():
+            assert Counter((f["kind"], f["detail"].get("affair"), f["detail"].get("person"), f["detail"]["text"])
+                           for f in result[label]["facts"]) == Counter(rows)
 
 
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
