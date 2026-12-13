@@ -17,7 +17,7 @@ from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
-    AFFAIR_ID, CATALOGUE_ROWS, ENTITY_EXPOSURE, PERSONAL, Officials, appointment_access, character_input, decree_access,
+    CATALOGUE_ROWS, ENTITY_EXPOSURE, PERSONAL, Officials, appointment_access, character_input, decree_access,
     entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
@@ -92,6 +92,8 @@ class RecordQuery:
             self.parameters = view_parameters(self.ledger, self.identity, targets="root", history=attachments)
         else:
             targets = self.targets
+            if kind is not None:
+                self.facts = self.history(kind, targets)
             if date is not None:
                 self.facts = self.facts.where(facts_in_month(date))
                 # Dated directories use events, never the holders' profiles.
@@ -128,12 +130,14 @@ class RecordQuery:
                 counts[row.pop("group_key")] += 1
             yield {"catalogue": [row]}
 
-    def history(self, kind: str | None, targets: Select[Any]) -> Select[Any]:
-        selected = E.id.in_(targets.with_only_columns(E.id).order_by(None))
-        if isinstance(self.identity, Officials) and kind in (None, "affair"):
-            affairs = targets.where(E.kind == "affair").with_only_columns(E.id).order_by(None)
-            selected = or_(selected, PERSONAL & func.replace(AFFAIR_ID, "-", "").in_(affairs))
-        return self.facts.where(selected)
+    def history(self, kind: str | None, targets: Select[Any], *, linked: bool = True) -> Select[Any]:
+        if linked and isinstance(self.identity, Officials) and kind in (None, "affair"):
+            rows = targets.with_only_columns(E.id, E.kind).order_by(None).cte("history_targets").prefix_with("MATERIALIZED").c
+            return self.facts.where(or_(
+                F.entity_id.in_(select(rows.id)),
+                PERSONAL & F.affair_id.in_(select(rows.id).where(rows.kind == "affair")),
+            ))
+        return self.facts.where(F.entity_id.in_(targets.with_only_columns(E.id).order_by(None)))
 
     def lookup(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> tuple[Select[Any] | None, set[str]]:
         names = exact_names(self.targets.with_only_columns(E.id, E.key), keys)
@@ -157,10 +161,12 @@ class RecordQuery:
             ]).cte("matches").c
         checked = {row["key"] for row in found}
         selection = self.targets.where(E.key.in_(checked))
-        facts = self.history(kind, selection)
-        self.parameters = view_parameters(self.ledger, self.identity, kind, targets=selection, history=facts)
+        # A witness's linked experience is not a decree reference of the affair.
+        self.parameters = view_parameters(
+            self.ledger, self.identity, kind, targets=selection, history=self.history(kind, selection, linked=False),
+        )
         self.parameters["read_kind"] = kind or "office"
-        events = visible_facts(self.identity, facts, indexed=True).add_columns(
+        events = visible_facts(self.identity, self.history(kind, selection), indexed=True).add_columns(
             (facts_in_month(date) if date else true()).label("in_month"),
         ).cte("events").prefix_with("MATERIALIZED")
         query = self.visible(kind, events, targets=selection)
@@ -186,17 +192,30 @@ class RecordQuery:
 
     def visible_names(self, kind: str | None, targets: Select[Any], known: set[UUID]) -> Select[Any]:
         """Only names not already visible need evidence from their own or linked events."""
-        if kind in (None, "decree") and self.parameters["identity"] in ("public", "official"):
+        grants: dict[str, set[UUID]] = {}
+        if kind is None and self.parameters["identity"] in ("public", "official"):
+            grants["incumbency"] = set()
+        if kind in (None, "decree") and isinstance(self.identity, Officials):
+            grants["decree"] = set()
+        if grants:
+            # Only these matches cross statement boundaries. Keep every other
+            # candidate in the final visibility query, including long hidden tails.
+            matches = targets.where(E.kind.in_(grants)).with_only_columns(E.kind, E.id).order_by(None)
+            for row in self.ledger.scan(matches):
+                grants[row["kind"]].add(row["id"])
             self.parameters["read_kind"] = kind
-            pending = targets.where(E.id.not_in(known)).order_by(None)
-            seats = pending.where(E.kind == "incumbency", E.id.not_in(self.parameters["checked_seats"]))
+            seats = grants.get("incumbency", set()) - known
+            decrees = grants.get("decree", set()) - known
+            unchecked = seats - self.parameters["checked_seats"]
             appointment_access(
-                self.ledger, self.parameters, [E.id.in_(seats.with_only_columns(E.id))] if kind is None else [],
-                pending.where(E.kind == "decree"),
+                self.ledger, self.parameters, [E.id.in_(unchecked)] if unchecked else [],
+                self.targets.where(E.id.in_(decrees)) if decrees else None,
             )
-            if kind is None and isinstance(self.identity, Officials) and self.parameters["hidden_seats"]:
-                hidden_seats = pending.where(E.id.in_(self.parameters["hidden_seats"])).with_only_columns(E.id)
-                decree_access(self.ledger, self.parameters, (), history=self.facts.where(E.id.in_(hidden_seats)))
+            if isinstance(self.identity, Officials) and (hidden := seats & self.parameters["hidden_seats"]):
+                decree_access(self.ledger, self.parameters, (), history=self.facts.where(F.entity_id.in_(hidden)))
+            targets = self.targets.where(case(
+                (E.kind.in_(grants), E.id.in_(chain.from_iterable(grants.values()))), else_=targets.whereclause,
+            ))
         self.parameters["read_kind"] = kind or "office"
         exposed = ENTITY_EXPOSURE[identity_key(self.identity)].is_not(None)
         if known:
@@ -384,10 +403,7 @@ class RecordQuery:
             return {"status": "invalid_scope"}
         target = "incumbency" if key and kind == "office" else kind
         if target is not None:
-            selected = E.kind == target
-            self.targets = self.targets.where(selected)
-            self.facts = self.facts.where(or_(selected, (E.kind == "person") & PERSONAL & AFFAIR_ID.is_not(None))
-                                           if target == "affair" and isinstance(self.identity, Officials) else selected)
+            self.targets = self.targets.where(E.kind == target)
         source: Callable[[RecordCursor], Generator[PageRow]]
         if key and cursor.text is not None and cursor.text.entity is not None:
             entity = cursor.text.entity

@@ -39,7 +39,6 @@ REFERENCE = E.kind.in_(CATALOGUE_KINDS)
 CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE).add_columns(literal("full").label("exposure"))
 # An affair link identifies the case, not a witness. Only explicit personal
 # knowledge can add a second lookup target to a visible event.
-AFFAIR_ID = F.detail["affair_id"].as_string()
 PERSONAL = F.detail["audience"].as_string() == "personal"
 MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
@@ -530,7 +529,7 @@ def visible_facts(
         exposure = case(attached, value=F.position, else_=exposure)
     query = with_exposure(query, exposure)
     exposure = query.selected_columns.exposure
-    link = case((exposure == "personal", func.replace(AFFAIR_ID, "-", ""))) if isinstance(identity, Officials) else literal(None)
+    link = case((exposure == "personal", F.affair_id)) if isinstance(identity, Officials) else literal(None)
     if indexed:
         return query.with_only_columns(
             F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), exposure, link.label("link"),
