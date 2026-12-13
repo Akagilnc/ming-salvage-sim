@@ -148,7 +148,6 @@ def test_month_advances_after_reopening(
                 urgent = [p for p in state["petitions"] if p["source"] == "urgent"]
                 assert [p["signer"] for p in urgent] == ["王体乾", "黄立极"]
                 assert state["face"] == "month" and state["date"]["month"] == 10 + index
-                assert all(p["blocking"] for p in state["petitions"])
                 assert len(finals) == index
                 people = {
                     e["key"]: e["id"]
@@ -683,7 +682,6 @@ def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
         state = client.get("/state").json()["game"]
         assert state["failure"] is None
         assert state["date"]["month"] == 1
-        assert state["petitions"][0]["blocking"] is True
         assert [e["entity"] for e in json.loads(drafted[-1].parts[0].content)["context"]["fiscal_events"]] == [case[1]]
         client.post(
             "/actions",

@@ -133,7 +133,6 @@ class Sources:
                 id=uuid4(),
                 entity_id=signers[item.signer],
                 available=date,
-                blocking=True,
                 source=kind,
                 ordinal=index,
             )

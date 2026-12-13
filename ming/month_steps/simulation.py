@@ -56,7 +56,7 @@ class Simulations:
         petitions = [
             PendingPetition(
                 **item, id=uuid4(), entity_id=calendar.id, available=calendar.data,
-                blocking=True, source="simulation",
+                source="simulation",
             ) for item in output.pop("petitions")
         ]
         for decree, verdict in verdicts:
@@ -66,7 +66,7 @@ class Simulations:
                 text=verdict["text"], signer=verdict["signer"],
                 options=deliberation_options(decree, verdict),
                 id=uuid4(), entity_id=decree.id, available=calendar.data,
-                blocking=True, source="deliberation",
+                source="deliberation",
             ))
         record_product(self.court, calendar.id, "month_draft", {"output": output, "date": calendar.data}, petitions=petitions)
 

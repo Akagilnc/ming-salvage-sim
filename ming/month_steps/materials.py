@@ -63,7 +63,6 @@ class PendingPetition(Petition):
     id: UUID
     entity_id: UUID
     available: dict[str, Any]
-    blocking: bool
     source: str
     signer: str | None = None
     target: str | None = None
@@ -90,8 +89,7 @@ def next_month(date: dict[str, Any]) -> dict[str, Any]:
 
 
 def month_petitions(date: dict[str, Any], choices: dict[str, int] | None = None) -> dict[str, Any]:
-    return {"kind": "petition", "date": date, "detail": {"blocking": True},
-            "exclude": {"id": list(choices)} if choices else None}
+    return {"kind": "petition", "date": date, "exclude": {"id": list(choices)} if choices else None}
 
 
 def pending_pushes(court: Court, date: dict[str, Any]) -> tuple[tuple[EntityView, dict[str, Any]], ...]:

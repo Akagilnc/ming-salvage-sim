@@ -217,7 +217,7 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const furniture = <DeskFurniture
     year={game.date.year} month={game.date.month}
-    yearTag={month && !game.petitions.some(petition => petition.blocking)}
+    yearTag={month && !game.petitions.length}
     rescriptsPresent={rescripts.length > 0} affairs={affairs}
     unhandledMonthly={month ? [] : game.unhandled_monthly} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={game.petitions.length}
