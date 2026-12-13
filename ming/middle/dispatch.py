@@ -215,10 +215,10 @@ def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None, rec
     ledger.commit([owner, *work.targets.values()])
 
 
-def check_incumbents(policy: tuple[bool, bool], seat: Item, roles: Item, path: str, changes: Item | None) -> None:
+def check_incumbents(policy: tuple[bool | None, bool], seat: Item, roles: Item, path: str, changes: Item | None) -> None:
     external, multiple = policy
     retry = "照原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去、推迟已生效的改制或只记文字。"
-    if bool(seat["territory"]) != external:
+    if external is not None and bool(seat["territory"]) != external:
         fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
              {"territory": "required" if external else ""},
              "外官用属地加官名，京官只写官名；先处理原任，再按新制任命。" + retry)
@@ -295,22 +295,22 @@ def calculated_values(
         key, seat = row["key"], row["data"]
         title = seat["office"]
         office = projected["office", title]["data"] if ("office", title) in projected else rows["office"][title]
-        policy = office["external"], office["multiple"]
-        assigned = row.get("assigned_under", {})
-        if changes is None:
-            roles = {role: seat[role] for role in APPOINTMENT_ROLES if seat[role] and assigned.get(role) != policy}
-            if roles:
-                check_incumbents(policy, seat, roles, path, None)
+        current = changes if changes is not None else {role: seat[role] for role in APPOINTMENT_ROLES if seat[role]}
+        if changes is None and not current:
             return {}
-        changed = {role: names for role, names in changes.items() if seat[role] != names}
-        roles = {role: names for role, names in changes.items() if role in changed or assigned.get(role) != policy}
-        if roles or not changes:
-            check_incumbents(policy, seat, roles, path, changes)
-        if "id" not in rows["incumbency"][key] and not assigned and not any(changes.values()):
-            fail(path + ".entity", key, {"status": "vacant"},
-                 "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
-        if roles:
-            row.setdefault("assigned_under", {}).update(dict.fromkeys(roles, policy))
+        # Territory belongs to the seat; capacity applies separately to each current list.
+        checked = row.setdefault("checked_under", {})
+        external = office["external"] if checked.get("external") != office["external"] else None
+        multiple = office["multiple"]
+        changed = {role: names for role, names in (changes or {}).items() if seat[role] != names}
+        roles = {role: names for role, names in current.items() if role in changed or checked.get(role) != multiple}
+        if external is not None or roles:
+            check_incumbents((external, multiple), seat, roles, path, changes)
+            if not checked and changes is not None and "id" not in rows["incumbency"][key] and not any(changes.values()):
+                fail(path + ".entity", key, {"status": "vacant"},
+                     "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
+            checked["external"] = office["external"]
+            checked.update(dict.fromkeys(roles, multiple))
         return changed
 
     def update_appointments(index: int, fact: Fact, data: Item, changes: Item) -> None:
