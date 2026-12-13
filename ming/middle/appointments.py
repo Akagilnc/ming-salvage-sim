@@ -80,7 +80,7 @@ def resolve_names(
                                         if rows["office"][key]["external"] and key not in changing}
     if territories:
         incumbencies = ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, PAIR_DATA).where(
-            E.data["office"].as_string().in_(territories)
+            E.data["office"].as_string().in_(territories), E.data["territory"].as_string() != "",
         ))
         for row in visible(incumbencies) if visible else incumbencies:
             territories[row["data"]["office"]].add(row["data"]["territory"])
