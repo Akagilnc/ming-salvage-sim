@@ -22,7 +22,7 @@ from ming.middle.reading import Records
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned
 from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
 from ming.middle.appointments import APPOINTMENT_ROLES, CHIEF, CHIEF_OFFICE, Resolved, Rows, cabinet_members
-from ming.middle.travel import journey_route, move_person
+from ming.middle.travel import journey_distances, journey_route, move_person
 
 
 @dataclass
@@ -34,7 +34,6 @@ class Translation:
     words: str
     date: Item
     targets: dict[tuple[str, str], Entity] = field(default_factory=dict[tuple[str, str], Entity])
-    owner_events: list[tuple[str, Item, Item | None]] = field(default_factory=list[tuple[str, Item, Item | None]])
 
 
 def check_decrees(
@@ -137,19 +136,16 @@ def prepare(
         changes: dict[str, object] | None = None,
     ) -> None:
         detail = {"origin_ref": str(owner.id), "date": work.date, **fact_origin, **detail}
-        # The source may be archived separately before landing. Append its effects
-        # only to the version that will commit with the other targets.
-        if entity is owner:
-            work.owner_events.append((kind, detail, changes))
-            return
         entity.record(kind, words, detail, changes)
-        work.targets[entity.kind, entity.key] = entity
+        if entity is not owner:
+            work.targets[entity.kind, entity.key] = entity
 
     decrees = [(decree.id, decree.key) for decree in record_decrees(work.declaration, owner, known, record)] + [
         (row["id"], row["key"]) for row, _mode, _events, _interim in sources
     ]
     if isinstance(result, Declaration):
         values, projected, retirements = calculated_values(ledger, result.facts, existing, known, records.rows)
+        journey_distances(ledger, result.facts, existing)
         limits: dict[tuple[str, str, str], float] = {}
         previous: dict[str, str | None] = {}
         for i, fact, detail in values:
@@ -169,7 +165,7 @@ def prepare(
                 **({"origin_ref": str(decrees[fact.decree][0])} if fact.decree is not None else {}),
             }
             if entity.kind == "person":
-                route = journey_route(ledger, existing, entity.data, detail["nominal"])
+                route = journey_route(existing, entity.data, detail["nominal"])
                 move_person(entity, detail["changes"], check_journey(route, fact, f"facts[{i}]", entity, detail["nominal"]), record, work.date)
             if entity.kind == "incumbency":
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
@@ -206,14 +202,49 @@ def prepare(
 
 def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None, recorded: Entity | None) -> None:
     owner = recorded or work.owner
-    for kind, detail, changes in work.owner_events:
-        owner.record(kind, work.words, detail, changes)
+    if recorded is not None:
+        # Archiving advanced the source version, not the other aggregates.
+        for event in work.owner.collect_events():
+            assert isinstance(event, Entity.Recorded)
+            recorded.record(event.kind, event.emperor_words, event.detail, event.changes)
     owner.record(
         "unhandled" if work.unhandled else (monthly or "translated"),
         work.words,
         {"origin_ref": str(owner.id), "date": work.date, "result": work.declaration, "monthly": monthly},
     )
     ledger.commit([owner, *work.targets.values()])
+
+
+def check_incumbents(office: Item, seat: Item, roles: Item, source: int | str) -> None:
+    path = f"facts[{source}]" if isinstance(source, int) else f"incumbency{source}"
+    retry = "照原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去、推迟已生效的改制或只记文字。"
+    if bool(seat["territory"]) != office["external"]:
+        fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
+             {"territory": "required" if office["external"] else ""},
+             "外官用属地加官名，京官只写官名；先处理原任，再按新制任命。" + retry)
+    if not office["multiple"]:
+        for j, (role, holders) in enumerate(roles.items()):
+            if len(holders) > 1:
+                field = f"{path}.changes[{j}].value" if isinstance(source, int) else f"{path}.{role}"
+                fail(field, holders, {"maxItems": 1}, "一员只能任一人。" + retry)
+
+
+def check_reforms(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> None:
+    offices = {f.entity for f in facts if f.entity_type == "office" and f.entity != CHIEF_OFFICE
+               and any(c.field in {"multiple", "external"} for c in f.changes)}
+    if not offices:
+        return
+    seats = {key: row["data"] for (kind, key), row in projected.items()
+             if kind == "incumbency" and row["data"]["office"] in offices}
+    seats.update((row["key"], row["data"]) for row in ledger.entities(
+        kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(
+            E.data["office"].as_string().in_(offices), E.key.not_in(seats),
+        ),
+    ))
+    for key, seat in seats.items():
+        roles = {role: seat[role] for role in APPOINTMENT_ROLES if seat[role]}
+        if roles:
+            check_incumbents(projected["office", seat["office"]]["data"], seat, roles, key)
 
 
 def calculated_values(
@@ -251,12 +282,15 @@ def calculated_values(
     people: set[str] = set()
     retirements: dict[int, Item] = {}
 
-    def update_cabinet(index: int, fact: Fact, data: Item, changes: Item) -> None:
+    def update_appointments(index: int, fact: Fact, data: Item, changes: Item) -> None:
         nonlocal members, seats
         roles: Item = {}
         appointing_chief = data.get("office") == CHIEF_OFFICE
         entering = changes.get("department") == "内阁"
         if fact.entity_type == "incumbency":
+            title = data["office"]
+            office = projected.get(("office", title))
+            check_incumbents(office["data"] if office else rows["office"][title], data, changes, index)
             roles = {role: names for role, names in changes.items() if data[role] != names}
             for role, names in roles.items():
                 people.update(set(data[role]).symmetric_difference(names))
@@ -306,8 +340,9 @@ def calculated_values(
         values.append((i, fact, detail))
         changes = detail["changes"]
         if changes and fact.entity_type in {"incumbency", "office"}:
-            update_cabinet(i, fact, data, changes)
+            update_appointments(i, fact, data, changes)
         data.update(changes)
+    check_reforms(ledger, facts, projected)
     people.difference_update(rows.get("person", {}))
     if people:
         rows["person"].update((row["key"], row) for row in ledger.entities(

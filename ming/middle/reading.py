@@ -1,7 +1,7 @@
 """Complete identity reads: resolution, visibility, opening view and projection."""
 
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Sequence
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -13,16 +13,16 @@ from ming.ledger import (
     FACT_ROWS, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import ALIASES, Resolved, Rows, catalogue, named, resolve_names
+from ming.middle.appointments import ALIASES, Rows, catalogue, named, resolve_names
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
-from ming.middle.rules import matching_names, matching_offices
-from ming.middle.record_pages import RecordCursor, RecordScope
+from ming.middle.rules import matching_offices
+from ming.middle.record_pages import RecordCursor, RecordScope, TextPage
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, ENTITY_SOURCES, VISIBLE_IDS, MONTH_OPEN_QUERY,
-    entities, fact_sources, identity_key, project_facts, visible_appointments,
+    character_input, entities, fact_sources, identity_key, project_facts, visible_appointments,
     view_parameters,
 )
 
@@ -33,9 +33,6 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
-
-
-OfficeLookup = Callable[[set[str]], Resolved]
 
 
 class Records:
@@ -74,61 +71,61 @@ class Records:
             E.kind.in_(("office", "territory")), E.id.in_(VISIBLE_IDS[identity_key(identity)]),
         ).params(**view_parameters(identity, "office"))
 
-    def office_lookup(self, identity: Identity) -> OfficeLookup:
-        """One lazy catalogue for this identity and page, including prior headers."""
-        rows: Rows = {"office": {}, "territory": {}, "incumbency": {}}
-        resolved: Resolved = {}
-        visible = partial(visible_appointments, self._ledger, identity)
-        return lambda keys: resolve_names(self._ledger, {"incumbency": keys}, rows, resolved=resolved, visible=visible)
-
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, self.office_lookup(identity)))
-        return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
+        keys = [key] if isinstance(key, str) else key
+        records, _ = self.office_records(identity, keys)
+        return records[keys[0]] if len(keys) == 1 else {"offices": [records[k] for k in keys]}
 
     def office_records(
-        self, identity: Identity, keys: list[str], lookup: OfficeLookup, *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
-        prepare: Callable[[Select[Any]], Select[Any]] | None = None,
-    ) -> Generator[Item]:
-        """Resolve lazily, sharing appointment and office projections within one request."""
+        self, identity: Identity, keys: list[str], *, page: TextPage | None = None, opening: Select[Any] | None = None,
+    ) -> tuple[dict[str, Item], list[str]]:
+        """Resolve all headers together; only the remaining headers need bodies."""
+        rows: Rows = {"office": {}, "territory": {}, "incumbency": {}}
+        matches = resolve_names(self._ledger, {"incumbency": set(keys)}, rows,
+                                visible=partial(visible_appointments, self._ledger, identity))
+        start = page.cursor.row if page else 0
+        current = {name: matches["incumbency", name] for name in keys[start:]}
+        prior = [key for name in keys[:start] if name not in current
+                 for key, result in [matches["incumbency", name]] if result["status"] == "resolved"]
+        seats = rows["incumbency"]
+        missing = {key for key, result in current.values() if result["status"] == "resolved"} - seats.keys()
+        if missing:
+            seats.update((r["key"], r) for r in self._ledger.entities(kind="incumbency", query=ENTITY_ROWS.where(E.key.in_(missing))))
+        visible = {r["key"]: r for r in visible_appointments(self._ledger, identity, list(seats.values()))}
+        records = self.office_headers(identity, current, seats, visible, page)
+        titles = {r["appointments"][0]["office"] for r in records.values() if "appointments" in r}
+        if titles:
+            offices = {e.key: (e if not page or page.numeric else e.model_copy(update={"data": character_input(e.data)})).model_dump(mode="json") for e in entities(
+                self._ledger, identity, {"kind": "office", "keys": list(titles)},
+                opening=opening if page else self._opening(identity, snapshot=True), prepare=page,
+            )}
+            for record in records.values():
+                if "appointments" in record and (office := offices.get(record["appointments"][0]["office"])):
+                    record["entities"] = [office]
+        return records, prior
+
+    def office_headers(
+        self, identity: Identity, current: dict[str, tuple[str, Item]], seats: dict[str, Item],
+        visible: dict[str, Item], page: TextPage | None,
+    ) -> dict[str, Item]:
         results: dict[str, Item] = {}
-        resolved: dict[str, Item] = {}
-        offices: dict[str, list[Item]] = {}
-        names = self.office_names(identity)
-        office_keys = None
-        for name in keys:
-            if name not in results:
-                record_key, resolution = lookup({name})["incumbency", name]
-                if resolution["status"] == "territory_required":
-                    results[name] = resolution
-                elif resolution["status"] == "office_not_found":
-                    candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
-                    if not candidates:
-                        if office_keys is None:
-                            office_keys = self._ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
-                        candidates = matching_offices(names, name, ledger=self._ledger, prepare=prepare, office_keys=office_keys)
-                    results[name] = {"status": "office_not_found", "names_and_aliases": candidates}
-                elif record_key in resolved:
-                    results[name] = resolved[record_key]
-                else:
-                    rows = self._ledger.entities(kind="incumbency", key=record_key)
-                    visible = visible_appointments(self._ledger, identity, rows)
-                    if rows and not visible:
-                        results[name] = resolved[record_key] = {"status": "not_found", "message": "未找到"}
-                    else:
-                        data = visible[0]["data"] if visible else resolution["vacancy"]
-                        results[name] = resolved[record_key] = {
-                            "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
-                            "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
-                            "entities": [], "facts": [],
-                        }
-            if "appointments" in results[name]:
-                office = results[name]["appointments"][0]["office"]
-                if office not in offices:
-                    offices[office] = [e.model_dump(mode="json") for e in (
-                        self.entities(identity, kind="office", key=office) if office_view is None else office_view(office)
-                    )]
-                results[name]["entities"] = offices[office]
-            yield results[name]
+        missing = [name for name, (_, result) in current.items() if result["status"] == "office_not_found"]
+        candidates = matching_offices(self.office_names(identity), missing, ledger=self._ledger, prepare=page.clip if page else None) if missing else {}
+        for name, (key, resolution) in current.items():
+            if resolution["status"] == "territory_required":
+                results[name] = resolution
+            elif resolution["status"] == "office_not_found":
+                results[name] = {"status": "office_not_found", "names_and_aliases": candidates[name]}
+            elif key in seats and key not in visible:
+                results[name] = {"status": "not_found", "message": "未找到"}
+            else:
+                data = visible[key]["data"] if key in visible else resolution["vacancy"]
+                results[name] = {
+                    "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
+                    "appointments": [{**data, "entity_id": str(visible[key]["id"]) if key in visible else None}],
+                    "entities": [], "facts": [],
+                }
+        return results
 
     def query(
         self, identity: Identity, kind: str | None = None,

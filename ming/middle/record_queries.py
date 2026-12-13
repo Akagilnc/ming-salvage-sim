@@ -106,28 +106,19 @@ class RecordQuery:
     def office_material(self, names: list[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         ids: dict[UUID, None] = {}
-        previous = dict.fromkeys(names[:cursor.row])
-        lookup = self.reader.office_lookup(self.identity)
-        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], lookup, office_view=lambda office: (
-            entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)}) for entity in entities(
-                self.ledger, self.identity, {"kind": "office", "key": office}, opening=self.snapshot, prepare=page,
-            )
-        ), prepare=page.clip), start=cursor.row):
-            previous.pop(names[index], None)
+        records, previous = self.reader.office_records(self.identity, names, page=page, opening=self.snapshot)
+        for record in records.values():
+            if "names_and_aliases" in record:
+                record["names_and_aliases"] = self.candidate_fields(page, record["names_and_aliases"])
+        for index in range(cursor.row, len(names)):
+            record = records[names[index]]
             ids.update((UUID(item["entity_id"]), None) for item in record.get("appointments", ()) if item["entity_id"] is not None)
             page.cursor = page.cursor.model_copy(update={"row": index})
-            if "names_and_aliases" in record:
-                # Identifier-only candidates share prepared fields in the reader's request cache.
-                record["names_and_aliases"] = self.candidate_fields(page, record["names_and_aliases"])
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
         if previous:
-            matches = lookup(set(previous))
-            prior = (matches["incumbency", name] for name in previous)
-            keys = [key for key, result in prior if result["status"] == "resolved"]
-            if keys:
-                ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), keys, ids))
+            ids.update((entity_id, None) for entity_id in self.additional_ids(self.visible("incumbency", None), previous, ids))
         yield from self.material("incumbency", list(ids), date, cursor, len(names))
 
     def material(self, kind: str | None, ids: list[UUID], date: Item | None, cursor: RecordCursor, prefix: int | None = None) -> Generator[PageRow]:

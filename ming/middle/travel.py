@@ -4,6 +4,7 @@ from collections.abc import Callable
 from math import ceil
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
+from ming.middle.declaration import Fact
 
 SPEEDS = {"常速": 45, "加急": 85, "押运": 45}
 CLEARED_JOURNEY = {
@@ -15,21 +16,34 @@ CLEARED_JOURNEY = {
 }
 
 
+def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item]) -> None:
+    """Only an earlier destination can also be an origin in this declaration."""
+    moving: set[str] = set()
+    origins: set[str] = set()
+    for fact in reversed(facts):
+        if fact.entity_type == "person":
+            for change in fact.changes:
+                if change.field == "location":
+                    if fact.entity in moving:
+                        origins.add(change.value)
+                    moving.add(fact.entity)
+    origins.update(place for name in moving if (place := existing["person", name]["data"].get("location")))
+    origins.difference_update(key for kind, key in existing if kind == "distance")
+    if origins:
+        existing.update((("distance", row["key"]), row) for row in ledger.entities(
+            kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(origins)),
+        ))
+
+
 def journey_route(
-    ledger: Ledger, existing: dict[tuple[str, str], Item], data: Item, changes: Item,
+    existing: dict[tuple[str, str], Item], data: Item, changes: Item,
 ) -> tuple[str, float] | tuple[str, None] | None:
     """No departure is distinct from a departure with missing mileage."""
     destination: str = changes.get("location", data.get("location", ""))
     if (not data.get("location") or data.get("transit_to")
             or changes.get("status") not in (None, "active") or destination == data["location"]):
         return None
-    origin = data["location"]
-    if ("distance", origin) not in existing:
-        rows = ledger.entities(kind="distance", key=origin, query=ENTITY_ROWS.with_only_columns(E.data))
-        if not rows:
-            return destination, None
-        existing["distance", origin] = rows[0]
-    return destination, existing["distance", origin]["data"].get(destination)
+    return destination, existing.get(("distance", data["location"]), {}).get("data", {}).get(destination)
 
 
 def move_person(

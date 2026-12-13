@@ -750,6 +750,10 @@ def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
             ("unknown_recipient", "facts[0].changes[0].counterpart.entity"),
             ("positive_counterpart", "facts[0].changes[0].value"),
         ]],
+        pytest.param([
+            {"entity_type": "office", "entity": "户部郎中", "create": False, "text": "",
+             "changes": [{"field": "external", "value": True}]},
+        ], id="unplaced_incumbent"),
         pytest.param((RECORDED / "month_invalid.txt").read_text(), id="invalid_shape"),
         pytest.param(
             [

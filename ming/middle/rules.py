@@ -8,8 +8,9 @@ from typing import Any, Never
 
 from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
+from sqlalchemy.sql.elements import ColumnElement
 
-from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ORDER, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.appointments import ALIASES, CATALOGUE_KINDS, CHIEF_OFFICE, Resolved, Rows, catalogue
 from ming.middle.declaration import Declaration, Fact
 from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
@@ -18,36 +19,54 @@ from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 
 
+def contains_name(names: Select[Any], value: ColumnElement[Any]) -> ColumnElement[bool]:
+    aliases = func.json_each(names.selected_columns.aliases).table_valued("value")
+    return (value != "") & or_(
+        func.instr(names.selected_columns.key, value) > 0,
+        select(aliases.c.value).where(func.instr(aliases.c.value, value) > 0).correlate_except(aliases).exists(),
+    )
+
+
 def matching_names(
     names: Select[Any], queries: list[str], *,
     ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
 ) -> Names:
     """A few candidates within the caller's already visible names; never auto-resolve."""
-    aliases = func.json_each(names.selected_columns.aliases).table_valued("value")
     requested = func.json_each(literal(queries, type_=JSON)).table_valued("value")
-    query = names.where(select(requested.c.value).where(requested.c.value != "", or_(
-        func.instr(names.selected_columns.key, requested.c.value) > 0,
-        select(aliases.c.value).where(func.instr(aliases.c.value, requested.c.value) > 0).correlate_except(aliases).exists(),
-    )).correlate_except(requested).exists()).limit(5)
+    query = names.where(select(requested.c.value).where(contains_name(names, requested.c.value)).correlate_except(requested).exists()).limit(5)
     return catalogue(ledger.read(prepare(query) if prepare else query))
 
 
 def matching_offices(
-    names: Select[Any], key: str, *,
-    ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
-    office_keys: tuple[Item, ...],
-) -> Names:
-    """Fuzzy fallback after the shared substring selector found no offices."""
-    aliases = func.json_each(ALIASES).table_valued("value")
-    prefix = ledger.read(names.where(E.kind == "territory").with_only_columns(func.max(func.max(*(
-        case((func.instr(literal(key), label) == 1, func.length(sql_cast(label, LargeBinary))), else_=0)
-        for label in (E.key, aliases.c.value)
-    ))).label("length"), maintain_column_froms=True).outerjoin(aliases, true()).order_by(None))[0]["length"] or 0
-    key = key.encode("utf-8")[prefix:].decode("utf-8")
-    selected = get_close_matches(key, (row["key"] for row in office_keys), n=5, cutoff=0.5)
-    query = names.where(E.kind == "office", E.key.in_(selected))
-    values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if selected else {}
-    return {"office": {name: values[name] for name in selected}} if selected else {}
+    names: Select[Any], keys: list[str], *, ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
+) -> dict[str, Names]:
+    """Up to five visible candidates per spelling; fuzzy match only the remaining misses."""
+    offices = names.where(E.kind == "office")
+    requested = func.json_each(literal(keys, type_=JSON)).table_valued("value")
+    ranked = offices.join(requested, contains_name(names, requested.c.value)).with_only_columns(
+        requested.c.value.label("name"), E.key,
+        func.row_number().over(partition_by=requested.c.value, order_by=ENTITY_ORDER).label("rank"),
+    ).order_by(None).subquery()
+    selected: dict[str, list[str]] = {key: [] for key in keys}
+    for row in ledger.read(select(ranked).where(ranked.c.rank <= 5).order_by(ranked.c.rank)):
+        selected[row["name"]].append(row["key"])
+    if missing := [key for key in keys if not selected[key]]:
+        aliases = func.json_each(ALIASES).table_valued("value")
+        requested = func.json_each(literal(missing, type_=JSON)).table_valued("value")
+        prefixes = names.where(E.kind == "territory").join(requested, true()).outerjoin(aliases, true()).with_only_columns(
+            requested.c.value.label("name"), func.max(func.max(*(
+                case((func.instr(requested.c.value, label) == 1, func.length(sql_cast(label, LargeBinary))), else_=0)
+                for label in (E.key, aliases.c.value)
+            ))).label("length"),
+        ).group_by(requested.c.value).order_by(None)
+        lengths = {r["name"]: r["length"] for r in ledger.read(prefixes)}
+        titles = [row["key"] for row in ledger.read(offices.with_only_columns(E.key))]
+        for key in missing:
+            selected[key] = get_close_matches(key.encode()[lengths.get(key, 0):].decode(), titles, n=5, cutoff=0.5)
+    candidates = {name for group in selected.values() for name in group}
+    query = offices.where(E.key.in_(candidates))
+    values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if candidates else {}
+    return {key: {"office": {name: values[name] for name in group}} if group else {} for key, group in selected.items()}
 
 
 def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:

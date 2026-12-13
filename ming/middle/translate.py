@@ -36,7 +36,7 @@ from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND
 
-APPOINTMENT_RULES = """任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。外官须带属地。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
+APPOINTMENT_RULES = """任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。外官须带属地，京官不带。普通官职改制和任免按 facts 顺序生效；照原意交代与新制冲突的旧任去留和属地，改制本身不会罢免或迁任。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
 升转新实职即离原任；旨里写明兼领、仍管的才保留旧职。没有兼领、仍管时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
@@ -83,11 +83,13 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
         keys = [(kind, key) for kind, values in requested.items() if kind in rows for key in values]
         if keys:
             for row in ledger.read(ENTITY_ROWS.with_only_columns(
-                E.kind, E.key, E.id, E.data["department"].as_string().label("department"),
+                E.kind, E.key, E.id, OFFICE_ROWS.selected_columns.department,
+                OFFICE_ROWS.selected_columns.multiple, OFFICE_ROWS.selected_columns.external,
             ).where(tuple_(E.kind, E.key).in_(keys))):
                 rows[row["kind"]][row["key"]] = row
         return DeclarationRecords(rows, {})
-    resolved = resolve_names(ledger, requested, rows)
+    reforms = {f.entity for f in out.facts if f.entity_type == "office" and any(c.field == "external" for c in f.changes)}
+    resolved = resolve_names(ledger, requested, rows, reforms=reforms)
     # Raw incumbency keys bypass title resolution. Only a role change needs the office itself.
     missing = {seat["office"] for f in out.facts if f.entity_type == "incumbency" and f.changes
                if (seat := resolved["incumbency", f.entity][1].get("vacancy"))} - rows.get("office", {}).keys()
@@ -312,7 +314,6 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
     key, resolution = resolved["incumbency", fact.entity]
     if resolution["status"] != "resolved":
         fail(path + ".entity", fact.entity, resolution, "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
-    office = resolution["vacancy"]["office"]
     fact.entity = key
     for j, change in enumerate(fact.changes):
         if change.field not in APPOINTMENT_ROLES:
@@ -323,8 +324,6 @@ def check_appointment(fact: Fact, path: str, rows: Rows, resolved: Resolved) -> 
             fail(field, change.value, {"type": "array", "items": {"type": "string"}}, "holders 写完整人名名单，重交整份。")
         members = [resolved["person", person] for person in cast(list[str], value)]
         change.value = holders = [person for person, _ in members]
-        if not rows["office"][office]["multiple"] and len(holders) > 1:
-            fail(field, holders, {"maxItems": 1}, "一员只能任一人，重交整份。")
         for k, person in enumerate(holders):
             if person not in rows.get("person", {}):
                 fail(f"{field}[{k}]", person, owned("person", members[k][1]), "在任者用 read_records 查 person 正名，重交整份。")
