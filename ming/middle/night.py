@@ -7,8 +7,9 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from sqlalchemy import JSON, CompoundSelect, FromClause, Select, case, func, literal, or_, select, true, union_all
+from sqlalchemy import JSON, FromClause, Select, case, func, literal, or_, select, true, union_all
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Item, Ledger
 from ming.middle.queries import NIGHT_RESULT
@@ -135,10 +136,10 @@ def witnessed_nights(people: list[str] | BindParameter[str], query: Select[Any])
 
 
 def known_people(
-    data: ColumnElement[Any],
-    people: list[str] | BindParameter[str] | None = None,
-) -> CompoundSelect[Any]:
-    """Involved people, the handler, and the hall at the approval turn."""
+    people: BindParameter[str] | None = None,
+) -> ScalarSelect[Any]:
+    """Involved people, the handler, and the hall at the approval turn, per decree."""
+    data = E.data
     night_id = func.replace(data["night_id"].as_string(), "-", "")
     turn = DECREE_HISTORY.alias().c
     turns = select(turn.position, func.row_number().over(order_by=turn.position).label("number")).where(
@@ -156,4 +157,5 @@ def known_people(
     if people is not None:
         declared = declared.where(assigned.c.value.in_(people))
         attendees = attendees.where(attendees.selected_columns.person.in_(people))
-    return declared.union(attendees)
+    readers = declared.union(attendees).subquery()
+    return select(func.json_group_array(readers.c.person, type_=JSON)).scalar_subquery()

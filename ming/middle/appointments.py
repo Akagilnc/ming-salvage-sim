@@ -58,6 +58,16 @@ def named(
     )).group_by(E.id))
 
 
+def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
+    requested = func.json_each(literal(values, type_=JSON)).table_valued("value")
+    aliases = func.json_each(ALIASES).table_valued("value")
+    key = query.selected_columns.key
+    return query.join_from(key.table, requested, or_(
+        key == requested.c.value,
+        requested.c.value.in_(select(aliases.c.value).correlate_except(aliases)),
+    )).add_columns(requested.c.value.label("requested"))
+
+
 def resolve_names(
     ledger: Ledger, requested: dict[str, set[str]], rows: Rows, *, reforms: set[str] | None = None,
     visible: Callable[[Sequence[Item]], Sequence[Item]] | None = None,

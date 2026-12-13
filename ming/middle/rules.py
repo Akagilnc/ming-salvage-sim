@@ -17,6 +17,7 @@ from ming.middle.fiscal import WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS
 from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
+CANDIDATE_LIMIT = 5
 
 
 def contains_name(names: Select[Any], value: ColumnElement[Any]) -> ColumnElement[bool]:
@@ -27,14 +28,10 @@ def contains_name(names: Select[Any], value: ColumnElement[Any]) -> ColumnElemen
     )
 
 
-def matching_names(
-    names: Select[Any], queries: list[str], *,
-    ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
-) -> Names:
+def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
     """A few candidates within the caller's already visible names; never auto-resolve."""
     requested = func.json_each(literal(queries, type_=JSON)).table_valued("value")
-    query = names.where(select(requested.c.value).where(contains_name(names, requested.c.value)).correlate_except(requested).exists()).limit(5)
-    return catalogue(ledger.read(prepare(query) if prepare else query))
+    return names.where(select(requested.c.value).where(contains_name(names, requested.c.value)).correlate_except(requested).exists()).limit(CANDIDATE_LIMIT)
 
 
 def matching_offices(
@@ -83,7 +80,7 @@ def name_expected(
     if kind not in rows:
         return not_found
     query = ENTITY_ROWS.where(E.kind == kind).with_only_columns(E.kind, E.key, ALIASES)
-    return matching_names(query, [value], ledger=ledger) or not_found
+    return catalogue(ledger.read(matching_names(query, [value]))) or not_found
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -94,6 +91,9 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
 
 def check_rules(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> None:
     for i, fact in enumerate(out.facts):
+        if fact.audience == "personal" and (fact.entity_type != "person" or not fact.affair or fact.changes):
+            fail(f"facts[{i}].audience", fact.audience, {"entity_type": "person", "affair": "required", "changes": []},
+                 "本人见闻单记人物、所属事务和获知的文字；字段变动另记 world 实况。")
         if fact.affair is not None and fact.affair not in rows.get("affair", {}):
             fail(f"facts[{i}].affair", fact.affair, owned("affair", {}),
                  "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
@@ -214,4 +214,4 @@ def field_values(
     changes = dict(actual)
     if fact.entity_type == "account" and "taels" in changes:
         changes["taels"] += data.get("taels", 0)
-    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": "world"}
+    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": fact.audience}
