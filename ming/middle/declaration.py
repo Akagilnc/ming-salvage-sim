@@ -93,6 +93,9 @@ class Fact(StrictModel):
         default=None,
         description="本条后果所属事务的正名；可指同份声明新建的 affair，无所属事务可省略。",
     )
+    audience: Literal["world", "personal"] = Field(
+        default="world", description="实况用 world；只有人物本人获知的事务进展才用 personal，规则见事务见闻。",
+    )
     decree: DecreeRef
     discovered: bool = Field(
         default=False, description="布尔值，含义见 discovered。"

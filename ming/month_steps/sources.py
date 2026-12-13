@@ -48,7 +48,7 @@ class Sources:
         Agent(
             name=kind, output_type=PromptedOutput(output),
             deps_type=Materials, tools=[read_records], retries=1,
-            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻；按输入人物立场写下月开局的奏折。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
+            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻，旧案可点 affair 查有无新消息；按输入人物立场写下月开局的奏折。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
         ) for kind, output in (("urgent", Urgencies), ("impeachment", Impeachments))
     )
 
