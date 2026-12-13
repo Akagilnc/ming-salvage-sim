@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, Select, case, column, func, literal, or_, 
 from sqlalchemy.sql.selectable import CTE
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, catalogue, exact_names, incumbency_record, office_pairs
+from ming.middle.appointments import ALIASES, catalogue, exact_names, incumbency_record, office_pairs, office_resolution
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
@@ -212,11 +212,9 @@ class RecordQuery:
                 record["names_and_aliases"] = self.candidate_fields(page, record["names_and_aliases"])
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
-        keys: list[str] = []
-        for name in dict.fromkeys(names[:cursor.row]):
-            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.identity))
-            if resolution["status"] == "resolved":
-                keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
+        # Prior-page headers need only a batch of visible IDs, not their bodies.
+        keys = [incumbency_record(pair, [])[0] for name in names[:cursor.row]
+                if (pair := office_resolution(office_pairs(self.ledger, name)))]
         if keys:
             prior = select(E.id).where(E.kind == "incumbency", E.key.in_(keys))
             ids.extend(row["id"] for row in visible_appointments(self.ledger, self.identity, self.ledger.read(prior)))

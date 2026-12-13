@@ -1,5 +1,6 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
+import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
@@ -17,18 +18,17 @@ from ming.ledger import (
     Entity, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.appointments import catalogue
-from ming.middle.dispatch import Translation, dispatch, prepare
+from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
 from ming.middle.records import TranslationMaterials
-from ming.middle.reading import Records
+from ming.middle.reading import LandingSource, Records
 from ming.middle.opening import opening_template
 from ming.middle.night import INITIAL_HALL, NightHeader, NightView, change_hall, read_nights
 from ming.middle.scene import HallResult
 from ming.middle.travel import CLEARED_JOURNEY
-from ming.middle.translate import declaration_records, translate
+from ming.middle.translate import translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
@@ -179,7 +179,7 @@ class Court:
 
     def record(
         self,
-        entity: UUID | tuple[str, str],
+        entity: UUID | tuple[str, str] | Entity,
         events: list[tuple[str, Item]],
         changes: Item | None = None,
         *,
@@ -187,11 +187,12 @@ class Court:
         related: Sequence[FactView] = (),
     ) -> Entity:
         """Commit all supplied events together, including related entities."""
-        if isinstance(entity, UUID):
+        if isinstance(entity, Entity):
+            target = entity
+        elif isinstance(entity, UUID):
             target = self._ledger.get(entity)
         else:
-            row = next(iter(self._ledger.entities(kind=entity[0], key=entity[1], query=ENTITY_ROWS.with_only_columns(E.id))), None)
-            target = self._ledger.get(row["id"]) if row else Entity(*entity, "", {})
+            target = find_entity(self._ledger, *entity) or Entity(*entity, "", {})
         targets = {target.id: target}
         for fact in related:
             if fact.entity_id not in targets:
@@ -204,26 +205,31 @@ class Court:
 
     async def translate(
         self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID,
-        *, model: Model,
+        *, model: Model, sources: Sequence[LandingSource] = (),
     ) -> Translation:
-        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger), model)
+        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, sources), model)
         if isinstance(result, Unhandled):
-            result = self.restore_declaration(result, source)
-        self.log.info("translation output: %s", result.declaration.model_dump_json())
+            result = self.restore_declaration(result, source, sources)
+        self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
         return result
 
-    def restore_declaration(self, declaration: Declaration | Unhandled, source: UUID) -> Translation:
+    def restore_declaration(
+        self, declaration: Declaration | Unhandled, source: UUID, sources: Sequence[LandingSource],
+        *, archived: Item | None = None,
+    ) -> Translation:
         """Recalculate an archived, already normalized declaration without model validation."""
-        records = declaration_records(self._ledger, declaration)
-        return prepare(self._ledger, declaration, self._ledger.get(source), records, catalogue(records.values()))
+        return prepare(self._ledger, declaration, self._ledger.get(source), sources, archived=archived)
 
-    def land(
-        self, result: Translation, *, recorded: Entity | None = None, monthly: LandingMode | None = None,
-    ) -> None:
-        if recorded is not None:
-            result.owner = recorded
-            result.targets[recorded.kind, recorded.key] = recorded
-        dispatch(self._ledger, result, monthly)
+    def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
+        for kind, detail, changes in result.owner_events:
+            result.owner.record(kind, result.words, detail, changes)
+        result.owner.record(
+            "unhandled" if result.unhandled else (monthly or "translated"),
+            result.words,
+            {"origin_ref": str(result.owner.id), "date": result.date,
+             "result": result.snapshot, "monthly": monthly},
+        )
+        self._ledger.commit(list(result.targets.values()))
 
     def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:
         return tuple(

@@ -8,7 +8,7 @@ from starlette.testclient import TestClient
 
 from ming.web import create_app
 from tests.recorded import RECORDED, RECORDED_REPLIES
-from tests.test_court import replaying, retried
+from tests.test_court import feedback_payload, replaying, retried
 
 
 @pytest.mark.parametrize("case", ["journeys", "restart", "retry", "missing_day_month", "missing_day_night", "invalid_speed", "missing_distance"])
@@ -28,8 +28,13 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
                     {"field": "departure_day", "value": day},
                     {"field": "travel_speed", "value": pace}], "text": ""}
         for name, destination, day, _, pace, _ in cases]}
+    scope = {} if case == "missing_day_month" else {"decrees": []}
+    retry = None
     if case.startswith("missing_day"):
-        reply = json.loads((RECORDED / "month_travel.txt").read_text())
+        # Isolate the missing day first. The recorded retry also has obsolete numeric speeds.
+        retry = json.dumps({**json.loads((RECORDED / "month_travel.txt").read_text()), **scope})
+        reply["facts"] = reply["facts"][:1]
+        del reply["facts"][0]["changes"][1]
     elif case == "invalid_speed":
         reply["facts"] = reply["facts"][:1]
         reply["facts"][0]["changes"][2]["value"] = 2
@@ -37,8 +42,6 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         reply["facts"] = reply["facts"][:1]
         reply["facts"][0]["changes"][0]["value"] = "新地区"
         reply["facts"].append({"entity_type": "region", "entity": "新地区", "create": True, "changes": [], "text": ""})
-    reply.update({} if case == "missing_day_month" else {"decrees": []})
-    # Synthetic lifecycle and retry inputs; recorded missing-day replies stay untouched.
     if case == "restart":
         reply["facts"][0]["changes"][1]["value"] = 1
         reply["facts"][1:1] = [
@@ -48,7 +51,8 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
              "changes": [{"field": "status", "value": "active"}, {"field": "location", "value": "山东"},
                          {"field": "departure_day", "value": 20}]},
         ]
-    replies = [json.dumps(reply)] * 2
+    first = json.dumps({**reply, **scope})
+    replies = [first, retry or first]
     if case == "retry":
         invalid = json.loads(replies[0])
         invalid["facts"].extend([
@@ -71,12 +75,16 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
         if case not in {"journeys", "restart", "retry"}:
-            assert retried(received)[0]["field"] == {
+            expected = {
                 "missing_day_month": "facts[0].departure_day", "missing_day_night": "facts[0].departure_day",
                 "invalid_speed": "facts[0].changes[2].value", "missing_distance": "facts[0].location",
             }[case]
+            assert retried(received)[0]["field"] == expected
             assert not [f for f in ledger["facts"] if f["kind"] in {"departed", "arrived"}]
-            assert len([f for f in ledger["facts"] if f["kind"] == "unhandled"]) == 1
+            unhandled = [f for f in ledger["facts"] if f["kind"] == "unhandled"]
+            assert len(unhandled) == 1
+            failure = unhandled[0]["detail"]["result"]["failure_point"]
+            assert feedback_payload(failure)["field"] == ("facts[0].changes[1].value" if case.startswith("missing_day") else expected)
             return
         assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
         assert len([f for f in ledger["facts"] if f["kind"] == "departed"]) == (8 if case == "restart" else 7)
