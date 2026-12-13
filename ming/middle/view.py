@@ -159,19 +159,22 @@ def appointment_access(
     roles = ledger.read(CURRENT_ROLES.where(F.position.in_(LATEST_ROLES.where(or_(*seats)))), parameters) if seats else ()
     if parameters["identity"] == "official":
         decree_access(ledger, parameters, roles, targets, history)
-    # One reader must know both the regular and acting appointments. For
-    # departmental accounts that reader must also hold the office.
+    # The hall can pool appointment knowledge. Only departmental accounts
+    # require a holder who personally knows every current appointment.
     restricted: dict[UUID, set[str]] = {}
     for row in roles:
-        parameters["checked_seats"].add(row["entity_id"])
+        seat = row["entity_id"]
+        parameters["checked_seats"].add(seat)
         readers = row["handlers"]
         if row["decree"] is not None:
             if readers is None:
                 readers = parameters["readers"].get(row["decree"], [])
-            seat = row["entity_id"]
             restricted.setdefault(seat, set(parameters["read_people"])).intersection_update(readers)
-        parameters["hidden_changes" if readers == [] else "visible_changes"].append(row["position"])
-    parameters["hidden_seats"].update(seat for seat, readers in restricted.items() if not readers)
+        if readers == []:
+            parameters["hidden_seats"].add(seat)
+            parameters["hidden_changes"].append(row["position"])
+        else:
+            parameters["visible_changes"].append(row["position"])
     return restricted
 
 
