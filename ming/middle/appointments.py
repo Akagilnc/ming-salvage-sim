@@ -73,14 +73,14 @@ def office_pairs(ledger: Ledger, value: str) -> OfficeMatches:
         E.key, E.data["external"].as_boolean().label("external"),
     ))
     pairs: OfficeMatches = {(row["key"], None if row["external"] else "") for row in titles
-                            if value == row["key"] or value in row["matches"]}
+                            if value in row["matches"]}
     if pairs:
         return pairs
     for row in ledger.entities(kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(PAIR_DATA)):
         return {(row["data"]["office"], row["data"]["territory"])}
     for row in titles:
         if row["external"]:
-            prefixes = [value[:-len(title)] for title in {row["key"], *row["matches"]} if title and value.endswith(title)]
+            prefixes = [value[:-len(title)] for title in row["matches"]]
             for territory in named(ledger, "territory", prefixes, query=ENTITY_ROWS.with_only_columns(E.key)):
                 pairs.add((row["key"], territory["key"]))
     return pairs
