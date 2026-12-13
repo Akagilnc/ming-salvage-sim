@@ -46,12 +46,11 @@ def named(
     ledger: Ledger, kind: str | None, value: str | list[str], *, query: Select[Any],
 ) -> tuple[Item, ...]:
     values = [value] if isinstance(value, str) else value
-    aliases = func.json_each(ALIASES).table_valued("value")
-    return ledger.entities(kind=kind, query=query.add_columns(type_coerce(
-        func.json_group_array(aliases.c.value).filter(aliases.c.value.is_not(None)), JSON,
-    ).label("matches")).outerjoin(aliases, aliases.c.value.in_(values)).where(or_(
-        E.key.in_(values), aliases.c.value.is_not(None),
-    )).group_by(E.id))
+    hits = exact_names(query, values)
+    matches = type_coerce(func.json_group_array(hits.selected_columns.requested), JSON)
+    return ledger.entities(kind=kind, query=hits.with_only_columns(
+        *query.selected_columns, matches.label("matches"),
+    ).group_by(E.id))
 
 
 def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
