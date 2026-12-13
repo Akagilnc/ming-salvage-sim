@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool
 
 
 LandingMode = Literal["landed", "attempted"]
@@ -52,6 +52,10 @@ class AffairStatus(RootModel[Literal["在办", "往事"]]):
     """事务现状：在办或往事。"""
 
 
+class OfficeFlag(RootModel[StrictBool]):
+    """官职的 external 和 multiple 只接受布尔值。"""
+
+
 # Value shapes of particular fields, by entity kind and field. Translation input
 # and the check of what the model hands back both read this table.
 FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
@@ -60,6 +64,8 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
     ("army", "payment_policy"): PaymentPolicy,
     ("fiscal", "payment_policy"): PaymentPolicy,
     ("affair", "status"): AffairStatus,
+    ("office", "external"): OfficeFlag,
+    ("office", "multiple"): OfficeFlag,
 }
 
 

@@ -144,7 +144,7 @@ def prepare(
         (row["id"], row["key"]) for row, _mode, _events, _interim in sources
     ]
     if isinstance(result, Declaration):
-        values, projected, retirements = calculated_values(ledger, result.facts, existing, known, records.rows)
+        values, projected, retirements = calculated_values(ledger, result, existing, known, records.rows)
         journey_distances(ledger, result.facts, existing)
         limits: dict[tuple[str, str, str], float] = {}
         previous: dict[str, str | None] = {}
@@ -215,47 +215,45 @@ def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None, rec
     ledger.commit([owner, *work.targets.values()])
 
 
-def check_incumbents(office: Item, seat: Item, roles: Item, source: int | str) -> None:
-    path = f"facts[{source}]" if isinstance(source, int) else f"incumbency{source}"
+def check_incumbents(policy: tuple[bool, bool], seat: Item, roles: Item, path: str, changes: Item | None) -> None:
+    external, multiple = policy
     retry = "照原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去、推迟已生效的改制或只记文字。"
-    if bool(seat["territory"]) != office["external"]:
+    if bool(seat["territory"]) != external:
         fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
-             {"territory": "required" if office["external"] else ""},
+             {"territory": "required" if external else ""},
              "外官用属地加官名，京官只写官名；先处理原任，再按新制任命。" + retry)
-    if not office["multiple"]:
-        for j, (role, holders) in enumerate(roles.items()):
+    if not multiple:
+        for role, holders in roles.items():
             if len(holders) > 1:
-                field = f"{path}.changes[{j}].value" if isinstance(source, int) else f"{path}.{role}"
+                field = f"{path}.{role}" if changes is None else f"{path}.changes[{list(changes).index(role)}].value"
                 fail(field, holders, {"maxItems": 1}, "一员只能任一人。" + retry)
 
 
-def check_reforms(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> None:
+def reformed_seats(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> Iterator[Item]:
     offices = {f.entity for f in facts if f.entity_type == "office" and f.entity != CHIEF_OFFICE
                and any(c.field in {"multiple", "external"} for c in f.changes)}
     if not offices:
         return
-    seats = {key: row["data"] for (kind, key), row in projected.items()
+    seats = {key: row for (kind, key), row in projected.items()
              if kind == "incumbency" and row["data"]["office"] in offices}
-    seats.update((row["key"], row["data"]) for row in ledger.entities(
+    yield from seats.values()
+    yield from ledger.entities(
         kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(
             E.data["office"].as_string().in_(offices), E.key.not_in(seats),
         ),
-    ))
-    for key, seat in seats.items():
-        roles = {role: seat[role] for role in APPOINTMENT_ROLES if seat[role]}
-        if roles:
-            check_incumbents(projected["office", seat["office"]]["data"], seat, roles, key)
+    )
 
 
-def calculated_values(
-    ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
-    known: Callable[[str, str], Entity], rows: Rows,
-) -> tuple[list[tuple[int, Fact, Item | None]], dict[tuple[str, str], Item], dict[int, Item]]:
-    """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
+def projection_inputs(
+    ledger: Ledger, result: Declaration, existing: dict[tuple[str, str], Item], known: Callable[[str, str], Entity],
+) -> set[str]:
+    """Load the declaration's targets and return the offices entering the cabinet."""
     expenses: set[str] = set()
-    cabinet = {key for key, row in rows.get("office", {}).items() if key != CHIEF_OFFICE and row["department"] == "内阁"}
     incoming: set[str] = set()
-    for fact in facts:
+    for report in result.reports:
+        if report.entity_type == "incumbency":
+            known("incumbency", report.entity)
+    for fact in result.facts:
         entity = known(fact.entity_type, fact.entity)
         for change in fact.changes:
             if entity.kind == "office" and change.field == "department" and change.value == "内阁":
@@ -276,11 +274,44 @@ def calculated_values(
             E.key, E.data["maintenance"].label("maintenance"),
         ).where(E.key.not_in([key for kind, key in existing if kind == "building"]))):
             existing["building", row["key"]] = {"data": {"maintenance": row["maintenance"] or 0}}
+    return incoming
+
+
+def calculated_values(
+    ledger: Ledger, result: Declaration, existing: dict[tuple[str, str], Item],
+    known: Callable[[str, str], Entity], rows: Rows,
+) -> tuple[list[tuple[int, Fact, Item | None]], dict[tuple[str, str], Item], dict[int, Item]]:
+    """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
+    incoming = projection_inputs(ledger, result, existing, known)
+    cabinet = {key for key, row in rows.get("office", {}).items() if key != CHIEF_OFFICE and row["department"] == "内阁"}
     projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
     members: Counter[str] | None = None
     seats: dict[str, list[str]] = {}
     people: set[str] = set()
     retirements: dict[int, Item] = {}
+
+    def check_seat(row: Item, path: str, changes: Item | None = None) -> Item:
+        """An explicit reference always needs a valid title. At settlement only occupied roles matter."""
+        key, seat = row["key"], row["data"]
+        title = seat["office"]
+        office = projected["office", title]["data"] if ("office", title) in projected else rows["office"][title]
+        policy = office["external"], office["multiple"]
+        assigned = row.get("assigned_under", {})
+        if changes is None:
+            roles = {role: seat[role] for role in APPOINTMENT_ROLES if seat[role] and assigned.get(role) != policy}
+            if roles:
+                check_incumbents(policy, seat, roles, path, None)
+            return {}
+        changed = {role: names for role, names in changes.items() if seat[role] != names}
+        roles = {role: names for role, names in changes.items() if role in changed or assigned.get(role) != policy}
+        if roles or not changes:
+            check_incumbents(policy, seat, roles, path, changes)
+        if "id" not in rows["incumbency"][key] and not assigned and not any(changes.values()):
+            fail(path + ".entity", key, {"status": "vacant"},
+                 "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
+        if roles:
+            row.setdefault("assigned_under", {}).update(dict.fromkeys(roles, policy))
+        return changed
 
     def update_appointments(index: int, fact: Fact, data: Item, changes: Item) -> None:
         nonlocal members, seats
@@ -288,10 +319,7 @@ def calculated_values(
         appointing_chief = data.get("office") == CHIEF_OFFICE
         entering = changes.get("department") == "内阁"
         if fact.entity_type == "incumbency":
-            title = data["office"]
-            office = projected.get(("office", title))
-            check_incumbents(office["data"] if office else rows["office"][title], data, changes, index)
-            roles = {role: names for role, names in changes.items() if data[role] != names}
+            roles = check_seat(projected["incumbency", fact.entity], f"facts[{index}]", changes)
             for role, names in roles.items():
                 people.update(set(data[role]).symmetric_difference(names))
             relevant = any(changes.values()) if appointing_chief else (
@@ -331,18 +359,24 @@ def calculated_values(
             retirements[index] = removed
 
     values: list[tuple[int, Fact, Item | None]] = []
-    for i, payment, fact in landing_facts(facts):
-        if payment:
+    for i, payment, fact in landing_facts(result.facts):
+        if payment is not None:
+            if (target := fact.changes[0].counterpart) and target.entity_type == "incumbency":
+                check_seat(projected["incumbency", target.entity], f"facts[{i}].changes[{payment}].counterpart", {})
             values.append((i, fact, None))
             continue
         data = projected[fact.entity_type, fact.entity]["data"]
         detail = field_values(fact, data, None)
         values.append((i, fact, detail))
         changes = detail["changes"]
-        if changes and fact.entity_type in {"incumbency", "office"}:
+        if fact.entity_type in {"incumbency", "office"}:
             update_appointments(i, fact, data, changes)
         data.update(changes)
-    check_reforms(ledger, facts, projected)
+    for i, report in enumerate(result.reports):
+        if report.entity_type == "incumbency":
+            check_seat(projected["incumbency", report.entity], f"reports[{i}]", {})
+    for row in reformed_seats(ledger, result.facts, projected):
+        check_seat(row, f"incumbency{row['key']}")
     people.difference_update(rows.get("person", {}))
     if people:
         rows["person"].update((row["key"], row) for row in ledger.entities(
@@ -388,15 +422,15 @@ def register_funding(
                 record(account, "payment_order", {"recipient": name}, {"payment_order": payment_order})
 
 
-def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
+def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, int | None, Fact]]:
     """Split mixed account facts once, retaining declaration and payment order."""
     for i, fact in enumerate(facts):
         if fact.entity_type == "account" and any(c.field == "taels" for c in fact.changes):
-            for change in fact.changes:
+            for j, change in enumerate(fact.changes):
                 part = fact if len(fact.changes) == 1 else fact.model_copy(update={"changes": [change]})
-                yield i, change.field == "taels", part
+                yield i, j if change.field == "taels" else None, part
         else:
-            yield i, False, fact
+            yield i, None, fact
 
 
 def record_decrees(

@@ -78,8 +78,9 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
     if normalized:
         for fact in out.facts:
             register_target(rows, fact)
-            if fact.entity_type == "incumbency" and fact.changes:
-                requested.setdefault("office", set()).add(rows["incumbency"][fact.entity]["data"]["office"])
+        for key in requested.get("incumbency", ()):
+            seat = rows["incumbency"][key]["data"] if key in rows["incumbency"] else incumbency_record(key, [])[1]
+            requested.setdefault("office", set()).add(seat["office"])
         keys = [(kind, key) for kind, values in requested.items() if kind in rows for key in values]
         if keys:
             for row in ledger.read(ENTITY_ROWS.with_only_columns(
@@ -90,9 +91,8 @@ def declaration_records(ledger: Ledger, out: Declaration | Unhandled, *, normali
         return DeclarationRecords(rows, {})
     reforms = {f.entity for f in out.facts if f.entity_type == "office" and any(c.field == "external" for c in f.changes)}
     resolved = resolve_names(ledger, requested, rows, reforms=reforms)
-    # Raw incumbency keys bypass title resolution. Only a role change needs the office itself.
-    missing = {seat["office"] for f in out.facts if f.entity_type == "incumbency" and f.changes
-               if (seat := resolved["incumbency", f.entity][1].get("vacancy"))} - rows.get("office", {}).keys()
+    # Raw keys also need their office, even for references without a role change.
+    missing = {row["data"]["office"] for row in rows.get("incumbency", {}).values() if "data" in row} - rows.get("office", {}).keys()
     if missing:
         for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(E.key.in_(missing))):
             rows["office"][row["key"]] = row
