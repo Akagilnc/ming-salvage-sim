@@ -36,7 +36,7 @@ EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
 # Explicit reference-table reads are public, including their aliases and descriptions.
 REFERENCE = E.kind.in_(CATALOGUE_KINDS)
-CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE).add_columns(literal("full").label("exposure"))
+CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE)
 # An affair link identifies the case, not a witness. Only explicit personal
 # knowledge can add a second lookup target to a visible event.
 PERSONAL = F.detail["audience"].as_string() == "personal"
