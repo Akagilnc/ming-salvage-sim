@@ -33,15 +33,23 @@ class Secrets:
         reported = set(self.court.read.fact_ids("audit", "secret_report", date=date))
         pending = {index: Officials(people=[decree.data["handler"]])
                    for index, decree in enumerate(decrees) if decree.id not in reported}
-        inputs = prepare(self.court, pending, {}, date=date, origins={i: str(decrees[i].id) for i in pending})
-        await gather_or_raise(*(self.call(decrees[index], *item) for index, item in inputs.items()))
+        await gather_or_raise(*(
+            self.call(decrees[index], identity, inputs)
+            for index, (identity, inputs) in prepare(self.court, pending, {}, date=date).items()
+        ))
 
     async def call(self, decree: EntityView, identity: Officials, inputs: dict[str, Any]) -> None:
         result = await invoke(
             self.agent,
             {**inputs, "context": character_input({
                 "decree": decree.model_dump(mode="json"),
-                **inputs["context"],
+                "facts": [
+                    f.model_dump(mode="json", exclude={"emperor_words"})
+                    for f in self.court.read.facts(
+                        identity, kind=("changed", "received", "reported", "unhandled"),
+                        date=inputs["date"], detail={"origin_ref": str(decree.id)},
+                    )
+                ],
                 "products": [
                     f.model_dump(mode="json", exclude={"emperor_words"})
                     for f in self.court.read.facts(

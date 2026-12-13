@@ -22,7 +22,7 @@ from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
-    entities, fact_sources, identity_key, project, project_facts, visible_appointments,
+    entities, fact_sources, identity_key, project_facts, visible_appointments,
     view_parameters, visible_facts,
 )
 
@@ -84,10 +84,10 @@ class Records:
 
     def office_records(
         self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
-        prepare: Callable[[Select[Any]], Select[Any]] | None = None, parameters: Item | None = None,
+        prepare: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> Generator[Item]:
         """Resolve lazily, sharing appointment and office projections within one request."""
-        visible_seats = partial(visible_appointments, self._ledger, parameters or view_parameters(self._ledger, identity, "incumbency"))
+        visible_seats = partial(visible_appointments, self._ledger, identity)
         results: dict[str, Item] = {}
         resolved: dict[tuple[str, str], Item] = {}
         offices: dict[str, list[Item]] = {}
@@ -142,26 +142,6 @@ class Records:
             kind, key, date, scope=scope, cursor=cursor,
         )
 
-    def initial(
-        self, identity: Identity, *, by_origin: Item | None = None,
-    ) -> tuple[Item, dict[str, list[FactView]]]:
-        """One root read supplies the same readers' profiles and facts grouped by originating decree."""
-        request = RecordQuery(self, self._ledger, identity, self._sources(identity))
-        history = self._sources(identity, **by_origin)[0] if by_origin else None
-        result: Item = {"catalogue": request.navigation(None, None, RecordScope(), RecordCursor(), history)}
-        people = request.parameters["read_people"]
-        if request.parameters["identity"] == "official":
-            speakers = {e.key: e.model_dump(mode="json") for e in entities(self._ledger, identity, {
-                "kind": "person", "keys": people, "parameters": request.parameters,
-            })} if people else {}
-            result["speakers"] = [speakers[name] for name in people if name in speakers]
-        facts: dict[str, list[FactView]] = defaultdict(list)
-        if history is not None:
-            selected = visible_facts(identity, history, attached=request.parameters["attached"])
-            for row in self._ledger.scan(selected, request.parameters):
-                facts[row["detail"]["origin_ref"]].append(project(identity, row))
-        return result, facts
-
     def read_records(
         self, identity: Identity, kind: str | None = None,
         key: str | list[str] | None = None, date: Item | None = None,
@@ -176,21 +156,13 @@ class Records:
 
     def _material(self, identity: Identity, selection: Item) -> Item:
         query, opening = self._sources(identity, snapshot=True, date=selection.pop("date", None))
-        targets = ENTITY_ROWS
         if "kind" in selection:
-            targets = targets.where(E.kind == selection["kind"])
+            query = query.where(E.kind == selection["kind"])
         if "keys" in selection:
-            targets = targets.where(E.key.in_(selection["keys"]))
-        if targets.whereclause is not None:
-            query = query.where(targets.whereclause)
-        parameters = view_parameters(self._ledger, identity, selection.get("kind"), targets=targets, history=query)
+            query = query.where(E.key.in_(selection["keys"]))
         return {
-            "entities": [e.model_dump(mode="json") for e in entities(
-                self._ledger, identity, {**selection, "parameters": parameters}, opening=opening,
-            )],
-            "facts": [fact.model_dump(mode="json") for fact in project_facts(
-                self._ledger, identity, query, parameters,
-            )],
+            "entities": [e.model_dump(mode="json") for e in entities(self._ledger, identity, selection, opening=opening)],
+            "facts": [fact.model_dump(mode="json") for fact in project_facts(self._ledger, identity, query)],
         }
 
     def facts(

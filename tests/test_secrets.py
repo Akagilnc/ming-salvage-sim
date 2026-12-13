@@ -17,7 +17,6 @@ from starlette.testclient import TestClient
 from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import record_results, reopening, replaying
-from tests.test_read_budget import measure_reads
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
@@ -162,7 +161,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     outputs = {
         "scene": "done",
         # Spec boundary: two public tasks share readers, and a second secret task
-        # shares the recorded night's handler. No production grouping is replaced.
+        # shares the recorded night's handler.
         "NightDeclaration": json.dumps({"facts": [], "decrees": [
             *[{"text": "", "origin": origin, "secret": False, "turn": 1, "people": ["王体乾"]} for origin in ("emperor", "minister")],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
@@ -178,11 +177,9 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
     continuations = {}
     running = Counter()
     overlap = set()
-    checked = set()
     started, completed = [], []
     release = asyncio.Event()
     precompute = True
-    reads = None
     for name in received:
         async def respond(messages, name=name):
             # Leave both verdicts unfinished for the real month batch, rather
@@ -195,14 +192,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
                 deps = get_current_run_context().deps
                 data = json.loads(messages[0].parts[0].content)
                 assert [e["key"] for e in data["speakers"]] == deps.identity.people
-                identity = (tuple(deps.identity.people), deps.identity.exclude_secrets)
                 if name == "deliberation":
                     started.append(data["context"]["decree"]["id"])
-                if reads is not None and identity not in checked:
-                    # The whole group's preparation precedes its first model call.
-                    # Check before the test's own visibility query below.
-                    assert reads["catalogues"][identity] == 1, identity
-                    checked.add(identity)
                 assert data["catalogue"] == deps.court.read.query(deps.identity)
             if name in {"deliberation", "impeachment", "secret_report"}:
                 running[name] += 1
@@ -251,15 +242,14 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         client.portal.call(client.app.state.web.game.drain)
         precompute = False
         court = client.app.state.web.game.court.read
-        with measure_reads(count_rows=False) as reads:
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
-                str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
-            }
-            client.post("/actions", json={
-                "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
-            }).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
+            str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
+        }
+        client.post("/actions", json={
+            "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
+        }).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         assert completed == started[::-1]
         assert overlap == {"deliberation", "impeachment", "secret_report"}
         assert client.get("/state").json()["game"]["failure"] is None

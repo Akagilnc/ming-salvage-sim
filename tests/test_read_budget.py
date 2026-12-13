@@ -9,7 +9,6 @@ measurement; the measured month request resumes an already open month.
 """
 
 import json
-from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from shutil import copyfile
@@ -25,9 +24,9 @@ from tests.test_court import configured_directory
 
 
 @contextmanager
-def measure_reads(*, count_rows=True):
+def measure_reads():
     """Observe SQL without consuming or replacing its real cursor."""
-    result = {"budget": [0, 0], "entity_writes": 0, "event_rows": 0, "catalogues": Counter()}
+    result = {"budget": [0, 0], "entity_writes": 0, "event_rows": 0}
 
     def count_reads(**query):
         compiled = query["context"].compiled
@@ -37,15 +36,6 @@ def measure_reads(*, count_rows=True):
             result["entity_writes"] += len(query["parameters"]) if query["executemany"] else 1
         if compiled.statement.is_select:
             result["budget"][0] += 1
-            # Catalogue counts need only the real cursor's metadata, not a second query.
-            if (tuple(column[0] for column in query["cursor"].description) == ("kind",)
-                    and "read_people" in compiled.params):
-                parameters = query["context"].compiled_parameters[0]
-                identity = (tuple(value for key, value in parameters.items() if key.startswith("read_people_")),
-                            parameters.get("exclude_secrets", False))
-                result["catalogues"][identity] += 1
-            if not count_rows:
-                return
             probe = query["conn"].connection.cursor()
             try:
                 probe.execute(query["statement"], query["parameters"])

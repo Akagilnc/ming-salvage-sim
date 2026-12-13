@@ -144,7 +144,7 @@ def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
             for role in APPOINTMENT_ROLES for person in row["data"][role]}
 
 
-def held_by(people: BindParameter[str] | Select[Any]) -> ColumnElement[bool]:
+def held_by(people: BindParameter[str]) -> ColumnElement[bool]:
     return or_(*(
         select(members.c.value).where(members.c.value.in_(people)).exists()
         for role in APPOINTMENT_ROLES

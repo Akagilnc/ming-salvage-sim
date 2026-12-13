@@ -1,6 +1,5 @@
 """Model navigation and row-wise reads through the existing identity projections."""
 
-from collections import Counter
 from collections.abc import Callable, Generator, Iterator
 from contextlib import ExitStack, closing
 from functools import partial
@@ -17,7 +16,7 @@ from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
-    CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input, decree_access,
+    CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input,
     entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
@@ -37,7 +36,6 @@ def resolved_keys(matches: Select[Any]) -> CTE:
 class RecordQuery:
     facts: Select[Any]
     targets: Select[Any]
-    parameters: Item
 
     def __init__(self, reader: "Records", ledger: Ledger, identity: "Identity", sources: tuple[Select[Any], Item | None], *, numeric: bool = False) -> None:
         self.reader = reader
@@ -65,13 +63,11 @@ class RecordQuery:
         return evidence if exposed is None else or_(exposed, evidence)
 
     def visible(self, kind: str | None, events: CTE, *, targets: Select[Any] | None = None, dated: bool = False) -> Select[Any]:
-        # Only narrow identity decisions are shared. Bodies stay on the ledger
-        # until the pager asks for the corresponding authorized positions.
         query = with_exposure(self.targets if targets is None else targets, ENTITY_EXPOSURE[identity_key(self.identity)], visible_only=False)
         return query.where(self.eligible(kind, events, None if dated else query.selected_columns.exposure.is_not(None)))
 
     def directory(self, kind: str | None, date: Item | None, scope: RecordScope) -> Select[Any]:
-        facts = visible_facts(self.identity, self.facts, indexed=True, attached=self.parameters.get("attached"))
+        facts = visible_facts(self.identity, self.facts, indexed=True)
         query = self.visible(kind, facts.cte(), dated=date is not None)
         if kind is None and date is None:
             return query.with_only_columns(E.kind).order_by(None).distinct().order_by(E.kind)
@@ -82,53 +78,47 @@ class RecordQuery:
              func.coalesce(E.data["description"].as_string(), E.data["distinction"].as_string())),
         ).label("description"))
 
-    def navigation(
-        self, kind: str | None, date: Item | None, scope: RecordScope, cursor: RecordCursor,
-        attachments: Select[Any] | None = None,
-    ) -> Item:
+    def navigation(self, kind: str | None, date: Item | None, scope: RecordScope, cursor: RecordCursor) -> Item:
         if cursor.text is not None:
             return {"status": "invalid_cursor"}
-        if kind is None and date is None:
-            self.parameters = view_parameters(self.ledger, self.identity, targets="root", history=attachments)
-        else:
-            targets = self.targets
-            if kind is not None:
-                self.facts = self.history(kind, targets)
-            if date is not None:
-                self.facts = self.facts.where(facts_in_month(date))
-                # Dated directories use events, never the holders' profiles.
-                targets = targets.where(E.kind != "person", E.id.in_(self.facts.with_only_columns(F.entity_id).order_by(None)))
-            self.parameters = view_parameters(
-                self.ledger, self.identity, kind, targets=None if kind == "person" else targets,
-                history=None if date is None and kind == "person" else self.facts,
-            )
-        self.parameters["read_kind"] = kind or "office"
+        if kind is not None:
+            self.facts = self.history(kind, self.targets)
+        if date is not None:
+            self.facts = self.facts.where(facts_in_month(date))
         query = self.directory(kind, date, scope)
         field = "department" if kind == "office" else (
             "region" if kind == "territory" and scope.region is None else "level" if kind == "territory" else None
         )
-        if cursor.grouped and field is None:
+        if not cursor.grouped:
+            page = record_page(partial(self.listing, query, kind, date), cursor)
+            if "next" not in page or field is None or getattr(scope, field) is not None:
+                return {"status": "not_found"} if page == {"catalogue": []} and kind and date is None and not scope.after else page
+        if field is None:
             return {"status": "invalid_cursor"}
-        if field and not cursor.grouped and getattr(scope, field) is None:
-            query = query.add_columns(E.data[field].as_string().label("group_key"))
-        if cursor.grouped and field:
-            group = E.data[field].as_string()
-            query = query.with_only_columns(group.label(field), func.count().label("count")).order_by(None).group_by(group).order_by(group)
-        counts: Counter[str] = Counter()
-        with closing(self.ledger.scan(query.offset(max(0, cursor.row - 1)), self.parameters)) as rows:
-            if cursor.row and next(rows, None) is None:
-                return {"status": "invalid_cursor"}
-            page = record_page(lambda _: self.listing(rows, counts), cursor, positioned=True)
-            if "next" in page and counts and field:
-                counts.update(row["group_key"] for row in rows)
-                return record_page(lambda _: ({"catalogue": [{field: key, "count": counts[key]}]} for key in sorted(counts)), RecordCursor(grouped=True))
-            return {"status": "not_found"} if page == {"catalogue": []} and kind and date is None and not scope.after else page
+        groups = query.with_only_columns(E.data[field].as_string().label(field))
+        if not cursor.grouped:
+            # On overflow, group only the entries remaining at this row.
+            groups = groups.offset(cursor.row)
+            cursor = RecordCursor(grouped=True)
+        group = groups.subquery().c[field]
+        query = select(group, func.count().label("count")).group_by(group).order_by(group)
+        return record_page(partial(self.listing, query, kind, date), cursor)
 
-    def listing(self, rows: Iterator[Item], counts: Counter[str]) -> Generator[Item]:
-        for row in rows:
-            if "group_key" in row:
-                counts[row.pop("group_key")] += 1
-            yield {"catalogue": [row]}
+    def listing(self, query: Select[Any], kind: str | None, date: Item | None, cursor: RecordCursor) -> Generator[Item]:
+        if kind is None and date is None:
+            parameters = view_parameters(self.ledger, self.identity, targets="root")
+        else:
+            targets = self.targets
+            if date is not None:
+                # Dated directories use events, never the holders' profiles.
+                targets = targets.where(E.kind != "person", E.id.in_(self.facts.with_only_columns(F.entity_id).order_by(None)))
+            parameters = view_parameters(
+                self.ledger, self.identity, kind, targets=None if kind == "person" else targets,
+                history=None if date is None and kind == "person" else self.facts,
+            )
+        parameters["read_kind"] = kind or "office"
+        with closing(self.ledger.scan(query.offset(cursor.row), parameters)) as rows:
+            yield from ({"catalogue": [row]} for row in rows)
 
     def history(self, kind: str | None, targets: Select[Any], *, linked: bool = True) -> Select[Any]:
         if linked and isinstance(self.identity, Officials) and kind in (None, "affair"):
@@ -139,33 +129,22 @@ class RecordQuery:
             ))
         return self.facts.where(F.entity_id.in_(targets.with_only_columns(E.id).order_by(None)))
 
-    def lookup(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> tuple[Select[Any] | None, set[str]]:
-        names = exact_names(self.targets.with_only_columns(E.id, E.key), keys)
-        matches = None
-        self.direct_names = kind == "person" or (isinstance(self.identity, Officials) and kind in ("account", "faction"))
-        if self.direct_names:
-            found = self.ledger.read(select(resolved_keys(names)))
-            if len(found) != len(keys) or any(row["key"] is None for row in found):
-                return None, set()
-            if date:
-                self.facts = self.facts.where(facts_in_month(date))
-                date = None
-        else:
-            # Keep the exact name relation: visibility can remove an alias owner,
-            # and a resolved key may select additional entities of other kinds.
-            found = self.ledger.read(names)
-            if len({row["requested"] for row in found}) != len(keys):
-                return None, set()
-            matches = values(column("id", E.id.type), column("requested")).data([
-                (row["id"], row["requested"]) for row in found
-            ]).cte("matches").c
-        checked = {row["key"] for row in found}
-        selection = self.targets.where(E.key.in_(checked))
+    def lookup(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Generator[Item]:
+        # Visibility can remove an alias owner. Resolve against the visible
+        # matches, including other kinds sharing the same canonical key.
+        found = self.ledger.read(exact_names(self.targets.with_only_columns(E.id, E.key), keys))
+        if len({row["requested"] for row in found}) != len(keys):
+            yield {"type": "miss"}
+            return
+        matches = values(column("id", E.id.type), column("requested")).data([
+            (row["id"], row["requested"]) for row in found
+        ]).cte("matches").c
+        selection = self.targets.where(E.key.in_({row["key"] for row in found}))
         # A witness's linked experience is not a decree reference of the affair.
-        self.parameters = view_parameters(
+        parameters = view_parameters(
             self.ledger, self.identity, kind, targets=selection, history=self.history(kind, selection, linked=False),
         )
-        self.parameters["read_kind"] = kind or "office"
+        parameters["read_kind"] = kind or "office"
         events = visible_facts(self.identity, self.history(kind, selection), indexed=True).add_columns(
             (facts_in_month(date) if date else true()).label("in_month"),
         ).cte("events").prefix_with("MATERIALIZED")
@@ -173,66 +152,35 @@ class RecordQuery:
         visible = query.with_only_columns(
             E.id, E.kind, E.key, ENTITY_ORDER.label("position"), query.selected_columns.exposure,
         ).order_by(None).cte("visible").prefix_with("MATERIALIZED").c
-        targets = select(visible.id, visible.kind, visible.exposure, visible.position)
-        if matches is not None:
-            resolved = resolved_keys(select(visible.key, matches.requested).where(visible.id == matches.id))
-            targets = targets.where(
-                select(func.count(resolved.c.key)).scalar_subquery() == len(keys),
-                visible.key.in_(select(resolved.c.key)),
-            )
-        selected_rows = targets.cte("targets").prefix_with("MATERIALIZED")
-        positions = self.positions(events, selected_rows).offset(max(0, cursor.row - 1))
-        if matches is None:
-            return positions, checked
-        # Distinguish a miss from an empty month, retaining visibility for suggestions.
-        miss = select(literal("miss"), visible.id, literal(None), literal(None), literal(None), literal(None)).select_from(
-            select(literal(1)).subquery().outerjoin(visible.id.table, true()),
-        ).where(~select(selected_rows).exists())
-        return select(union_all(select(positions.subquery()), miss).subquery()), checked
+        resolved = resolved_keys(select(visible.key, matches.requested).where(visible.id == matches.id))
+        targets = select(visible.id, visible.kind, visible.exposure, visible.position).where(
+            select(func.count(resolved.c.key)).scalar_subquery() == len(keys),
+            visible.key.in_(select(resolved.c.key)),
+        ).cte("targets").prefix_with("MATERIALIZED")
+        positions = self.positions(events, targets).offset(cursor.row)
+        # A visible target with an empty month is not a miss.
+        miss = select(literal("miss"), literal(None), literal(None), literal(None)).where(~select(targets).exists())
+        yield from self.ledger.scan(select(union_all(select(positions.subquery()), miss).subquery()), parameters)
 
-    def visible_names(self, kind: str | None, targets: Select[Any], known: set[UUID]) -> Select[Any]:
-        """Only names not already visible need evidence from their own or linked events."""
-        grants: dict[str, set[UUID]] = {}
-        if kind is None and self.parameters["identity"] in ("public", "official"):
-            grants["incumbency"] = set()
-        if kind in (None, "decree") and isinstance(self.identity, Officials):
-            grants["decree"] = set()
-        if grants:
-            # Only these matches cross statement boundaries. Keep every other
-            # candidate in the final visibility query, including long hidden tails.
-            matches = targets.where(E.kind.in_(grants)).with_only_columns(E.kind, E.id).order_by(None)
-            for row in self.ledger.scan(matches):
-                grants[row["kind"]].add(row["id"])
-            self.parameters["read_kind"] = kind
-            seats = grants.get("incumbency", set()) - known
-            decrees = grants.get("decree", set()) - known
-            unchecked = seats - self.parameters["checked_seats"]
+    def visible_names(self, kind: str | None, targets: Select[Any], page: TextPage) -> tuple[Item, ...]:
+        """Names need seat and decree permissions, but never account balances."""
+        parameters = view_parameters(self.ledger, self.identity, kind)
+        if kind in (None, "decree") and parameters["identity"] in ("public", "official"):
+            seats = targets.where(E.kind == "incumbency").with_only_columns(E.id).order_by(None)
             appointment_access(
-                self.ledger, self.parameters, [E.id.in_(unchecked)] if unchecked else [],
-                self.targets.where(E.id.in_(decrees)) if decrees else None,
+                self.ledger, parameters, [E.id.in_(seats)] if kind is None else [],
+                targets, self.facts.where(F.entity_id.in_(seats)) if kind is None else None,
             )
-            if isinstance(self.identity, Officials) and (hidden := seats & self.parameters["hidden_seats"]):
-                decree_access(self.ledger, self.parameters, (), history=self.facts.where(F.entity_id.in_(hidden)))
-            targets = self.targets.where(case(
-                (E.kind.in_(grants), E.id.in_(chain.from_iterable(grants.values()))), else_=targets.whereclause,
-            ))
-        self.parameters["read_kind"] = kind or "office"
+        parameters["read_kind"] = kind or "office"
         exposed = ENTITY_EXPOSURE[identity_key(self.identity)].is_not(None)
-        if known:
-            exposed = case((E.id.in_(known), True), else_=exposed)
         names = targets.with_only_columns(E.id, exposed.label("visible")).order_by(None).cte("names").prefix_with("MATERIALIZED").c
         hidden = self.targets.where(E.id.in_(select(names.id).where(~names.visible)))
         events = visible_facts(self.identity, self.history(kind, hidden), indexed=True).cte()
-        return self.targets.join(names.id.table, E.id == names.id).where(self.eligible(kind, events, names.visible))
-
-    def suggestions(self, kind: str | None, keys: list[str], checked: set[str], known: set[UUID]) -> Select[Any]:
-        names = self.targets.with_only_columns(E.kind, E.key, ALIASES)
-        if self.direct_names:
-            return matching_names(names, keys)
-        # Apply the suggestion cap to visible names, never to the unfiltered SQL subquery.
-        matches = matching_names(names.where(or_(E.key.not_in(checked), E.id.in_(known))), keys)
-        visible = self.visible_names(kind, matches.limit(None), known)
-        return visible.with_only_columns(E.kind, E.key, ALIASES).limit(CANDIDATE_LIMIT)
+        visible = self.targets.join(names.id.table, E.id == names.id).where(self.eligible(kind, events, names.visible))
+        # Apply the suggestion cap after visibility, never to the unfiltered subquery.
+        query = (visible.with_only_columns(ALIASES) if page.cursor.text and page.cursor.text.entity
+                 else visible.with_only_columns(E.kind, E.key, ALIASES).limit(CANDIDATE_LIMIT))
+        return self.ledger.read(page.clip(query), parameters)
 
     def candidate_fields(self, page: TextPage, candidates: Item) -> Item:
         """Locate paths only for candidates already selected by the visible read."""
@@ -249,58 +197,47 @@ class RecordQuery:
 
     def office_material(self, names: list[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
-        ids: dict[UUID, None] = {}
-        previous = dict.fromkeys(names[:cursor.row])
+        ids: list[UUID] = []
         records = self.reader.office_records(
-            self.identity, names[cursor.row:], parameters=self.parameters, prepare=page.clip,
+            self.identity, names[cursor.row:], prepare=page.clip,
             office_view=lambda office: (
                 entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)})
                 for entity in entities(
                     self.ledger, self.identity,
-                    {"kind": "office", "key": office, "query": CATALOGUE_ROWS, "parameters": self.parameters},
+                    {"kind": "office", "key": office},
                     opening=self.snapshot, prepare=page,
                 )
             ),
         )
         for index, record in enumerate(records, start=cursor.row):
-            previous.pop(names[index], None)
-            ids.update((UUID(item["entity_id"]), None) for item in record.get("appointments", ()) if item["entity_id"] is not None)
+            ids.extend(UUID(item["entity_id"]) for item in record.get("appointments", ()) if item["entity_id"] is not None)
             page.cursor = page.cursor.model_copy(update={"row": index})
             if "names_and_aliases" in record:
                 record["names_and_aliases"] = self.candidate_fields(page, record["names_and_aliases"])
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         keys: list[str] = []
-        for name in previous:
-            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.parameters))
+        for name in dict.fromkeys(names[:cursor.row]):
+            pairs, resolution = office_pairs(self.ledger, name, partial(visible_appointments, self.ledger, self.identity))
             if resolution["status"] == "resolved":
                 keys.extend(incumbency_record(pair, [])[0] for pair in pairs)
         if keys:
-            prior = select(E.id).where(E.kind == "incumbency", E.key.in_(keys), ~E.id.in_(ids))
-            ids.update((row["id"], None) for row in visible_appointments(self.ledger, self.parameters, self.ledger.read(prior)))
-        offset = max(0, cursor.row - len(names))
-        if not ids and not offset:
+            prior = select(E.id).where(E.kind == "incumbency", E.key.in_(keys))
+            ids.extend(row["id"] for row in visible_appointments(self.ledger, self.identity, self.ledger.read(prior)))
+        if not ids:
             return
+        offset = max(0, cursor.row - len(names))
         facts = self.facts.where(F.entity_id.in_(ids))
         if date is not None:
             facts = facts.where(facts_in_month(date))
-        if isinstance(self.identity, Officials):
-            decree_access(self.ledger, self.parameters, (), history=facts)
+        parameters = view_parameters(self.ledger, self.identity, "incumbency", history=facts)
         events = visible_facts(self.identity, facts, indexed=True).cte("events").prefix_with("MATERIALIZED")
-        query = self.positions(events).offset(max(0, offset - 1))
-        with closing(self.ledger.scan(query, self.parameters)) as rows:
-            if offset and next(rows, None) is None:
-                yield {"status": "invalid_cursor"}
-                return
+        with closing(self.ledger.scan(self.positions(events).offset(offset), parameters)) as rows:
             yield from self.material(rows, "incumbency", cursor, len(names))
 
     def positions(self, events: CTE, targets: CTE | None = None) -> Select[Any]:
         event = events.c
-        affair = E.id.table.alias().c
-        facts = select(
-            literal("fact").label("type"), event.entity_id.label("id"), event.position, event.entity_order,
-            event.exposure, select(affair.key).where(affair.id == event.link).scalar_subquery().label("affair"),
-        )
+        facts = select(literal("fact").label("type"), event.entity_id.label("id"), event.position, event.entity_order)
         if targets is None:
             return facts.order_by(event.entity_order, event.position)
         target = targets.c
@@ -308,7 +245,7 @@ class RecordQuery:
             self.snapshot.with_only_columns(self.snapshot.selected_columns.id),
         )
         sources = [select(literal("entity").label("type"), target.id, literal(0).label("position"),
-                          target.position.label("entity_order"), target.exposure, literal(None).label("affair")).where(allowed)]
+                          target.position.label("entity_order")).where(allowed)]
         ids = select(target.id)
         selected = event.entity_id.in_(ids)
         if isinstance(self.identity, Officials):
@@ -316,37 +253,27 @@ class RecordQuery:
         if self.identity not in ("audit", "world") and self.snapshot is None:
             nights = ids.where(target.kind == "night", allowed)
             sources.append(FACT_ROWS.with_only_columns(
-                literal("turn"), F.entity_id, F.position, ENTITY_ORDER, literal(None), literal(None),
+                literal("turn"), F.entity_id, F.position, ENTITY_ORDER,
             ).where(F.entity_id.in_(nights), F.kind == "turn").order_by(None))
             selected &= ~(event.entity_id.in_(nights) & (event.kind == "turn"))
         source = union_all(*sources, facts.where(selected, event.in_month)).subquery()
         return select(source).order_by(source.c.type, source.c.entity_order, source.c.position)
 
-    def named_page(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Item:
-        page = TextPage(self.ledger, cursor, numeric=self.numeric)
-        query, checked = self.lookup(kind, keys, date, cursor)
-        with ExitStack() as stack:
-            if query is None:
-                self.parameters = view_parameters(self.ledger, self.identity, kind)
-                rows = iter(())
-            else:
-                rows = stack.enter_context(closing(self.ledger.scan(query, self.parameters)))
+    def named_page(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
+        with closing(self.lookup(kind, keys, date, cursor)) as rows:
             first = next(rows, None)
-            if query is None or first and first["type"] == "miss":
-                known = {row["id"] for row in chain([first] if first else [], rows) if row["id"]}
-                near = self.suggestions(kind, keys, checked, known)
-                candidates = catalogue(self.ledger.read(page.clip(near), self.parameters))
+            if first is None:
+                return
+            if first["type"] == "miss":
+                page = TextPage(self.ledger, cursor, numeric=self.numeric)
+                near = matching_names(self.targets.with_only_columns(E.kind, E.key, ALIASES), keys)
+                candidates = catalogue(self.visible_names(kind, near.limit(None), page))
                 if not candidates:
-                    return {"status": "not_found"}
-                result: Item = {"status": "not_found", "names_and_aliases": self.candidate_fields(page, candidates)}
-                return record_page(lambda position: (page.render(row) for row in (result,)[position.row:]), cursor)
-            if first is None and cursor.row:
-                return {"status": "invalid_cursor"}
-            source = self.material(chain([first] if first and not cursor.row else [], rows), kind, cursor)
-            with closing(source):
-                if cursor.text is not None:
-                    return cast(Item, next(source, {"status": "invalid_cursor"}))
-                return record_page(lambda _: source, cursor, positioned=True)
+                    yield {"status": "not_found"}
+                elif not cursor.row:
+                    yield page.render({"status": "not_found", "names_and_aliases": self.candidate_fields(page, candidates)})
+                return
+            yield from self.material(chain([first], rows), kind, cursor)
 
     def material(self, rows: Iterator[Item], kind: str | None, cursor: RecordCursor, prefix: int = 0) -> Generator[PageRow]:
         positions = enumerate(rows, start=max(cursor.row, prefix))
@@ -364,10 +291,9 @@ class RecordQuery:
                     continue
                 page = TextPage(self.ledger, cursor, numeric=self.numeric)
                 if category == "entity":
-                    allowed = {row["id"]: row["exposure"] for _, row in selected}
+                    ids = [row["id"] for _, row in selected]
                     views = stack.enter_context(closing(entities(
-                        self.ledger, self.identity, {"kind": kind, "night_turns": False, "ids": list(allowed), "parameters": self.parameters,
-                            "query": ENTITY_ROWS.add_columns(case(allowed, value=E.id).label("exposure"))},
+                        self.ledger, self.identity, {"kind": kind, "night_turns": False, "ids": ids},
                         opening=self.snapshot, prepare=page,
                     )))
                     records = (({"entities": [entity.model_dump(mode="json")], "facts": []}, None) for entity in views)
@@ -375,18 +301,16 @@ class RecordQuery:
                     records = (({"turns": [{"night_id": str(item["entity_id"]), **turn_view(item).model_dump(mode="json")}]}, item)
                                for item in self.ledger.read(page.clip(TURN_ROWS.where(F.position.in_([row["position"] for _, row in selected])))))
                 else:
-                    exposures = {row["position"]: row["exposure"] for _, row in selected}
-                    query = FACT_ROWS.where(F.position.in_(exposures)).add_columns(
-                        E.key.label("person"), case(exposures, value=F.position).label("exposure"),
-                    )
-                    rows = stack.enter_context(closing(self.ledger.scan(page.clip(query))))
-                    records = (({"entities": [], "facts": [project(self.identity, dict(item, affair=row["affair"])).model_dump(mode="json")]}, item)
-                               for (_, row), item in zip(selected, rows, strict=True))
+                    query = FACT_ROWS.where(F.position.in_([row["position"] for _, row in selected]))
+                    parameters = view_parameters(self.ledger, self.identity, kind, history=query)
+                    rows = stack.enter_context(closing(self.ledger.scan(page.clip(visible_facts(self.identity, query)), parameters)))
+                    records = (({"entities": [], "facts": [project(self.identity, item).model_dump(mode="json")]}, item)
+                               for item in rows)
                 for (index, _row), (record, original) in zip(selected, records, strict=True):
                     page.cursor = cursor.model_copy(update={"row": index})
                     if original is not None:
                         projected = record["turns" if category == "turn" else "facts"][0]
-                        source = cast(Select[Any], page.source).where(F.position == _row["position"])
+                        source = page.source = FACT_ROWS.where(F.position == _row["position"])
                         projected["emperor_words"] = page.whole("emperor_words", payload=(projected["emperor_words"], original["emperor_words"], source))
                         if category == "turn":
                             projected["scene"] = page.whole("detail", payload=(projected["scene"], original["detail"]["scene"], source), path="$.scene")
@@ -409,32 +333,29 @@ class RecordQuery:
             entity = cursor.text.entity
             page = TextPage(self.ledger, cursor, numeric=self.numeric)
             selection = (E.kind == entity[0], E.key == entity[1])
-            self.parameters = view_parameters(self.ledger, self.identity, target)
             if cursor.text.column == "aliases":
                 if kind in {"office", "incumbency"}:
-                    visible = CATALOGUE_ROWS.where(*selection)
+                    aliases = self.ledger.read(page.clip(CATALOGUE_ROWS.where(*selection).with_only_columns(ALIASES)))
                 else:
-                    visible = self.visible_names(kind, self.targets.where(*selection), set())
-                aliases = self.ledger.read(page.clip(visible.with_only_columns(ALIASES)), self.parameters)
+                    aliases = self.visible_names(kind, self.targets.where(*selection), page)
                 page.source = ENTITY_ROWS.where(*selection).with_only_columns(ALIASES)
                 source = lambda _: (page.render(row) for row in aliases)
             elif cursor.text.column == "data" and entity[0] == "office" and kind in {None, "office", "incumbency"}:
                 source = lambda _: (page.render({"entities": [row.model_dump(mode="json")]}) for row in entities(
                     self.ledger, self.identity,
-                    {"kind": "office", "key": entity[1], "query": CATALOGUE_ROWS, "parameters": self.parameters},
+                    {"kind": "office", "key": entity[1]},
                     opening=self.snapshot, prepare=page,
                 ))
             else:
                 return {"status": "invalid_cursor"}
         elif key and kind in {"office", "incumbency"}:
-            self.parameters = view_parameters(self.ledger, self.identity, target)
             names = [key] if isinstance(key, str) else key
             source = partial(self.office_material, names, date)
         elif key:
-            return self.named_page(kind, list(dict.fromkeys([key] if isinstance(key, str) else key)), date, cursor)
+            source = partial(self.named_page, kind, list(dict.fromkeys([key] if isinstance(key, str) else key)), date)
         else:
             return self.navigation(kind, date, scope, cursor)
         if cursor.text is not None:
             with closing(source(cursor)) as rows:
                 return cast(Item, next(rows, {"status": "invalid_cursor"}))
-        return record_page(source, cursor, positioned=True)
+        return record_page(source, cursor)

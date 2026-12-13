@@ -119,25 +119,22 @@ def view_parameters(
         "read_people": identity.people if isinstance(identity, Officials) else [],
         "exclude_secrets": identity.exclude_secrets if isinstance(identity, Officials) else False,
         "read_kind": kind, "identity": identity_key(identity), "hidden_seats": set(),
-        "checked_seats": set(), "readers": {}, "known_decrees": [], "known_accounts": set(),
+        "known_decrees": [], "known_accounts": set(),
         "visible_changes": [], "hidden_changes": [],
     }
     if identity in ("audit", "world", "emperor"):
         return parameters
-    # The root lists accounts regardless of balance access. Only attached
-    # facts can require an account grant there, not the directory itself.
-    root = isinstance(targets, str)
-    if root:
+    # The root lists accounts regardless of balance access.
+    if isinstance(targets, str):
         targets = ENTITY_ROWS
-    accounts = account_grants(ledger, parameters, None if root else targets, history)
+        accounts: list[Item] = []
+    else:
+        accounts = account_grants(ledger, parameters, targets, history)
     seats: list[ColumnElement[bool]] = []
     if targets is ENTITY_ROWS:
         seats.append(true())
-    elif targets is not None:
-        if kind in (None, "incumbency"):
-            seats.append(E.id.in_(targets.with_only_columns(E.id).order_by(None)))
-        if kind in (None, "person"):
-            seats.append(held_by(targets.where(E.kind == "person").with_only_columns(E.key).order_by(None).correlate(None)))
+    elif targets is not None and kind in (None, "incumbency"):
+        seats.append(E.id.in_(targets.with_only_columns(E.id).order_by(None)))
     if accounts and targets is not ENTITY_ROWS:
         seats.append(E.id.in_({r["seat"] for r in accounts}))
     restricted = appointment_access(ledger, parameters, seats, targets, history)
@@ -145,10 +142,6 @@ def view_parameters(
         readers = restricted.get(row["seat"], parameters["read_people"])
         if any(person in readers for role in APPOINTMENT_ROLES for person in row[role]):
             parameters["known_accounts"].add(row["id"])
-    if root and history is not None:
-        # Both the root and the attachment use this decision, including denials.
-        query = with_exposure(history.with_only_columns(F.position), FACT_EXPOSURE[identity_key(identity)], visible_only=False)
-        parameters["attached"] = {row["position"]: row["exposure"] for row in ledger.scan(query, parameters)}
     return parameters
 
 
@@ -157,18 +150,16 @@ def appointment_access(
     targets: Select[Any] | None = None, history: Select[Any] | None = None,
 ) -> dict[UUID, set[str]]:
     roles = ledger.read(CURRENT_ROLES.where(F.position.in_(LATEST_ROLES.where(or_(*seats)))), parameters) if seats else ()
-    if parameters["identity"] == "official":
-        decree_access(ledger, parameters, roles, targets, history)
+    decrees = decree_access(ledger, parameters, roles, targets, history) if parameters["identity"] == "official" else {}
     # The hall can pool appointment knowledge. Only departmental accounts
     # require a holder who personally knows every current appointment.
     restricted: dict[UUID, set[str]] = {}
     for row in roles:
         seat = row["entity_id"]
-        parameters["checked_seats"].add(seat)
         readers = row["handlers"]
         if row["decree"] is not None:
             if readers is None:
-                readers = parameters["readers"].get(row["decree"], [])
+                readers = decrees.get(row["decree"], [])
             restricted.setdefault(seat, set(parameters["read_people"])).intersection_update(readers)
         if readers == []:
             parameters["hidden_seats"].add(seat)
@@ -181,7 +172,7 @@ def appointment_access(
 def decree_access(
     ledger: Ledger, parameters: Item, roles: Sequence[Item],
     targets: Select[Any] | None = None, history: Select[Any] | None = None,
-) -> None:
+) -> dict[UUID, list[str]]:
     """One row per decree used by this selection, including earlier changes of a seat."""
     kind = parameters["read_kind"]
     sources: list[ColumnElement[bool]] = []
@@ -198,20 +189,22 @@ def decree_access(
     if targets is not ENTITY_ROWS and (ids := {r["decree"] for r in roles if r["decree"] is not None and r["handlers"] is None}):
         sources.append(E.id.in_(ids))
     if not sources:
-        return
-    readers = parameters["readers"]
-    for row in ledger.scan(DECREE_READERS.where(or_(*sources), E.id.not_in(readers)), parameters):
+        return {}
+    readers: dict[UUID, list[str]] = {}
+    for row in ledger.scan(DECREE_READERS.where(or_(*sources)), parameters):
         # NULL denotes a public decree. [] means nobody here knows it.
-        readers[row["id"]] = parameters["read_people"] if row["people"] is None else row["people"]
         if row["people"] != []:
             parameters["known_decrees"].append(row["id"].hex)
+            if roles:
+                readers[row["id"]] = parameters["read_people"] if row["people"] is None else row["people"]
+    return readers
 
 
-def visible_appointments(ledger: Ledger, parameters: Item, rows: Sequence[Item]) -> Sequence[Item]:
-    ids = {r["id"] for r in rows} - parameters["checked_seats"]
-    if ids and parameters["identity"] in ("official", "public"):
-        appointment_access(ledger, parameters, [E.id.in_(ids)])
-        parameters["checked_seats"].update(ids)
+def visible_appointments(ledger: Ledger, identity: Identity, rows: Sequence[Item]) -> Sequence[Item]:
+    if not rows or identity in ("audit", "world", "emperor"):
+        return rows
+    targets = ENTITY_ROWS.where(E.id.in_([r["id"] for r in rows]))
+    parameters = view_parameters(ledger, identity, "incumbency", targets=targets)
     return [r for r in rows if r["id"] not in parameters["hidden_seats"]]
 
 
@@ -251,7 +244,6 @@ def entities(
     night_turns = selection.pop("night_turns", True)
     keys = selection.pop("keys", None)
     ids = selection.pop("ids", None)
-    parameters = selection.pop("parameters", None)
     if isinstance(opening, dict):
         yield from (
             EntityView.model_validate(e)
@@ -261,60 +253,52 @@ def entities(
             and (ids is None or UUID(e["id"]) in ids)
         )
         return
-    query = opening if isinstance(opening, Select) else selection.pop("query", ENTITY_ROWS)
+    query = opening if isinstance(opening, Select) else ENTITY_ROWS
     query = query.where(query.selected_columns.kind == selection["kind"]) if selection.get("kind") is not None else query
     query = query.where(query.selected_columns.key == selection["key"]) if selection.get("key") is not None else query
     query = query.where(query.selected_columns.key.in_(keys)) if keys is not None else query
     query = query.where(query.selected_columns.id.in_(ids)) if ids is not None else query
-    parameters = parameters or view_parameters(ledger, identity, selection.get("kind"), targets=query)
     if isinstance(opening, Select):
         with closing(ledger.scan(prepare.clip(query) if prepare is not None else query)) as rows:
             yield from (EntityView.model_validate(prepare.entity(row, row) if prepare is not None else row) for row in rows)
         return
     # Batch only projection dependencies. Delivery bodies remain lazy, so a
     # later page does not reread wide entities consumed by an earlier batch.
-    query = (query if "exposure" in query.selected_columns else with_exposure(query, ENTITY_EXPOSURE[identity_key(identity)])).params(**parameters)
-    rows = ledger.read(query.with_only_columns(*(
-        type_coerce(case((query.selected_columns.kind.in_(("incumbency", "night")), column),
-                         else_=func.json_object("faction", func.json_extract(column, "$.faction"))), column.type).label("data")
-        if column.key == "data" else column for column in query.selected_columns
-    )) if prepare is not None else query) if prepare is None or selection.get("kind") in (None, "person", "faction", "night") else ()
+    parameters = view_parameters(ledger, identity, selection.get("kind"), targets=query)
+    parameters["read_kind"] = selection.get("kind") or ("office" if prepare is not None else None)
+    query = with_exposure(query, ENTITY_EXPOSURE[identity_key(identity)])
+    if prepare is None:
+        rows = ledger.read(query, parameters)
+    else:
+        rows = ledger.read(query.where(E.kind.in_(("person", "faction", "night"))).with_only_columns(
+            E.id, E.kind, E.key, query.selected_columns.exposure, case((E.kind == "night", E.data)).label("data"),
+        ), view_parameters(ledger, identity)) if selection.get("kind") in (None, "person", "faction", "night") else ()
     people = [row["key"] for row in rows if row["kind"] == "person" and identity != "audit"]
-    appointments = {row["id"]: row for row in rows if row["kind"] == "incumbency"} if people else {}
-    if people and (selection or keys is not None or ids is not None):
-        # Keep database order for partial selections without returning bodies already acquired.
-        appointments = {row["id"]: appointments[row["id"]] if row["data"] is None else row for row in ledger.entities(
-            kind="incumbency", query=ENTITY_ROWS.with_only_columns(
-                E.id, case((E.id.in_(appointments), None), else_=E.data).label("data"),
-            ).where(HELD_BY, APPOINTMENT_ACCESS),
-            parameters={**parameters, "appointed_people": people},
-        )}
+    appointments = visible_appointments(ledger, identity, ledger.entities(
+        kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, E.data).where(HELD_BY),
+        parameters={"appointed_people": people},
+    )) if people else ()
     own: set[str] = set(identity.people) if isinstance(identity, Officials) else set()
     dossier_query = ENTITY_ROWS.where(E.kind == "dossier", E.key.in_(own.intersection(people)))
     dossiers = {r["key"]: r["data"] for r in ledger.read(dossier_query)} if prepare is None and own.intersection(people) else {}
     if prepare is not None and own.intersection(people):
         dossier_query = prepare.clip(dossier_query, True).subquery()
         query = query.add_columns(select(dossier_query.c.data).where(dossier_query.c.key == E.key).scalar_subquery().label("dossier"))
-    factions: set[Any] = set()
-    if any(row["exposure"] == "faction" for row in rows):
-        factions.update(row["data"].get("faction") for row in rows if row["kind"] == "person" and row["key"] in own)
-        own.difference_update(row["key"] for row in rows if row["kind"] == "person")
-        if own:
-            factions.update(r["faction"] for r in ledger.entities(
-                kind="person", query=ENTITY_ROWS.with_only_columns(E.data["faction"].as_string().label("faction")).where(E.key.in_(own)),
-            ))
+    factions: set[str] = {r["faction"] for r in ledger.entities(
+        kind="person", query=ENTITY_ROWS.with_only_columns(E.data["faction"].as_string().label("faction")).where(E.key.in_(own)),
+    )} if own and any(row["exposure"] == "faction" for row in rows) else set()
     nights = {night.id: night.model_dump(mode="json") for night in read_nights(
         ledger, [row for row in rows if row["exposure"] == "night"], include_turns=night_turns,
     )}
     with ExitStack() as stack:
-        for original in (stack.enter_context(closing(ledger.scan(prepare.clip(query)))) if prepare is not None else rows):
+        for original in (stack.enter_context(closing(ledger.scan(prepare.clip(query.params(**parameters))))) if prepare is not None else rows):
             row = dict(original)
             if row["kind"] == "person":
                 row["data"] = person_projection(
                     prepare.whole("data", True, payload=(row["dossier"], row["dossier"],
                         cast(Select[Any], prepare.dossier_source).where(E.key == row["key"]),
                     )) if prepare is not None and row.get("dossier") is not None else dossiers.get(row["key"], {}),
-                    row, identity, appointments.values(), qualitative=prepare is None or prepare.numeric,
+                    row, identity, appointments, qualitative=prepare is None or prepare.numeric,
                 )
             row["data"] = ({destination: travel_days(distance) for destination, distance in row["data"].items()}
                            if row["kind"] == "distance" and identity != "audit" else row["data"])
@@ -533,18 +517,13 @@ def fact_sources(identity: Identity, *, cutoff: int | None = None) -> Select[Any
     return query
 
 
-def visible_facts(
-    identity: Identity, query: Select[Any], *, indexed: bool = False, attached: Item | None = None,
-) -> Select[Any]:
-    exposure = FACT_EXPOSURE[identity_key(identity)]
-    if attached:
-        exposure = case(attached, value=F.position, else_=exposure)
-    query = with_exposure(query, exposure)
+def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = False) -> Select[Any]:
+    query = with_exposure(query, FACT_EXPOSURE[identity_key(identity)])
     exposure = query.selected_columns.exposure
     link = case((exposure == "personal", F.affair_id)) if isinstance(identity, Officials) else literal(None)
     if indexed:
         return query.with_only_columns(
-            F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), exposure, link.label("link"),
+            F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), link.label("link"),
         ).order_by(None)
     if isinstance(identity, Officials):
         affair = E.id.table.alias().c
@@ -583,10 +562,8 @@ def project(identity: Identity, item: Item) -> FactView:
                                    "emperor_words": item["emperor_words"] if identity in ("audit", "world") else ""})
 
 
-def project_facts(
-    ledger: Ledger, identity: Identity, query: Select[Any], parameters: Item | None = None,
-) -> tuple[FactView, ...]:
-    parameters = parameters or view_parameters(ledger, identity, history=query)
+def project_facts(ledger: Ledger, identity: Identity, query: Select[Any]) -> tuple[FactView, ...]:
+    parameters = view_parameters(ledger, identity, history=query)
     return tuple(project(identity, row) for row in ledger.scan(visible_facts(identity, query), parameters))
 
 
