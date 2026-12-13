@@ -4,10 +4,10 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import JSON, Select, case, func, literal, or_, select, type_coerce
+from sqlalchemy import JSON, Select, case, func, literal, or_, select, true, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
-from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ORDER, ENTITY_ROWS, Item, Ledger
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -46,21 +46,24 @@ def named(
     ledger: Ledger, kind: str | None, value: str | list[str], *, query: Select[Any],
 ) -> tuple[Item, ...]:
     values = [value] if isinstance(value, str) else value
-    hits = exact_names(query, values)
-    matches = type_coerce(func.json_group_array(hits.selected_columns.requested), JSON)
-    return ledger.entities(kind=kind, query=hits.with_only_columns(
-        *query.selected_columns, matches.label("matches"),
-    ).group_by(E.id))
+    if kind is not None:
+        query = query.where(E.kind == kind)
+    hits = exact_names(query.add_columns(ENTITY_ORDER.label("position")), values).subquery().c
+    matches = type_coerce(func.json_group_array(hits.requested), JSON)
+    return ledger.read(select(
+        *(hits[key] for key in query.selected_columns.keys()), matches.label("matches"),
+    ).group_by(hits.position).order_by(hits.position))
 
 
 def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
-    requested = func.json_each(literal(values, type_=JSON)).table_valued("value")
+    # Keep key lookups indexed and expand aliases once per entity, not per requested name.
+    requested = func.json_each(literal(values, type_=JSON)).table_valued("value").select()
     aliases = func.json_each(ALIASES).table_valued("value")
-    key = query.selected_columns.key
-    return query.join_from(key.table, requested, or_(
-        key == requested.c.value,
-        requested.c.value.in_(select(aliases.c.value).correlate_except(aliases)),
-    )).add_columns(requested.c.value.label("requested"))
+    query = query.order_by(None)
+    keys = query.add_columns(E.key.label("requested"))
+    others = query.join_from(E.key.table, aliases, true()).add_columns(aliases.c.value.label("requested"))
+    names = keys.union_all(others).subquery()
+    return select(names).where(names.c.requested.in_(requested)).distinct()
 
 
 # None is a missing external territory; the empty string is a complete capital appointment.
