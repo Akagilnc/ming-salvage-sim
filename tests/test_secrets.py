@@ -289,7 +289,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
                   "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
     steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
-    ]})])
+    ]}), RECORDED_REPLIES["Declaration"]])
     queries = {
         "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
         "secret": {"kind": "affair", "key": hidden}, "absent": {"kind": "affair", "key": "无此事"},
@@ -297,25 +297,32 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         "people": {"kind": "person", "key": [witness, outsider]},
     }
     messages, continuations = {}, {}
-    for step in ("urgent", "scene"):
-        script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
-        if step == "scene":
-            script.extend([
-                ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
-                ModelResponse(parts=[
-                    ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
-                    ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
-                ]),
-            ])
-        messages[step] = []
-        steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
     with TestClient(create_app(game_db.parent)) as client:
-        for action in ({"action": "load", "save": game_db.name}, {"action": "month"}, {"action": "open"},
-                       {"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}):
-            client.post("/actions", json=action).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        # Both readers need the affairs landed at the end of the first month.
+        for step in ("urgent", "scene"):
+            script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
+            if step == "scene":
+                script.extend([
+                    ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
+                    ModelResponse(parts=[
+                        ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
+                        ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
+                    ]),
+                ])
+            messages[step] = []
+            steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
+        client.post("/actions", json={"action": "open"}).raise_for_status()
+        client.post("/actions", json={"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["failure"] is None
         assert client.app.state.web.game.court.read.query("emperor", **queries["news"])["facts"] == []
+        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        assert client.get("/state").json()["game"]["failure"] is None
     for step, history in messages.items():
         returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
         assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
