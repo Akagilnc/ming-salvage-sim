@@ -122,7 +122,7 @@ class RecordQuery:
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
-        prior = office_pairs(self.ledger, previous, index=matches_index) if previous else {}
+        prior = office_pairs(self.ledger, previous, index=matches_index, pairs_only=True) if previous else {}
         pending = set(prior.values()).difference(matches_index.resolved)
         keys = [incumbency_record(pair, [])[0] for matches in pending if matches and (pair := office_resolution(matches))]
         if keys:

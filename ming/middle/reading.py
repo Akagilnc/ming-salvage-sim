@@ -15,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, NameIndex, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+    ALIASES, NameIndex, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution, seat_matches,
 )
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
@@ -115,7 +115,7 @@ class Records:
                     )
                 else:
                     record_key, data = incumbency_record(pair, [])
-                    rows = self._ledger.entities(kind="incumbency", key=record_key)
+                    rows = seat_matches(self._ledger, [record_key], index)[record_key]
                     visible = visible_appointments(self._ledger, identity, rows)
                     if rows and not visible:
                         results[name] = resolved[matches] = {"status": "not_found", "message": "未找到"}

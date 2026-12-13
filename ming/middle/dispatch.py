@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import cast
 
 from sqlalchemy import case, func, select
@@ -19,7 +20,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, name_expected, owned
-from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
+from ming.middle.fiscal import WAN, expense_rate
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, References, cabinet_members, cabinet_office
 from ming.middle.travel import journey_distances, move_person
 
@@ -189,7 +190,6 @@ def prepare(
         chief_key: str | None = None
         eligible: set[str] | None = None
         distances = journey_distances(names.ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
-        limits: dict[tuple[str, str, str], float] = {}
         for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
             association = (
@@ -197,7 +197,7 @@ def prepare(
                 else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
-            detail = money_amounts(fact, entity, projected, limits) if payment else values[i]
+            detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i], {})
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
@@ -212,7 +212,7 @@ def prepare(
             if (entity.kind == "incumbency" and fact.changes) or (entity.kind == "office" and "department" in detail["changes"]):
                 update_chief(fact, i, before, {**association, "text": fact.text})
             if payment:
-                record_receipts(fact, detail, work.date, known, record)
+                record_receipts(fact, detail, receipt, known, record)
         fact_origin = {}
         register_funding(names, result.facts, known, record)
         for event in result.decree_events:
@@ -289,19 +289,22 @@ def affair_funds(names: References, remittances: set[str], projected: dict[tuple
     """Only the affair side: one-off and monthly receipts less actual distributions, in taels."""
     prior = {row["id"]: key for key in remittances if (row := names.rows.get(("affair", key)))}
     for key in remittances:
-        projected["affair", key]["funds"] = 0
+        projected["affair", key]["funds"] = Decimal(0)
     if not prior:
         return
     amount = case(
         (F.kind == "received", F.detail["actual"].as_float()),
-        (F.kind == "monthly_payment", F.detail["paid"].as_float() * WAN),
+        (F.kind == "monthly_payment", F.detail["paid"].as_float()),
         else_=F.detail["actual"]["taels"].as_float(),
     )
-    for row in names.ledger.facts(
-        entity_id=list(prior), kind=("received", "monthly_payment", "changed"),
-        query=select(F.entity_id, func.sum(amount).label("balance")).group_by(F.entity_id),
-    ):
-        projected["affair", prior[row["entity_id"]]]["funds"] = row["balance"] or 0
+    # SQLite SUM switches to binary floats for fractional amounts. Stream only
+    # the involved cash columns, keeping one running decimal balance per affair.
+    for row in names.ledger.scan(select(F.entity_id, F.kind, amount.label("amount")).where(
+        F.entity_id.in_(prior), F.kind.in_(("received", "monthly_payment", "changed")),
+    )):
+        if row["amount"] is not None:
+            unit = WAN if row["kind"] == "monthly_payment" else 1
+            projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
 
 
 def funding_recipient(name: str) -> Item:
@@ -383,44 +386,26 @@ def record_decrees(
 def record_receipts(
     fact: Fact,
     detail: Item,
-    date: Item,
+    changes: Item,
     known: Callable[[str, str], Entity],
     record: Callable[..., None],
 ) -> None:
+    change = fact.changes[0]
+    if not change.counterpart:
+        return
     amount = detail["actual"]["taels"]
-    for change in fact.changes:
-        if change.counterpart:
-            recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-            changes: Item = {}
-            if recipient.kind == "account":
-                changes["taels"] = recipient.data["taels"] - amount
-            elif change.purpose == "补欠" and has_obligation(
-                "补欠", recipient.kind, recipient.data
-            ):
-                changes["arrears"] = max(
-                    0, recipient.data.get("arrears", 0) + amount / WAN
-                )
-            elif change.purpose == "当月饷" and has_obligation(
-                "当月饷", recipient.kind, recipient.data
-            ):
-                changes["month_paid"] = {
-                    "date": date,
-                    "amount": current_paid(recipient.data, date) - amount / WAN,
-                }
-            record(
-                recipient,
-                "received",
-                {
-                    "nominal": -change.value,
-                    "actual": -amount,
-                    "source": fact.entity,
-                    "purpose": change.purpose,
-                    "limit_reason": detail["limit_reason"],
-                    "affair_id": detail.get("affair_id"),
-                    "audience": "world",
-                },
-                changes,
-            )
+    recipient = known(change.counterpart.entity_type, change.counterpart.entity)
+    if recipient.kind == "account":
+        changes["taels"] = recipient.data["taels"] - amount
+    record(recipient, "received", {
+        "nominal": -change.value,
+        "actual": -amount,
+        "source": fact.entity,
+        "purpose": change.purpose,
+        "limit_reason": detail["limit_reason"],
+        "affair_id": detail.get("affair_id"),
+        "audience": "world",
+    }, changes)
 
 
 def decree_disposition(

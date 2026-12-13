@@ -80,7 +80,7 @@ def index_matches(
         return matches
     matches.update((value, []) for value in pending)
     for row in lookup(kind, list(pending)):
-        for value in {row["key"], *row["matches"]} & pending:
+        for value in {row["key"], *row.get("matches", ())} & pending:
             matches[value].append(row)
         if names is not None:
             # A different alias can lead back to an already loaded appointment row.
@@ -96,18 +96,27 @@ def index_matches(
     return matches
 
 
+def seat_matches(
+    ledger: Ledger, keys: Iterable[str], index: NameIndex | None, *, pairs_only: bool = False,
+) -> dict[str, list[Item]]:
+    """Directory keys and resolved titles address the same row within one page."""
+    query = ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA) if pairs_only else SEAT_ROWS
+    return index_matches("incumbency", keys, lambda kind, pending: ledger.entities(
+        kind=kind, query=query.where(E.key.in_(pending)),
+    ), None, index=index)
+
+
 def office_pairs(
     ledger: Ledger, values: set[str], *, names: References | None = None, index: NameIndex | None = None,
+    pairs_only: bool = False,
 ) -> dict[str, OfficeMatches]:
     """Match titles, stored seat keys and qualified names to their full sets of candidates."""
     suffixes = {value[i:] for value in values for i in range(len(value))}
     offices = partial(named, ledger, query=OFFICE_ROWS if names is not None else OFFICE_NAMES)
     titles = index_matches("office", suffixes, offices, names, index=index)
     missing = {value for value in values if not titles.get(value)}
-    query = SEAT_ROWS if names is not None else ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA)
-    seats = {r["key"]: r for r in ledger.entities(
-        kind="incumbency", query=query.where(E.key.in_(missing)),
-    )} if missing else {}
+    stored = seat_matches(ledger, missing, index, pairs_only=pairs_only) if missing else {}
+    seats = {key: stored[key][0] for key in missing if stored[key]}
     missing.difference_update(seats)
     if names is not None:
         # A bare title is not a stored seat key, even when it lacks a territory.

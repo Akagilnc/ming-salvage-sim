@@ -16,13 +16,16 @@ class FieldRule:
     numeric: bool = False
 
 
+DISTRIBUTION = "解运补饷按原案分笔，只有本次实际散给兵丁抵旧欠的银两才算给散。起解在途、抵军验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
+
+
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "taels"): FieldRule("账户银两；交带正负号的增减，不交余额。有出处的款只在付方声明负数及 counterpart；按出处实有封顶，收方由引擎同数记账。正数且不带 counterpart 只限抄没、捐输等没有出处存量的一次性进项；例行税银等月收支由引擎核算，不申报。", "两", "delta", numeric=True),
     ("account", "payment_order"): FieldRule("交完整付款项目列表，每项一次；第一项先付，余额不足后项记欠。军饷与财政科目沿用账本字符串，事务用 EntityRef {entity_type: 'affair', entity: 正名}，同名不同类互不替代；本份未排定的新立按月专款由引擎追加到出款库末尾；同份改序须列入新专款，引擎保留显式所排位置。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
-    ("affair", "taels"): FieldRule("解运补饷：现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。不同解运款分案；同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案（专项），最后另列原案给散（create=false），多笔按实际给散先后列。仅本次实际散给兵丁抵旧欠时，在原事务按给散额交负数、counterpart 指向 army、purpose 填补欠；以原款余银和军欠封顶，不再扣库。在途、验收、追验旧凭据只记进展，不报给散。", "两", "delta", numeric=True),
+    ("affair", "taels"): FieldRule(DISTRIBUTION + "现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案（专项），最后另列原案给散（create=false），多笔按实际给散先后列。给散时在原事务按给散额交负数、counterpart 指向 army、purpose 填补欠；以原款余银和军欠封顶，不再扣库。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("按月专款，形状与含义见 MonthlyFunding；自声明当月起由引擎每月付款，首月不再另记一次性 taels；改 amount 减额，零为停拨。"),
