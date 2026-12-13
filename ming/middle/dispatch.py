@@ -1,6 +1,6 @@
 """Land a whole declaration, query rows and events in the same transaction."""
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
@@ -138,7 +138,6 @@ def prepare(
         existing[(entity.kind, entity.key)] = entity.snapshot()
 
     def update_chief(fact: Fact, index: int, before: Item, association: Item) -> None:
-        nonlocal chief_key, eligible
         after = existing[fact.entity_type, fact.entity]["data"]
         appointment = fact.entity_type == "incumbency" and after["office"] == "内阁首辅"
         if appointment:
@@ -153,10 +152,8 @@ def prepare(
             office = existing.get(("office", after["office"])) or ledger.entities(kind="office", key=after["office"], query=OFFICE_ROWS)[0]
             if not cabinet_office(after["office"], office["data"]):
                 return
-        if eligible is None:
-            chief_key = appointment_context(ledger, existing, (f for j, _, f in entries if j > index))
-        if eligible is None or not appointment:
-            eligible = cabinet_members(existing)
+        chief_key = appointment_context(ledger, existing)
+        eligible = cabinet_members(existing)
         if appointment:
             check_chief(fact, index, eligible)
             return
@@ -176,8 +173,6 @@ def prepare(
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(ledger, entries, existing, known)
-        chief_key: str | None = None
-        eligible: set[str] | None = None
         distances = journey_distances(ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
         for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
@@ -405,12 +400,10 @@ def decree_disposition(
             if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
 
 
-def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item], facts: Iterable[Fact]) -> str | None:
-    """Load the cabinet once, at the first eligibility check, including later entrants."""
+def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> str | None:
+    """Fill in missing cabinet rows without overwriting changes already applied."""
     offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
     cabinet = {key for key, data in offices.items() if cabinet_office(key, data)} | {"内阁首辅"}
-    cabinet.update(f.entity for f in facts if f.entity_type == "office"
-                   and any(c.field == "department" and c.value == "内阁" for c in f.changes))
     for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(
         E.data["department"].as_string() == "内阁", E.key.not_in(offices.keys() | {"内阁首辅"}),
     )):
