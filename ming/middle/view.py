@@ -419,8 +419,8 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         return case((F.kind != "forecast", "full"))
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
-    denied = literal(identity == "public")
-    discovery = case((PERSONAL, "hidden"), else_="dated") if identity == "emperor" else literal("hidden")
+    denied = literal(True)
+    discovery = literal("hidden")
     if isinstance(identity, Officials):
         people = func.json_each(E.data["people"]).table_valued("value")
         handled = case(
@@ -489,6 +489,13 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     if isinstance(identity, Officials):
         rules.append(((E.kind == "account") & F.kind.in_(("changed", "received")) & ACCOUNT_ACCESS, "text"))
     personal = (PERSONAL, case((E.key.in_(READ_PEOPLE), "personal")) if isinstance(identity, Officials) else None)
+    ordinary = case(
+        personal,
+        ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
+        *rules,
+    )
+    if identity == "emperor":
+        return ordinary
     # A secret decision is final, including denial. Only a missing decision
     # falls through to ordinary exposure. Seat changes are never personal.
     decision = case(
@@ -498,11 +505,6 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
             SECRET_ORIGIN,
         ).correlate(F.position.table).scalar_subquery()),
-    )
-    ordinary = case(
-        personal,
-        ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
-        *rules,
     )
     return func.nullif(func.coalesce(decision, ordinary), "hidden")
 

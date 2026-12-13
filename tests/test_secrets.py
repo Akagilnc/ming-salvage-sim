@@ -277,7 +277,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
 def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     affair, other, hidden = "陕赈", "陕道", "陕察"
     witness, outsider = "王体乾", "王承恩"
-    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": "抵陕"}
+    facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": "抵陕",
+              **({"decree": 0, "discovered": True} if key == other else {})}
              for key in (affair, other, hidden)]
     facts.append({"entity_type": "person", "entity": witness, "create": False, "affair": hidden,
                   "changes": [{"field": "loyalty", "value": 70}], "text": "所涉人物的变动"})
@@ -315,6 +316,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
             client.post("/actions", json=action).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["failure"] is None
+        assert client.app.state.web.game.court.read.query("emperor", **queries["news"])["facts"] == []
     for step, history in messages.items():
         returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
         assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
@@ -334,8 +336,10 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
             (people[witness], None, None), (people[person], person, affair if step == "urgent" else other),
         ])
         assert not result["news"]["entities"]
-        assert {(f["kind"], f["detail"]["affair"], f["detail"].get("person")) for f in result["news"]["facts"]} == (
-            {("reported", other, None)} if step == "urgent" else {("reported", other, None), ("changed", other, outsider)}
+        assert {(f["kind"], f["detail"].get("affair"), f["detail"].get("person")) for f in result["news"]["facts"]} == (
+            {("reported", other, None)} if step == "urgent" else {
+                ("reported", other, None), ("changed", other, outsider), ("changed", None, None),
+            }
         )
         if step == "urgent":
             assert {"kind": "affair"} in json.loads(history[0].parts[0].content)["catalogue"]["catalogue"]
