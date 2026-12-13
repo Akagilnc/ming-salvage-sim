@@ -18,7 +18,7 @@ from ming.ledger import (
     Entity, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.dispatch import Translation, dispatch, find_entity, prepare
+from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
@@ -221,7 +221,15 @@ class Court:
         return prepare(self._ledger, declaration, self._ledger.get(source), sources, archived=archived)
 
     def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
-        dispatch(self._ledger, result, monthly)
+        for kind, detail, changes in result.owner_events:
+            result.owner.record(kind, result.words, detail, changes)
+        result.owner.record(
+            "unhandled" if result.unhandled else (monthly or "translated"),
+            result.words,
+            {"origin_ref": str(result.owner.id), "date": result.date,
+             "result": result.snapshot, "monthly": monthly},
+        )
+        self._ledger.commit(list(result.targets.values()))
 
     def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:
         return tuple(

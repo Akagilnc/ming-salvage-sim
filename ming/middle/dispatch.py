@@ -1,4 +1,4 @@
-"""Land a whole declaration, query rows and events in the same transaction."""
+"""Prepare a declaration's aggregates and events for Court.land."""
 
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -216,18 +216,6 @@ def prepare(
     for report in work.snapshot.get("reports", ()):
         record(known(report["entity_type"], report["entity"]), "reported", report)
     return work
-
-
-def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None = None) -> None:
-    for kind, detail, changes in work.owner_events:
-        work.owner.record(kind, work.words, detail, changes)
-    work.owner.record(
-        "unhandled" if work.unhandled else (monthly or "translated"),
-        work.words,
-        {"origin_ref": str(work.owner.id), "date": work.date,
-         "result": work.snapshot, "monthly": monthly},
-    )
-    ledger.commit(list(work.targets.values()))
 
 
 def calculated_values(
