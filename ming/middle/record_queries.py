@@ -17,7 +17,7 @@ from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
-    CATALOGUE_ROWS, ENTITY_EXPOSURE, PERSONAL, Officials, appointment_access, character_input, decree_access,
+    CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input, decree_access,
     entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
@@ -135,7 +135,7 @@ class RecordQuery:
             rows = targets.with_only_columns(E.id, E.kind).order_by(None).cte("history_targets").prefix_with("MATERIALIZED").c
             return self.facts.where(or_(
                 F.entity_id.in_(select(rows.id)),
-                PERSONAL & F.affair_id.in_(select(rows.id).where(rows.kind == "affair")),
+                F.affair_id.in_(select(rows.id).where(rows.kind == "affair")),
             ))
         return self.facts.where(F.entity_id.in_(targets.with_only_columns(E.id).order_by(None)))
 

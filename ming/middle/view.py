@@ -340,7 +340,7 @@ DECREE_READERS = select(E.id, case((public_decree(), None), else_=known_people(R
 )
 SECRET_ORIGIN = (ORIGIN.kind == "decree") & ORIGIN.data["secret"].as_boolean().is_(True) & (ORIGIN.id == SOURCE)
 HANDLER = ORIGIN.data["handler"].as_string()
-CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE) & (PERSONAL.is_not(True) | (HANDLER == E.key))
+CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 # Only the latest change of each role governs the current seat. Select the
 # positions before checking secrecy: a later public change supersedes a secret one.
 ROLE = func.json_each(F.detail, "$.changes").table_valued("key")
@@ -420,16 +420,19 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(identity == "public")
+    discovery = case((PERSONAL, "hidden"), else_="dated") if identity == "emperor" else literal("hidden")
     if isinstance(identity, Officials):
         people = func.json_each(E.data["people"]).table_valued("value")
         handled = case(
             (E.data["secret"].as_boolean(), ~EXCLUDE_SECRETS & E.data["handler"].as_string().in_(READ_PEOPLE)),
             else_=select(people.c.value).where(people.c.value.in_(READ_PEOPLE)).exists(),
         )
-        denied = case((DISCOVERED, CAN_DISCOVER.is_not(True)), else_=ORIGIN.id.not_in(known))
-    secret = select(case((denied, False), (DISCOVERED, True))).where(SECRET_ORIGIN).correlate(
-        E.id.table, F.position.table,
-    ).scalar_subquery()
+        denied = ORIGIN.id.not_in(known)
+        discovery = case(
+            (CAN_DISCOVER.is_not(True), "hidden"),
+            (PERSONAL, case((HANDLER == E.key, "personal"), else_="hidden")),
+            else_="dated",
+        )
     audiences = (
         ("public", "official")
         if isinstance(identity, Officials)
@@ -486,18 +489,22 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     if isinstance(identity, Officials):
         rules.append(((E.kind == "account") & F.kind.in_(("changed", "received")) & ACCOUNT_ACCESS, "text"))
     personal = (PERSONAL, case((E.key.in_(READ_PEOPLE), "personal")) if isinstance(identity, Officials) else None)
-    # True grants the finding itself, False withholds it, NULL leaves ordinary
-    # exposure in force. Never resolve a current appointment's audience again.
+    # A secret decision is final, including denial. Only a missing decision
+    # falls through to ordinary exposure. Seat changes are never personal.
     decision = case(
-        (F.position.in_(bindparam("hidden_changes", expanding=True)), False),
-        (F.position.in_(bindparam("visible_changes", expanding=True)), True),
-        (or_(DISCOVERED, E.kind == "incumbency", APPOINTMENT), secret),
+        (F.position.in_(bindparam("hidden_changes", expanding=True)), "hidden"),
+        (F.position.in_(bindparam("visible_changes", expanding=True)), "dated"),
+        (DISCOVERED, select(discovery).where(SECRET_ORIGIN).correlate(E.id.table, F.position.table).scalar_subquery()),
+        (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
+            SECRET_ORIGIN,
+        ).correlate(F.position.table).scalar_subquery()),
     )
-    return case({False: None, True: case(personal, else_="dated")}, value=decision, else_=case(
+    ordinary = case(
         personal,
         ((E.kind == "incumbency") & F.kind.in_(("changed", "appointed", "displaced")), "dated"),
         *rules,
-    ))
+    )
+    return func.nullif(func.coalesce(decision, ordinary), "hidden")
 
 
 def with_exposure(query: Select[Any], exposure: ColumnElement[str], *, visible_only: bool = True) -> Select[Any]:
