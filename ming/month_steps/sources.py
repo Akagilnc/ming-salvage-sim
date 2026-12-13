@@ -120,6 +120,10 @@ class Sources:
         )
         self.court.log.info("%s output: %s", kind, result.output.model_dump_json())
         date = inputs["date"]
+        signers = deps.people
+        if missing := {item.signer for item in result.output.petitions}.difference(signers):
+            rows = self.court.read.named("audit", "person", sorted(missing))
+            signers = {row["key"]: row["id"] for row in rows} | signers
         petitions = [
             PendingPetition(
                 **item.model_dump(exclude={"options"}),
@@ -127,7 +131,7 @@ class Sources:
                 if kind == "urgent"
                 else item.options,
                 id=uuid4(),
-                entity_id=deps.people[item.signer],
+                entity_id=signers[item.signer],
                 available=date,
                 blocking=True,
                 source=kind,
@@ -146,7 +150,7 @@ def names(ctx: RunContext[PetitionMaterials], output: Urgencies | Impeachments):
         refs[f"petitions[{index}].signer"] = item.signer
         if isinstance(item, ImpeachmentPetition):
             refs[f"petitions[{index}].target"] = item.target
-    known(ctx.deps.court, refs, ctx.deps.people, restricted=isinstance(output, Urgencies))
+    known(ctx.deps.court, refs, ctx.deps.people.keys(), restricted=isinstance(output, Urgencies))
     originals = ctx.deps.originals
     for index, item in enumerate(output.petitions):
         if isinstance(item, UrgentPetition) and item.revision_of is not None and str(item.revision_of) not in originals:

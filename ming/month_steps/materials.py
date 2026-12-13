@@ -1,6 +1,7 @@
 """Month interprets bounded records and assembles complete model materials."""
 
 from collections import defaultdict
+from collections.abc import Collection
 from typing import Any, Literal
 from uuid import UUID
 
@@ -23,18 +24,16 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 
 
 def known(
-    court: Court, refs: dict[str, str], people: dict[str, UUID] | None = None, *, restricted: bool = False,
+    court: Court, refs: dict[str, str], speakers: Collection[str] = (), *, restricted: bool = False,
 ) -> None:
-    """Keep canonical IDs for this call. Urgent signers must already be among its speakers."""
-    if people is None:
-        people = {}
-    missing = set(refs.values()) - people.keys()
+    """Check canonical names. Urgent signers must already be among the speakers."""
+    missing = set(refs.values()).difference(speakers)
     rows = court.read.named("audit", "person", sorted(missing)) if missing and not restricted else ()
-    people.update((row["key"], row["id"]) for row in rows)
+    missing.difference_update(row["key"] for row in rows)
     for field, name in refs.items():
-        if name not in people:
+        if name in missing:
             fail(
-                field, name, list(people) if restricted else owned("person", owners("person", name, catalogue(rows))),
+                field, name, list(speakers) if restricted else owned("person", owners("person", name, catalogue(rows))),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 
