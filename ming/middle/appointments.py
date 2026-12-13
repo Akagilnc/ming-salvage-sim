@@ -10,7 +10,7 @@ from sqlalchemy.sql.elements import BindParameter, ColumnElement
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 
 Rows = dict[str, dict[str, Item]]
-Resolved = dict[tuple[str, str | tuple[str, str]], tuple[str, Item]]
+Resolved = dict[tuple[str, str], tuple[str, Item]]
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -94,7 +94,7 @@ def resolve_names(
         elif value in rows.get("incumbency", {}):
             data = rows["incumbency"][value]["data"]
             pairs.add((data["office"], data["territory"]))
-        key, result = seat_result(value, pairs, exact, territories, resolved)
+        key, result = seat_result(value, pairs, exact, territories)
         if visible is None and result["status"] == "resolved":
             derived.add(key)
         resolved["incumbency", value] = key, result
@@ -139,17 +139,14 @@ def match_names(ledger: Ledger, requested: dict[str, set[str]], rows: Rows) -> R
 
 
 def seat_result(
-    value: str, pairs: set[tuple[str, str]], exact: Item, territories: dict[str, set[str]], resolved: Resolved,
+    value: str, pairs: set[tuple[str, str]], exact: Item, territories: dict[str, set[str]],
 ) -> tuple[str, Item]:
     if territories.keys() & exact.keys():
         choices = sorted({name for key in exact for name in territories.get(key, ())})
         return value, {"status": "territory_required", "territories": choices, "pairs": []}
     if len(pairs) == 1:
-        pair = next(iter(pairs))
-        if ("incumbency", pair) not in resolved:
-            key, vacancy = incumbency_record(pair, [])
-            resolved["incumbency", pair] = key, {"status": "resolved", "vacancy": vacancy}
-        return resolved["incumbency", pair]
+        key, vacancy = incumbency_record(next(iter(pairs)), [])
+        return key, {"status": "resolved", "vacancy": vacancy}
     return value, {
         "status": "territory_required" if pairs else "office_not_found",
         "territories": sorted({territory for _, territory in pairs}),

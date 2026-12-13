@@ -192,9 +192,7 @@ def check(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, refe
     check_rules(ledger, out, rows, resolved)
 
 
-def check_funding(
-    ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved, expenses: Item,
-) -> dict[str, list[str | Item]]:
+def check_funding(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> dict[str, str]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
     source = E.data["monthly_funding"]["account"].as_string()
@@ -211,12 +209,7 @@ def check_funding(
         change.value = {**change.value, "account": account}
         if accounts:
             funding[fact.entity] = account
-    return {
-        account: [key for key, payer in expenses.items() if payer == account]
-        + (["军饷"] if account == "国库" else [])
-        + [funding_recipient(rows, name) for name, payer in funding.items() if payer == account]
-        for account in accounts
-    }
+    return funding
 
 
 def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolved) -> None:
@@ -240,7 +233,7 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
         E.key, *(E.data[key].as_string().label(key) for key in needed),
     )) if needed else []
     expenses = {r["key"]: r.get("account") for r in config if r.get("direction") == "expense"}
-    orders = check_funding(ledger, out, rows, resolved, expenses)
+    funding = check_funding(ledger, out, rows, resolved)
     # A fiscal lever only on an entity the month accounts read it from.
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
@@ -268,14 +261,13 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                     allowed,
                     "对象改成 expected 里的正名，重交整份。",
                 )
-            if (fact.entity_type, change.field) == ("building", "output_metric"):
-                if change.value not in OUTPUT_METRICS:
-                    fail(
-                        path + ".value",
-                        change.value,
-                        OUTPUT_METRICS,
-                        "output_metric 改成 expected 里的计量，重交整份。",
-                    )
+            if (fact.entity_type, change.field) == ("building", "output_metric") and change.value not in OUTPUT_METRICS:
+                fail(
+                    path + ".value",
+                    change.value,
+                    OUTPUT_METRICS,
+                    "output_metric 改成 expected 里的计量，重交整份。",
+                )
             if (fact.entity_type, change.field) == ("historical_event", "terminal_reason"):
                 allowed = endings.get(fact.entity, [])
                 if change.value not in allowed:
@@ -289,12 +281,17 @@ def check_fiscal(ledger: Ledger, out: Declaration, rows: Rows, resolved: Resolve
                 "payment_order",
                 "army_order",
             }:
-                if change.field == "army_order" and ("army", "army_order") not in targets:
+                if change.field == "army_order":
                     attributes = func.json_each(E.data).table_valued("key", "value")
-                    targets["army", "army_order"] = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
+                    choices = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
                         E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
                     ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])]
-                choices = targets["army", "army_order"] if change.field == "army_order" else orders[fact.entity]
+                else:
+                    choices = (
+                        [key for key, payer in expenses.items() if payer == fact.entity]
+                        + (["军饷"] if fact.entity == "国库" else [])
+                        + [funding_recipient(name) for name, payer in funding.items() if payer == fact.entity]
+                    )
                 # A complete order: every choice exactly once.
                 value = change.value
                 if not (

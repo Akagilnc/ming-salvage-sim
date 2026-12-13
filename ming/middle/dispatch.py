@@ -215,17 +215,17 @@ def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None, rec
     ledger.commit([owner, *work.targets.values()])
 
 
-def check_incumbents(policy: tuple[bool | None, bool], seat: Item, roles: Item, path: str, changes: Item | None) -> None:
+def check_incumbents(policy: tuple[bool, bool], seat: Item, roles: Item, path: str, *, settlement: bool) -> None:
     external, multiple = policy
     retry = "照原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去、推迟已生效的改制或只记文字。"
-    if external is not None and bool(seat["territory"]) != external:
+    if bool(seat["territory"]) != external:
         fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
              {"territory": "required" if external else ""},
              "外官用属地加官名，京官只写官名；先处理原任，再按新制任命。" + retry)
     if not multiple:
-        for role, holders in roles.items():
+        for j, (role, holders) in enumerate(roles.items()):
             if len(holders) > 1:
-                field = f"{path}.{role}" if changes is None else f"{path}.changes[{list(changes).index(role)}].value"
+                field = f"{path}.{role}" if settlement else f"{path}.changes[{j}].value"
                 fail(field, holders, {"maxItems": 1}, "一员只能任一人。" + retry)
 
 
@@ -296,22 +296,17 @@ def calculated_values(
         title = seat["office"]
         office = projected["office", title]["data"] if ("office", title) in projected else rows["office"][title]
         current = changes if changes is not None else {role: seat[role] for role in APPOINTMENT_ROLES if seat[role]}
-        if changes is None and not current:
+        if changes is not None or current:
+            check_incumbents((office["external"], office["multiple"]), seat, current, path, settlement=changes is None)
+        if changes is None:
             return {}
-        # Territory belongs to the seat; capacity applies separately to each current list.
-        checked = row.setdefault("checked_under", {})
-        external = office["external"] if checked.get("external") != office["external"] else None
-        multiple = office["multiple"]
-        changed = {role: names for role, names in (changes or {}).items() if seat[role] != names}
-        roles = {role: names for role, names in current.items() if role in changed or checked.get(role) != multiple}
-        if external is not None or roles:
-            check_incumbents((external, multiple), seat, roles, path, changes)
-            if not checked and changes is not None and "id" not in rows["incumbency"][key] and not any(changes.values()):
-                fail(path + ".entity", key, {"status": "vacant"},
-                     "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
-            checked["external"] = office["external"]
-            checked.update(dict.fromkeys(roles, multiple))
-        return changed
+        # A prior appointment creates the seat even if it has since been vacated.
+        if ("id" not in rows["incumbency"][key] and not any(changes.values())
+                and not any(seat[role] for role in APPOINTMENT_ROLES)
+                and not any(f.entity_type == "incumbency" and f.entity == key for _, f, _ in values)):
+            fail(path + ".entity", key, {"status": "vacant"},
+                 "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
+        return {role: names for role, names in changes.items() if seat[role] != names}
 
     def update_appointments(index: int, fact: Fact, data: Item, changes: Item) -> None:
         nonlocal members, seats
@@ -367,11 +362,11 @@ def calculated_values(
             continue
         data = projected[fact.entity_type, fact.entity]["data"]
         detail = field_values(fact, data, None)
-        values.append((i, fact, detail))
         changes = detail["changes"]
         if fact.entity_type in {"incumbency", "office"}:
             update_appointments(i, fact, data, changes)
         data.update(changes)
+        values.append((i, fact, detail))
     for i, report in enumerate(result.reports):
         if report.entity_type == "incumbency":
             check_seat(projected["incumbency", report.entity], f"reports[{i}]", {})
@@ -385,12 +380,8 @@ def calculated_values(
     return values, projected, retirements
 
 
-def funding_recipient(rows: Rows, name: str) -> Item:
-    """Only affairs in this declaration can also need automatic registration."""
-    row = rows.get("affair", {}).get(name, {})
-    if "recipient" not in row:
-        row["recipient"] = EntityRef(entity_type="affair", entity=name).model_dump()
-    return row["recipient"]
+def funding_recipient(name: str) -> Item:
+    return EntityRef(entity_type="affair", entity=name).model_dump()
 
 
 def register_funding(
@@ -409,7 +400,7 @@ def register_funding(
             kind="account", query=ENTITY_ROWS.with_only_columns(E.id, E.key).where(E.key.in_(missing)),
         ))
     for name, source in grants.items():
-        recipient = funding_recipient(rows, name)
+        recipient = funding_recipient(name)
         for key in sorted({source, previous[name] or source}):
             account = known("account", key)
             payment_order = list(account.data.get("payment_order", []))
