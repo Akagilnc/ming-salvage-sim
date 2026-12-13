@@ -45,7 +45,7 @@ def matching_offices(
         func.row_number().over(partition_by=requested.c.value, order_by=ENTITY_ORDER).label("rank"),
     ).order_by(None).subquery()
     selected: dict[str, list[str]] = {key: [] for key in keys}
-    for row in ledger.read(select(ranked).where(ranked.c.rank <= 5).order_by(ranked.c.rank)):
+    for row in ledger.read(select(ranked).where(ranked.c.rank <= CANDIDATE_LIMIT).order_by(ranked.c.rank)):
         selected[row["name"]].append(row["key"])
     if missing := [key for key in keys if not selected[key]]:
         aliases = func.json_each(ALIASES).table_valued("value")
@@ -59,7 +59,7 @@ def matching_offices(
         lengths = {r["name"]: r["length"] for r in ledger.read(prefixes)}
         titles = [row["key"] for row in ledger.read(offices.with_only_columns(E.key))]
         for key in missing:
-            selected[key] = get_close_matches(key.encode()[lengths.get(key, 0):].decode(), titles, n=5, cutoff=0.5)
+            selected[key] = get_close_matches(key.encode()[lengths.get(key, 0):].decode(), titles, n=CANDIDATE_LIMIT, cutoff=0.5)
     candidates = {name for group in selected.values() for name in group}
     query = offices.where(E.key.in_(candidates))
     values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if candidates else {}

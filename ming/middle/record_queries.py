@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, Select, case, column, func, literal, or_, 
 from sqlalchemy.sql.selectable import CTE
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, catalogue, exact_names
+from ming.middle.appointments import ALIASES, catalogue, named
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
@@ -125,16 +125,15 @@ class RecordQuery:
             ))
         return self.facts.where(F.entity_id.in_(targets.with_only_columns(E.id).order_by(None)))
 
-    def lookup(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Generator[Item]:
+    def lookup(self, kind: str | None, keys: set[str], date: Item | None, cursor: RecordCursor) -> Generator[Item]:
         # Visibility can remove an alias owner. Resolve against the visible
         # matches, including other kinds sharing the same canonical key.
-        found = self.ledger.read(exact_names(self.targets.with_only_columns(E.id, E.key), keys))
-        if len({row["requested"] for row in found}) != len(keys):
+        found = named(self.ledger, None, keys, query=self.targets.with_only_columns(E.id, E.key))
+        hits = [(row["id"], value) for row in found for value in row["matches"]]
+        if len({value for _, value in hits}) != len(keys):
             yield {"type": "miss"}
             return
-        matches = values(column("id", E.id.type), column("requested")).data([
-            (row["id"], row["requested"]) for row in found
-        ]).cte("matches").c
+        matches = values(column("id", E.id.type), column("requested")).data(hits).cte("matches").c
         selection = self.targets.where(E.key.in_({row["key"] for row in found}))
         # A witness's linked experience is not a decree reference of the affair.
         parameters = view_parameters(
@@ -243,14 +242,14 @@ class RecordQuery:
         source = union_all(*sources, facts.where(selected, event.in_month)).subquery()
         return select(source).order_by(source.c.type, source.c.entity_order, source.c.position)
 
-    def named_page(self, kind: str | None, keys: list[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
+    def named_page(self, kind: str | None, keys: set[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
         with closing(self.lookup(kind, keys, date, cursor)) as rows:
             first = next(rows, None)
             if first is None:
                 return
             if first["type"] == "miss":
                 page = TextPage(self.ledger, cursor, numeric=self.numeric)
-                near = matching_names(self.targets.with_only_columns(E.kind, E.key, ALIASES), keys)
+                near = matching_names(self.targets.with_only_columns(E.kind, E.key, ALIASES), list(keys))
                 candidates = catalogue(self.visible_names(kind, near.limit(None), page))
                 if not candidates:
                     yield {"status": "not_found"}
@@ -336,7 +335,7 @@ class RecordQuery:
             names = [key] if isinstance(key, str) else key
             source = partial(self.office_material, names, date)
         elif key:
-            source = partial(self.named_page, kind, list(dict.fromkeys([key] if isinstance(key, str) else key)), date)
+            source = partial(self.named_page, kind, {key} if isinstance(key, str) else set(key), date)
         else:
             return self.navigation(kind, date, scope, cursor)
         if cursor.text is not None:

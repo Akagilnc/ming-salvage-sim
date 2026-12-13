@@ -8,7 +8,6 @@ from pydantic import Field, field_validator
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
-from ming.middle.appointments import owners
 from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
 
@@ -26,11 +25,14 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 
 def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) -> None:
     """Named people are ledger people by canonical name (looked up together) or the given office holders; otherwise the whole output is redone."""
-    names = court.read.named("audit", "person", sorted(set(refs.values()))) if allowed is None and refs else {}
+    rows = court.read.named("audit", "person", set(refs.values())) if allowed is None and refs else ()
+    names = {row["key"] for row in rows} if allowed is None else allowed
     for field, name in refs.items():
-        if name not in (names if allowed is None else allowed):
+        if name not in names:
             fail(
-                field, name, allowed if allowed is not None else owned("person", owners("person", name, {"person": names})),
+                field, name, allowed if allowed is not None else owned("person", {
+                    row["key"]: row["aliases"] for row in rows if name in row["matches"]
+                }),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 

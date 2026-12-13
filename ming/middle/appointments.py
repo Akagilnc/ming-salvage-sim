@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence, Set
 from typing import Any
 from sqlalchemy import JSON, Select, case, func, literal, or_, select, tuple_, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
@@ -47,25 +47,22 @@ def incumbency_record(pair: tuple[str, str] | str, holders: list[str]) -> tuple[
 
 
 def named(
-    ledger: Ledger, kind: str | tuple[str, ...] | None, values: Sequence[str | tuple[str, str]], *, query: Select[Any],
+    ledger: Ledger, kind: str | tuple[str, ...] | None, values: Set[str | tuple[str, str]], *, query: Select[Any],
 ) -> tuple[Item, ...]:
+    """Return each entry once with just the requested spellings that matched it."""
     aliases = func.json_each(ALIASES).table_valued("value")
     key, alias = (tuple_(E.kind, E.key), tuple_(E.kind, aliases.c.value)) if isinstance(kind, tuple) else (E.key, aliases.c.value)
-    return ledger.entities(kind=kind, query=query.add_columns(type_coerce(
+    rows = ledger.entities(kind=kind, query=query.add_columns(type_coerce(
         func.json_group_array(aliases.c.value).filter(aliases.c.value.is_not(None)), JSON,
     ).label("matches")).outerjoin(aliases, alias.in_(values)).where(or_(
         key.in_(values), aliases.c.value.is_not(None),
     )).group_by(E.id))
-
-
-def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
-    requested = func.json_each(literal(values, type_=JSON)).table_valued("value")
-    aliases = func.json_each(ALIASES).table_valued("value")
-    key = query.selected_columns.key
-    return query.join_from(key.table, requested, or_(
-        key == requested.c.value,
-        requested.c.value.in_(select(aliases.c.value).correlate_except(aliases)),
-    )).add_columns(requested.c.value.label("requested"))
+    for row in rows:
+        canonical = (row["kind"], row["key"]) if isinstance(kind, tuple) else row["key"]
+        row["matches"] = set(row["matches"])
+        if canonical in values:
+            row["matches"].add(row["key"])
+    return rows
 
 
 def resolve_names(
@@ -139,11 +136,11 @@ def match_names(ledger: Ledger, requested: dict[str, set[str]], rows: Rows) -> R
     kinds = tuple(kind for kind, names in requested.items() if names and kind in rows)
     if kinds:
         query = OFFICE_ROWS if "office" in requested else ENTITY_ROWS.with_only_columns(E.id, E.key, ALIASES)
-        values = [(kind, name) for kind in kinds for name in requested[kind]]
+        values = {(kind, name) for kind in kinds for name in requested[kind]}
         for row in named(ledger, kinds, values, query=query.add_columns(E.kind)):
             kind, key = row["kind"], row["key"]
             rows[kind][key] = row
-            for value in requested[kind].intersection([key, *row.pop("matches")]):
+            for value in row.pop("matches"):
                 matches[kind, value][key] = row["aliases"]
     return {(kind, name): (next(iter(found)) if len(found) == 1 else name, found) for (kind, name), found in matches.items()}
 
@@ -162,11 +159,6 @@ def seat_result(
         "territories": sorted({territory for _, territory in pairs}),
         "pairs": [{"office": office, "territory": territory} for office, territory in sorted(pairs)],
     }
-
-
-def owners(kind: str, value: str, names: Mapping[str, Mapping[str, Sequence[str]]]) -> dict[str, Sequence[str]]:
-    """Every entry of this kind whose key is the value or whose aliases list it."""
-    return {key: aliases for key, aliases in names.get(kind, {}).items() if value == key or value in aliases}
 
 
 CHIEF_OFFICE = "内阁首辅"
