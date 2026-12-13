@@ -1,8 +1,9 @@
 """One retry owner for declarations. Exhaustion alone becomes an unhandled fact."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict
+from itertools import islice
 from typing import Any, cast
 
 from sqlalchemy import JSON, func, type_coerce
@@ -21,16 +22,16 @@ from ming.middle.fiscal import levers, payable_army, settling
 from ming.middle.declaration import (
     FIELD_SCHEMAS,
     Declaration,
-    EntityRef,
-    Fact,
     NightDeclaration,
     Unhandled,
 )
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
-    APPOINTMENT_ROLES, OFFICE_ROWS, OfficeMatches, References, incumbency_record, office_feedback, office_pairs, office_resolution,
+    OFFICE_ROWS, incumbency_record, office_feedback, office_pairs, office_resolution,
 )
-from ming.middle.rules import MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected
+from ming.middle.rules import (
+    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, require_reference,
+)
 from ming.middle.dispatch import Translation, check_decree_links, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.reading import LandingSource
@@ -63,69 +64,7 @@ text 保留圣旨定稿全文，不改写、不摘要。origin、people、endors
 CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "incumbency"}
 
 
-def resolve_entities(
-    ledger: Ledger, out: Declaration | Unhandled, sources: Sequence[LandingSource], *, archived: bool = False,
-) -> References:
-    """Normalize direct references together. An archive already uses seat keys."""
-    names = References(ledger, {("decree", s.row["key"]): s.row for s in sources})
-    if isinstance(out, Unhandled):
-        return names
-    check_decree_links(out, len(sources))
-    refs: list[Fact | EntityRef] = [
-        *out.facts, *out.reports,
-        *(c.counterpart for f in out.facts for c in f.changes if c.field == "taels" and c.counterpart),
-    ]
-    resolve_names(names, refs, archived=archived)
-    # Affair links already use canonical keys. Appointees also need IDs on archive recovery.
-    names.resolve(("affair", f.affair) for f in out.facts if f.affair is not None)
-    resolve_members(names, (c.value for f in out.facts if f.entity_type == "incumbency"
-                            for c in f.changes if c.field in APPOINTMENT_ROLES))
-    return names
-
-
-def resolve_names(names: References, refs: Sequence[Fact | EntityRef], *, archived: bool = False) -> None:
-    ledger = names.ledger
-    seats = {r.entity for r in refs if r.entity_type == "incumbency"} if not archived else set[str]()
-    if seats:
-        candidates = office_pairs(ledger, seats, names=names)
-        keys: dict[OfficeMatches, str | None] = {}
-        for i, ref in enumerate(refs):
-            if ref.entity_type != "incumbency":
-                continue
-            matches = candidates[ref.entity]
-            if matches not in keys:
-                if pair := office_resolution(matches):
-                    key, data = incumbency_record(pair, [])
-                    names.seats[key] = data
-                    keys[matches] = key
-                else:
-                    keys[matches] = None
-            if (key := keys[matches]) is not None:
-                ref.entity = key
-            elif isinstance(ref, Fact) and not ref.create:
-                fail(f"facts[{i}].entity", ref.entity, office_feedback(ledger, matches),
-                     "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
-    # A stored seat key identifies the seat alone. Only a role change needs its office data.
-    if archived:
-        names.seats.update((key, incumbency_record(key, [])[1]) for key in {
-            f.entity for f in refs if isinstance(f, Fact) and f.entity_type == "incumbency"
-        })
-    changes = [(i, f) for i, f in enumerate(refs)
-               if isinstance(f, Fact) and f.entity_type == "incumbency" and not f.create and f.changes]
-    unknown = {names.seats[f.entity]["office"] for _, f in changes} - {
-        key for kind, key in names.rows if kind == "office"
-    }
-    if unknown:
-        names.rows.update((("office", row["key"]), row) for row in ledger.entities(
-            kind="office", query=OFFICE_ROWS.where(E.key.in_(unknown)),
-        ))
-    if not archived:
-        check_appointments(changes, names)
-    for ref, key in zip(refs, names.resolve((r.entity_type, r.entity) for r in refs)):
-        ref.entity = key
-
-
-def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) -> References:
+def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) -> None:
     fields = FIELDS_BY_KIND
     for i, fact in enumerate(out.facts):
         path = f"facts[{i}]"
@@ -137,54 +76,47 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
                 "entity_type 改成 expected 里的类型，重交整份。",
             )
         if fact.create and fact.entity_type in CATALOGUES:
-            # Only this name can supply candidates for the rejection.
-            names = References(ledger, {})
-            resolve_names(names, [fact])
+            key = reference_key(ledger, fact.entity_type, fact.entity) or fact.entity
             fail(
                 path + ".create",
                 True,
-                {"create": False, **name_expected(names, fact.entity_type, fact.entity)},
+                {"create": False, **name_expected(ledger, fact.entity_type, key)},
                 "这类实体不能新建。create 改 false，按 expected 类别用 read_records 查正名或参考候选核对 entity，重交整份。",
             )
         if fact.create and not fact.entity.strip():
             fail(path + ".entity", fact.entity, "非空白的新实体名", "新建实体须填写名字，补上 entity，重交整份。")
         check_changes(fact, i)
-    names = resolve_entities(ledger, out, sources)
+    check_decree_links(out, len(sources))
     for i, fact in enumerate(out.facts):
-        path = f"facts[{i}]"
-        pair = fact.entity_type, fact.entity
         if fact.entity_type == "incumbency":
-            for j, change in enumerate(fact.changes):
-                for k, person in enumerate(change.value):
-                    if ("person", person) not in names.rows:
-                        fail(f"{path}.changes[{j}].value[{k}]", person, name_expected(names, "person", person),
-                             "在任者用 read_records 查 person 正名，重交整份。")
-        elif (pair in names.rows) == fact.create:
-            fail(
-                path + ".entity",
-                fact.entity,
-                {"create": pair not in names.rows, **name_expected(names, *pair)},
-                "按 expected 类别用 read_records 查正名或参考候选核对 entity 与 create；确无该实体不得换成另一实体，重交整份。",
-            )
-        if fact.create or fact.entity_type == "incumbency":
-            names.rows.setdefault(pair, {})
-    check_fiscal(out, names)
-    check_references(out, names)
-    check_rules(out, names)
-    return names
+            check_appointment(ledger, out, i)
+        else:
+            key = reference_key(ledger, fact.entity_type, fact.entity, islice(out.facts, i))
+            if (key is not None) == fact.create:
+                fail(
+                    f"facts[{i}].entity", key or fact.entity,
+                    {"create": key is None, **name_expected(ledger, fact.entity_type, key or fact.entity)},
+                    "按 expected 类别用 read_records 查正名或参考候选核对 entity 与 create；确无该实体不得换成另一实体，重交整份。",
+                )
+            if key is not None:
+                fact.entity = key
+    check_fiscal(out, ledger)
+    check_references(out, ledger)
+    check_rules(out, ledger)
 
 
-def check_funding(out: Declaration, names: References, expenses: dict[str, str]) -> dict[str, list[str | Item]]:
+def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) -> dict[str, list[str | Item]]:
     accounts = {f.entity for f in out.facts if f.entity_type == "account"
                 and any(c.field == "payment_order" for c in f.changes)}
-    funding = {r["key"]: r["funding"] for r in names.ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
+    funding = {r["key"]: r["funding"] for r in ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["monthly_funding"].label("funding"),
     ).where(E.data["monthly_funding"]["account"].as_string().in_(accounts)))} if accounts else {}
-    grants = [(i, j, f.entity, c) for i, f in enumerate(out.facts) if f.entity_type == "affair"
-              for j, c in enumerate(f.changes) if c.field == "monthly_funding"]
-    for (i, j, key, change), account in zip(grants, names.resolve(("account", c.value["account"]) for _, _, _, c in grants)):
-        if ("account", account) not in names.rows:
-            fail(f"facts[{i}].changes[{j}].value.account", account, name_expected(names, "account", account), "出款库用账本正名，重交整份。")
+    for i, j, key, change in (
+        (i, j, f.entity, c) for i, f in enumerate(out.facts) if f.entity_type == "affair"
+        for j, c in enumerate(f.changes) if c.field == "monthly_funding"
+    ):
+        account = require_reference(ledger, ("account", change.value["account"]),
+                                    f"facts[{i}].changes[{j}].value.account", "出款库用账本正名，重交整份。")
         change.value = funding[key] = {**change.value, "account": account}
     if not accounts:
         return {}
@@ -200,8 +132,7 @@ def check_funding(out: Declaration, names: References, expenses: dict[str, str])
     return orders
 
 
-def check_fiscal(out: Declaration, names: References) -> None:
-    ledger = names.ledger
+def check_fiscal(out: Declaration, ledger: Ledger) -> None:
     fields = {(f.entity_type, c.field) for f in out.facts for c in f.changes}
     config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
         "budget_role", E.data["budget_role"].as_string(),
@@ -212,7 +143,7 @@ def check_fiscal(out: Declaration, names: References) -> None:
         for r in config
         if r["data"].get("direction") == "expense"
     }
-    orders = check_funding(out, names, expenses)
+    orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
@@ -271,45 +202,42 @@ def check_fiscal(out: Declaration, names: References) -> None:
                     )
 
 
-def check_appointments(changes: Iterable[tuple[int, Fact]], names: References) -> None:
-    for i, fact in changes:
-        office = names.rows["office", names.seats[fact.entity]["office"]]
+def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
+    fact = out.facts[i]
+    matches = office_pairs(ledger, fact.entity)
+    if (pair := office_resolution(matches)) is None:
+        fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
+             "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
+    fact.entity = incumbency_record(pair, [])[0]
+    for j, change in enumerate(fact.changes):
+        path = f"facts[{i}].changes[{j}].value"
+        if len(change.value) > 1 and not ledger.entities(kind="office", key=pair[0], query=OFFICE_ROWS)[0]["data"]["multiple"]:
+            fail(path, change.value, {"maxItems": 1}, "一员只能任一人，重交整份。")
+        for k, person in enumerate(change.value):
+            change.value[k] = require_reference(ledger, ("person", person), f"{path}[{k}]",
+                                                "在任者用 read_records 查 person 正名，重交整份。", islice(out.facts, i))
+
+
+def check_references(out: Declaration, ledger: Ledger) -> None:
+    people: list[tuple[str, list[str]]] = []
+    for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
-            if not office["data"]["multiple"] and len(change.value) > 1:
-                fail(f"facts[{i}].changes[{j}].value", change.value, {"maxItems": 1}, "一员只能任一人，重交整份。")
-
-
-def resolve_members(names: References, lists: Iterable[list[str]]) -> None:
-    members = [(group, i, value) for group in lists for i, value in enumerate(group)]
-    for (group, i, _), key in zip(members, names.resolve(("person", value) for _, _, value in members)):
-        group[i] = key
-
-
-def check_references(out: Declaration, names: References) -> None:
-    fields = [(i, j, c, kind) for i, f in enumerate(out.facts) for j, c in enumerate(f.changes)
-              if (kind := REFERENCES.get((f.entity_type, c.field))) and (c.field == "location" or c.value != "")]
-    keys = names.resolve((kind, c.value) for _, _, c, kind in fields)
-    for (i, j, change, kind), key in zip(fields, keys):
-        if (kind, key) not in names.rows:
-            fail(f"facts[{i}].changes[{j}].value", key, name_expected(names, kind, key), REFERENCE_ACTION)
-        change.value = key
-    people = [(f"facts[{i}].changes[{j}].value", change.value) for i, fact in enumerate(out.facts)
-              for j, change in enumerate(fact.changes) if (fact.entity_type, change.field) == ("decree", "people")]
+            path = f"facts[{i}].changes[{j}].value"
+            if (fact.entity_type, change.field) == ("decree", "people"):
+                people.append((path, change.value))
+            kind = REFERENCES.get((fact.entity_type, change.field))
+            if kind and (change.field == "location" or change.value != ""):
+                change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):
-        if (report.entity_type, report.entity) not in names.rows:
-            fail(
-                f"reports[{i}].entity",
-                report.entity,
-                name_expected(names, report.entity_type, report.entity),
-                "按 expected 类别用 read_records 查正名或参考候选填写 entity，重交整份。确无该实体不得换成另一实体。",
-            )
+        report.entity = require_reference(
+            ledger, (report.entity_type, report.entity), f"reports[{i}].entity",
+            "按 expected 类别用 read_records 查正名或参考候选填写 entity，重交整份。确无该实体不得换成另一实体。", out.facts,
+        )
     if isinstance(out, NightDeclaration):
         people.extend((f"decrees[{i}].people", decree.people) for i, decree in enumerate(out.decrees))
-    resolve_members(names, (value for _, value in people))
     for path, members in people:
         for i, person in enumerate(members):
-            if ("person", person) not in names.rows:
-                fail(f"{path}[{i}]", person, name_expected(names, "person", person), MEMBER_ACTION)
+            members[i] = require_reference(ledger, ("person", person), f"{path}[{i}]", MEMBER_ACTION, out.facts)
 
 
 def declaration_agent(
@@ -318,8 +246,8 @@ def declaration_agent(
 ) -> Agent[TranslationMaterials, Translation]:
     def accept(ctx: RunContext[TranslationMaterials], out: Declaration):
         ledger = ctx.deps.ledger
-        names = check(ledger, out, ctx.deps.sources)
-        return prepare(names, out, ledger.get(ctx.deps.source), ctx.deps.sources)
+        check(ledger, out, ctx.deps.sources)
+        return prepare(ledger, out, ledger.get(ctx.deps.source), ctx.deps.sources)
 
     # The same output function accepts this call's specific declaration schema.
     accept.__annotations__["out"] = output_type

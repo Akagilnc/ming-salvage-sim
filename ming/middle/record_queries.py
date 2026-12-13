@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import Select, case, func, literal, or_, select, true, type_coerce, union_all
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
-from ming.middle.appointments import ALIASES, NameIndex, incumbency_record, named, office_pairs, office_resolution
+from ming.middle.appointments import ALIASES, incumbency_record, named, office_pairs, office_resolution
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import matching_names
@@ -106,25 +106,20 @@ class RecordQuery:
     def office_material(self, names: list[str], date: Item | None, cursor: RecordCursor) -> Generator[PageRow]:
         page = TextPage(self.ledger, cursor, numeric=self.numeric)
         ids: dict[UUID, None] = {}
-        previous = set(names[:cursor.row])
-        matches_index = NameIndex()
-        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], matches_index, office_view=lambda office: (
+        for index, record in enumerate(self.reader.office_records(self.identity, names[cursor.row:], office_view=lambda office: (
             entity if self.numeric else entity.model_copy(update={"data": character_input(entity.data)}) for entity in entities(
                 self.ledger, self.identity, {"kind": "office", "key": office}, opening=self.snapshot, prepare=page,
             )
         ), prepare=page.clip), start=cursor.row):
-            previous.discard(names[index])
             ids.update((UUID(item["entity_id"]), None) for item in record.get("appointments", ()) if item["entity_id"] is not None)
             page.cursor = page.cursor.model_copy(update={"row": index})
             if "names_and_aliases" in record:
-                # Identifier-only candidates share prepared fields in the reader's request cache.
                 record["names_and_aliases"] = self.candidate_fields(page, record["names_and_aliases"])
             yield page.render({"offices": [record]} if len(names) > 1 else record)
             page.cursor = page.cursor.model_copy(update={"clipped": False})
         # Prior-page headers need only a batch of visible IDs, not their bodies.
-        prior = office_pairs(self.ledger, previous, index=matches_index, pairs_only=True) if previous else {}
-        pending = set(prior.values()).difference(matches_index.resolved)
-        keys = [incumbency_record(pair, [])[0] for matches in pending if matches and (pair := office_resolution(matches))]
+        keys = [incumbency_record(pair, [])[0] for name in names[:cursor.row]
+                if (pair := office_resolution(office_pairs(self.ledger, name)))]
         if keys:
             seats = ENTITY_ROWS.where(E.kind == "incumbency", APPOINTMENT_ACCESS[identity_key(self.identity)])
             ids.update((entity_id, None) for entity_id in self.additional_ids(seats.params(**view_parameters(self.identity)), keys, ids))

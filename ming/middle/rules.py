@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from decimal import Decimal
 from difflib import get_close_matches
 from typing import Any, Never, cast
@@ -12,7 +12,9 @@ from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.appointments import ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, References, catalogue
+from ming.middle.appointments import (
+    ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, catalogue, incumbency_record, office_pairs, office_resolution, reference_rows,
+)
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
@@ -38,7 +40,6 @@ def matching_names(
 def matching_offices(
     names: Select[Any], key: str, *,
     ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
-    office_keys: tuple[Item, ...],
 ) -> Names:
     """Fuzzy fallback after the shared substring selector found no offices."""
     aliases = func.json_each(ALIASES).table_valued("value")
@@ -47,6 +48,7 @@ def matching_offices(
         for label in (E.key, aliases.c.value)
     ))).label("length"), maintain_column_froms=True).outerjoin(aliases, true()).order_by(None))[0]["length"] or 0
     key = key.encode("utf-8")[prefix:].decode("utf-8")
+    office_keys = ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
     selected = get_close_matches(key, (row["key"] for row in office_keys), n=5, cutoff=0.5)
     query = names.where(E.kind == "office", E.key.in_(selected))
     values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if selected else {}
@@ -58,12 +60,11 @@ def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     return {kind: found} if found else {"catalogue": kind}
 
 
-def name_expected(names: References, kind: str, value: str) -> dict[str, Any]:
+def name_expected(ledger: Ledger, kind: str, value: str) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
-        row = names.rows.get((kind, value))
-        return owned(kind, {value: row.get("aliases", [])} if row else names.ambiguous.get((kind, value), {}))
+        return owned(kind, {row["key"]: row["aliases"] for row in reference_rows(ledger, kind, value)})
     query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
-    return matching_names(query, [value], ledger=names.ledger) or {"status": "not_found", "tool": "read_records"}
+    return matching_names(query, [value], ledger=ledger) or {"status": "not_found", "tool": "read_records"}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -72,18 +73,39 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
     }, ensure_ascii=False))
 
 
-def check_rules(out: Declaration, names: References) -> None:
+def reference_key(ledger: Ledger, kind: str, value: str, facts: Iterable[Fact] = ()) -> str | None:
+    if kind == "incumbency":
+        if pair := office_resolution(office_pairs(ledger, value)):
+            value = incumbency_record(pair, [])[0]
+    rows = reference_rows(ledger, kind, value)
+    if len(rows) == 1:
+        return rows[0]["key"]
+    # Explicit creations and first appointments are not in the ledger yet.
+    if any(f.entity_type == kind and f.entity == value and (f.create or kind == "incumbency") for f in facts):
+        return value
+    return None
+
+
+def require_reference(
+    ledger: Ledger, pair: tuple[str, str], path: str, action: str, facts: Iterable[Fact] = (),
+) -> str:
+    key = reference_key(ledger, *pair, facts)
+    if key is None:
+        fail(path, pair[1], name_expected(ledger, *pair), action)
+    return key
+
+
+def check_rules(out: Declaration, ledger: Ledger) -> None:
     for i, fact in enumerate(out.facts):
-        if fact.affair is not None and ("affair", fact.affair) not in names.rows:
-            fail(f"facts[{i}].affair", fact.affair, name_expected(names, "affair", fact.affair),
-                 "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。")
+        if fact.affair is not None:
+            require_reference(ledger, ("affair", fact.affair), f"facts[{i}].affair",
+                              "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。", out.facts)
         for j, change in enumerate(fact.changes):
-            recipient = change.counterpart
-            if recipient is None or (recipient.entity_type, recipient.entity) in names.rows:
-                continue
-            path = f"facts[{i}].changes[{j}].counterpart"
-            fail(path + ".entity", recipient.entity, name_expected(names, recipient.entity_type, recipient.entity),
-                 "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。")
+            if recipient := change.counterpart:
+                recipient.entity = require_reference(
+                    ledger, (recipient.entity_type, recipient.entity), f"facts[{i}].changes[{j}].counterpart.entity",
+                    "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。", out.facts,
+                )
 
 
 REFERENCE_ACTION = "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体。"

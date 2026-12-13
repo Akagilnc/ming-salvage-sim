@@ -15,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, NameIndex, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution, seat_matches,
+    ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
@@ -84,56 +84,41 @@ class Records:
         ).params(**view_parameters(identity, "office"))
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        records = list(self.office_records(identity, [key] if isinstance(key, str) else key, NameIndex()))
+        records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
 
     def office_records(
-        self, identity: Identity, keys: list[str], index: NameIndex, *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
+        self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
         prepare: Callable[[Select[Any]], Select[Any]] | None = None,
     ) -> Generator[Item]:
-        """Resolve lazily, sharing appointment and office projections within one request."""
-        results: dict[str, Item] = {}
-        resolved = index.resolved
-        offices: dict[str, list[Item]] = {}
+        """Resolve each requested title as the reader reaches it."""
         names = self.office_names(identity)
-        office_keys = None
         for name in keys:
-            if name not in results:
-                matches = office_pairs(self._ledger, {name}, index=index)[name]
-                if not matches:
-                    candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
-                    if not candidates:
-                        if office_keys is None:
-                            office_keys = self._ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
-                        candidates = matching_offices(names, name, ledger=self._ledger, prepare=prepare, office_keys=office_keys)
-                    results[name] = {"status": "office_not_found", "names_and_aliases": candidates}
-                elif matches in resolved:
-                    results[name] = resolved[matches]
-                elif (pair := office_resolution(matches)) is None:
-                    results[name] = resolved[matches] = office_feedback(
-                        self._ledger, matches, partial(visible_appointments, self._ledger, identity),
-                    )
-                else:
-                    record_key, data = incumbency_record(pair, [])
-                    rows = seat_matches(self._ledger, [record_key], index)[record_key]
-                    visible = visible_appointments(self._ledger, identity, rows)
-                    if rows and not visible:
-                        results[name] = resolved[matches] = {"status": "not_found", "message": "未找到"}
-                    else:
-                        data = visible[0]["data"] if visible else data
-                        results[name] = resolved[matches] = {
-                            "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
-                            "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
-                            "entities": [], "facts": [],
-                        }
-            if "appointments" in results[name]:
-                office = results[name]["appointments"][0]["office"]
-                if office not in offices:
-                    offices[office] = [e.model_dump(mode="json") for e in (
-                        self.entities(identity, kind="office", key=office) if office_view is None else office_view(office)
-                    )]
-                results[name]["entities"] = offices[office]
-            yield results[name]
+            matches = office_pairs(self._ledger, name)
+            if not matches:
+                candidates = matching_names(names.where(E.kind == "office"), [name], ledger=self._ledger, prepare=prepare)
+                yield {"status": "office_not_found", "names_and_aliases": candidates or matching_offices(
+                    names, name, ledger=self._ledger, prepare=prepare,
+                )}
+                continue
+            if (pair := office_resolution(matches)) is None:
+                yield office_feedback(self._ledger, matches, partial(visible_appointments, self._ledger, identity))
+                continue
+            record_key, data = incumbency_record(pair, [])
+            rows = self._ledger.entities(kind="incumbency", key=record_key, query=SEAT_ROWS)
+            visible = visible_appointments(self._ledger, identity, rows)
+            if rows and not visible:
+                yield {"status": "not_found", "message": "未找到"}
+                continue
+            data = visible[0]["data"] if visible else data
+            office = data["office"]
+            yield {
+                "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
+                "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
+                "entities": [e.model_dump(mode="json") for e in (
+                    self.entities(identity, kind="office", key=office) if office_view is None else office_view(office)
+                )], "facts": [],
+            }
 
     def query(
         self, identity: Identity, kind: str | None = None,

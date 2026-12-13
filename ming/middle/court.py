@@ -18,7 +18,7 @@ from ming.ledger import (
     Entity, Item, Ledger,
 )
 from ming.middle import queries
-from ming.middle.dispatch import Translation, dispatch, prepare
+from ming.middle.dispatch import Translation, dispatch, find_entity, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
@@ -28,7 +28,7 @@ from ming.middle.opening import opening_template
 from ming.middle.night import INITIAL_HALL, NightHeader, NightView, change_hall, read_nights
 from ming.middle.scene import HallResult
 from ming.middle.travel import CLEARED_JOURNEY
-from ming.middle.translate import resolve_entities, translate
+from ming.middle.translate import translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
@@ -192,8 +192,7 @@ class Court:
         elif isinstance(entity, UUID):
             target = self._ledger.get(entity)
         else:
-            row = next(iter(self._ledger.entities(kind=entity[0], key=entity[1], query=ENTITY_ROWS.with_only_columns(E.id))), None)
-            target = self._ledger.get(row["id"]) if row else Entity(*entity, "", {})
+            target = find_entity(self._ledger, *entity) or Entity(*entity, "", {})
         targets = {target.id: target}
         for fact in related:
             if fact.entity_id not in targets:
@@ -219,8 +218,7 @@ class Court:
         *, archived: Item | None = None,
     ) -> Translation:
         """Recalculate an archived, already normalized declaration without model validation."""
-        names = resolve_entities(self._ledger, declaration, sources, archived=True)
-        return prepare(names, declaration, self._ledger.get(source), sources, archived=archived)
+        return prepare(self._ledger, declaration, self._ledger.get(source), sources, archived=archived)
 
     def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
         dispatch(self._ledger, result, monthly)
