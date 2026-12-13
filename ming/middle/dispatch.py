@@ -1,8 +1,8 @@
-"""Land a whole declaration, query rows and events in the same transaction."""
+"""Prepare a declaration's aggregates and events for Court.land."""
 
-import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
@@ -19,51 +19,57 @@ from ming.middle.declaration import (
     NightDeclaration,
     Unhandled,
 )
-from ming.middle.reading import Records
-from ming.middle.rules import Names, check_chief, check_journey, fail, field_values, money_amounts, name_expected
-from ming.middle.fiscal import WAN, current_paid, expense_rate, has_obligation
-from ming.middle.appointments import APPOINTMENT_ROLES, incumbency_record, reference_key
+from ming.middle.reading import LandingSource
+from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
+from ming.middle.fiscal import WAN, expense_rate
+from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, cabinet_members, cabinet_office, incumbency_record
 from ming.middle.travel import journey_distances, move_person
 
 
 @dataclass
 class Translation:
     """Output-function return value: the declaration and its native working objects."""
-    declaration: Declaration | Unhandled
+    snapshot: Item
+    unhandled: bool
     owner: Entity
     targets: dict[tuple[str, str], Entity]
     words: str
     date: Item
+    owner_events: list[tuple[str, Item, Item | None]]
 
 
-def check_decrees(
-    ledger: Ledger, out: Declaration | Unhandled, owner: Entity, names: Names, count: int,
-) -> str:
-    # One turn read supplies both validation IDs and the landing's emperor words.
-    turns = ledger.facts(
-        entity_id=owner.id,
-        kind="turn", query=FACT_ROWS.with_only_columns(F.emperor_words, F.detail["id"].as_string().label("turn_id")),
-    ) if owner.kind != "calendar" else ()
-    count = len(out.decrees) if isinstance(out, NightDeclaration) else count
-    labeled = (("facts", out.facts), ("decree_events", out.decree_events)) if isinstance(out, Declaration) else ()
-    for label, items in labeled:
+HANDLER_ACTION = "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。"
+ENDORSER_ACTION = "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。"
+
+
+def check_decree_links(out: Declaration, count: int) -> None:
+    if isinstance(out, NightDeclaration):
+        count = len(out.decrees)
+        for i, decree in enumerate(out.decrees):
+            if decree.secret and decree.handler is None:
+                fail(f"decrees[{i}].handler", None, owned("person", {}), HANDLER_ACTION)
+            for j, endorsement in enumerate(decree.endorsements):
+                if endorsement.form == "御笔手敕" and endorsement.endorser != "御笔":
+                    fail(f"decrees[{i}].endorsements[{j}].endorser", endorsement.endorser, ["御笔"], ENDORSER_ACTION)
+    for label, items in (("facts", out.facts), ("decree_events", out.decree_events)):
         for i, item in enumerate(items):
             ref = item.decree
             path = f"{label}[{i}].decree"
             if (ref is None and (isinstance(item, DecreeEvent) or item.discovered)) or (ref is not None and not 0 <= ref < count):
                 fail(path, ref, "decrees 的零基下标", "使用所属旨意在 decrees 中的下标，重交整份。")
+
+
+def check_decrees(ledger: Ledger, out: Declaration | Unhandled, owner: Entity) -> str:
+    # One turn read supplies both validation IDs and the landing's emperor words.
+    turns = ledger.facts(
+        entity_id=owner.id,
+        kind="turn", query=FACT_ROWS.with_only_columns(F.emperor_words, F.detail["id"].as_string().label("turn_id")),
+    ) if owner.kind != "calendar" else ()
     if isinstance(out, NightDeclaration) and out.decrees:
+        turn_ids = {row["turn_id"] for row in turns}
         for i, decree in enumerate(out.decrees):
-            if decree.secret:
-                found = {}
-                if decree.handler is not None:
-                    decree.handler, found = reference_key(ledger, "person", decree.handler, names)
-                if decree.handler not in names.get("person", {}):
-                    fail(
-                        f"decrees[{i}].handler", decree.handler,
-                        name_expected(ledger, "person", decree.handler or "", names, found),
-                        "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。",
-                    )
+            if decree.secret and decree.handler is not None:
+                decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION, out.facts)
             if decree.turn > len(turns):
                 fail(
                     f"decrees[{i}].turn",
@@ -71,64 +77,50 @@ def check_decrees(
                     list(range(1, len(turns) + 1)),
                     "turn 改成 expected 里的本夜轮次，重交整份。",
                 )
-        check_endorsements(ledger, out, {row["turn_id"] for row in turns}, names)
+            for j, endorsement in enumerate(decree.endorsements):
+                if endorsement.source_chat_turn_id not in turn_ids:
+                    fail(
+                        f"decrees[{i}].endorsements[{j}].source_chat_turn_id",
+                        endorsement.source_chat_turn_id,
+                        sorted(turn_ids),
+                        "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
+                    )
+                if endorsement.form != "御笔手敕":
+                    endorsement.endorser = require_reference(ledger, ("person", endorsement.endorser),
+                                                             f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION, out.facts)
     return "\n".join(row["emperor_words"] for row in turns)
 
 
-def check_endorsements(
-    ledger: Ledger,
-    out: NightDeclaration,
-    turn_ids: set[str],
-    names: dict[str, dict[str, list[str]]],
-) -> None:
-    for i, decree in enumerate(out.decrees):
-        for j, endorsement in enumerate(decree.endorsements):
-            path = f"decrees[{i}].endorsements[{j}]"
-            if endorsement.source_chat_turn_id not in turn_ids:
-                fail(
-                    path + ".source_chat_turn_id",
-                    endorsement.source_chat_turn_id,
-                    sorted(turn_ids),
-                    "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
-                )
-            allowed: list[str] | dict[str, list[str]] = ["御笔"]
-            found = {}
-            if endorsement.form != "御笔手敕":
-                endorsement.endorser, found = reference_key(ledger, "person", endorsement.endorser, names)
-                allowed = names.get("person", {})
-            if endorsement.endorser not in allowed:
-                fail(
-                    path + ".endorser",
-                    endorsement.endorser,
-                    allowed if endorsement.form == "御笔手敕" else name_expected(ledger, "person", endorsement.endorser, names, found),
-                    "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。",
-                )
+def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
+    rows = ledger.entities(kind=kind, key=key, query=ENTITY_ROWS.with_only_columns(E.id))
+    return ledger.get(rows[0]["id"]) if rows else None
 
 
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, owner: Entity,
-    records: dict[tuple[str, str], Item], names: Names,
+    ledger: Ledger, result: Declaration | Unhandled, owner: Entity, sources: Sequence[LandingSource],
+    *, archived: Item | None = None,
 ) -> Translation:
-    sources = Records(ledger).landing_sources(owner.data) if owner.kind == "calendar" else []
-    existing = {pair: row for pair, row in records.items() if pair[0] in {"office", "incumbency"} and row["data"]}
-    existing[owner.kind, owner.key] = owner.snapshot()
-    records.update(((row["kind"], row["key"]), row) for row, _mode, _events, _interim in sources)
-    changed = {(owner.kind, owner.key): owner}
+    existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
-    date = owner.data if owner.kind == "calendar" else ledger.entities(kind="calendar", key="world")[0]["data"]
-    existing["calendar", "world"] = {"data": date}
-    words = check_decrees(ledger, result, owner, names, len(sources))
+    words = check_decrees(ledger, result, owner)
+    work = Translation(
+        snapshot=archived if archived is not None else result.model_dump(mode="json"),
+        unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},
+        words=words, owner_events=[],
+        date=owner.data if owner.kind == "calendar" else ledger.entities(kind="calendar", key="world")[0]["data"],
+    )
+    existing["calendar", "world"] = {"data": work.date}
 
-    def known(kind: str, key: str) -> Entity:
+    def known(kind: str, key: str, entity_id: UUID | None = None) -> Entity:
         pair = kind, key
-        if pair not in changed:
-            if pair in records:
-                changed[pair] = owner if records[pair]["id"] == owner.id else ledger.get(records[pair]["id"])
-            else:
-                data: Item = incumbency_record(json.loads(key), [])[1] if kind == "incumbency" else {}
-                changed[pair] = Entity(*pair, "", data)
-            existing[pair] = changed[pair].snapshot()
-        return changed[pair]
+        if pair not in work.targets:
+            target = ledger.get(entity_id) if entity_id is not None else find_entity(ledger, kind, key)
+            if target is None:
+                data: Item = incumbency_record(key, [])[1] if kind == "incumbency" else {}
+                target = Entity(*pair, "", data)
+            work.targets[pair] = target
+            existing[pair] = target.snapshot()
+        return work.targets[pair]
 
     def record(
         entity: Entity,
@@ -136,98 +128,109 @@ def prepare(
         detail: dict[str, object],
         changes: dict[str, object] | None = None,
     ) -> None:
-        entity.record(
-            kind,
-            words,
-            {"origin_ref": str(owner.id), "date": date, **fact_origin, **detail},
-            changes,
-        )
-        changed[(entity.kind, entity.key)] = entity
+        detail = {"origin_ref": str(owner.id), "date": work.date, **fact_origin, **detail}
+        # The intervening declaration commit must see a clean owner aggregate.
+        if entity is owner:
+            work.owner_events.append((kind, detail, changes))
+            return
+        entity.record(kind, words, detail, changes)
+        work.targets[(entity.kind, entity.key)] = entity
         existing[(entity.kind, entity.key)] = entity.snapshot()
 
-    decrees = [(decree.id, decree.key) for decree in record_decrees(result, owner, known, record)] + [
-        (row["id"], row["key"]) for row, _mode, _events, _interim in sources
+    def update_chief(fact: Fact, index: int, before: Item, association: Item) -> None:
+        after = existing[fact.entity_type, fact.entity]["data"]
+        appointment = fact.entity_type == "incumbency" and after["office"] == "内阁首辅"
+        if appointment:
+            if not any(c.value for c in fact.changes):
+                return
+        elif fact.entity_type == "office":
+            if cabinet_office(fact.entity, before) == cabinet_office(fact.entity, after):
+                return
+        else:
+            if before == after:
+                return
+            office = existing.get(("office", after["office"])) or ledger.entities(kind="office", key=after["office"], query=OFFICE_ROWS)[0]
+            if not cabinet_office(after["office"], office["data"]):
+                return
+        chief_key = appointment_context(ledger, existing)
+        eligible = cabinet_members(existing)
+        if appointment:
+            check_chief(fact, index, eligible)
+            return
+        if chief_key is None:
+            return
+        chief = existing["incumbency", chief_key]
+        changes: Item = {role: [] for role in APPOINTMENT_ROLES
+                         if chief["data"][role] and chief["data"][role][0] not in eligible}
+        if changes:
+            seat = known("incumbency", chief_key, chief["id"])
+            displace(seat, changes, known, record, association)
+            record(seat, "changed", {**association, "changes": changes}, changes)
+
+    decrees = [(decree.key, decree.id) for decree in record_decrees(work, known, record)] + [
+        (s.row["key"], s.row["id"]) for s in sources
     ]
     if isinstance(result, Declaration):
-        values, projected = calculated_values(ledger, result.facts, existing, known)
+        entries = list(landing_facts(result.facts))
+        values, projected = calculated_values(ledger, entries, existing, known)
         distances = journey_distances(ledger, result.facts, {key: row["data"] for (kind, key), row in existing.items() if kind == "person"})
-        limits: dict[tuple[str, str, str], float] = {}
-        for i, j, fact in landing_facts(result.facts):
+        for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
             association = (
-                {"affair_id": str(known("affair", fact.affair).id)}
-                if fact.affair is not None
+                {"affair_id": str(entity.id)} if payment and entity.kind == "affair"
+                else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
-            if (i, j) in values:
-                detail = values[i, j]
-            else:
-                detail = money_amounts(fact, entity, projected, limits)
+            detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i], {})
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
-                **({"origin_ref": str(decrees[fact.decree][0])} if fact.decree is not None else {}),
+                **({"origin_ref": str(decrees[fact.decree][1])} if fact.decree is not None else {}),
             }
             if entity.kind == "person":
-                move_person(entity, detail["changes"], check_journey(distances, fact, f"facts[{i}]", entity), record, date)
-            if entity.kind == "incumbency":
+                move_person(entity, detail["changes"], check_journey(distances, fact, f"facts[{i}]", entity), record, work.date)
+            if entity.kind == "incumbency" and fact.changes:
                 displace(entity, detail["changes"], known, record, {**association, "text": fact.text})
+            before = entity.data
             record(entity, "changed", detail, detail["changes"])
-            if entity.kind in {"office", "incumbency"}:
-                eligible = check_chief(fact, i, existing)
-                retire_chief(existing, known, record, {**association, "text": fact.text}, eligible)
-            if (i, j) not in values:
-                record_receipts(fact, detail, date, known, record)
+            if (entity.kind == "incumbency" and fact.changes) or (entity.kind == "office" and "department" in detail["changes"]):
+                update_chief(fact, i, before, {**association, "text": fact.text})
+            if payment:
+                record_receipts(fact, detail, receipt, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
-        for report in result.reports:
-            known(report.entity_type, report.entity)
         for event in result.decree_events:
-            entity = known("decree", decrees[cast(int, event.decree)][1])
+            entity = known("decree", *decrees[cast(int, event.decree)])
             fact_origin = {"origin_ref": str(entity.id)}
             record(entity, event.kind, {"text": event.text})
         fact_origin = {}
-    sources = [source for source in sources if source[1] is not None]
-    prior_interims: set[UUID] = {event["entity_id"] for event in ledger.facts(
-        entity_id=[row["id"] for row, _mode, _events, _interim in sources], kind="interim",
-        query=FACT_ROWS.with_only_columns(F.entity_id).order_by(None).distinct(),
-    )} if sources else set()
     for source in sources:
-        entity = known(source[0]["kind"], source[0]["key"])
+        if source.mode is None:
+            continue
+        entity = known(source.row["kind"], source.row["key"], source.row["id"])
         for kind, detail in decree_disposition(
-            entity.id in prior_interims, entity, cast(LandingMode, source[1]), source[3],
+            bool(source.prior), entity, source.mode, source.interim,
             not isinstance(result, Unhandled),
         ):
             record(entity, kind, detail)
-    return Translation(result, owner, changed, words, date)
-
-
-def dispatch(ledger: Ledger, work: Translation, monthly: LandingMode | None = None) -> None:
-    # Reports have no calculations; append them after any intervening source write.
-    if isinstance(work.declaration, Declaration):
-        for report in work.declaration.reports:
-            work.targets[report.entity_type, report.entity].record(
-                "reported", work.words,
-                {"origin_ref": str(work.owner.id), "date": work.date, **report.model_dump()},
-            )
-    work.owner.record(
-        "unhandled" if isinstance(work.declaration, Unhandled) else (monthly or "translated"),
-        work.words,
-        {"origin_ref": str(work.owner.id), "date": work.date,
-         "result": work.declaration.model_dump(mode="json"), "monthly": monthly},
-    )
-    ledger.commit(list(work.targets.values()))
+    for report in work.snapshot.get("reports", ()):
+        record(known(report["entity_type"], report["entity"]), "reported", report)
+    return work
 
 
 def calculated_values(
-    ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
+    ledger: Ledger, entries: list[tuple[int, bool, Fact]], existing: dict[tuple[str, str], Item],
     known: Callable[[str, str], Entity],
-) -> tuple[dict[tuple[int, int], Item], dict[tuple[str, str], Item]]:
+) -> tuple[dict[int, Item], dict[tuple[str, str], Item]]:
     """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
     expenses: set[str] = set()
-    for fact in facts:
-        known(fact.entity_type, fact.entity)
-        for change in fact.changes:
+    remittances: set[str] = set()
+    for _, payment, fact in entries:
+        entity = known(fact.entity_type, fact.entity)
+        if payment:
+            if entity.kind == "affair":
+                remittances.add(entity.key)
+            change = fact.changes[0]
             if change.counterpart is not None:
                 recipient = known(change.counterpart.entity_type, change.counterpart.entity)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
@@ -242,14 +245,44 @@ def calculated_values(
         for row in ledger.entities(kind="building"):
             existing.setdefault((row["kind"], row["key"]), row)
     projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
-    values: dict[tuple[int, int], Item] = {}
-    for i, j, fact in landing_facts(facts):
-        if fact.entity_type == "account" and any(c.field == "taels" for c in fact.changes):
-            continue
-        data = projected[fact.entity_type, fact.entity]["data"]
-        values[i, j] = field_values(fact, data, None)
-        data.update(values[i, j]["changes"])
+    if remittances:
+        affair_funds(ledger, remittances, projected, entries)
+    values: dict[int, Item] = {}
+    for i, payment, fact in entries:
+        if not payment:
+            data = projected[fact.entity_type, fact.entity]["data"]
+            values[i] = field_values(fact, data, None)
+            data.update(values[i]["changes"])
     return values, projected
+
+
+def affair_funds(
+    ledger: Ledger, remittances: set[str], projected: dict[tuple[str, str], Item], entries: list[tuple[int, bool, Fact]],
+) -> None:
+    """Only the affair side: one-off and monthly receipts less actual distributions, in taels."""
+    for key in remittances:
+        projected["affair", key]["funds"] = Decimal(0)
+    existing = remittances.difference(f.entity for _, _, f in entries if f.create and f.entity_type == "affair")
+    if not existing:
+        return
+    prior = {projected["affair", key]["id"]: key for key in existing}
+    amount = case(
+        (F.kind == "received", F.detail["actual"].as_float()),
+        (F.kind == "monthly_payment", F.detail["paid"].as_float()),
+        else_=F.detail["actual"]["taels"].as_float(),
+    )
+    # SQLite SUM switches to binary floats for fractional amounts. Stream only
+    # the involved cash columns, keeping one running decimal balance per affair.
+    for row in ledger.scan(select(F.entity_id, F.kind, amount.label("amount")).where(
+        F.entity_id.in_(prior), F.kind.in_(("received", "monthly_payment", "changed")),
+    )):
+        if row["amount"] is not None:
+            unit = WAN if row["kind"] == "monthly_payment" else 1
+            projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
+
+
+def funding_recipient(name: str) -> Item:
+    return EntityRef(entity_type="affair", entity=name).model_dump()
 
 
 def register_funding(
@@ -266,102 +299,86 @@ def register_funding(
         return
     orders = func.json_each(E.data["payment_order"]).table_valued("value", "type")
     order_value = case((orders.c.type == "object", orders.c.value), else_="{}")
-    accounts = {row["key"] for row in ledger.entities(kind="account", query=ENTITY_ROWS.with_only_columns(E.key).where(
+    accounts = set(grants.values())
+    for row in ledger.entities(kind="account", query=ENTITY_ROWS.with_only_columns(E.key).where(
         select(orders.c.value).where(func.json_extract(order_value, "$.entity_type") == "affair",
                                     func.json_extract(order_value, "$.entity").in_(grants)).exists(),
-    ))} | set(grants.values())
-    for name, source in grants.items():
-        recipient = EntityRef(entity_type="affair", entity=name).model_dump()
-        for key in sorted(accounts):
-            account = known("account", key)
-            payment_order = list(account.data.get("payment_order", []))
-            if account.key == source:
-                if recipient not in payment_order:
-                    payment_order.append(recipient)
-            elif recipient in payment_order:
-                payment_order.remove(recipient)
-            if payment_order != account.data.get("payment_order", []):
-                record(account, "payment_order", {"recipient": name}, {"payment_order": payment_order})
+    )):
+        accounts.add(row["key"])
+    for key in sorted(accounts):
+        account = known("account", key)
+        for name, source in grants.items():
+            order: list[str | Item] = account.data.get("payment_order", [])
+            position = next((i for i, item in enumerate(order) if isinstance(item, dict)
+                             and item["entity_type"] == "affair" and item["entity"] == name), None)
+            if account.key == source and position is None:
+                updated = [*order, funding_recipient(name)]
+            elif account.key != source and position is not None:
+                updated = order.copy()
+                updated.pop(position)
+            else:
+                continue
+            record(account, "payment_order", {"recipient": name}, {"payment_order": updated})
 
 
-def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, int, Fact]]:
-    """Account deltas retain their original (fact, change) indices and order."""
+def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
+    """Keep ordinary fields together and process each payment in declaration order."""
     for i, fact in enumerate(facts):
-        if fact.entity_type == "account" and any(c.field == "taels" for c in fact.changes):
-            for j, change in enumerate(fact.changes):
-                yield i, j, fact.model_copy(update={"changes": [change]})
-        else:
-            yield i, -1, fact
+        fields = [c for c in fact.changes if c.field != "taels"]
+        if len(fields) == len(fact.changes):
+            yield i, False, fact
+            continue
+        if fields:
+            yield i, False, fact.model_copy(update={"changes": fields})
+        for change in fact.changes:
+            if change.field == "taels":
+                yield i, True, fact.model_copy(update={"changes": [change]})
 
 
 def record_decrees(
-    result: Declaration | Unhandled,
-    owner: Entity,
+    work: Translation,
     known: Callable[[str, str], Entity],
     record: Callable[..., None],
 ) -> list[Entity]:
     decrees: list[Entity] = []
-    if isinstance(result, NightDeclaration):
-        for decree in result.decrees:
-            data = {**decree.model_dump(), "night_id": str(owner.id)}
-            entity = Entity("decree", "", "", data)
-            record(entity, "decreed", data)
-            decrees.append(entity)
-            for endorsement in decree.endorsements:
-                if endorsement.endorser != "御笔":
-                    record(known("person", endorsement.endorser), "endorsed", {
-                        "decree_id": str(entity.id), **endorsement.model_dump(),
-                    })
-            for person in decree.people:
-                record(
-                    known("person", person), "decreed", {"decree_id": str(entity.id)}
-                )
+    for decree in work.snapshot.get("decrees", ()):
+        data = {**decree, "night_id": str(work.owner.id)}
+        entity = Entity("decree", "", "", data)
+        record(entity, "decreed", data)
+        decrees.append(entity)
+        for endorsement in decree["endorsements"]:
+            if endorsement["endorser"] != "御笔":
+                record(known("person", endorsement["endorser"]), "endorsed", {
+                    "decree_id": str(entity.id), **endorsement,
+                })
+        for person in decree["people"]:
+            record(known("person", person), "decreed", {"decree_id": str(entity.id)})
     return decrees
 
 
 def record_receipts(
     fact: Fact,
     detail: Item,
-    date: Item,
+    changes: Item,
     known: Callable[[str, str], Entity],
     record: Callable[..., None],
 ) -> None:
+    change = fact.changes[0]
+    if not change.counterpart:
+        return
     amount = detail["actual"]["taels"]
-    for change in fact.changes:
-        if change.counterpart:
-            recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-            changes: Item = {}
-            if recipient.kind == "account":
-                changes["taels"] = recipient.data["taels"] - amount
-            elif change.purpose == "补欠" and has_obligation(
-                "补欠", recipient.kind, recipient.data
-            ):
-                changes["arrears"] = max(
-                    0, recipient.data.get("arrears", 0) + amount / WAN
-                )
-            elif change.purpose == "当月饷" and has_obligation(
-                "当月饷", recipient.kind, recipient.data
-            ):
-                changes["month_paid"] = {
-                    "date": date,
-                    "amount": current_paid(recipient.data, date) - amount / WAN,
-                }
-            record(
-                recipient,
-                "received",
-                {
-                    "nominal": -change.value,
-                    "actual": -amount,
-                    "source": fact.entity,
-                    "purpose": change.purpose,
-                    "limit_reason": detail["limit_reason"],
-                    "affair_id": str(known("affair", fact.affair).id)
-                    if fact.affair is not None
-                    else None,
-                    "audience": "world",
-                },
-                changes,
-            )
+    recipient = known(change.counterpart.entity_type, change.counterpart.entity)
+    if recipient.kind == "account":
+        changes["taels"] = recipient.data["taels"] - amount
+    record(recipient, "received", {
+        "nominal": -change.value,
+        "actual": -amount,
+        "source": fact.entity,
+        "purpose": change.purpose,
+        "limit_reason": detail["limit_reason"],
+        "affair_id": detail.get("affair_id"),
+        "audience": "world",
+    }, changes)
 
 
 def decree_disposition(
@@ -371,22 +388,21 @@ def decree_disposition(
             if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
 
 
-def retire_chief(
-    existing: dict[tuple[str, str], Item],
-    known: Callable[[str, str], Entity],
-    record: Callable[[Entity, str, Item, Item], None],
-    association: Item,
-    eligible: set[str],
-) -> None:
-    chief = existing.get(("incumbency", incumbency_record(("内阁首辅", ""), [])[0]))
-    if not chief:
-        return
-    changes: Item = {role: [] for role in APPOINTMENT_ROLES
-               if chief["data"][role] and chief["data"][role][0] not in eligible}
-    if changes:
-        appointment = known("incumbency", chief["key"])
-        displace(appointment, changes, known, record, association)
-        record(appointment, "changed", {**association, "changes": changes}, changes)
+def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> str | None:
+    """Fill in missing cabinet rows without overwriting changes already applied."""
+    offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
+    cabinet = {key for key, data in offices.items() if cabinet_office(key, data)} | {"内阁首辅"}
+    for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(
+        E.data["department"].as_string() == "内阁", E.key.not_in(offices.keys() | {"内阁首辅"}),
+    )):
+        existing["office", row["key"]] = row
+        cabinet.add(row["key"])
+    for row in ledger.entities(kind="incumbency", query=SEAT_ROWS.where(
+        E.data["office"].as_string().in_(cabinet), E.key.not_in([key for kind, key in existing if kind == "incumbency"]),
+    )):
+        existing["incumbency", row["key"]] = row
+    return next((key for (kind, key), row in existing.items()
+                 if kind == "incumbency" and row["data"]["office"] == "内阁首辅"), None)
 
 
 # This rule is shared by immediate and monthly landing, not a second dispatch path.

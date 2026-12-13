@@ -30,13 +30,6 @@ NIGHT_RESULT = (
 )
 NIGHT_ROWS = ENTITY_ROWS.where(E.kind == "night")
 LATEST_NIGHT = NIGHT_ROWS.order_by(None).order_by(ENTITY_ORDER.desc()).limit(1)
-# Translation's names and fields: imported kinds plus those landing creates.
-CATALOGUE = ENTITY_ROWS.where(
-    or_(
-        E.kind.in_(select(E.kind).where(E.source != "").distinct()),
-        E.kind.in_(("affair", "decree")),
-    )
-)
 
 APPOINTMENT = E.id.table.alias("appointment").c
 CURRENT_APPOINTMENT = select(APPOINTMENT.id).where(
