@@ -224,11 +224,20 @@ class Game:
             facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
         waiting = action == "month" and "month" in facts.interactions and not facts.failures
-        if facts.night is None and (not waiting or immediate):
+        retry = self.accept(action, payload, facts, retry_same=retry_same)
+        action, payload = retry or (action, payload)
+        immediate = immediate or action == "translation"
+        fresh = not waiting and retry is None
+        if facts.night is None and (immediate or (fresh and not blank)):
             facts = facts._replace(night=self.court.latest_night())
         if waiting:
             return None, self.presentation(facts) if immediate else None
-        action, payload = self.accept(action, payload, facts, retry_same=retry_same, blank=blank)
+        if fresh and action == "say":
+            if blank or facts.night is None or facts.night.closed:
+                raise InvalidAction("请在召对中说话")
+            payload.update(night_id=str(facts.night.id), turn_id=str(uuid4()))
+        elif fresh and facts.night and not facts.night.closed:
+            raise InvalidAction("请先退朝")
         item = self.interaction(action, "accepted", payload, calendar=facts.calendar)
         task = asyncio.create_task(self.execute(action, payload, starting=action == "month", return_state=return_state))
         if action == "translation":
@@ -237,7 +246,6 @@ class Game:
             self.track(task)
         else:
             self.active = task
-        immediate = immediate or action == "translation"
         state = None
         if immediate or (self.emit is not None and action == "say"):
             # Only this interaction changed before handing control to the task.
@@ -306,9 +314,10 @@ class Game:
         return None
 
     def accept(
-        self, action: str, payload: dict[str, Any], facts: ActionFacts, *, retry_same: bool, blank: bool,
-    ) -> tuple[str, dict[str, Any]]:
-        calendar, night, interactions, _, pending_nights, failures, _ = facts
+        self, action: str, payload: dict[str, Any], facts: ActionFacts, *, retry_same: bool,
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Return the work to retry, or date a new request for night validation."""
+        failures = facts.failures
         failure = (next(iter(failures), None) if action == "retry" else
                    next((i for i in failures if same_call(i, action, payload)), None) if retry_same else None)
         if action == "retry" and failure is None:
@@ -316,21 +325,14 @@ class Game:
         if failure:
             action, payload = failure["action"], dict(failure["payload"])
             if action == "translation":
-                if pending := interactions.get("month"):
+                if pending := facts.interactions.get("month"):
                     return "month", dict(pending["payload"])
-                payload["nights"] = [str(n) for n in pending_nights or ()]
+                payload["nights"] = [str(n) for n in facts.pending_nights or ()]
             return action, payload
-        payload["date"] = calendar.data
         if any(action != "month" or i["action"] != "translation" for i in failures):
             raise InvalidAction("请重试未完成的动作")
-        opened = night is not None and not night.closed
-        if action == "say":
-            if blank or night is None or not opened:
-                raise InvalidAction("请在召对中说话")
-            payload.update(night_id=str(night.id), turn_id=str(uuid4()))
-        elif opened:
-            raise InvalidAction("请先退朝")
-        return action, payload
+        payload["date"] = facts.calendar.data
+        return None
 
     def track(self, task: asyncio.Task[Any]) -> None:
         self.background.add(task)
