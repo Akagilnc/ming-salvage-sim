@@ -94,10 +94,9 @@ class Game:
             self.emit({"event": event, "data": data})
 
     def interaction(
-        self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView | None = None,
+        self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView,
     ) -> dict[str, Any]:
         key = f"choose:{payload['petition']}" if action == "choose" else action
-        calendar = self.court.read.calendar() if calendar is None else calendar
         item = {"key": key, "action": action, "status": status, "payload": payload, "date": calendar.data}
         self.court.record(calendar.id, [("interaction", item)])
         return item
@@ -293,6 +292,9 @@ class Game:
                 if not self.busy():
                     self.notify("state", state)
                 return state
+        elif latest and not latest.closed and not return_state:
+            # An explicit web open in the current night only needs the scene.
+            self.audience.open(latest)
         else:
             facts = self.actions(night=latest, screen=action if return_state else None)
             night, created = self.open_night(facts)
@@ -346,6 +348,7 @@ class Game:
                 pending = self.court.pending_nights() if pending is None else pending
                 if pending:
                     payload = {"nights": [str(n) for n in pending]}
+                    calendar = calendar or self.court.read.calendar()
                     self.interaction("translation", "accepted", payload, calendar=calendar)
                     self.translation = asyncio.create_task(self.execute("translation", payload))
             # Register translation retry before showing month acceptance.
@@ -353,7 +356,7 @@ class Game:
                 # Registration changes interactions, not the pending night set;
                 # scheduled translation cannot run until the await below.
                 if self.emit is not None:
-                    facts = self.actions(full_night=True, pending_nights=pending)
+                    facts = self.actions(full_night=True, pending_nights=pending, calendar=calendar)
                     calendar = facts.calendar
                     self.notify("state", self.presentation(facts))
                 starting = False
@@ -382,6 +385,7 @@ class Game:
     async def execute(
         self, action: str, payload: dict[str, Any], *, starting: bool = False, return_state: bool = False,
     ) -> tuple[str | bool | None, dict[str, Any] | None]:
+        calendar = None
         try:
             output = await self.work(action, payload, starting=starting)
             if output is False:  # Translation already reported its failure.
@@ -395,6 +399,7 @@ class Game:
                     message = f"HTTP {status}"
                 case _:
                     message = str(error)
+            calendar = self.court.read.calendar()
             self.interaction(
                 action,
                 "failed",
@@ -404,6 +409,7 @@ class Game:
                     "message": message,
                     "log": str(self.court.error_path),
                 },
+                calendar=calendar,
             )
             output = None
         if action in {"say", "month"}:
@@ -413,13 +419,13 @@ class Game:
         # Only a turn can unblock another action. Month stops at petitions,
         # failure or advancement; its caller presents the result once.
         state = None
-        if action == "say":
-            if return_state or self.emit is not None:
-                state = self.presentation(resume=self.resume)
-            else:
-                self.resume(self.actions())
+        if self.emit is not None or (action == "say" and return_state):
+            facts = self.actions(full_night=True, calendar=calendar)
+            state = self.presentation(facts, resume=self.resume if action == "say" else None)
+        elif action == "say":
+            self.resume(self.actions(calendar=calendar))
         self.notify("state", state)
-        return output, state
+        return output, state if return_state else None
 
     async def work(
         self, action: str, payload: dict[str, Any], *, starting: bool = False,

@@ -66,7 +66,6 @@ export function App() {
   const refreshing = React.useRef(0);
   // A later navigation supersedes action effects even when it selects the same save.
   const navigation = React.useRef(0);
-  const choosingNow = React.useRef(new Set<string>());
   const [choosing, setChoosing] = React.useState<Set<string>>(new Set());
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
@@ -99,7 +98,10 @@ export function App() {
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
         selectPanel(null); setReading(current => current?.navigation === value.navigation ? current : null); setInput(''); setError('');
-        choosingNow.current.clear(); setChoosing(new Set());
+        setChoosing(new Set());
+      } else if (choosing.size) {
+        // A 204 accepts the choice; only the stream removes the old buttons.
+        setChoosing(current => new Set([...current].filter(id => value.game?.petitions.some(p => p.id === id))));
       }
       previous.current = value;
       setStreamError('');
@@ -125,10 +127,10 @@ export function App() {
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
     setError('');
-    if (value.action === 'choose' && value.petition) {
-      if (choosingNow.current.has(value.petition)) return;
-      choosingNow.current.add(value.petition);
-      setChoosing(new Set(choosingNow.current));
+    const petition = value.action === 'choose' ? value.petition : undefined;
+    if (petition) {
+      if (choosing.has(petition)) return;
+      setChoosing(current => new Set(current).add(petition));
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); follow.current = true; }
@@ -148,15 +150,14 @@ export function App() {
     } catch (reason) {
       // A 散夜 that never took effect leaves the night to whoever closes it next.
       if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
+      if (petition && previous.current?.navigation === shared) {
+        setChoosing(current => new Set([...current].filter(id => id !== petition)));
+      }
       if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
     }
     finally {
       if (owner !== navigation.current || previous.current?.navigation !== shared) return;
-      if (value.action === 'choose') {
-        choosingNow.current.delete(value.petition!);
-        setChoosing(new Set(choosingNow.current));
-      }
-      else if (value.action !== 'dismiss') setBusy(false);
+      if (!petition && value.action !== 'dismiss') setBusy(false);
     }
   }
 

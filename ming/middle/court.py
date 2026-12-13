@@ -229,10 +229,6 @@ class Court:
             for f in self._ledger.read(queries.returned_petitions(visible_on))
         )
 
-    def returned_petition_ids(self) -> set[str]:
-        query = queries.returned_petitions().with_only_columns(F.detail["id"].as_string().label("id"))
-        return {row["id"] for row in self._ledger.read(query)}
-
     def interactions(self, date: Item) -> dict[str, Item]:
         return {
             f["detail"]["key"]: f["detail"]

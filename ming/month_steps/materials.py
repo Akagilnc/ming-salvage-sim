@@ -8,7 +8,7 @@ from pydantic import Field, field_validator
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
-from ming.middle.appointments import owners
+from ming.middle.appointments import catalogue, owners
 from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
 
@@ -22,13 +22,19 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
 
 
-def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) -> None:
-    """Named people are ledger people by canonical name (looked up together) or the given office holders; otherwise the whole output is redone."""
-    names = court.read.named("audit", "person", sorted(set(refs.values()))) if allowed is None and refs else {}
+def known(
+    court: Court, refs: dict[str, str], people: dict[str, UUID] | None = None, *, restricted: bool = False,
+) -> None:
+    """Keep canonical IDs for this call. Urgent signers must already be among its speakers."""
+    if people is None:
+        people = {}
+    missing = set(refs.values()) - people.keys()
+    rows = court.read.named("audit", "person", sorted(missing)) if missing and not restricted else ()
+    people.update((row["key"], row["id"]) for row in rows)
     for field, name in refs.items():
-        if name not in (names if allowed is None else allowed):
+        if name not in people:
             fail(
-                field, name, allowed if allowed is not None else owned("person", owners("person", name, {"person": names})),
+                field, name, list(people) if restricted else owned("person", owners("person", name, catalogue(rows))),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 
