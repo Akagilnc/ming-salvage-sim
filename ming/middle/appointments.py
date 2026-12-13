@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import JSON, Select, case, func, or_, select, type_coerce
+from sqlalchemy import JSON, Select, case, func, literal, or_, select, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
@@ -52,6 +52,16 @@ def named(
     ).label("matches")).outerjoin(aliases, aliases.c.value.in_(values)).where(or_(
         E.key.in_(values), aliases.c.value.is_not(None),
     )).group_by(E.id))
+
+
+def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
+    requested = func.json_each(literal(values, type_=JSON)).table_valued("value")
+    aliases = func.json_each(ALIASES).table_valued("value")
+    key = query.selected_columns.key
+    return query.join_from(key.table, requested, or_(
+        key == requested.c.value,
+        requested.c.value.in_(select(aliases.c.value).correlate_except(aliases)),
+    )).add_columns(requested.c.value.label("requested"))
 
 
 # None is a missing external territory; the empty string is a complete capital appointment.

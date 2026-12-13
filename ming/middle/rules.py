@@ -21,20 +21,17 @@ from ming.middle.fields import FIELDS, FIELDS_BY_KIND
 from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS, journey_route
 Names = dict[str, dict[str, list[str]]]
+CANDIDATE_LIMIT = 5
 
 
-def matching_names(
-    names: Select[Any], queries: list[str], *,
-    ledger: Ledger, prepare: Callable[[Select[Any]], Select[Any]] | None = None,
-) -> Names:
+def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
     """A few candidates within the caller's already visible names; never auto-resolve."""
     aliases = func.json_each(names.selected_columns.aliases).table_valued("value")
     requested = func.json_each(literal(queries, type_=JSON)).table_valued("value")
-    query = names.where(select(requested.c.value).where(requested.c.value != "", or_(
+    return names.where(select(requested.c.value).where(requested.c.value != "", or_(
         func.instr(names.selected_columns.key, requested.c.value) > 0,
         select(aliases.c.value).where(func.instr(aliases.c.value, requested.c.value) > 0).correlate_except(aliases).exists(),
-    )).correlate_except(requested).exists()).limit(5)
-    return catalogue(ledger.read(prepare(query) if prepare else query))
+    )).correlate_except(requested).exists()).limit(CANDIDATE_LIMIT)
 
 
 def matching_offices(
@@ -64,7 +61,7 @@ def name_expected(ledger: Ledger, kind: str, value: str) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
         return owned(kind, {row["key"]: row["aliases"] for row in reference_rows(ledger, kind, value)})
     query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
-    return matching_names(query, [value], ledger=ledger) or {"status": "not_found", "tool": "read_records"}
+    return catalogue(ledger.read(matching_names(query, [value]))) or {"status": "not_found", "tool": "read_records"}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -97,6 +94,9 @@ def require_reference(
 
 def check_rules(out: Declaration, ledger: Ledger) -> None:
     for i, fact in enumerate(out.facts):
+        if fact.audience == "personal" and (fact.entity_type != "person" or not fact.affair or fact.changes):
+            fail(f"facts[{i}].audience", fact.audience, {"entity_type": "person", "affair": "required", "changes": []},
+                 "本人见闻单记人物、所属事务和获知的文字；字段变动另记 world 实况。")
         if fact.affair is not None:
             require_reference(ledger, ("affair", fact.affair), f"facts[{i}].affair",
                               "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。", out.facts)
@@ -274,4 +274,4 @@ def field_values(
             changes["taels"] += data.get("taels", 0)
         else:
             del changes["taels"]
-    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": "world"}
+    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": fact.audience}
