@@ -3,10 +3,9 @@
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
-from itertools import islice
 from typing import Any, cast
 
-from sqlalchemy import JSON, func, type_coerce
+from sqlalchemy import JSON, func, true, type_coerce
 from pydantic_ai.models import Model
 from pydantic_ai import (
     Agent,
@@ -24,21 +23,26 @@ from ming.middle.declaration import (
     Declaration,
     NightDeclaration,
     Unhandled,
+    changed_entities,
 )
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
-    OFFICE_ROWS, incumbency_record, office_feedback, office_pairs, office_resolution,
+    incumbency_record, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.rules import (
-    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, require_reference,
+    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
+    require_reference,
 )
-from ming.middle.dispatch import Translation, check_decree_links, funding_recipient, prepare
+from ming.middle.dispatch import (
+    SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
+)
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.reading import LandingSource
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND
 
-APPOINTMENT_RULES = """任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。外官须带属地。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
+APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
+普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
 升转新实职即离原任；旨里写明兼领、仍管的才保留旧职。没有兼领、仍管时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
@@ -90,7 +94,7 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
         if fact.entity_type == "incumbency":
             check_appointment(ledger, out, i)
         else:
-            key = reference_key(ledger, fact.entity_type, fact.entity, islice(out.facts, i))
+            key = reference_key(ledger, fact.entity_type, fact.entity, out.facts[:i])
             if (key is not None) == fact.create:
                 fail(
                     f"facts[{i}].entity", key or fact.entity,
@@ -105,8 +109,7 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
 
 
 def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) -> dict[str, list[str | Item]]:
-    accounts = {f.entity for f in out.facts if f.entity_type == "account"
-                and any(c.field == "payment_order" for c in f.changes)}
+    accounts = changed_entities(out.facts, "account", "payment_order")
     funding = {r["key"]: r["funding"] for r in ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["monthly_funding"].label("funding"),
     ).where(E.data["monthly_funding"]["account"].as_string().in_(accounts)))} if accounts else {}
@@ -133,34 +136,37 @@ def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) ->
 
 def check_fiscal(out: Declaration, ledger: Ledger) -> None:
     fields = {(f.entity_type, c.field) for f in out.facts for c in f.changes}
-    config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
-        "budget_role", E.data["budget_role"].as_string(),
-        "direction", E.data["direction"].as_string(), "account", E.data["account"].as_string(),
-    ), JSON).label("data"))) if fields & {("fiscal", "value"), ("fiscal", "payment_policy"), ("account", "payment_order")} else []
-    expenses = {
-        r["key"]: r["data"]["account"]
-        for r in config
-        if r["data"].get("direction") == "expense"
+    columns = {
+        ("fiscal", "value"): ("budget_role",),
+        ("fiscal", "payment_policy"): ("direction",),
+        ("account", "payment_order"): ("direction", "account"),
     }
+    needed = dict.fromkeys(key for field in columns if field in fields for key in columns[field])
+    config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(
+        E.key, *(E.data[key].as_string().label(key) for key in needed),
+    )) if needed else []
+    expenses: dict[str, str] = {r["key"]: r.get("account", "") for r in config if r.get("direction") == "expense"}
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
+    fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
         ("account", "army_order"): ["国库"],
         ("region", "fiscal_surcharge"): [
-            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(E.key, E.data))
-            if settling(r["data"])
+            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(
+                E.key, type_coerce(func.json_group_array(fiscal.c.key), JSON).label("fiscal_keys"),
+            ).join(fiscal, true()).group_by(E.id)) if settling(r["fiscal_keys"])
         ] if ("region", "fiscal_surcharge") in fields else [],
     }
-    armies = [
-        r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(E.key, E.data))
-        if payable_army(r["data"])
+    attributes = func.json_each(E.data).table_valued("key", "value")
+    armies = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(
+        E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
+    ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])
     ] if ("account", "army_order") in fields else []
     endings: dict[str, list[str]] = {r["key"]: r["labels"] or [] for r in ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["terminal_reason_labels"].label("labels"),
-    ).where(E.key.in_([f.entity for f in out.facts if f.entity_type == "historical_event"
-                      and any(c.field == "terminal_reason" for c in f.changes)])))} if ("historical_event", "terminal_reason") in fields else {}
+    ).where(E.key.in_(changed_entities(out.facts, "historical_event", "terminal_reason"))))} if ("historical_event", "terminal_reason") in fields else {}
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}]"
@@ -202,19 +208,18 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
 
 
 def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
+    """Staffing and territory follow the declared order and are checked when the facts land."""
     fact = out.facts[i]
-    matches = office_pairs(ledger, fact.entity)
+    matches = office_pairs(ledger, fact.entity, out.facts)
     if (pair := office_resolution(matches)) is None:
         fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
              "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
     fact.entity = incumbency_record(pair, [])[0]
     for j, change in enumerate(fact.changes):
         path = f"facts[{i}].changes[{j}].value"
-        if len(change.value) > 1 and not ledger.entities(kind="office", key=pair[0], query=OFFICE_ROWS)[0]["data"]["multiple"]:
-            fail(path, change.value, {"maxItems": 1}, "一员只能任一人，重交整份。")
         for k, person in enumerate(change.value):
             change.value[k] = require_reference(ledger, ("person", person), f"{path}[{k}]",
-                                                "在任者用 read_records 查 person 正名，重交整份。", islice(out.facts, i))
+                                                "在任者用 read_records 查 person 正名，重交整份。", out.facts[:i])
 
 
 def check_references(out: Declaration, ledger: Ledger) -> None:
@@ -246,7 +251,7 @@ def declaration_agent(
     def accept(ctx: RunContext[TranslationMaterials], out: Declaration):
         ledger = ctx.deps.ledger
         check(ledger, out, ctx.deps.sources)
-        return prepare(ledger, out, ledger.get(ctx.deps.source), ctx.deps.sources)
+        return prepare(ledger, out, ctx.deps.source, ctx.deps.sources)
 
     # The same output function accepts this call's specific declaration schema.
     accept.__annotations__["out"] = output_type

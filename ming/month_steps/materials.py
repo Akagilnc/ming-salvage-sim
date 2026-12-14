@@ -10,7 +10,6 @@ from ming.middle.court import Court
 from ming.middle.reading import LandingSource
 from ming.middle.declaration import StrictModel
 from ming.middle.fields import DISTRIBUTION
-from ming.middle.appointments import catalogue, owners
 from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
 
@@ -34,7 +33,9 @@ def known(
     for field, name in refs.items():
         if name in missing:
             fail(
-                field, name, list(speakers) if restricted else owned("person", owners("person", name, catalogue(rows))),
+                field, name, list(speakers) if restricted else owned("person", {
+                    row["key"]: row["aliases"] for row in rows if name in row["matches"]
+                }),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 

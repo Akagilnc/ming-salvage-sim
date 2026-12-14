@@ -85,8 +85,8 @@ class Records:
         return EntityView.model_validate(calendar_row(self._ledger))
 
     def named(self, identity: Identity, kind: str, values: list[str]) -> tuple[Item, ...]:
-        """Visible IDs, keys and aliases matching these names."""
-        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES))
+        """Visible entries with their matching spellings for per-name feedback."""
+        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.key, ALIASES))
         if identity == "audit" or not rows:
             return rows
         selection = E.id.in_([row["id"] for row in rows])

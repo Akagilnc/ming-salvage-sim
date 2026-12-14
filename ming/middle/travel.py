@@ -1,6 +1,6 @@
 """Physical journey arithmetic; game months have thirty days (ADR 0163)."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from math import ceil
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
@@ -16,25 +16,34 @@ CLEARED_JOURNEY = {
 }
 
 
-def journey_distances(ledger: Ledger, facts: Sequence[Fact], people: Mapping[str, Item]) -> dict[str, Item]:
-    """Read current and declared places without simulating the journey lifecycle."""
-    moving = {fact.entity for fact in facts if fact.entity_type == "person"
-              if any(change.field == "location" for change in fact.changes)}
-    origins = {location for name in moving if (location := people.get(name, {}).get("location"))}
-    origins.update(change.value for fact in facts if fact.entity_type == "person"
-                   for change in fact.changes if change.field == "location" and isinstance(change.value, str))
-    return {row["key"]: row["data"] for row in ledger.entities(
-        kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(origins)),
-    )} if origins else {}
+def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item]) -> None:
+    """Only an earlier destination can also be an origin in this declaration."""
+    moving: set[str] = set()
+    origins: set[str] = set()
+    for fact in reversed(facts):
+        if fact.entity_type == "person":
+            for change in fact.changes:
+                if change.field == "location":
+                    if fact.entity in moving:
+                        origins.add(change.value)
+                    moving.add(fact.entity)
+    origins.update(place for name in moving if (place := existing["person", name]["data"].get("location")))
+    origins.difference_update(key for kind, key in existing if kind == "distance")
+    if origins:
+        existing.update((("distance", row["key"]), row) for row in ledger.entities(
+            kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(origins)),
+        ))
 
 
-def journey_route(distances: Mapping[str, Item], data: Item, changes: Item) -> tuple[str, float] | None:
-    """The sole departure decision and route lookup for validation and landing."""
+def journey_route(
+    existing: dict[tuple[str, str], Item], data: Item, changes: Item,
+) -> tuple[str, float] | tuple[str, None] | None:
+    """No departure is distinct from a departure with missing mileage."""
     destination: str = changes.get("location", data.get("location", ""))
     if (not data.get("location") or data.get("transit_to")
             or changes.get("status") not in (None, "active") or destination == data["location"]):
         return None
-    return destination, distances.get(data["location"], {})[destination]
+    return destination, existing.get(("distance", data["location"]), {}).get("data", {}).get(destination)
 
 
 def move_person(

@@ -1,7 +1,7 @@
 """Deterministic monthly obligations and cash flows, in the ledger transaction."""
 
 from copy import deepcopy
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from typing import cast
 
 from ming.ledger import Entity, Item, Ledger
@@ -19,6 +19,7 @@ REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
 ESTATE = "皇庄"
 # Imported power name. The content id "ming" is rewritten at import and never stored.
 MING = "大明"
+SETTLEMENT = "settle"
 
 
 def remitting_region(data: Item) -> bool:
@@ -26,9 +27,9 @@ def remitting_region(data: Item) -> bool:
     return data.get("controlled_by") == MING
 
 
-def settling(data: Item) -> bool:
+def settling(fiscal_keys: Container[str]) -> bool:
     """A region the month accounts settle, not every region row."""
-    return "settle" in data.get("fiscal", {})
+    return SETTLEMENT in fiscal_keys
 
 
 def payable_army(data: Item) -> bool:
@@ -48,7 +49,7 @@ def has_obligation(purpose: str, kind: str, data: Item) -> bool:
 def levers(config: Sequence[Item]) -> list[str]:
     """Fiscal values the month accounts read; no other value is a decree lever."""
     return [
-        *(row["key"] for row in config if row["data"]["budget_role"] == "fixed"),
+        *(row["key"] for row in config if row["budget_role"] == "fixed"),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
         f"{ESTATE}_base",
         f"{ESTATE}_rate",
@@ -162,15 +163,15 @@ class Accounts:
         regions = [
             e
             for e in self.rows
-            if e.kind == "region" and settling(e.data)
+            if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
-        land = sum(e.data["fiscal"]["settle"]["st"]["官民田"] for e in regions)
+        land = sum(e.data["fiscal"][SETTLEMENT]["st"]["官民田"] for e in regions)
         jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
         lian = events["练饷开征"] == "已准"
         liao_rate = 4 / 3 if events["辽饷升至一分二厘"] == "已准" else 1
         for region in regions:
             fiscal = deepcopy(region.data["fiscal"])
-            settle = fiscal["settle"]
+            settle = fiscal[SETTLEMENT]
             settle["_meta"].setdefault(
                 "正赋起运基线",
                 max(0, settle["p"]["起运定额"] - settle["p"]["三饷应征"]),
@@ -218,8 +219,8 @@ class Accounts:
             e for e in self.rows if e.kind == "region" and remitting_region(e.data)
         ):
             fiscal = region.data.get("fiscal", {})
-            if settling(region.data):
-                self.income(region, "国库", fiscal["settle"]["p"]["起运定额"], "起运")
+            if settling(fiscal):
+                self.income(region, "国库", fiscal[SETTLEMENT]["p"]["起运定额"], "起运")
             for field, category in REGION_TAXES.items():
                 if field in fiscal:
                     self.income(

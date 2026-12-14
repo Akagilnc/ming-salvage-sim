@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from difflib import get_close_matches
 from typing import Any, Never, cast
@@ -13,13 +13,14 @@ from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, 
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.appointments import (
-    ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, catalogue, incumbency_record, office_pairs, office_resolution, reference_rows,
+    ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, OFFICE_ROWS, catalogue, incumbency_record, office_pairs, office_resolution,
+    reference_rows,
 )
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
 from ming.middle.opening import REFERENCES
-from ming.middle.travel import SPEEDS, journey_route
+from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 CANDIDATE_LIMIT = 5
 
@@ -46,7 +47,7 @@ def matching_offices(
     ))).label("length"), maintain_column_froms=True).outerjoin(aliases, true()).order_by(None))[0]["length"] or 0
     key = key.encode("utf-8")[prefix:].decode("utf-8")
     office_keys = ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
-    selected = get_close_matches(key, (row["key"] for row in office_keys), n=5, cutoff=0.5)
+    selected = get_close_matches(key, (row["key"] for row in office_keys), n=CANDIDATE_LIMIT, cutoff=0.5)
     query = names.where(E.kind == "office", E.key.in_(selected))
     values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if selected else {}
     return {"office": {name: values[name] for name in selected}} if selected else {}
@@ -70,9 +71,9 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
     }, ensure_ascii=False))
 
 
-def reference_key(ledger: Ledger, kind: str, value: str, facts: Iterable[Fact] = ()) -> str | None:
+def reference_key(ledger: Ledger, kind: str, value: str, facts: Sequence[Fact] = ()) -> str | None:
     if kind == "incumbency":
-        if pair := office_resolution(office_pairs(ledger, value)):
+        if pair := office_resolution(office_pairs(ledger, value, facts)):
             value = incumbency_record(pair, [])[0]
     rows = reference_rows(ledger, kind, value)
     if len(rows) == 1:
@@ -84,7 +85,7 @@ def reference_key(ledger: Ledger, kind: str, value: str, facts: Iterable[Fact] =
 
 
 def require_reference(
-    ledger: Ledger, pair: tuple[str, str], path: str, action: str, facts: Iterable[Fact] = (),
+    ledger: Ledger, pair: tuple[str, str], path: str, action: str, facts: Sequence[Fact] = (),
 ) -> str:
     key = reference_key(ledger, *pair, facts)
     if key is None:
@@ -100,7 +101,12 @@ def check_rules(out: Declaration, ledger: Ledger) -> None:
         if fact.affair is not None:
             require_reference(ledger, ("affair", fact.affair), f"facts[{i}].affair",
                               "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。", out.facts)
+        chief: Item = ledger.entities(kind="office", key="内阁首辅", query=OFFICE_ROWS)[0]["data"] if (
+            fact.entity_type, fact.entity) == ("office", "内阁首辅") else {}
         for j, change in enumerate(fact.changes):
+            if change.field in chief and (type(change.value) is not type(chief[change.field]) or change.value != chief[change.field]):
+                fail(f"facts[{i}].changes[{j}].value", change.value, chief[change.field],
+                     "内阁首辅固定为内阁单员京官，删除该项变更，重交整份。")
             if recipient := change.counterpart:
                 recipient.entity = require_reference(
                     ledger, (recipient.entity_type, recipient.entity), f"facts[{i}].changes[{j}].counterpart.entity",
@@ -158,12 +164,11 @@ def check_reference_value(entity_type: str, change: Change, path: str) -> None:
         fail(path, value, owned(kind, {}), REFERENCE_ACTION)
 
 
-def check_journey(distances: dict[str, Item], fact: Fact, path: str, person: Entity) -> tuple[str, float] | None:
-    changes = {c.field: c.value for c in fact.changes}
-    try:
-        route = journey_route(distances, person.data, changes)
-    except KeyError as exc:
-        fail(path + ".location", exc.args[0], {"origin": person.data["location"], "distance": "required"},
+def check_journey(
+    route: tuple[str, float] | tuple[str, None] | None, fact: Fact, path: str, person: Entity, changes: Item,
+) -> tuple[str, float] | None:
+    if route is not None and route[1] is None:
+        fail(path + ".location", route[0], {"origin": person.data["location"], "distance": "required"},
              "账本缺本程里程，无法计算到达日，重交整份。")
     if route is not None and "departure_day" not in changes:
         fail(path + ".departure_day", None, {"field": "departure_day", "type": "integer"},
