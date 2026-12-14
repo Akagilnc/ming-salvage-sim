@@ -115,7 +115,14 @@ def prepare(
         if pair not in work.targets:
             target = ledger.get(entity_id) if entity_id is not None else find_entity(ledger, kind, key)
             if target is None:
-                data: Item = incumbency_record(key, [])[1] if kind == "incumbency" else {}
+                data: Item = {}
+                if kind == "incumbency" and isinstance(result, Declaration):
+                    # A report or payment may load the seat before its first appointment.
+                    i, first = next((i, f) for i, f in enumerate(result.facts) if (f.entity_type, f.entity) == pair)
+                    if not any(change.value for change in first.changes):
+                        fail(f"facts[{i}].entity", key, {"status": "vacant"},
+                             "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
+                    data = incumbency_record(key, [])[1]
                 target = Entity(*pair, "", data)
             work.targets[pair] = target
             existing[pair] = target.snapshot()

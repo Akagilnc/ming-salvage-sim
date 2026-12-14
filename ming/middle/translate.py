@@ -215,12 +215,6 @@ def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
         fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
              "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
     fact.entity = incumbency_record(pair, [])[0]
-    # A prior appointment creates the seat even if it has since been vacated.
-    if (not any(change.value for change in fact.changes)
-            and not any(f.entity_type == "incumbency" and f.entity == fact.entity for f in out.facts[:i])
-            and not ledger.entities(kind="incumbency", key=fact.entity, query=ENTITY_ROWS.with_only_columns(E.id))):
-        fail(f"facts[{i}].entity", fact.entity, {"status": "vacant"},
-             "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
     for j, change in enumerate(fact.changes):
         path = f"facts[{i}].changes[{j}].value"
         for k, person in enumerate(change.value):
