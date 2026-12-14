@@ -266,9 +266,9 @@ def project_facts(
                 check_seat(office_rules(ledger, projected, seat["office"]), seat, {}, f"facts[{i}].changes[{j}].counterpart")
             continue
         data = projected[fact.entity_type, fact.entity]["data"]
-        if fact.entity_type == "incumbency":
-            check_seat(office_rules(ledger, projected, data["office"]), data, {c.field: c.value for c in fact.changes}, f"facts[{i}]")
         values[i] = field_values(fact, data, None)
+        if fact.entity_type == "incumbency":
+            check_seat(office_rules(ledger, projected, data["office"]), data, values[i]["nominal"], f"facts[{i}]")
         data.update(values[i]["changes"])
     for i, report in enumerate(result.reports):
         if report.entity_type == "incumbency":
