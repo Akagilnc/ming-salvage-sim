@@ -169,6 +169,8 @@ class Game:
         return state
 
     def reopen(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
+        if facts.failures:
+            return
         self.resume(facts, running)
         if facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights():
             self.start_background()
