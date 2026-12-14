@@ -111,7 +111,7 @@ class Audience:
             night = self.court.night(night_id)
             result = await self.court.translate(
                 self.translation, night.model_dump_json(), night_id,
-                model=self.model, turns=night.turns,
+                model=self.model,
             )
             self.court.land(result)
 

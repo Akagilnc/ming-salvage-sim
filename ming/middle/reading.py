@@ -1,7 +1,8 @@
 """Complete identity reads: resolution, visibility, opening view and projection."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -13,16 +14,18 @@ from ming.ledger import (
     FACT_ROWS, Item, Ledger, fact_selection,
 )
 from ming.middle import queries
-from ming.middle.appointments import ALIASES, Rows, named, resolve_names
+from ming.middle.appointments import (
+    ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+)
 from ming.middle.calendar import calendar_row, journeys_due
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
-from ming.middle.rules import matching_offices
-from ming.middle.record_pages import RecordCursor, RecordScope, TextPage
+from ming.middle.rules import matching_names, matching_offices
+from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
-    character_input, entities, fact_sources, identity_key, project_facts, visible_appointments,
+    entities, fact_sources, identity_key, project_facts, visible_appointments,
     view_parameters, visible_facts,
 )
 
@@ -33,6 +36,15 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
+
+
+@dataclass
+class LandingSource:
+    row: Item
+    mode: LandingMode | None
+    events: list[Item]
+    interim: bool
+    prior: list[Item] = field(default_factory=list[Item])
 
 
 class Records:
@@ -65,74 +77,57 @@ class Records:
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
 
-    def named(self, identity: Identity, kind: str, values: set[str]) -> tuple[Item, ...]:
-        """Visible entries with their matching spellings for per-name feedback."""
-        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.key, ALIASES))
+    def named(self, identity: Identity, kind: str, values: list[str]) -> dict[str, list[str]]:
+        """Visible keys and aliases of entries whose key or alias is exactly one of these names."""
+        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES))
         if identity == "audit" or not rows:
-            return rows
+            return catalogue(rows).get(kind, {})
         selection = E.id.in_([row["id"] for row in rows])
         parameters = view_parameters(self._ledger, identity, kind, targets=(
             ENTITY_ROWS.where(selection) if kind in ("incumbency", "decree") else None
         ))
         query = ENTITY_SOURCES[identity_key(identity)].where(selection).with_only_columns(E.id)
         visible = {row["id"] for row in self._ledger.scan(query, parameters)}
-        return tuple(row for row in rows if row["id"] in visible)
+        return catalogue(row for row in rows if row["id"] in visible).get(kind, {})
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
-        keys = [key] if isinstance(key, str) else key
-        records, _ = self.office_records(identity, keys)
-        return records[keys[0]] if len(keys) == 1 else {"offices": [records[k] for k in keys]}
+        records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
+        return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
 
     def office_records(
-        self, identity: Identity, keys: list[str], *, page: TextPage | None = None, opening: Select[Any] | None = None,
-    ) -> tuple[dict[str, Item], list[str]]:
-        """Resolve all headers together; only the remaining headers need bodies."""
-        rows: Rows = {"office": {}, "territory": {}, "incumbency": {}}
-        matches = resolve_names(self._ledger, {"incumbency": set(keys)}, rows,
-                                visible=partial(visible_appointments, self._ledger, identity))
-        start = page.cursor.row if page else 0
-        current = {name: matches["incumbency", name] for name in keys[start:]}
-        prior = [key for name in keys[:start] if name not in current
-                 for key, result in [matches["incumbency", name]] if result["status"] == "resolved"]
-        seats = rows["incumbency"]
-        missing = {key for key, result in current.values() if result["status"] == "resolved"} - seats.keys()
-        if missing:
-            seats.update((r["key"], r) for r in self._ledger.entities(kind="incumbency", query=ENTITY_ROWS.where(E.key.in_(missing))))
-        visible = {r["key"]: r for r in visible_appointments(self._ledger, identity, list(seats.values()))}
-        records = self.office_headers(identity, current, seats, visible, page)
-        titles = {r["appointments"][0]["office"] for r in records.values() if "appointments" in r}
-        if titles:
-            offices = {e.key: (e if not page or page.numeric else e.model_copy(update={"data": character_input(e.data)})).model_dump(mode="json") for e in entities(
-                self._ledger, identity, {"kind": "office", "keys": list(titles)},
-                opening=opening if page else self._opening(identity, snapshot=True), prepare=page,
-            )}
-            for record in records.values():
-                if "appointments" in record and (office := offices.get(record["appointments"][0]["office"])):
-                    record["entities"] = [office]
-        return records, prior
-
-    def office_headers(
-        self, identity: Identity, current: dict[str, tuple[str, Item]], seats: dict[str, Item],
-        visible: dict[str, Item], page: TextPage | None,
-    ) -> dict[str, Item]:
-        results: dict[str, Item] = {}
-        missing = [name for name, (_, result) in current.items() if result["status"] == "office_not_found"]
-        candidates = matching_offices(CATALOGUE_ROWS.with_only_columns(E.kind, E.key, ALIASES), missing, ledger=self._ledger, prepare=page.clip if page else None) if missing else {}
-        for name, (key, resolution) in current.items():
-            if resolution["status"] == "territory_required":
-                results[name] = resolution
-            elif resolution["status"] == "office_not_found":
-                results[name] = {"status": "office_not_found", "names_and_aliases": candidates[name]}
-            elif key in seats and key not in visible:
-                results[name] = {"status": "not_found", "message": "未找到"}
-            else:
-                data = visible[key]["data"] if key in visible else resolution["vacancy"]
-                results[name] = {
-                    "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
-                    "appointments": [{**data, "entity_id": str(visible[key]["id"]) if key in visible else None}],
-                    "entities": [], "facts": [],
-                }
-        return results
+        self, identity: Identity, keys: list[str], *, office_view: Callable[[str], Iterable[EntityView]] | None = None,
+        prepare: Callable[[Select[Any]], Select[Any]] | None = None,
+    ) -> Generator[Item]:
+        """Resolve each requested title as the reader reaches it."""
+        visible_seats = partial(visible_appointments, self._ledger, identity)
+        names = CATALOGUE_ROWS.with_only_columns(E.kind, E.key, ALIASES)
+        for name in keys:
+            matches = office_pairs(self._ledger, name)
+            if not matches:
+                query = matching_names(names.where(E.kind == "office"), [name])
+                candidates = catalogue(self._ledger.read(prepare(query) if prepare else query))
+                yield {"status": "office_not_found", "names_and_aliases": candidates or matching_offices(
+                    names, name, ledger=self._ledger, prepare=prepare,
+                )}
+                continue
+            if (pair := office_resolution(matches)) is None:
+                yield office_feedback(self._ledger, matches, visible_seats)
+                continue
+            record_key, data = incumbency_record(pair, [])
+            rows = self._ledger.entities(kind="incumbency", key=record_key, query=SEAT_ROWS)
+            visible = visible_seats(rows)
+            if rows and not visible:
+                yield {"status": "not_found", "message": "未找到"}
+                continue
+            data = visible[0]["data"] if visible else data
+            office = data["office"]
+            yield {
+                "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
+                "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
+                "entities": [e.model_dump(mode="json") for e in (
+                    self.entities(identity, kind="office", key=office) if office_view is None else office_view(office)
+                )], "facts": [],
+            }
 
     def query(
         self, identity: Identity, kind: str | None = None,
@@ -273,7 +268,7 @@ class Records:
 
     def landing_sources(
         self, date: Item, *, include_history: bool = True,
-    ) -> list[tuple[Item, LandingMode | None, list[Item], bool]]:
+    ) -> list[LandingSource]:
         """Ordered sources with decisions and the interim consequence resolved once."""
         records = self._ledger.entities(query=queries.landing_rows(date, include_history=include_history))
         if not records:
@@ -281,7 +276,7 @@ class Records:
         decisions: dict[UUID, list[Item]] = defaultdict(list)
         for event in self._ledger.facts(entity_id=[row["id"] for row in records], kind=("deliberation", "choice"), date=date):
             decisions[event["entity_id"]].append(event)
-        sources: list[tuple[Item, LandingMode | None, list[Item], bool]] = []
+        sources: list[LandingSource] = []
         for row in records:
             mode: LandingMode | None = "landed" if row.pop("errand") else None
             events = decisions[row["id"]]
@@ -294,7 +289,13 @@ class Records:
                     mode = "landed"
                 elif row["data"].get("interim"):
                     mode = "attempted"
-            sources.append((row, mode, events, bool(row["data"].get("interim") or forced)))
+            sources.append(LandingSource(row, mode, events, bool(row["data"].get("interim") or forced)))
+        current = {s.row["id"]: s for s in sources if s.mode is not None or s.events}
+        if current:
+            for event in self._ledger.facts(
+                entity_id=list(current), kind="interim", query=FACT_ROWS.with_only_columns(F.entity_id, F.detail),
+            ):
+                current[event["entity_id"]].prior.append(event["detail"])
         return sources
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
