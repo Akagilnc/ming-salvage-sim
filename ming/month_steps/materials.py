@@ -1,6 +1,6 @@
 """Month interprets bounded records and assembles complete model materials."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, Literal
 from uuid import UUID
 
@@ -16,8 +16,6 @@ from ming.middle.view import EntityView, FactView, Identity, Officials, characte
 
 PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
 
-PENDING_PETITIONS: tuple[Identity, str, str, tuple[str, str]] = ("world", "petition", "choice", ("id", "petition_id"))
-
 COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨。
 强颁与预先中旨共用代价轨：实际颁出才付皇威；相关派系／阶级满意度反应可正可负可零。
 预先中旨被驳也有满意度反应与中旨名声，但不执行旨意、不扣皇威；收回、留中不抹去已经发生的中旨尝试反应。
@@ -25,14 +23,17 @@ COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨�
 撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
 
 
-def known(court: Court, refs: dict[str, str], allowed: list[str] | None = None) -> None:
-    """Named people are ledger people by canonical name (looked up together) or the given office holders; otherwise the whole output is redone."""
-    rows = court.read.named("audit", "person", sorted(set(refs.values()))) if allowed is None and refs else ()
-    names = {row["key"] for row in rows} if allowed is None else allowed
+def known(
+    court: Court, refs: dict[str, str], speakers: Collection[str] = (), *, restricted: bool = False,
+) -> None:
+    """Check canonical names. Urgent signers must already be among the speakers."""
+    missing = set(refs.values()).difference(speakers)
+    rows = court.read.named("audit", "person", sorted(missing)) if missing and not restricted else ()
+    missing.difference_update(row["key"] for row in rows)
     for field, name in refs.items():
-        if name not in names:
+        if name in missing:
             fail(
-                field, name, allowed if allowed is not None else owned("person", {
+                field, name, list(speakers) if restricted else owned("person", {
                     row["key"]: row["aliases"] for row in rows if name in row["matches"]
                 }),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
@@ -64,7 +65,6 @@ class PendingPetition(Petition):
     id: UUID
     entity_id: UUID
     available: dict[str, Any]
-    blocking: bool
     source: str
     signer: str | None = None
     target: str | None = None
@@ -86,29 +86,12 @@ class Simulation(MonthText):
     petitions: list[SignedPetition] = Field(default_factory=list[SignedPetition], description="本月岔路口奏疏列表，无岔路可省略；含义见岔路口。")
 
 
-def as_petition(fact: FactView) -> PendingPetition:
-    return PendingPetition.model_validate({k: v for k, v in fact.detail.items() if k != "date"})
-
-
 def next_month(date: dict[str, Any]) -> dict[str, Any]:
     return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
 
 
-def pending_petitions(court: Court, petition_id: str | None = None) -> tuple[PendingPetition, ...]:
-    return tuple(sorted(
-        (as_petition(f) for f in court.read.unmatched(
-            *PENDING_PETITIONS, detail={"id": petition_id} if petition_id is not None else None,
-        )),
-        key=lambda p: (p.available["year"], p.available["month"], p.ordinal),
-    ))
-
-
-def has_pending_petitions(court: Court) -> bool:
-    return court.read.has_unmatched(*PENDING_PETITIONS)
-
-
-def month_petitions(court: Court, date: dict[str, Any]) -> tuple[FactView, ...]:
-    return court.read.facts("audit", kind="petition", date=date, detail={"blocking": True})
+def month_petitions(date: dict[str, Any], choices: dict[str, int] | None = None) -> dict[str, Any]:
+    return {"kind": "petition", "date": date, "exclude": {"id": list(choices)} if choices else None}
 
 
 def pending_pushes(court: Court, date: dict[str, Any]) -> tuple[tuple[EntityView, dict[str, Any]], ...]:
@@ -117,13 +100,6 @@ def pending_pushes(court: Court, date: dict[str, Any]) -> tuple[tuple[EntityView
                 and (f.detail["date"]["year"], f.detail["date"]["month"]) < (date["year"], date["month"])]
     return tuple((e, f.detail["decision_key"]) for e in court.read.entities("audit", kind="decree", ids=[f.entity_id for f in backings])
                  for f in backings if f.entity_id == e.id)
-
-
-def prior_choices(court: Court, date: dict[str, Any]) -> list[dict[str, Any]]:
-    choices = court.read.related_details("choice", "petition", ("petition_id", "id"), date=date,
-                                        detail={"source": ["urgent", "impeachment"]})
-    returned: set[str] = court.returned_petition_ids([p["id"] for _, p in choices]) if choices else set()
-    return [{**choice, "petition": petition} for choice, petition in choices if petition["id"] not in returned]
 
 
 def landing_materials(court: Court, sources: Sequence[LandingSource]) -> tuple[dict[str, Any], ...]:

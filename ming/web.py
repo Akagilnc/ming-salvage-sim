@@ -139,7 +139,7 @@ class Web:
         self.game = game
         game.emit = self.emit
         self.navigation += 1
-        presentation = game.refresh(reopening=True, present=True)[0] if opening else None
+        presentation = game.presentation(resume=game.reopen) if opening else None
         self.emit({"event": "state", "data": presentation}, saves=saves, missing=missing)
         return {"save": game.court.db_path.name, "navigation": self.navigation}
 
@@ -189,7 +189,7 @@ class Web:
         if self.game is None:
             raise HTTPException(409, "请先打开一局")
         try:
-            task = self.game.start(
+            task, _ = self.game.start(
                 action.action,
                 action.model_dump(mode="json", include={"words", "petition", "option"}),
             )

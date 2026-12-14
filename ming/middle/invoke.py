@@ -23,7 +23,7 @@ from pydantic_ai.toolsets.function import FunctionToolset
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
-from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel
+from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
 from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
 
@@ -132,7 +132,7 @@ async def invoke(
             model = type(model)(model.cli_name, tools, effort=model.effort, session_id=session_id or "")
             if isinstance(model, PiCliModel) and session_id is None:
                 # Keep the cwd through declaration and transport retries, not beyond this run.
-                model.directory = Path(resources.enter_context(TemporaryDirectory(prefix="ming-pi-")))
+                model.directory = Path(resources.enter_context(host_path(TemporaryDirectory(prefix="ming-pi-"))))
         if isinstance(prompt, dict):
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))

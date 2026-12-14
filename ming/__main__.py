@@ -68,11 +68,10 @@ async def conversation(court: Court, settings: Configuration) -> None:
     if game.busy() or game.background:
         await game.drain()
         facts = game.actions()
-    latest = facts.night or court.latest_night()
+    if facts.night is None:
+        facts = facts._replace(night=court.latest_night())
+    latest, _ = game.open_night(facts, automatic=True)
     night = str(latest.id) if latest else None
-    if not facts.failures and game.face(facts._replace(night=latest)) != "month":
-        game.night_action("open", date=facts.calendar.data)
-        night = str(game.audience.night_id)
     try:
         print(json.dumps({"night": night}), flush=True)
         while line := await asyncio.to_thread(sys.stdin.readline):
@@ -81,15 +80,11 @@ async def conversation(court: Court, settings: Configuration) -> None:
                 request = Action[ActionName | Literal["drain", "state"]].parse(line)
                 if request.action == "drain":
                     await game.drain()
-                elif request.action in {"open", "dismiss"}:
-                    state = game.night_action(request.action, present=True)
                 elif request.action != "state":
-                    task = game.start(
-                        request.action, request.model_dump(mode="json", exclude={"action"}, exclude_unset=True),
-                        retry_same=True,
-                    )
-                    if task is not None and request.action != "month":
-                        scene, _ = await asyncio.shield(task)
+                    payload = request.model_dump(mode="json", exclude={"action"}, exclude_unset=True)
+                    task, state = game.start(request.action, payload, retry_same=True, return_state=True)
+                    if task is not None:
+                        scene, state = await asyncio.shield(task)
             except InvalidAction as error:
                 print(json.dumps({"error": {"status": error.status, "message": str(error)}}, ensure_ascii=False), flush=True)
                 continue
@@ -101,7 +96,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                         "scene": scene,
                         "night": state["night"],
                         "month_running": state["running"]
-                        and state["pending"]["action"] in {"month", "choose"},
+                        and state["pending"]["action"] == "month",
                         "month_error": {
                             key: failure["payload"][key]
                             for key in ("type", "message", "log")
@@ -121,13 +116,12 @@ async def conversation(court: Court, settings: Configuration) -> None:
 
 async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model)
-    await game.command(
+    state = await game.command(
         args.command,
         {"petition": str(args.petition), "option": args.option}
         if args.command == "choose"
         else {},
     )
-    state = game.presentation()
     print(
         json.dumps(
             {"date": state["date"], "petitions": state["petitions"]}, ensure_ascii=False

@@ -1,7 +1,8 @@
-"""Month-end urgent drafting and faction petitions; choices act next month."""
+"""Current-month urgent drafts and faction petitions, one product per source."""
 
 from collections import defaultdict
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import Any
 from uuid import UUID, uuid4
 from collections.abc import Callable
 
@@ -13,7 +14,7 @@ from ming.middle.court import Court
 from ming.middle.concepts import ACTING
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import gather_or_raise, invoke
-from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, PetitionOption, SignedPetition, known, next_month, prepare
+from ming.month_steps.materials import PETITION_OFFICES, PendingPetition, PetitionOption, SignedPetition, known, prepare
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
 from ming.middle.rules import fail
@@ -43,30 +44,34 @@ class Impeachments(StrictModel):
     petitions: list[ImpeachmentPetition]
 
 
+@dataclass
+class PetitionMaterials(Materials):
+    people: dict[str, UUID]
+    originals: set[str]
+
+
 class Sources:
     urgent, impeachment = (
         Agent(
             name=kind, output_type=PromptedOutput(output),
-            deps_type=Materials, tools=[read_records], retries=1,
-            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻，旧案可点 affair 查有无新消息；按输入人物立场写下月开局的奏折。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
+            deps_type=PetitionMaterials, tools=[read_records], retries=1,
+            instructions="你演上奏的官员。按输入 catalogue 用 read_records 按需查本人所知见闻，旧案可点 affair 查有无新消息；按输入人物立场写本月奏折。public_decrees 是本月已成明旨，verdict 为空是尚未议完，知旨不等于已经执行。皇帝已经裁定的事不再请裁；去留已定，不再问罢留，但旧案尚未裁过的请求仍可呈。正文与选项用奏报口吻，人物才具、操守以言行呈现。" + "\n" + ACTING,
         ) for kind, output in (("urgent", Urgencies), ("impeachment", Impeachments))
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
 
-    async def run(self, calendar: EntityView) -> None:
+    async def run(self, calendar: EntityView, public: list[dict[str, Any]]) -> None:
         pending: dict[int, Officials] = {}
         requests: dict[int, tuple[EntityView, str, dict[str, object]]] = {}
         sources = [
             (calendar, "urgent", None),
             *((f, "impeachment", f.key) for f in self.court.read.entities("audit", kind="faction")),
         ]
-        produced = {(f.entity_id, f.kind) for f in self.court.read.facts(
-            "audit", entity_id=[source.id for source, _, _ in sources],
-            kind=("urgent", "impeachment"), date=calendar.data,
-        )}
-        sources = [(source, kind, faction) for source, kind, faction in sources if (source.id, kind) not in produced]
+        # Urgent belongs to the calendar, each impeachment to its own faction.
+        produced = set(self.court.read.fact_ids("audit", ("urgent", "impeachment"), date=calendar.data))
+        sources = [entry for entry in sources if entry[0].id not in produced]
         if not sources:
             return
         holders: dict[str | None, list[str]] = defaultdict(list)
@@ -92,7 +97,7 @@ class Sources:
         if not pending:
             return
         await gather_or_raise(*(
-            self.call(source, kind, identity, {**inputs, "context": character_input(context)})
+            self.call(source, kind, identity, {**inputs, "context": {**character_input(context), "public_decrees": public}})
             for index, (identity, inputs) in prepare(self.court, pending, {}, date=calendar.data).items()
             for source, kind, context in [requests[index]]
         ))
@@ -104,17 +109,21 @@ class Sources:
         identity: Officials,
         inputs: dict[str, Any],
     ) -> None:
+        deps = PetitionMaterials(
+            self.court, identity,
+            {p["key"]: UUID(p["id"]) for p in inputs["speakers"]},
+            {p["id"] for p in inputs["context"].get("returned", ())},
+        )
         result = await invoke(
             self.urgent if kind == "urgent" else self.impeachment,
-            inputs,
-            deps=Materials(self.court, identity), model=self.model(),
+            inputs, deps=deps, model=self.model(),
         )
         self.court.log.info("%s output: %s", kind, result.output.model_dump_json())
         date = inputs["date"]
-        available = {**date, **next_month(date)}
-        people = {e.key: e.id for e in self.court.read.entities(
-            "audit", kind="person", key=[p.signer for p in result.output.petitions],
-        )} if result.output.petitions else {}
+        signers = deps.people
+        if missing := {item.signer for item in result.output.petitions}.difference(signers):
+            rows = self.court.read.named("audit", "person", sorted(missing))
+            signers = {row["key"]: row["id"] for row in rows} | signers
         petitions = [
             PendingPetition(
                 **item.model_dump(exclude={"options"}),
@@ -122,31 +131,26 @@ class Sources:
                 if kind == "urgent"
                 else item.options,
                 id=uuid4(),
-                entity_id=people[item.signer],
-                available=available,
-                blocking=False,
+                entity_id=signers[item.signer],
+                available=date,
                 source=kind,
                 ordinal=index,
             )
             for index, item in enumerate(result.output.petitions)
         ]
-        record_product(
-            self.court, source.id, kind,
-            {"petitions": [str(p.id) for p in petitions], "date": date},
-            petitions=petitions,
-        )
+        record_product(self.court, source.id, kind, {"date": date}, petitions=petitions)
 
 
 @Sources.urgent.output_validator
 @Sources.impeachment.output_validator
-def names(ctx: RunContext[Materials], output: Urgencies | Impeachments):
+def names(ctx: RunContext[PetitionMaterials], output: Urgencies | Impeachments):
     refs: dict[str, str] = {}
     for index, item in enumerate(output.petitions):
         refs[f"petitions[{index}].signer"] = item.signer
         if isinstance(item, ImpeachmentPetition):
             refs[f"petitions[{index}].target"] = item.target
-    known(ctx.deps.court, refs, cast(Officials, ctx.deps.identity).people if isinstance(output, Urgencies) else None)
-    originals: set[str] = ctx.deps.court.returned_petition_ids() if isinstance(output, Urgencies) and any(p.revision_of is not None for p in output.petitions) else set()
+    known(ctx.deps.court, refs, ctx.deps.people.keys(), restricted=isinstance(output, Urgencies))
+    originals = ctx.deps.originals
     for index, item in enumerate(output.petitions):
         if isinstance(item, UrgentPetition) and item.revision_of is not None and str(item.revision_of) not in originals:
             fail(

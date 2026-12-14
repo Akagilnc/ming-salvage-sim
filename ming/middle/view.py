@@ -400,10 +400,8 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
 
 
 def fact_exposure(identity: Identity) -> ColumnElement[str]:
-    if identity == "audit":
+    if identity in ("audit", "world"):
         return literal("full")
-    if identity == "world":
-        return case((F.kind != "forecast", "full"))
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)

@@ -405,15 +405,7 @@ def pending_histories(request, tmp_path_factory):
         )
         with recorded_steps() as replies, TestClient(create_app(configured_directory(directory))) as client:
             petitions = (RECORDED / "month_multiple_petitions.txt").read_text()
-            replies["simulation"] = replaying(
-                [
-                    petitions,
-                    *[RECORDED_REPLIES["simulation"]]
-                    * sum(
-                        len(p["options"]) for p in json.loads(petitions)["petitions"]
-                    ),
-                ]
-            )
+            replies["simulation"] = replaying([petitions])
             client.post("/actions", json={"action": "load", "save": path.name})
             client.post("/actions", json={"action": "month"}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)

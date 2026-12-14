@@ -1,11 +1,9 @@
 """Fixed petition options and their recorded dispositions belong to Month."""
 
 from typing import Any
-from uuid import UUID
 
-from ming.middle.court import Court
 from ming.middle.view import EntityView
-from ming.month_steps.materials import PetitionOption, pending_petitions
+from ming.month_steps.materials import PetitionOption
 
 
 DELIBERATION_OPTIONS = {
@@ -28,32 +26,13 @@ def urgent_options(proposed: list[PetitionOption]) -> list[PetitionOption]:
     return [*proposed, *URGENT_OPTIONS.values()]
 
 
-class Inbox:
-    def __init__(self, court: Court) -> None:
-        self.court = court
-
-    def choose(self, payload: dict[str, Any], *, accept: bool = False) -> None:
-        petition_id, option, date = payload["petition"], payload["option"], payload["date"]
-        petition = next(iter(pending_petitions(self.court, petition_id)), None)
-        petition = petition.model_dump(mode="json") if petition else None
-        if petition is None or not 0 <= option < len(petition["options"]):
-            raise ValueError("not a petition option")
-        if accept:
-            return
-        entity_id = UUID(petition["entity_id"])
-        decision = {"petition_id": petition["id"], "option": option}
-        chosen = petition["options"][option]
-        disposition = None
-        if petition["source"] == "urgent":
-            offset: int = option - (len(petition["options"]) - len(URGENT_OPTIONS))
-            if offset >= 0:
-                disposition = list(URGENT_OPTIONS)[offset]
-        elif petition["source"] == "deliberation":
-            disposition = next((key for key, fixed in DELIBERATION_OPTIONS.items() if fixed.title == chosen["title"]), None)
-        events = [("choice", {**decision, **chosen, "date": date, "disposition": disposition})]
-        changes = None
-        if disposition == "endorsed":
-            endorsement = {"endorser": "御笔", "form": "御笔手敕", "decision_key": decision}
-            events.append(("endorsed", {**endorsement, "date": date}))
-            changes = {"endorsements": [*self.court.read.entities("audit", ids=[entity_id])[0].data.get("endorsements", []), endorsement]}
-        self.court.record(entity_id, events, changes)
+def choice(petition: dict[str, Any], option: int) -> dict[str, Any]:
+    chosen = petition["options"][option]
+    disposition = None
+    if petition["source"] == "urgent":
+        offset: int = option - (len(petition["options"]) - len(URGENT_OPTIONS))
+        if offset >= 0:
+            disposition = list(URGENT_OPTIONS)[offset]
+    elif petition["source"] == "deliberation":
+        disposition = next(key for key, fixed in DELIBERATION_OPTIONS.items() if fixed.title == chosen["title"])
+    return {"petition_id": petition["id"], "option": option, **chosen, "date": petition["date"], "disposition": disposition}
