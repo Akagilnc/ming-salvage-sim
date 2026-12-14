@@ -204,15 +204,13 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     )
     monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"dismiss"}\n{"action":"drain"}\n'))
     main(["audience", "--db", db, "--backend", "claude-cli"])
-    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    before = rows[-1]["night"]
-    assert before["closed"] is True
-    assert rows[-1]["month_error"]["type"] == "RuntimeError"
+    before = json.loads(capsys.readouterr().out.splitlines()[-1])
     monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"state"}\n{"action":"month"}\n{"action":"drain"}\n'))
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert rows[0] == {"night": before["id"]}
-    for row in (rows[1], rows[-1]):
+    assert rows[0] == {"night": before["night"]["id"]}
+    assert rows[2]["night"]["id"] == rows[0]["night"]
+    for row in (before, rows[1], rows[-1]):
         assert row["night"]["closed"] is True
         assert row["month_error"]["type"] == "RuntimeError"
         assert row["date"]["month"] == 11
