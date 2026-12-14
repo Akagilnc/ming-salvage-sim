@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import case, func, select
 
 from ming.ledger import Entity, Item, Ledger
-from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, FACT_ROWS
+from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS
 from ming.middle.declaration import (
     Declaration,
     DecreeEvent,
@@ -19,6 +19,7 @@ from ming.middle.declaration import (
     NightDeclaration,
     Unhandled,
 )
+from ming.middle.night import NightView, read_nights
 from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
 from ming.middle.fiscal import WAN, expense_rate
@@ -59,14 +60,13 @@ def check_decree_links(out: Declaration, count: int) -> None:
                 fail(path, ref, "decrees 的零基下标", "使用所属旨意在 decrees 中的下标，重交整份。")
 
 
-def check_decrees(ledger: Ledger, out: Declaration | Unhandled, owner: Entity) -> str:
-    # One turn read supplies both validation IDs and the landing's emperor words.
-    turns = ledger.facts(
-        entity_id=owner.id,
-        kind="turn", query=FACT_ROWS.with_only_columns(F.emperor_words, F.detail["id"].as_string().label("turn_id")),
-    ) if owner.kind != "calendar" else ()
+def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView, owner: Item) -> str:
+    if isinstance(origin, NightView):
+        turns = origin.turns
+    else:
+        turns = read_nights(ledger, [owner], complete=False)[0].turns if owner["kind"] == "night" else ()
     if isinstance(out, NightDeclaration) and out.decrees:
-        turn_ids = {row["turn_id"] for row in turns}
+        turn_ids = {turn.id for turn in turns}
         for i, decree in enumerate(out.decrees):
             if decree.secret and decree.handler is not None:
                 decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION, out.facts)
@@ -88,7 +88,7 @@ def check_decrees(ledger: Ledger, out: Declaration | Unhandled, owner: Entity) -
                 if endorsement.form != "御笔手敕":
                     endorsement.endorser = require_reference(ledger, ("person", endorsement.endorser),
                                                              f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION, out.facts)
-    return "\n".join(row["emperor_words"] for row in turns)
+    return "\n".join(turn.emperor_words for turn in turns)
 
 
 def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
@@ -97,12 +97,13 @@ def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
 
 
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, owner: Entity, sources: Sequence[LandingSource],
+    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, sources: Sequence[LandingSource],
     *, archived: Item | None = None,
 ) -> Translation:
+    owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
-    words = check_decrees(ledger, result, owner)
+    words = check_decrees(ledger, result, origin, existing[owner.kind, owner.key])
     work = Translation(
         snapshot=archived if archived is not None else result.model_dump(mode="json"),
         unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},

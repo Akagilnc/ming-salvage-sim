@@ -255,7 +255,7 @@ def declaration_agent(
     def accept(ctx: RunContext[TranslationMaterials], out: Declaration):
         ledger = ctx.deps.ledger
         check(ledger, out, ctx.deps.sources)
-        return prepare(ledger, out, ledger.get(ctx.deps.source), ctx.deps.sources)
+        return prepare(ledger, out, ctx.deps.source, ctx.deps.sources)
 
     # The same output function accepts this call's specific declaration schema.
     accept.__annotations__["out"] = output_type

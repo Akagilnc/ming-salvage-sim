@@ -93,7 +93,8 @@ def office_pairs(ledger: Ledger, value: str, changing: Set[str] = frozenset()) -
 
 
 OFFICE_ROWS = ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
-    "external", E.data["external"].as_boolean(), "multiple", E.data["multiple"].as_boolean(),
+    # Keep JSON booleans inside json_object; SQLite scalar extraction yields 0/1.
+    "external", E.data.op("->")("$.external"), "multiple", E.data.op("->")("$.multiple"),
     "department", E.data["department"].as_string(),
 ), JSON).label("data"))
 SEAT_ROWS = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data)

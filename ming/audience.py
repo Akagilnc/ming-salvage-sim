@@ -110,7 +110,7 @@ class Audience:
         for night_id in self.court.pending_nights():
             night = self.court.night(night_id)
             result = await self.court.translate(
-                self.translation, night.model_dump_json(), night_id,
+                self.translation, night.model_dump_json(), night,
                 model=self.model,
             )
             self.court.land(result)

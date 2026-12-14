@@ -13,6 +13,7 @@ from ming.middle.record_pages import RecordScope
 
 if TYPE_CHECKING:
     from ming.middle.court import Court
+    from ming.middle.night import NightView
     from ming.middle.reading import LandingSource
     from ming.ledger import Ledger
 
@@ -30,7 +31,7 @@ class Materials:
 
 @dataclass
 class TranslationMaterials(Materials):
-    source: UUID
+    source: "UUID | NightView"
     ledger: "Ledger"
     sources: Sequence["LandingSource"]
 

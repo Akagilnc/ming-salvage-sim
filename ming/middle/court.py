@@ -204,7 +204,7 @@ class Court:
         return target
 
     async def translate(
-        self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID,
+        self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID | NightView,
         *, model: Model, sources: Sequence[LandingSource] = (),
     ) -> Translation:
         result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, sources), model)
@@ -214,11 +214,11 @@ class Court:
         return result
 
     def restore_declaration(
-        self, declaration: Declaration | Unhandled, source: UUID, sources: Sequence[LandingSource],
+        self, declaration: Declaration | Unhandled, source: UUID | NightView, sources: Sequence[LandingSource],
         *, archived: Item | None = None,
     ) -> Translation:
         """Recalculate an archived, already normalized declaration without model validation."""
-        return prepare(self._ledger, declaration, self._ledger.get(source), sources, archived=archived)
+        return prepare(self._ledger, declaration, source, sources, archived=archived)
 
     def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
         for kind, detail, changes in result.owner_events:
