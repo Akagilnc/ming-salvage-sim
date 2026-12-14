@@ -282,7 +282,7 @@ def project_facts(
     return values
 
 
-SEAT_RETRY = "照原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去、推迟已生效的改制或只记文字。"
+SEAT_RETRY = "照皇帝原意补齐旧任去留和属地，重交整份。原意未定则保留冲突原样重交，不得擅免、擅迁，也不得删去改制或只记文字。"
 
 
 def office_rules(ledger: Ledger, projected: dict[tuple[str, str], Item], title: str) -> Item:
@@ -298,12 +298,12 @@ def check_seat(office: Item, seat: Item, roles: Item, path: str, *, settlement: 
     if bool(seat["territory"]) != external:
         fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
              {"territory": "required" if external else ""},
-             "外官用属地加官名，京官只写官名；先处理原任，再按新制任命。" + SEAT_RETRY)
+             "外官用属地加官名，京官只写官名。京外互改时，改制前只用空名单腾空将失效的原席（京改外清京席，外改京逐一清各属地席）；改制后再写新席的迁入或任命。" + SEAT_RETRY)
     if not office.get("multiple"):
         for j, (role, holders) in enumerate(roles.items()):
             if len(holders) > 1:
                 field = f"{path}.{role}" if settlement else f"{path}.changes[{j}].value"
-                fail(field, holders, {"maxItems": 1}, "一员只能任一人。" + SEAT_RETRY)
+                fail(field, holders, {"maxItems": 1}, "一员只能任一人。若只改员额，先改制，再在同单明确留谁。" + SEAT_RETRY)
 
 
 def reformed_seats(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> Iterator[Item]:
