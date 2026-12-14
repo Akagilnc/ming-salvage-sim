@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Any, cast
 
-from sqlalchemy import JSON, func, type_coerce
+from sqlalchemy import JSON, func, true, type_coerce
 from pydantic_ai.models import Model
 from pydantic_ai import (
     Agent,
@@ -17,19 +17,20 @@ from pydantic_ai.exceptions import ToolRetryError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, RetryFeedbackPart
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
-from ming.middle.fiscal import SETTLEMENT, levers, payable_army
+from ming.middle.fiscal import levers, payable_army, settling
 from ming.middle.declaration import (
     FIELD_SCHEMAS,
     Declaration,
     NightDeclaration,
     Unhandled,
+    changed_entities,
 )
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
     incumbency_record, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.rules import (
-    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reformed_offices,
+    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
     require_reference,
 )
 from ming.middle.dispatch import (
@@ -108,8 +109,7 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
 
 
 def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) -> dict[str, list[str | Item]]:
-    accounts = {f.entity for f in out.facts if f.entity_type == "account"
-                and any(c.field == "payment_order" for c in f.changes)}
+    accounts = changed_entities(out.facts, "account", "payment_order")
     funding = {r["key"]: r["funding"] for r in ledger.entities(kind="affair", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["monthly_funding"].label("funding"),
     ).where(E.data["monthly_funding"]["account"].as_string().in_(accounts)))} if accounts else {}
@@ -148,15 +148,15 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
     expenses: dict[str, str] = {r["key"]: r.get("account", "") for r in config if r.get("direction") == "expense"}
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
+    fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
         ("account", "army_order"): ["国库"],
-        # json_type distinguishes an absent key from a JSON null, as in settling().
         ("region", "fiscal_surcharge"): [
-            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(E.key).where(
-                func.json_type(E.data, f"$.fiscal.{SETTLEMENT}").is_not(None),
-            ))
+            r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(
+                E.key, type_coerce(func.json_group_array(fiscal.c.key), JSON).label("fiscal_keys"),
+            ).join(fiscal, true()).group_by(E.id)) if settling(r["fiscal_keys"])
         ] if ("region", "fiscal_surcharge") in fields else [],
     }
     attributes = func.json_each(E.data).table_valued("key", "value")
@@ -166,8 +166,7 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
     ] if ("account", "army_order") in fields else []
     endings: dict[str, list[str]] = {r["key"]: r["labels"] or [] for r in ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["terminal_reason_labels"].label("labels"),
-    ).where(E.key.in_([f.entity for f in out.facts if f.entity_type == "historical_event"
-                      and any(c.field == "terminal_reason" for c in f.changes)])))} if ("historical_event", "terminal_reason") in fields else {}
+    ).where(E.key.in_(changed_entities(out.facts, "historical_event", "terminal_reason"))))} if ("historical_event", "terminal_reason") in fields else {}
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}]"
@@ -211,7 +210,7 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
 def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
     """Staffing and territory follow the declared order and are checked when the facts land."""
     fact = out.facts[i]
-    matches = office_pairs(ledger, fact.entity, reformed_offices(out.facts))
+    matches = office_pairs(ledger, fact.entity, out.facts)
     if (pair := office_resolution(matches)) is None:
         fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
              "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")

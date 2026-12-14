@@ -1,13 +1,14 @@
 """Exact catalogue references and current appointments, independent of people."""
 
 import json
-from collections.abc import Callable, Iterable, Sequence, Set
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from sqlalchemy import JSON, Select, case, func, literal, or_, select, true, type_coerce
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ORDER, ENTITY_ROWS, Item, Ledger
+from ming.middle.declaration import Fact, changed_entities
 
 CATALOGUE_KINDS = ("office", "territory")
 APPOINTMENT_ROLES = ("holders", "acting")
@@ -70,11 +71,12 @@ def exact_names(query: Select[Any], values: list[str]) -> Select[Any]:
 type OfficeMatches = set[tuple[str, str | None]]
 
 
-def office_pairs(ledger: Ledger, value: str, changing: Set[str] = frozenset()) -> OfficeMatches:
+def office_pairs(ledger: Ledger, value: str, facts: Sequence[Fact] = ()) -> OfficeMatches:
     """A whole title or stored seat key takes precedence over a qualified name.
 
     An office whose external flag this declaration changes accepts both forms; landing checks them in order.
     """
+    changing = changed_entities(facts, "office", "external")
     titles = named(ledger, "office", [value[i:] for i in range(len(value))], query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["external"].as_boolean().label("external"),
     ))
@@ -98,6 +100,11 @@ OFFICE_ROWS = ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
     "department", E.data["department"].as_string(),
 ), JSON).label("data"))
 SEAT_ROWS = ENTITY_ROWS.with_only_columns(E.id, E.key, E.data)
+
+
+def missing_seats(offices: Iterable[str], projected: Iterable[str]) -> Select[Any]:
+    """Supplement the current projection without reloading seats already in it."""
+    return SEAT_ROWS.where(E.data["office"].as_string().in_(offices), E.key.not_in(projected))
 
 
 def office_resolution(matches: OfficeMatches) -> tuple[str, str] | None:
@@ -143,13 +150,13 @@ def reference_rows(ledger: Ledger, kind: str, value: str) -> tuple[Item, ...]:
     return named(ledger, kind, value, query=REFERENCE_ROWS)
 
 
-def cabinet_office(key: str, data: Item) -> bool:
-    return key != "内阁首辅" and data.get("department") == "内阁"
+def cabinet_office(key: str | ColumnElement[str], data: Item):
+    """Use the same predicate on projected offices and SQL columns."""
+    return (key != "内阁首辅") & (data.get("department") == "内阁")
 
 
-def cabinet_members(records: dict[tuple[str, str], Item]) -> set[str]:
+def cabinet_members(records: dict[tuple[str, str], Item], offices: set[str]) -> set[str]:
     """Derive eligible members from the caller's current appointment snapshot."""
-    offices = {key for (kind, key), row in records.items() if kind == "office" and cabinet_office(key, row["data"])}
     return {person for (kind, _), row in records.items() if kind == "incumbency" and row["data"]["office"] in offices
             for role in APPOINTMENT_ROLES for person in row["data"][role]}
 

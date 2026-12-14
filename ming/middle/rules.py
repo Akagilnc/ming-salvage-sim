@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from difflib import get_close_matches
 from typing import Any, Never, cast
@@ -71,14 +71,9 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
     }, ensure_ascii=False))
 
 
-def reformed_offices(facts: Iterable[Fact]) -> set[str]:
-    """Offices whose external flag this declaration changes; landing checks their seats in order."""
-    return {f.entity for f in facts if f.entity_type == "office" and any(c.field == "external" for c in f.changes)}
-
-
 def reference_key(ledger: Ledger, kind: str, value: str, facts: Sequence[Fact] = ()) -> str | None:
     if kind == "incumbency":
-        if pair := office_resolution(office_pairs(ledger, value, reformed_offices(facts))):
+        if pair := office_resolution(office_pairs(ledger, value, facts)):
             value = incumbency_record(pair, [])[0]
     rows = reference_rows(ledger, kind, value)
     if len(rows) == 1:

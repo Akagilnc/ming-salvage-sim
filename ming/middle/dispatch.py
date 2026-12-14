@@ -18,12 +18,13 @@ from ming.middle.declaration import (
     LandingMode,
     NightDeclaration,
     Unhandled,
+    changed_entities,
 )
 from ming.middle.night import NightView
 from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
 from ming.middle.fiscal import WAN, expense_rate
-from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, SEAT_ROWS, cabinet_members, cabinet_office, incumbency_record
+from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
 from ming.middle.travel import journey_distances, journey_route, move_person
 
 
@@ -150,8 +151,7 @@ def prepare(
             office = office_rules(ledger, existing, after["office"])
             if not cabinet_office(after["office"], office):
                 return
-        chief_key = appointment_context(ledger, existing)
-        eligible = cabinet_members(existing)
+        chief_key, eligible = appointment_context(ledger, existing)
         if appointment:
             check_chief(fact, index, eligible)
             return
@@ -309,18 +309,13 @@ def check_seat(office: Item, seat: Item, roles: Item, path: str, *, settlement: 
 
 
 def reformed_seats(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> Iterator[Item]:
-    offices = {f.entity for f in facts if f.entity_type == "office" and f.entity != "内阁首辅"
-               and any(c.field in {"multiple", "external"} for c in f.changes)}
+    offices = changed_entities(facts, "office", "multiple", "external") - {"内阁首辅"}
     if not offices:
         return
     seats = {key: row for (kind, key), row in projected.items()
              if kind == "incumbency" and row["data"]["office"] in offices}
     yield from seats.values()
-    yield from ledger.entities(
-        kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(
-            E.data["office"].as_string().in_(offices), E.key.not_in(seats),
-        ),
-    )
+    yield from ledger.entities(kind="incumbency", query=missing_seats(offices, seats).with_only_columns(E.key, E.data))
 
 
 def affair_funds(
@@ -360,8 +355,7 @@ def register_funding(
 ) -> None:
     """Keep a funded affair in its source account's order, retaining explicit order."""
     grants = {name: known("affair", name).data["monthly_funding"]["account"]
-              for name in dict.fromkeys(f.entity for f in facts if f.entity_type == "affair"
-                                       and any(c.field == "monthly_funding" for c in f.changes))}
+              for name in changed_entities(facts, "affair", "monthly_funding")}
     if not grants:
         return
     orders = func.json_each(E.data["payment_order"]).table_valued("value", "type")
@@ -455,21 +449,21 @@ def decree_disposition(
             if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
 
 
-def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> str | None:
+def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> tuple[str | None, set[str]]:
     """Fill in missing cabinet rows without overwriting changes already applied."""
     offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
-    cabinet = {key for key, data in offices.items() if cabinet_office(key, data)} | {"内阁首辅"}
+    cabinet = {key for key, data in offices.items() if cabinet_office(key, data)}
     for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(
-        E.data["department"].as_string() == "内阁", E.key.not_in(offices.keys() | {"内阁首辅"}),
+        cabinet_office(E.key, {"department": E.data["department"].as_string()}), E.key.not_in(offices.keys()),
     )):
         existing["office", row["key"]] = row
         cabinet.add(row["key"])
-    for row in ledger.entities(kind="incumbency", query=SEAT_ROWS.where(
-        E.data["office"].as_string().in_(cabinet), E.key.not_in([key for kind, key in existing if kind == "incumbency"]),
-    )):
+    seats = missing_seats(cabinet | {"内阁首辅"}, (key for kind, key in existing if kind == "incumbency"))
+    for row in ledger.entities(kind="incumbency", query=seats):
         existing["incumbency", row["key"]] = row
-    return next((key for (kind, key), row in existing.items()
-                 if kind == "incumbency" and row["data"]["office"] == "内阁首辅"), None)
+    chief = next((key for (kind, key), row in existing.items()
+                  if kind == "incumbency" and row["data"]["office"] == "内阁首辅"), None)
+    return chief, cabinet_members(existing, cabinet)
 
 
 # This rule is shared by immediate and monthly landing, not a second dispatch path.

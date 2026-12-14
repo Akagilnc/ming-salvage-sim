@@ -1,5 +1,6 @@
 """One entity/field declaration for immediate facts and monthly consequences."""
 
+from collections.abc import Iterable, Set
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool
@@ -112,6 +113,12 @@ class Fact(StrictModel):
             "发生的事实，原文记在这个实体上；没有字段变化也可以只记文字。密令实况见 discovered。"
         )
     )
+
+
+def changed_entities(facts: Iterable[Fact], kind: str, *fields: str) -> Set[str]:
+    """Distinct targets of these field changes, in first-declaration order."""
+    return dict.fromkeys(f.entity for f in facts if f.entity_type == kind
+                         and any(c.field in fields for c in f.changes)).keys()
 
 
 class Report(EntityRef):

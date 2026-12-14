@@ -1,7 +1,7 @@
 """Deterministic monthly obligations and cash flows, in the ledger transaction."""
 
 from copy import deepcopy
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from typing import cast
 
 from ming.ledger import Entity, Item, Ledger
@@ -27,9 +27,9 @@ def remitting_region(data: Item) -> bool:
     return data.get("controlled_by") == MING
 
 
-def settling(data: Item) -> bool:
+def settling(fiscal_keys: Container[str]) -> bool:
     """A region the month accounts settle, not every region row."""
-    return SETTLEMENT in data.get("fiscal", {})
+    return SETTLEMENT in fiscal_keys
 
 
 def payable_army(data: Item) -> bool:
@@ -163,7 +163,7 @@ class Accounts:
         regions = [
             e
             for e in self.rows
-            if e.kind == "region" and settling(e.data)
+            if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
         land = sum(e.data["fiscal"][SETTLEMENT]["st"]["官民田"] for e in regions)
         jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
@@ -219,7 +219,7 @@ class Accounts:
             e for e in self.rows if e.kind == "region" and remitting_region(e.data)
         ):
             fiscal = region.data.get("fiscal", {})
-            if settling(region.data):
+            if settling(fiscal):
                 self.income(region, "国库", fiscal[SETTLEMENT]["p"]["起运定额"], "起运")
             for field, category in REGION_TAXES.items():
                 if field in fiscal:
