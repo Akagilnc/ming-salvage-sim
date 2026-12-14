@@ -1,7 +1,7 @@
 """Exact catalogue references and current appointments, independent of people."""
 
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Sequence, Set
 from typing import Any
 
 from sqlalchemy import JSON, Select, case, func, literal, or_, select, true, type_coerce
@@ -124,11 +124,6 @@ def office_feedback(
         "territories": sorted({territory for _, territory in pairs}),
         "pairs": [{"office": office, "territory": territory} for office, territory in sorted(pairs)],
     }
-
-
-def owners(kind: str, value: str, names: Mapping[str, Mapping[str, Sequence[str]]]) -> dict[str, Sequence[str]]:
-    """Every entry of this kind whose key is the value or whose aliases list it."""
-    return {key: aliases for key, aliases in names.get(kind, {}).items() if value == key or value in aliases}
 
 
 # Only imported kinds and the two kinds created by declarations are addressable.

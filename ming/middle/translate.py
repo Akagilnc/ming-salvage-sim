@@ -3,7 +3,6 @@
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
-from itertools import islice
 from typing import Any, cast
 
 from sqlalchemy import JSON, func, type_coerce
@@ -30,7 +29,8 @@ from ming.middle.appointments import (
     incumbency_record, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.rules import (
-    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, require_reference,
+    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reformed_offices,
+    require_reference,
 )
 from ming.middle.dispatch import Translation, check_decree_links, funding_recipient, prepare
 from ming.middle.records import TranslationMaterials, read_records
@@ -90,7 +90,7 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
         if fact.entity_type == "incumbency":
             check_appointment(ledger, out, i)
         else:
-            key = reference_key(ledger, fact.entity_type, fact.entity, islice(out.facts, i))
+            key = reference_key(ledger, fact.entity_type, fact.entity, out.facts[:i])
             if (key is not None) == fact.create:
                 fail(
                     f"facts[{i}].entity", key or fact.entity,
@@ -208,15 +208,14 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
 def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
     """Staffing and territory follow the declared order and are checked when the facts land."""
     fact = out.facts[i]
-    changing = {f.entity for f in out.facts if f.entity_type == "office" and any(c.field == "external" for c in f.changes)}
-    matches = office_pairs(ledger, fact.entity, changing)
+    matches = office_pairs(ledger, fact.entity, reformed_offices(out.facts))
     if (pair := office_resolution(matches)) is None:
         fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
              "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
     fact.entity = incumbency_record(pair, [])[0]
     # A prior appointment creates the seat even if it has since been vacated.
     if (not any(change.value for change in fact.changes)
-            and not any(f.entity_type == "incumbency" and f.entity == fact.entity for f in islice(out.facts, i))
+            and not any(f.entity_type == "incumbency" and f.entity == fact.entity for f in out.facts[:i])
             and not ledger.entities(kind="incumbency", key=fact.entity, query=ENTITY_ROWS.with_only_columns(E.id))):
         fail(f"facts[{i}].entity", fact.entity, {"status": "vacant"},
              "此处尚无在任记录。首次任职须有正任或暂署，纯记事请指向已有实体，重交整份。")
@@ -224,7 +223,7 @@ def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
         path = f"facts[{i}].changes[{j}].value"
         for k, person in enumerate(change.value):
             change.value[k] = require_reference(ledger, ("person", person), f"{path}[{k}]",
-                                                "在任者用 read_records 查 person 正名，重交整份。", islice(out.facts, i))
+                                                "在任者用 read_records 查 person 正名，重交整份。", out.facts[:i])
 
 
 def check_references(out: Declaration, ledger: Ledger) -> None:

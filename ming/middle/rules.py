@@ -47,7 +47,7 @@ def matching_offices(
     ))).label("length"), maintain_column_froms=True).outerjoin(aliases, true()).order_by(None))[0]["length"] or 0
     key = key.encode("utf-8")[prefix:].decode("utf-8")
     office_keys = ledger.read(names.where(E.kind == "office").with_only_columns(E.key))
-    selected = get_close_matches(key, (row["key"] for row in office_keys), n=5, cutoff=0.5)
+    selected = get_close_matches(key, (row["key"] for row in office_keys), n=CANDIDATE_LIMIT, cutoff=0.5)
     query = names.where(E.kind == "office", E.key.in_(selected))
     values = catalogue(ledger.read(prepare(query) if prepare else query)).get("office", {}) if selected else {}
     return {"office": {name: values[name] for name in selected}} if selected else {}
@@ -71,9 +71,14 @@ def fail(field: str, value: object, expected: object, how: str) -> Never:
     }, ensure_ascii=False))
 
 
-def reference_key(ledger: Ledger, kind: str, value: str, facts: Iterable[Fact] = ()) -> str | None:
+def reformed_offices(facts: Iterable[Fact]) -> set[str]:
+    """Offices whose external flag this declaration changes; landing checks their seats in order."""
+    return {f.entity for f in facts if f.entity_type == "office" and any(c.field == "external" for c in f.changes)}
+
+
+def reference_key(ledger: Ledger, kind: str, value: str, facts: Sequence[Fact] = ()) -> str | None:
     if kind == "incumbency":
-        if pair := office_resolution(office_pairs(ledger, value)):
+        if pair := office_resolution(office_pairs(ledger, value, reformed_offices(facts))):
             value = incumbency_record(pair, [])[0]
     rows = reference_rows(ledger, kind, value)
     if len(rows) == 1:
@@ -85,7 +90,7 @@ def reference_key(ledger: Ledger, kind: str, value: str, facts: Iterable[Fact] =
 
 
 def require_reference(
-    ledger: Ledger, pair: tuple[str, str], path: str, action: str, facts: Iterable[Fact] = (),
+    ledger: Ledger, pair: tuple[str, str], path: str, action: str, facts: Sequence[Fact] = (),
 ) -> str:
     key = reference_key(ledger, *pair, facts)
     if key is None:

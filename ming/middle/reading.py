@@ -77,18 +77,18 @@ class Records:
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
 
-    def named(self, identity: Identity, kind: str, values: list[str]) -> dict[str, list[str]]:
-        """Visible keys and aliases of entries whose key or alias is exactly one of these names."""
-        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES))
+    def named(self, identity: Identity, kind: str, values: list[str]) -> tuple[Item, ...]:
+        """Visible entries with their matching spellings for per-name feedback."""
+        rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.key, ALIASES))
         if identity == "audit" or not rows:
-            return catalogue(rows).get(kind, {})
+            return rows
         selection = E.id.in_([row["id"] for row in rows])
         parameters = view_parameters(self._ledger, identity, kind, targets=(
             ENTITY_ROWS.where(selection) if kind in ("incumbency", "decree") else None
         ))
         query = ENTITY_SOURCES[identity_key(identity)].where(selection).with_only_columns(E.id)
         visible = {row["id"] for row in self._ledger.scan(query, parameters)}
-        return catalogue(row for row in rows if row["id"] in visible).get(kind, {})
+        return tuple(row for row in rows if row["id"] in visible)
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
