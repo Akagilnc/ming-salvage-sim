@@ -32,14 +32,16 @@ from ming.middle.rules import (
     MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reformed_offices,
     require_reference,
 )
-from ming.middle.dispatch import Translation, check_decree_links, funding_recipient, prepare
+from ming.middle.dispatch import (
+    SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
+)
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.reading import LandingSource
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND
 
-APPOINTMENT_RULES = """任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。外官须带属地，京官不带。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
-普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。京官与外官互改时，改制前只腾空将失效的原席（京改外为无属地的京席，外改京为带属地的各原席），改制后再迁入新席或任命新人。只改一员／多员时，先改员额，再在同单明确留谁。去留和属地照皇帝原意；原意未定则保留冲突，不擅免、擅迁。
+APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 按字段表填写。首次任职由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
+普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
 升转新实职即离原任；旨里写明兼领、仍管的才保留旧职。没有兼领、仍管时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
