@@ -19,7 +19,7 @@ from ming.middle.declaration import (
     NightDeclaration,
     Unhandled,
 )
-from ming.middle.night import NightView, read_nights
+from ming.middle.night import NightView
 from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
 from ming.middle.fiscal import WAN, expense_rate
@@ -60,11 +60,8 @@ def check_decree_links(out: Declaration, count: int) -> None:
                 fail(path, ref, "decrees 的零基下标", "使用所属旨意在 decrees 中的下标，重交整份。")
 
 
-def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView, owner: Item) -> str:
-    if isinstance(origin, NightView):
-        turns = origin.turns
-    else:
-        turns = read_nights(ledger, [owner], complete=False)[0].turns if owner["kind"] == "night" else ()
+def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView) -> str:
+    turns = origin.turns if isinstance(origin, NightView) else ()
     if isinstance(out, NightDeclaration) and out.decrees:
         turn_ids = {turn.id for turn in turns}
         for i, decree in enumerate(out.decrees):
@@ -103,7 +100,7 @@ def prepare(
     owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
-    words = check_decrees(ledger, result, origin, existing[owner.kind, owner.key])
+    words = check_decrees(ledger, result, origin)
     work = Translation(
         snapshot=archived if archived is not None else result.model_dump(mode="json"),
         unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},
