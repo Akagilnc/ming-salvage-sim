@@ -6,15 +6,12 @@ from uuid import UUID
 
 from ming.middle.court import Court, Entity
 from ming.month_steps.materials import PendingPetition
-from ming.middle.view import FactView
 
 
 def record_product(
     court: Court, entity_id: UUID, kind: str, detail: dict[str, Any], *,
-    petitions: Sequence[PendingPetition] = (),
+    petitions: Sequence[PendingPetition] | None = None,
 ) -> Entity:
-    return court.record(entity_id, [(kind, detail)], related=[
-        FactView(entity_id=p.entity_id, kind="petition", emperor_words="",
-                 detail={**p.model_dump(mode="json"), "date": detail["date"]})
-        for p in petitions
-    ])
+    if petitions is not None:
+        detail = {**detail, "petitions": [p.model_dump(mode="json") for p in petitions]}
+    return court.record(entity_id, [(kind, detail)])

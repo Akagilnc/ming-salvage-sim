@@ -20,7 +20,7 @@ from ming.ledger import (
 from ming.middle import queries
 from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
-from ming.middle.calendar import CAPITAL, calendar_row, journeys_due
+from ming.middle.calendar import CAPITAL, journeys_due
 from ming.middle.declaration import Declaration, LandingMode, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.reading import LandingSource, Records
@@ -63,17 +63,13 @@ class Court:
                 copyfileobj(source, destination)
         return cls(path)
 
-    def open_night(self, *, date: dict[str, object] | None = None) -> tuple[UUID, bool]:
-        for row in self._ledger.entities(query=queries.LATEST_NIGHT.with_only_columns(E.id, E.data["closed"].as_boolean().label("closed"))):
-            if not row["closed"]:
-                return row["id"], False
-        current = calendar_row(self._ledger)["data"] if date is None else date
+    def create_night(self, date: Item) -> NightView:
         night = Entity(
             "night", str(uuid4()), "", {"closed": False, "hall": list(INITIAL_HALL), "setting": None,
-                                      "date": {k: current[k] for k in ("year", "month")}}
+                                      "date": {k: date[k] for k in ("year", "month")}}
         )
         self._ledger.commit([night])
-        return night.id, True
+        return NightView(id=night.id, **night.data)
 
     def set_hall(self, night_id: UUID, add: list[str], remove: list[str]) -> tuple[HallResult, bool]:
         """Apply a hall change and report whether the list actually differs."""
@@ -130,8 +126,10 @@ class Court:
             changed.append(person)
         self._ledger.commit(changed)
 
-    def night(self, night_id: UUID, *, complete: bool = True) -> NightView:
-        return read_nights(self._ledger, self._ledger.entities(entity_id=night_id), complete=complete)[0]
+    def night(self, night: UUID | NightHeader, *, complete: bool = True) -> NightView:
+        rows = (self._ledger.entities(entity_id=night) if isinstance(night, UUID) else
+                ({"id": night.id, "data": night.model_dump(exclude={"id"})},))
+        return read_nights(self._ledger, rows, complete=complete)[0]
 
     def latest_night(self) -> NightHeader | None:
         return next((NightHeader(id=row["id"], **row["data"]) for row in self._ledger.read(queries.LATEST_NIGHT)), None)
@@ -150,8 +148,8 @@ class Court:
             )
         )
 
-    def scene_material(self) -> dict[str, object]:
-        calendar = self.read.calendar()
+    def scene_material(self, calendar: EntityView | None = None) -> dict[str, object]:
+        calendar = self.read.calendar() if calendar is None else calendar
         latest = self._ledger.facts(
             entity_id=calendar.id,
             kind="gazette",
@@ -184,7 +182,7 @@ class Court:
         changes: Item | None = None,
         *,
         words: str = "",
-        related: Sequence[FactView] = (),
+        related: Sequence[tuple[FactView, Item | None]] = (),
     ) -> Entity:
         """Commit all supplied events together, including related entities."""
         if isinstance(entity, Entity):
@@ -194,10 +192,10 @@ class Court:
         else:
             target = find_entity(self._ledger, *entity) or Entity(*entity, "", {})
         targets = {target.id: target}
-        for fact in related:
+        for fact, update in related:
             if fact.entity_id not in targets:
                 targets[fact.entity_id] = self._ledger.get(fact.entity_id)
-            targets[fact.entity_id].record(fact.kind, fact.emperor_words, fact.detail)
+            targets[fact.entity_id].record(fact.kind, fact.emperor_words, fact.detail, update)
         for kind, detail in events:
             target.record(kind, words, detail, changes)
         self._ledger.commit(list(targets.values()))
@@ -237,18 +235,11 @@ class Court:
             for f in self._ledger.read(queries.returned_petitions(visible_on))
         )
 
-    def returned_petition_ids(self, ids: list[str] | None = None) -> set[str]:
-        query = queries.returned_petitions().with_only_columns(F.detail["id"].as_string().label("id"))
-        if ids is not None:
-            query = query.where(F.detail["id"].as_string().in_(ids))
-        return {row["id"] for row in self._ledger.read(query)}
-
     def interactions(self, date: Item) -> dict[str, Item]:
         return {
             f["detail"]["key"]: f["detail"]
             for f in self._ledger.read(queries.interactions(date))
         }
-
 
     def close(self) -> None:
         self._ledger.close()

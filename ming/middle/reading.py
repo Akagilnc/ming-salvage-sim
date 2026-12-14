@@ -4,10 +4,11 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, Literal, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Integer, Select, select
+from sqlalchemy.sql.functions import Function
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -36,6 +37,12 @@ def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
         (event["detail"] for event in reversed(events) if event["kind"] == kind),
         None,
     )
+
+
+class FactSelection(TypedDict, total=False):
+    entity_id: UUID | list[UUID] | None
+    kind: str | tuple[str, ...] | None
+    date: Item | None
 
 
 @dataclass
@@ -77,18 +84,18 @@ class Records:
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
 
-    def named(self, identity: Identity, kind: str, values: list[str]) -> dict[str, list[str]]:
-        """Visible keys and aliases of entries whose key or alias is exactly one of these names."""
+    def named(self, identity: Identity, kind: str, values: list[str]) -> tuple[Item, ...]:
+        """Visible IDs, keys and aliases matching these names."""
         rows = named(self._ledger, kind, values, query=ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, ALIASES))
         if identity == "audit" or not rows:
-            return catalogue(rows).get(kind, {})
+            return rows
         selection = E.id.in_([row["id"] for row in rows])
         parameters = view_parameters(self._ledger, identity, kind, targets=(
             ENTITY_ROWS.where(selection) if kind in ("incumbency", "decree") else None
         ))
         query = ENTITY_SOURCES[identity_key(identity)].where(selection).with_only_columns(E.id)
         visible = {row["id"] for row in self._ledger.scan(query, parameters)}
-        return catalogue(row for row in rows if row["id"] in visible).get(kind, {})
+        return tuple(row for row in rows if row["id"] in visible)
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
@@ -165,26 +172,33 @@ class Records:
         }
 
     def facts(
-        self, identity: Identity, *,
-        entity_id: UUID | list[UUID] | None = None,
-        kind: str | tuple[str, ...] | None = None, date: Item | None = None,
-        detail: Item | None = None,
+        self, identity: Identity, *, detail: Item | None = None, exclude: Item | None = None,
+        **selection: Unpack[FactSelection],
     ) -> tuple[FactView, ...]:
-        if entity_id == [] or any(value == [] for value in (detail or {}).values()):
+        if selection.get("entity_id") == [] or any(value == [] for value in (detail or {}).values()):
             return ()
-        query, _ = self._sources(identity, entity_id=entity_id, kind=kind, date=date, detail=detail)
+        query, _ = self._sources(identity, **selection)
+        query = query.where(*queries.matching_details(F.detail, detail or {}, exclude))
         return project_facts(self._ledger, identity, query)
 
     def has_facts(
-        self, entity_id: UUID, kind: str | tuple[str, ...], *, date: Item | None,
-        detail: Item | None = None,
+        self, entity_id: UUID | None, kind: str | tuple[str, ...], *, date: Item | None,
+        detail: Item | None = None, exclude: Item | None = None,
     ) -> bool:
         return bool(self._ledger.facts(
             entity_id=entity_id, kind=kind, date=date,
             query=FACT_ROWS.with_only_columns(F.position).where(
-                *queries.matching_details(F.detail, detail or {}),
+                *queries.matching_details(F.detail, detail or {}, exclude),
             ).order_by(None).limit(1),
         ))
+
+    def petition_option_count(self, date: Item, petition_id: str) -> int:
+        count = Function("json_array_length", F.detail, "$.options", type_=Integer)
+        rows = self._ledger.facts(
+            kind="petition", date=date,
+            query=FACT_ROWS.with_only_columns(count.label("count")).where(F.detail["id"].as_string() == petition_id).limit(1),
+        )
+        return rows[0]["count"] if rows else 0
 
     def entities(
         self, identity: Identity, *,
@@ -209,28 +223,13 @@ class Records:
         ).order_by(None).order_by(F.position)
         return project_facts(self._ledger, identity, query)
 
-    def has_unmatched(self, identity: Identity, kind: str, response: str, link: tuple[str, str]) -> bool:
-        query = self._unmatched_query(identity, kind, response, link)
-        parameters = view_parameters(self._ledger, identity, history=query)
-        return bool(self._ledger.read(visible_facts(identity, query).with_only_columns(F.position).order_by(None).limit(1), parameters))
-
-    def related_details(
-        self, kind: str, related: str, link: tuple[str, str], *, date: Item, detail: Item,
-    ) -> tuple[tuple[Item, Item], ...]:
-        """Audit details joined by their recorded references, bounded before loading."""
-        other = F.position.table.alias("related").c
-        query = FACT_ROWS.with_only_columns(F.detail, other.detail.label("related")).join(
-            other.position.table, F.detail[link[0]].as_string() == other.detail[link[1]].as_string(),
-        ).where(other.kind == related, *queries.matching_details(other.detail, detail))
-        return tuple((row["detail"], row["related"]) for row in self._ledger.facts(kind=kind, date=date, query=query))
-
     def without_events(self, kind: str, data: Item, event: str, date: Item) -> tuple[EntityView, ...]:
         """Audit rows without the specified event outside the supplied month."""
         query = queries.without_events(kind, data, event, date)
         return tuple(EntityView.model_validate(row) for row in self._ledger.read(query))
 
     def fact_ids(
-        self, identity: Identity, kind: str, *, date: Item | None = None,
+        self, identity: Identity, kind: str | tuple[str, ...], *, date: Item | None = None,
         has: str | None = None,
     ) -> tuple[UUID, ...]:
         query, _ = self._sources(identity, kind=kind, date=date)
@@ -238,6 +237,12 @@ class Records:
             query = query.where(F.detail[has].as_string().is_not(None))
         parameters = view_parameters(self._ledger, identity, history=query)
         return tuple(row["entity_id"] for row in self._ledger.scan(visible_facts(identity, query).with_only_columns(F.entity_id), parameters))
+
+    def month_output(self, calendar: EntityView, kind: Literal["month_draft", "month_final"]) -> Item:
+        return self._ledger.facts(
+            entity_id=calendar.id, kind=kind, date=calendar.data,
+            query=FACT_ROWS.with_only_columns(F.detail["output"].label("output")),
+        )[0]["output"]
 
     def journeys_due(self, date: Item) -> tuple[Item, ...]:
         return self._ledger.read(journeys_due(date).with_only_columns(

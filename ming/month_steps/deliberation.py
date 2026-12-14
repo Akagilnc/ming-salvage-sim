@@ -31,17 +31,14 @@ class Deliberations:
 
     async def run(
         self, decrees: Sequence[tuple[EntityView, dict[str, Any] | None]], date: dict[str, Any],
+        products: dict[UUID, dict[str, Any]],
     ) -> list[dict[str, Any]]:
         """Prepare unchanged inputs before starting independent verdict calls."""
         done: dict[int, dict[str, Any]] = {}
         pending: dict[int, Officials] = {}
-        products: dict[UUID, list[dict[str, Any]]] = {d.id: [] for d, _ in decrees}
-        for fact in self.court.read.facts("audit", entity_id=list(products), kind="deliberation", date=date):
-            products[fact.entity_id].append(fact.detail)
         for index, (decree, decision) in enumerate(decrees):
-            product = next((detail for detail in products[decree.id]
-                            if detail["decision_key"] == decision), None)
-            if product is not None:
+            product = products.get(decree.id)
+            if product is not None and product["decision_key"] == decision:
                 done[index] = product
             else:
                 pending[index] = Officials(people=decree.data["people"], exclude_secrets=True)

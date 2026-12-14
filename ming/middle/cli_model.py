@@ -1,19 +1,21 @@
 """Subscription hosts that serve game tools and stream text back.
 
 Claude, Grok and Pi each use their own switches. Codex is not a process host.
-No SDK shutdown and no second validation retry. Explicit replacement terminates
-only the superseded native call.
+No SDK shutdown and no second validation retry. On POSIX, request termination
+of a superseded native call's process group, even if its launcher has exited.
 """
 
 import asyncio
 import json
+import logging
 import os
+import signal
 import socket
 import sys
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import aclosing, asynccontextmanager, suppress
+from contextlib import AbstractContextManager, aclosing, asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -22,6 +24,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
 from uuid import uuid4
 
 import uvicorn
+from anyio import CancelScope
 from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
@@ -90,6 +93,21 @@ def as_dict(value: object) -> dict[str, Any] | None:
     return None
 
 
+async def finish_teardown(task: asyncio.Task[Any]) -> None:
+    # A raw Task.cancel() can pierce an AnyIO shield. Defer it until the
+    # resource owner has finished, without hiding a failure in teardown.
+    cancelled = None
+    with CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as error:
+                cancelled = error
+    task.result()
+    if cancelled is not None:
+        raise cancelled
+
+
 @asynccontextmanager
 async def court_server(
     tools: Sequence[Tool[Any]],
@@ -120,7 +138,7 @@ async def court_server(
             yield f"http://127.0.0.1:{listener.getsockname()[1]}/mcp"
         finally:
             server.should_exit = True
-            await asyncio.shield(serving)
+            await finish_teardown(serving)
 
 
 def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[str, bytes]:
@@ -139,22 +157,42 @@ def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[s
     return "\n".join(system), "\n".join(parts).encode("utf-8")
 
 
+@contextmanager
+def host_path[T](resource: AbstractContextManager[T]) -> Generator[T]:
+    cancelled = None
+    try:
+        with resource as value:
+            try:
+                yield value
+            except asyncio.CancelledError as error:
+                cancelled = error
+                raise
+    except PermissionError as error:
+        # Only ERROR_SHARING_VIOLATION during cancellation, not a general access denial.
+        if cancelled is None or sys.platform != "win32" or getattr(error, "winerror", None) != 32:
+            raise
+        logging.getLogger(__name__).warning("Temporary path still in use after cancellation: %s", error)
+        raise cancelled
+
+
 @asynccontextmanager
 async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio.subprocess.Process]:
+    # A launcher and its host may both hold the stream open. Isolate this call.
+    if sys.platform != "win32":
+        options["process_group"] = 0
     proc = await asyncio.create_subprocess_exec(*command, **options)
     try:
         yield proc
-    finally:
-        if proc.returncode is None:
-            if os.name == "posix":
-                with suppress(ProcessLookupError):
-                    proc.terminate()
-            # Reap the child even if the departing reader is cancelled again.
-            reaping = asyncio.create_task(proc.communicate())
-            while not reaping.done():
-                with suppress(asyncio.CancelledError):
-                    await asyncio.shield(reaping)
-            reaping.result()
+    except BaseException as error:
+        if sys.platform == "win32":
+            # Even a drain already in progress must yield to a replacement.
+            if not isinstance(error, asyncio.CancelledError):
+                await proc.communicate()
+        else:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+            await finish_teardown(asyncio.create_task(proc.communicate()))
+        raise
 
 
 async def stream_process[T](
@@ -464,7 +502,7 @@ class ClaudeCliModel(CliHost):
             if url is not None:
                 config = {"mcpServers": {"court": {"type": "http", "url": url}}}
             with (
-                TemporaryDirectory(prefix="ming-claude-") as directory,
+                host_path(TemporaryDirectory(prefix="ming-claude-")) as directory,
                 TemporaryFile() as prompt,
             ):
                 prompt.write(content)
@@ -513,7 +551,7 @@ class GrokCliModel(CliHost):
         if not config.is_file():
             config.parent.mkdir(parents=True, exist_ok=True)
             config.write_text('[mcp_servers.court]\nurl = "${MING_COURT_URL}"\n', encoding="utf-8")
-        with NamedTemporaryFile(delete_on_close=False) as prompt:
+        with host_path(NamedTemporaryFile(delete_on_close=False)) as prompt:
             prompt.write(content)
             prompt.close()
             argv = self.argv(prompt.name, parameters, instructions)

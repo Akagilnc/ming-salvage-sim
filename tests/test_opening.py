@@ -18,6 +18,13 @@ from tests.test_read_budget import measure_reads
 CONTENT = Path(__file__).parents[1] / "content"
 
 
+def assert_first_night_opens(path: Path) -> None:
+    with TestClient(create_app(configured_directory(path.parent))) as client:
+        client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
+        client.post("/actions", json={"action": "open"}).raise_for_status()
+        assert client.get("/state").json()["game"]["night"]["closed"] is False
+
+
 @pytest.mark.parametrize("entry", ["cli", "web"])
 def test_new_game_imports_complete_world_records_and_separates_identities(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], entry: str, steps, audit,
@@ -134,8 +141,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     court = Court(path)
     assert court.read.facts("audit") == ()
     assert audit(path, replay=True) == audit(path)
-    assert court.night(court.open_night()[0]).closed is False
     court.close()
+    assert_first_night_opens(path)
 
 
 def test_cli_new_games_never_overwrite_and_missing_game_is_not_created(
@@ -284,5 +291,5 @@ def test_bad_opening_data_leaves_no_partial_world(
     assert list(tmp_path.glob("*.sqlite")) == [template]
     court = Court.new_game(tmp_path / "games", template)
     assert court.read.calendar().data["month"] == 10
-    assert court.night(court.open_night()[0]).closed is False
     court.close()
+    assert_first_night_opens(court.db_path)

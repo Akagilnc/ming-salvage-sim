@@ -242,7 +242,10 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         precompute = False
+        assert not received["urgent"] and not received["impeachment"]
         court = client.app.state.web.game.court.read
+        public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
+        public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
         client.post("/actions", json={"action": "month"}).raise_for_status()
         assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
             str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
@@ -251,6 +254,10 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
             "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
         }).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
+        for name in ("urgent", "impeachment"):
+            for m in received[name]:
+                if m.kind == "request" and m.parts[0].part_kind == "user-prompt":
+                    assert {d["id"]: d["verdict"] for d in json.loads(m.parts[0].content)["context"]["public_decrees"]} == public
         assert completed == started[::-1]
         assert overlap == {"deliberation", "impeachment", "secret_report"}
         assert client.get("/state").json()["game"]["failure"] is None
@@ -282,7 +289,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
                   "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
     steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
-    ]})])
+    ]}), RECORDED_REPLIES["Declaration"]])
     queries = {
         "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
         "secret": {"kind": "affair", "key": hidden}, "absent": {"kind": "affair", "key": "无此事"},
@@ -290,25 +297,32 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         "people": {"kind": "person", "key": [witness, outsider]},
     }
     messages, continuations = {}, {}
-    for step in ("urgent", "scene"):
-        script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
-        if step == "scene":
-            script.extend([
-                ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
-                ModelResponse(parts=[
-                    ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
-                    ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
-                ]),
-            ])
-        messages[step] = []
-        steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
     with TestClient(create_app(game_db.parent)) as client:
-        for action in ({"action": "load", "save": game_db.name}, {"action": "month"}, {"action": "open"},
-                       {"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}):
-            client.post("/actions", json=action).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        # Both readers need the affairs landed at the end of the first month.
+        for step in ("urgent", "scene"):
+            script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
+            if step == "scene":
+                script.extend([
+                    ModelResponse(parts=[ToolCallPart("set_hall", {"add": [witness], "remove": []}, tool_call_id="admit")]),
+                    ModelResponse(parts=[
+                        ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
+                        ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
+                    ]),
+                ])
+            messages[step] = []
+            steps[step] = replaying([*script, RECORDED_REPLIES[step]], messages[step], continuations=continuations)
+        client.post("/actions", json={"action": "open"}).raise_for_status()
+        client.post("/actions", json={"action": "say", "words": "疏说迄未起解，正月邸报写已有实赈，哪个是真"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["failure"] is None
         assert client.app.state.web.game.court.read.query("emperor", **queries["news"])["facts"] == []
+        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        assert client.get("/state").json()["game"]["failure"] is None
     for step, history in messages.items():
         returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
         assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
@@ -370,7 +384,7 @@ def test_month_retries_only_failed_source(game_db, steps, audit):
         before = audit(game_db)
         assert all(sum((f["entity_id"], f["kind"]) == key for f in before["facts"]) == 1 for key in completed)
         assert {name: len(values) - counts[name] for name, values in calls.items()} == {
-            name: int(name == "impeachment") for name in calls
+            name: int(name != "urgent") for name in calls
         }
 
 
