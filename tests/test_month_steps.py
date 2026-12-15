@@ -239,7 +239,8 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
         assert (state["date"]["month"], state["failure"], state["petitions"]) == (12, None, [])
         ledger = audit(game_db)
         verdicts = [f["detail"] for f in ledger["facts"] if f["kind"] == "deliberation"]
-        assert [p["key"] for p in json.loads(received[-1].parts[0].content)["speakers"]] == ["黄立极"]
+        reconsideration = json.loads(received[-1].parts[0].content)
+        assert [p["key"] for p in reconsideration["speakers"]] == ["黄立极"]
         assert {v["signer"] for v in verdicts} == {decree["data"]["deliberator"]} == {"黄立极"}
         assert [(v["date"]["month"], v["decision_key"]) for v in verdicts] == [
             (10, None), (11, {"petition_id": petition["id"], "option": 3}),
@@ -247,7 +248,7 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
         assert len([f for f in ledger["facts"] if f["kind"] == "petition"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] == decree["id"]]) == int(case != "rejected")
         assert len([f for f in ledger["facts"] if f["kind"] == "endorsed"]) == 1
-        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
+        assert reconsideration["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         client.post("/actions", json={"action": "month"}).raise_for_status()
