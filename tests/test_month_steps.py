@@ -10,7 +10,6 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
-from ming.middle.court import Court
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
@@ -240,13 +239,16 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
         assert (state["date"]["month"], state["failure"], state["petitions"]) == (12, None, [])
         ledger = audit(game_db)
         verdicts = [f["detail"] for f in ledger["facts"] if f["kind"] == "deliberation"]
+        reconsideration = json.loads(received[-1].parts[0].content)
+        assert [p["key"] for p in reconsideration["speakers"]] == ["黄立极"]
+        assert {v["signer"] for v in verdicts} == {decree["data"]["deliberator"]} == {"黄立极"}
         assert [(v["date"]["month"], v["decision_key"]) for v in verdicts] == [
             (10, None), (11, {"petition_id": petition["id"], "option": 3}),
         ]
         assert len([f for f in ledger["facts"] if f["kind"] == "petition"]) == 1
         assert len([f for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] == decree["id"]]) == int(case != "rejected")
         assert len([f for f in ledger["facts"] if f["kind"] == "endorsed"]) == 1
-        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
+        assert reconsideration["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         client.post("/actions", json={"action": "month"}).raise_for_status()
@@ -254,29 +256,15 @@ def test_imperial_backing_reconsiders_the_original_decree(game_db, steps, audit,
 
 
 @pytest.mark.parametrize("game_db", ["interim_backed_night"], indirect=True)
-# approved: a 准 verdict signed by someone outside the ledger is accepted as is (it never becomes a petition);
-# held: a world fork shares the month with the rejected decree; withdrawn: a verdict signed by a ledger person's alias is
-# redone, the feedback naming that person and aliases; unknown: a fork signer outside the ledger twice stops the month
-# like any failed call, its feedback naming no one.
+# A world fork may share the month with a rejected decree. Only the fork still declares its own signer.
 @pytest.mark.parametrize("case", ["approved", "withdrawn", "held", "vital", "unknown"])
 def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, case):
     rejected = case != "approved"
     steps["NightDeclaration"] = replaying(json.loads((RECORDED / "night_interim.json").read_text())["replies"])
     text = (RECORDED / "deliberation_vital.txt").read_text() if case == "vital" else (
         (RECORDED / "deliberation_rejected.txt").read_text() if rejected else RECORDED_REPLIES["deliberation"])
-    verdict = json.loads(text)
-    withdrawn = []
-    if case == "withdrawn":
-        court = Court(game_db)
-        aliases = court.read.entities("audit", kind="person", key=verdict["signer"])[0].data["aliases"]
-        court.close()
-        withdrawn = [("signer", next(name for name in aliases if name != verdict["signer"]), {"person": {verdict["signer"]: aliases}})]
     received = []
-    steps["deliberation"] = replaying(
-        ([json.dumps({**verdict, "signer": withdrawn[0][1] if withdrawn else "查无此人"}, ensure_ascii=False)] if case in {"approved", "withdrawn"} else [])
-        + [text] * rejected,
-        received,
-    )
+    steps["deliberation"] = replaying([text], received)
     draft = (RECORDED / "month_petition.txt").read_text() if case in {"held", "unknown"} else RECORDED_REPLIES["simulation"]
     if case == "unknown":
         fork = json.loads(draft)
@@ -296,10 +284,10 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
                 "UnexpectedModelBehavior", 10, [])
             assert feedback == [("petitions[0].signer", "查无此人", {"catalogue": "person"})]
             return
-        assert feedback == withdrawn
+        assert feedback == []
         petitions = client.get("/state").json()["game"]["petitions"]
         assert sorted((p["source"], p["signer"]) for p in petitions) == sorted(
-            [("deliberation", verdict["signer"])] * rejected + [("simulation", "黄立极")] * (case == "held"))
+            [("deliberation", "黄立极")] * rejected + [("simulation", "黄立极")] * (case == "held"))
         for petition in petitions:
             if petition["source"] == "simulation":
                 client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()

@@ -192,7 +192,7 @@
     }
   ],
   "replies": [
-    "{\n  \"facts\": [],\n  \"reports\": [],\n  \"decree_events\": [],\n  \"decrees\": [\n    {\n      \"text\": \"户部于本月内，自太仓库拨银十万两，赈济陕西灾民；另拨银二十万两，补给关宁军欠饷。两项分别立案，分别起解，毋得混淆挪移。月底如尚在途，据实报明起解日期及行抵处所，不得冒报收讫。此系本月一次拨给，**不另立按月专款**。钦此。\",\n      \"origin\": \"emperor\",\n      \"secret\": false,\n      \"handler\": null,\n      \"turn\": 2,\n      \"endorsements\": [],\n      \"interim\": false,\n      \"people\": [\n        \"王承恩\"\n      ]\n    }\n  ]\n}"
+    "{\n  \"facts\": [],\n  \"reports\": [],\n  \"decree_events\": [],\n  \"decrees\": [\n    {\n      \"text\": \"户部于本月内，自太仓库拨银十万两，赈济陕西灾民；另拨银二十万两，补给关宁军欠饷。两项分别立案，分别起解，毋得混淆挪移。月底如尚在途，据实报明起解日期及行抵处所，不得冒报收讫。此系本月一次拨给，**不另立按月专款**。钦此。\",\n      \"origin\": \"emperor\",\n      \"deliberator\": \"黄立极\", \"secret\": false,\n      \"handler\": null,\n      \"turn\": 2,\n      \"endorsements\": [],\n      \"interim\": false,\n      \"people\": [\n        \"王承恩\"\n      ]\n    }\n  ]\n}"
   ],
   "source": "/Users/akagilnc/.ak-roles/books/Ming_LLM/1980/runs/01a177ef-1999-710b-b57d-f621d3943cb2@fixer/evidence/declarations-payments"
 }

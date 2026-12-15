@@ -219,10 +219,11 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         assert all(e["data"]["turn"] == {"approved": 4, "new_office": 2}[recording] for e in orders)
         assert all(
             set(e["data"])
-            == {"text", "origin", "people", "night_id", "secret", "handler", "turn", "endorsements", "interim"}
+            == {"text", "origin", "people", "night_id", "secret", "handler", "deliberator", "turn", "endorsements", "interim"}
             and e["data"]["handler"] is None
             for e in orders
         )
+        assert [e["data"]["deliberator"] for e in orders] == (["黄立极"] if recording == "approved" else ["黄立极", "施凤来"])
         ids = {e["key"]: e["id"] for e in ledger["entities"] if e["kind"] == "person"}
         for name in ("王承恩", "徐光启") if recording == "approved" else ("王承恩",):
             assert {
@@ -467,20 +468,25 @@ def test_continuation_failure_after_a_successful_tool(
 
 
 @pytest.mark.parametrize("recording,case,game_db", [
-    ("endorsed", case, "backed_night") for case in ["approved", "held", "form", "source", "name", "person"]
+    ("endorsed", case, "backed_night") for case in ["approved", "held", "form", "source", "name", "person", "deliberator"]
 ] + [("double", "approved", "double_backed_night")], indirect=["game_db"])
 def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, recording):
     recording = json.loads((RECORDED / f"night_{recording}.json").read_text())
     reply = json.loads(recording["replies"][-1])
     declared = reply["decrees"][0]["endorsements"]
     received = []
-    if case in {"form", "source", "name", "person"}:
-        endorsement = dict(declared[0])
-        reply["decrees"][0]["endorsements"] = [endorsement, *declared[1:]]
-        endorsement.update({"form": {"form": "力保"}, "source": {"source_chat_turn_id": "other-night"}, "name": {"endorser": "不存在的担名人"}, "person": {}}[case])
-        reply["decrees"][0]["people"][0] = "不存在的领旨者" if case == "person" else reply["decrees"][0]["people"][0]
-        if case == "form":
-            del endorsement["endorser"]
+    if case not in {"approved", "held"}:
+        decree = reply["decrees"][0]
+        if case == "deliberator":
+            del decree["deliberator"]
+        elif case == "person":
+            decree["people"][0] = "不存在的领旨者"
+        else:
+            declared[0] = {
+                "form": {"form": "力保", "source_chat_turn_id": declared[0]["source_chat_turn_id"]},
+                "source": {**declared[0], "source_chat_turn_id": "other-night"},
+                "name": {**declared[0], "endorser": "不存在的担名人"},
+            }[case]
         steps["NightDeclaration"] = replaying([json.dumps(reply, ensure_ascii=False)] * 2, received)
     else:
         steps["NightDeclaration"] = replaying(recording["replies"])
@@ -513,13 +519,18 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                     and item["input"] == "力保"
                     for item in errors
                 )
-            if case in {"name", "person"}:
+            if case in {"name", "person", "deliberator"}:
                 failure = retries[0]
-                assert failure["field"] == ("decrees[0].endorsements[0].endorser" if case == "name" else "decrees[0].people[0]")
-                assert failure["current"] == ("不存在的担名人" if case == "name" else "不存在的领旨者")
+                assert (failure["field"], failure["current"]) == {
+                    "name": ("decrees[0].endorsements[0].endorser", "不存在的担名人"),
+                    "person": ("decrees[0].people[0]", "不存在的领旨者"),
+                    "deliberator": ("decrees[0].deliberator", None),
+                }[case]
                 assert failure["expected"] == {"catalogue": "person"}
                 assert set(failure) == {"field", "current", "expected", "action"}
-            assert len([f for f in audit(game_db)["facts"] if f["kind"] == "unhandled"]) == 1
+            ledger = audit(game_db)
+            assert not [e for e in ledger["entities"] if e["kind"] == "decree"]
+            assert len([f for f in ledger["facts"] if f["kind"] == "unhandled"]) == 1
             assert [f["detail"] for f in client.get("/records").json()["facts"] if f["kind"] == "unhandled"] == [{}]
             # One terminal night failure proves month handoff; the other
             # invalid fields still prove rejection and opening the next night.
