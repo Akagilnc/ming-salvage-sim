@@ -62,7 +62,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
     expected = {
         "scene": Officials(people=["王承恩"]),
         "NightDeclaration": "world", "Declaration": "world", "simulation": "world", "gazette": "public",
-        "deliberation": Officials(people=["王体乾"], exclude_secrets=True),
+        "deliberation": Officials(people=["郭允厚"], exclude_secrets=True),
         "urgent": Officials(people=["黄立极", "王体乾"]),
         "secret_report": Officials(people=["王承恩"]),
     }
@@ -164,7 +164,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         # Spec boundary: two public tasks share readers, and a second secret task
         # shares the recorded night's handler.
         "NightDeclaration": json.dumps({"facts": [], "decrees": [
-            *[{"text": "", "origin": origin, "secret": False, "turn": 1, "people": ["王体乾"]} for origin in ("emperor", "minister")],
+            *[{"text": "", "origin": origin, "secret": False, "turn": 1, "people": people, "deliberator": "郭户部"}
+              for origin, people in (("emperor", ["洪承畴", "王承恩"]), ("minister", ["洪承畴"]))],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
         ]}),
         "Declaration": json.dumps({"facts": [], "decree_events": [], "reports": [{
@@ -247,8 +248,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
         public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
         client.post("/actions", json={"action": "month"}).raise_for_status()
-        assert {p["entity_id"] for p in client.get("/state").json()["game"]["petitions"]} == {
-            str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
+        assert {(p["entity_id"], p["signer"]) for p in client.get("/state").json()["game"]["petitions"]} == {
+            (str(d.id), "郭允厚") for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
         }
         client.post("/actions", json={
             "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,

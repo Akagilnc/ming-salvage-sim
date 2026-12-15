@@ -156,6 +156,10 @@ class Decree(StrictModel):
         default=None,
         description="密令承办人的人物账本正名，明发旨意为 null；含义见承办人。",
     )
+    deliberator: str | None = Field(
+        default=None,
+        description="明旨逐道点一名实际负责议处、署名的外廷官员，填人物账本正名，不限于 people；密令为 null。",
+    )
     turn: int = Field(
         ge=1,
         description="成旨轮次，按输入 turns 从 1 起数；引擎取此轮殿上名单记知情。",

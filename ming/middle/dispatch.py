@@ -41,6 +41,7 @@ class Translation:
 
 
 HANDLER_ACTION = "密令须声明唯一承办人，用人物目录正名或所列别名；照整夜戏文记录领旨去办者，重交整份。"
+DELIBERATOR_ACTION = "明旨须点定一名负责议处的外廷官员，用人物目录正名或所列别名，重交整份。"
 ENDORSER_ACTION = "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。"
 
 
@@ -50,6 +51,8 @@ def check_decree_links(out: Declaration, count: int) -> None:
         for i, decree in enumerate(out.decrees):
             if decree.secret and decree.handler is None:
                 fail(f"decrees[{i}].handler", None, owned("person", {}), HANDLER_ACTION)
+            if not decree.secret and decree.deliberator is None:
+                fail(f"decrees[{i}].deliberator", None, owned("person", {}), DELIBERATOR_ACTION)
             for j, endorsement in enumerate(decree.endorsements):
                 if endorsement.form == "御笔手敕" and endorsement.endorser != "御笔":
                     fail(f"decrees[{i}].endorsements[{j}].endorser", endorsement.endorser, ["御笔"], ENDORSER_ACTION)
@@ -68,6 +71,10 @@ def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | N
         for i, decree in enumerate(out.decrees):
             if decree.secret and decree.handler is not None:
                 decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION, out.facts)
+            elif not decree.secret and decree.deliberator is not None:
+                decree.deliberator = require_reference(
+                    ledger, ("person", decree.deliberator), f"decrees[{i}].deliberator", DELIBERATOR_ACTION, out.facts,
+                )
             if decree.turn > len(turns):
                 fail(
                     f"decrees[{i}].turn",

@@ -74,7 +74,6 @@ class PendingPetition(Petition):
 
 class Deliberation(StrictModel):
     text: str = Field(description="外廷议处原文。")
-    signer: str = Field(description="署名这份议处的人的账本正名；未准时即呈皇帝那份奏疏的上奏人。")
     verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
 
 

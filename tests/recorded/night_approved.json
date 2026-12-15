@@ -223,7 +223,7 @@
     }
   ],
   "replies": [
-    "{\"facts\": [], \"decrees\": [{\"text\": \"徐光启，原任礼部右少卿，因事罢职，朕念其素究农政、火器、历算，实心任事，着起复原官，改礼部右侍郎，仍支原俸。所司即日行文南直隶，不得推诿迟延。钦此。\", \"origin\": \"emperor\", \"secret\": false, \"turn\": 4, \"people\": [\"徐光启\", \"王承恩\"], \"endorsements\": [], \"interim\": false}]}"
+    "{\"facts\": [], \"decrees\": [{\"text\": \"徐光启，原任礼部右少卿，因事罢职，朕念其素究农政、火器、历算，实心任事，着起复原官，改礼部右侍郎，仍支原俸。所司即日行文南直隶，不得推诿迟延。钦此。\", \"origin\": \"emperor\", \"secret\": false, \"deliberator\": \"黄立极\", \"turn\": 4, \"people\": [\"徐光启\", \"王承恩\"], \"endorsements\": [], \"interim\": false}]}"
   ],
   "translation_source": {
     "host": "claude-cli",

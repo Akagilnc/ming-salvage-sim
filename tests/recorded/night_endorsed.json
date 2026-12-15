@@ -18,7 +18,7 @@
     }
   ],
   "replies": [
-    "{\"facts\": [], \"reports\": [], \"decree_events\": [], \"decrees\": [{\"text\": \"特旨钦命陕西督粮参政洪承畴加都察院右副都御史衔，巡抚陕西，便宜行事\", \"origin\": \"emperor\", \"secret\": false, \"turn\": 3, \"people\": [\"洪承畴\", \"王绍徽\"], \"endorsements\": [{\"endorser\": \"毕自严\", \"form\": \"当面站台\", \"source_chat_turn_id\": \"north-star-backing\"}], \"interim\": false}]}"
+    "{\"facts\": [], \"reports\": [], \"decree_events\": [], \"decrees\": [{\"text\": \"特旨钦命陕西督粮参政洪承畴加都察院右副都御史衔，巡抚陕西，便宜行事\", \"origin\": \"emperor\", \"deliberator\": \"黄立极\", \"secret\": false, \"turn\": 3, \"people\": [\"洪承畴\", \"王绍徽\"], \"endorsements\": [{\"endorser\": \"毕自严\", \"form\": \"当面站台\", \"source_chat_turn_id\": \"north-star-backing\"}], \"interim\": false}]}"
   ],
   "translation_source": {
     "host": "claude-cli",

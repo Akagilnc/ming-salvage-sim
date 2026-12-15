@@ -239,7 +239,7 @@
     }
   ],
   "replies": [
-    "{\n  \"facts\": [],\n  \"reports\": [],\n  \"decree_events\": [],\n  \"decrees\": [\n    {\n      \"text\": \"徐应秋改授北直隶保定府新城县知县，卸去礼部仪制清吏司旧职。着吏部本月先行核缺，给发文凭，令其赴任，以本月内验凭接印之日为新任生效之期，非自今夜即任。钦此。\",\n      \"origin\": \"emperor\",\n      \"secret\": false,\n      \"handler\": null,\n      \"turn\": 2,\n      \"endorsements\": [],\n      \"interim\": false,\n      \"people\": [\n        \"徐应秋\",\n        \"王承恩\"\n      ]\n    }\n  ]\n}"
+    "{\n  \"facts\": [],\n  \"reports\": [],\n  \"decree_events\": [],\n  \"decrees\": [\n    {\n      \"text\": \"徐应秋改授北直隶保定府新城县知县，卸去礼部仪制清吏司旧职。着吏部本月先行核缺，给发文凭，令其赴任，以本月内验凭接印之日为新任生效之期，非自今夜即任。钦此。\",\n      \"origin\": \"emperor\",\n      \"deliberator\": \"黄立极\", \"secret\": false,\n      \"handler\": null,\n      \"turn\": 2,\n      \"endorsements\": [],\n      \"interim\": false,\n      \"people\": [\n        \"徐应秋\",\n        \"王承恩\"\n      ]\n    }\n  ]\n}"
   ],
   "source": "/Users/akagilnc/.ak-roles/books/Ming_LLM/1980/runs/01a177ef-1999-710b-b57d-f621d3943cb2@fixer/evidence/declarations-county"
 }
