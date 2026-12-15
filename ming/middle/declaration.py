@@ -67,6 +67,7 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
     ("affair", "status"): AffairStatus,
     ("office", "external"): OfficeFlag,
     ("office", "multiple"): OfficeFlag,
+    ("incumbency", "multiple"): OfficeFlag,
 }
 
 
