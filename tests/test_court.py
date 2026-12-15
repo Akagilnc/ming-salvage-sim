@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import ExitStack, contextmanager
 from inspect import isawaitable
 from itertools import groupby, pairwise
+from typing import Any
 
 import pytest
 from pydantic_ai._run_context import get_current_run_context
@@ -338,24 +339,38 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         assert {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"} == {k: e["data"] for k, e in before.items()}
 
 
-REFORMS = ("reform", "missing_territory", "local_reform", "overstaffed")
+REFORMS = {
+    "reform": {"maxItems": 1},
+    "capital_reform": "office",
+    "missing_territory": {"territory": "required"},
+    "local_reform": {"maxItems": 1},
+    "local_reform_unresolved": {"maxItems": 1},
+    "overstaffed": {"maxItems": 1},
+}
 
 
 def declaration_replies(case, numeric_cases, monthly):
     if case in REFORMS:
+        capital = ("office", "户部右侍郎", "multiple", True)
+        dongjiang = ("incumbency", "东江游击将军", "multiple", False)
         if case == "reform":
-            facts = [("office", "户部右侍郎", "multiple", True), ("incumbency", "户部右侍郎", "holders", ["徐光启", "毕自严"])]
+            facts = [capital, ("incumbency", "户部右侍郎", "holders", ["徐光启", "毕自严"])]
             first = facts[::-1]
+        elif case == "capital_reform":
+            first = [("incumbency", "户部右侍郎", "multiple", True)]
+            facts = [capital]
         elif case == "missing_territory":
             rule = ("office", "户部员外郎", "external", True)
             first = [rule, ("incumbency", "户部员外郎", "holders", ["徐光启"])]
             facts = [rule, ("incumbency", "陕西户部员外郎", "holders", ["徐光启"])]
+        elif case == "local_reform_unresolved":
+            first = facts = [dongjiang]
         elif case == "local_reform":
-            rule = ("incumbency", "东江游击将军", "multiple", False)
-            first = [rule, ("incumbency", "东江游击将军", "holders", ["耿仲明", "尚可喜"])]
-            facts = [rule, ("incumbency", "东江游击将军", "holders", ["耿仲明"]),
+            first = [dongjiang, ("incumbency", "东江游击将军", "holders", ["耿仲明", "尚可喜"])]
+            facts = [dongjiang, ("incumbency", "东江游击将军", "holders", ["耿仲明"]),
                      ("incumbency", "山东登州府游击将军", "holders", ["尚可喜"]),
-                     ("incumbency", "辽东游击将军", "holders", ["曹文诏", "卢象升"])]
+                     ("incumbency", "辽东游击将军", "holders", ["曹文诏", "卢象升"]),
+                     ("incumbency", "陕西游击将军", "multiple", False)]
         else:
             first = [("office", "游击将军", "multiple", False)]
             facts = [("incumbency", "辽东游击将军", "multiple", True), ("incumbency", "陕西游击将军", "multiple", True),
@@ -395,16 +410,24 @@ def declaration_replies(case, numeric_cases, monthly):
     )
 
 
-def assert_reform(case, received, rows, facts):
-    assert [r["expected"] for r in retried(received)] == [
-        {"territory": "required"} if case == "missing_territory" else {"maxItems": 1}
-    ]
+def assert_reform(
+    case: str, received: list[ModelMessage], rows: dict[tuple[str, str], dict[str, Any]], facts: list[dict[str, Any]],
+) -> None:
+    feedback = retried(received)
+    assert [r["expected"] for r in feedback] == [REFORMS[case]]
     seats = {(e["data"]["office"], e["data"]["territory"]): e["data"] for e in rows.values() if e["kind"] == "incumbency"}
     if case == "reform":
         assert seats["户部右侍郎", ""]["holders"] == ["徐光启", "毕自严"]
+    elif case == "capital_reform":
+        assert rows["office", "户部右侍郎"]["data"]["multiple"] is True
     elif case == "missing_territory":
+        assert feedback[0]["field"] == "facts[1].entity"
         assert seats["户部员外郎", "陕西"]["holders"] == ["徐光启"]
+    elif case == "local_reform_unresolved":
+        assert seats["游击将军", "东江"]["holders"] == ["耿仲明", "尚可喜"]
+        assert not any(f["kind"] in {"changed", "displaced"} for f in facts)
     elif case == "local_reform":
+        assert feedback[0]["field"] == "facts[1].changes[0].value"
         assert rows["office", "游击将军"]["data"]["multiple"] is True
         assert seats["游击将军", "东江"]["multiple"] is False
         assert seats["游击将军", "东江"]["holders"] == ["耿仲明"]
@@ -414,10 +437,11 @@ def assert_reform(case, received, rows, facts):
     else:
         assert rows["office", "游击将军"]["data"]["multiple"] is False
         assert seats["游击将军", "辽东"]["multiple"] is False
-        assert seats["游击将军", "陕西"]["multiple"] is False
-        assert seats["游击将军", "陕西"]["holders"] == []
         assert seats["游击将军", "东江"]["multiple"] is True
         assert seats["游击将军", "东江"]["holders"] == ["耿仲明", "尚可喜"]
+    if case in {"local_reform", "overstaffed"}:
+        assert seats["游击将军", "陕西"]["multiple"] is False
+        assert seats["游击将军", "陕西"]["holders"] == []
 
 
 @pytest.mark.parametrize("case,game_db", [
@@ -456,7 +480,9 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         assert state["date"]["month"] == (11 if monthly else 10)
         assert "entities" not in json.loads(received[0].parts[0].content.split("\n", 1)[1])
         ledger = audit(game_db)
-        assert sum(f["kind"] == "unhandled" for f in ledger["facts"]) == int(case in {"unqualified", "capital_territory", "scale_invalid", "salary_invalid", "maintenance_invalid"})
+        assert sum(f["kind"] == "unhandled" for f in ledger["facts"]) == int(case in {
+            "unqualified", "capital_territory", "scale_invalid", "salary_invalid", "maintenance_invalid", "local_reform_unresolved",
+        })
         rows = {(e["kind"], e["key"]): e for e in ledger["entities"]}
         for kind, name, field, _, expected in numeric_cases.get(case, ()):
             assert rows[(kind, name)]["data"][field] == expected
