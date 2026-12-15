@@ -338,30 +338,32 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         assert {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"} == {k: e["data"] for k, e in before.items()}
 
 
+REFORMS = ("reform", "missing_territory", "local_reform", "overstaffed")
+
+
 def declaration_replies(case, numeric_cases, monthly):
-    if case in {"reform", "overstaffed", "missing_territory"}:
-        nationwide = case == "overstaffed"
-        facts = [
-            {"entity_type": kind, "entity": title, "create": False, "text": "",
-             "changes": [{"field": field, "value": value}]}
-            for kind, title, field, value in (
-                ("office", "户部右侍郎", "multiple", True), ("incumbency", "户部右侍郎", "holders", ["徐光启", "毕自严"]),
-                ("incumbency", "东江游击将军", "multiple", nationwide), ("incumbency", "东江游击将军", "holders", ["耿仲明"]),
-                ("office", "户部员外郎", "external", True), ("incumbency", "陕西户部员外郎", "holders", ["徐光启"]),
-                ("incumbency", "山东登州府游击将军", "holders", ["尚可喜"]),
-                ("incumbency", "辽东游击将军", "holders", ["曹文诏", "卢象升"]),
-                ("incumbency", "陕西游击将军", "multiple", nationwide),
-            )
-        ]
-        if nationwide:
-            # The reduction supersedes both local rules. Only the later Liaodong exception survives.
-            first = [{**facts[0], "entity": "游击将军", "changes": [{"field": "multiple", "value": False}]}]
-            facts.extend([*first, {**facts[2], "entity": "辽东游击将军"}])
-        elif case == "reform":
-            first = [facts[1], facts[0]]
+    if case in REFORMS:
+        if case == "reform":
+            facts = [("office", "户部右侍郎", "multiple", True), ("incumbency", "户部右侍郎", "holders", ["徐光启", "毕自严"])]
+            first = facts[::-1]
+        elif case == "missing_territory":
+            rule = ("office", "户部员外郎", "external", True)
+            first = [rule, ("incumbency", "户部员外郎", "holders", ["徐光启"])]
+            facts = [rule, ("incumbency", "陕西户部员外郎", "holders", ["徐光启"])]
+        elif case == "local_reform":
+            rule = ("incumbency", "东江游击将军", "multiple", False)
+            first = [rule, ("incumbency", "东江游击将军", "holders", ["耿仲明", "尚可喜"])]
+            facts = [rule, ("incumbency", "东江游击将军", "holders", ["耿仲明"]),
+                     ("incumbency", "山东登州府游击将军", "holders", ["尚可喜"]),
+                     ("incumbency", "辽东游击将军", "holders", ["曹文诏", "卢象升"])]
         else:
-            first = [facts[4], {**facts[5], "entity": "户部员外郎"}]
-        return [json.dumps({"decrees": [], "facts": items}, ensure_ascii=False) for items in (first, facts)]
+            first = [("office", "游击将军", "multiple", False)]
+            facts = [("incumbency", "辽东游击将军", "multiple", True), ("incumbency", "陕西游击将军", "multiple", True),
+                     *first, ("incumbency", "东江游击将军", "multiple", True)]
+        return [json.dumps({"decrees": [], "facts": [
+            {"entity_type": kind, "entity": title, "create": False, "text": "", "changes": [{"field": field, "value": value}]}
+            for kind, title, field, value in items
+        ]}, ensure_ascii=False) for items in (first, facts)]
     reply = (json.dumps({"facts": [f for f in json.loads(json.loads((RECORDED / "range_v9.json").read_text())["reply"])["facts"]
                                   if f["entity_type"] != "person"]}) if case != "purpose_region" else
              json.dumps(json.loads((RECORDED / "declarations_v9.json").read_text())["cases"]["purpose_region"], ensure_ascii=False))
@@ -393,9 +395,34 @@ def declaration_replies(case, numeric_cases, monthly):
     )
 
 
+def assert_reform(case, received, rows, facts):
+    assert [r["expected"] for r in retried(received)] == [
+        {"territory": "required"} if case == "missing_territory" else {"maxItems": 1}
+    ]
+    seats = {(e["data"]["office"], e["data"]["territory"]): e["data"] for e in rows.values() if e["kind"] == "incumbency"}
+    if case == "reform":
+        assert seats["户部右侍郎", ""]["holders"] == ["徐光启", "毕自严"]
+    elif case == "missing_territory":
+        assert seats["户部员外郎", "陕西"]["holders"] == ["徐光启"]
+    elif case == "local_reform":
+        assert rows["office", "游击将军"]["data"]["multiple"] is True
+        assert seats["游击将军", "东江"]["multiple"] is False
+        assert seats["游击将军", "东江"]["holders"] == ["耿仲明"]
+        assert seats["游击将军", "山东登州府"]["holders"] == ["尚可喜"]
+        assert seats["游击将军", "辽东"]["holders"] == ["曹文诏", "卢象升"]
+        assert [f["entity_id"] for f in facts if f["kind"] == "displaced"] == [rows["person", "尚可喜"]["id"]]
+    else:
+        assert rows["office", "游击将军"]["data"]["multiple"] is False
+        assert seats["游击将军", "辽东"]["multiple"] is False
+        assert seats["游击将军", "陕西"]["multiple"] is False
+        assert seats["游击将军", "陕西"]["holders"] == []
+        assert seats["游击将军", "东江"]["multiple"] is True
+        assert seats["游击将军", "东江"]["holders"] == ["耿仲明", "尚可喜"]
+
+
 @pytest.mark.parametrize("case,game_db", [
     (case, "county_night" if case == "provincial_county" else "opening_db")
-    for case in ["range", "purpose_region", "provincial_county", "bad_territory_retry", "acting", "acting_coexist", "acting_withdraw", "acting_invalid", "unqualified", "capital_territory", "reform", "overstaffed", "missing_territory", "scale_recorded", "scale_bounds", "scale_invalid", "salary_invalid", "maintenance_invalid", "fiscal_recorded"]
+    for case in ["range", "purpose_region", "provincial_county", "bad_territory_retry", "acting", "acting_coexist", "acting_withdraw", "acting_invalid", "unqualified", "capital_territory", *REFORMS, "scale_recorded", "scale_bounds", "scale_invalid", "salary_invalid", "maintenance_invalid", "fiscal_recorded"]
 ], indirect=["game_db"])
 def test_recorded_r2_reply_lands(game_db, steps, audit, case):
     received = []
@@ -433,19 +460,8 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         rows = {(e["kind"], e["key"]): e for e in ledger["entities"]}
         for kind, name, field, _, expected in numeric_cases.get(case, ()):
             assert rows[(kind, name)]["data"][field] == expected
-        if case in {"reform", "overstaffed", "missing_territory"}:
-            assert len(retried(received)) == 1
-            seats = {(e["data"]["office"], e["data"]["territory"]): e["data"] for e in rows.values() if e["kind"] == "incumbency"}
-            assert seats["户部右侍郎", ""]["holders"] == ["徐光启", "毕自严"]
-            assert rows["office", "游击将军"]["data"]["multiple"] is (case != "overstaffed")
-            assert seats["游击将军", "东江"]["multiple"] is False
-            assert seats["游击将军", "东江"]["holders"] == ["耿仲明"]
-            assert seats["游击将军", "山东登州府"]["holders"] == ["尚可喜"]
-            assert seats["游击将军", "辽东"]["holders"] == ["曹文诏", "卢象升"]
-            assert seats["游击将军", "陕西"]["multiple"] is False
-            assert seats["游击将军", "陕西"]["holders"] == []
-            assert seats["户部员外郎", "陕西"]["holders"] == ["徐光启"]
-            assert [f["entity_id"] for f in ledger["facts"] if f["kind"] == "displaced"] == [rows["person", "尚可喜"]["id"]]
+        if case in REFORMS:
+            assert_reform(case, received, rows, ledger["facts"])
         elif case == "fiscal_recorded":
             assert [f["detail"]["actual"]["value"] for f in ledger["facts"]
                     if f["entity_id"] == rows[("fiscal", "工程_rate")]["id"] and f["kind"] == "changed"] == [3, 3.5]
