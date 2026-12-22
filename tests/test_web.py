@@ -289,7 +289,7 @@ def test_http_month_dispatches_choices_and_retries_missing_step(
         ]
         if path == "precompute-structure":
             assert game["date"]["month"] == 10
-            assert game["failure"]["payload"]["type"] == "UnexpectedModelBehavior"
+            assert game["failure"]["payload"]["type"] == "OutputRetriesExceeded"
             assert not [f for f in audit(db)["facts"] if f["kind"] == "unhandled"]
             client.post("/actions", json={"action": "retry"})
             game = client.get("/state").json()["game"]
@@ -781,7 +781,7 @@ def test_month_transport_retry_is_bounded_and_persistent(
         if failures == 3 or status == 429 or isinstance(status, str):
             before = audit(game_db)
             assert state["failure"]["payload"]["type"] == (
-                "UnexpectedModelBehavior"
+                "OutputRetriesExceeded"
                 if isinstance(status, str)
                 else "ModelRateLimitError" if status == 429 else "ModelServerError"
             )
