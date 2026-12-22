@@ -89,7 +89,7 @@ def test_returned_urgent_waits_through_vacancy(
             state = client.get("/state").json()["game"]
             if phase == "appointment" and not valid_revision:
                 assert state["failure"] is not None
-                assert state["failure"]["payload"]["type"] == "UnexpectedModelBehavior"
+                assert state["failure"]["payload"]["type"] == "OutputRetriesExceeded"
                 assert state["date"]["month"] == 12
                 assert state["petitions"] == []
                 assert [p["petition"]["id"] for p in state["returned_petitions"]] == [
@@ -281,7 +281,7 @@ def test_interim_costs_follow_promulgation_not_backing(game_db, steps, audit, ca
         if case == "unknown":
             state = client.get("/state").json()["game"]
             assert (state["failure"]["payload"]["type"], state["date"]["month"], state["petitions"]) == (
-                "UnexpectedModelBehavior", 10, [])
+                "OutputRetriesExceeded", 10, [])
             assert feedback == [("petitions[0].signer", "查无此人", {"catalogue": "person"})]
             return
         assert feedback == []
