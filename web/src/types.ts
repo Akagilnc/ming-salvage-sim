@@ -22,7 +22,18 @@ export interface Night {
 }
 export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; message?: string; type?: string } }
 export interface PetitionOption { title: string; note: string }
-export interface Petition { id: string; text: string; options: PetitionOption[]; signer?: string | null; target?: string | null; revision_of?: string | null }
+export interface Petition { id: string; text: string; options: PetitionOption[]; signer?: string | null; target?: string | null; revision_of?: string | null; choice: number | null }
+export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[] }
+export interface Desk {
+  date: { year: number; month: number };
+  rumour: string | null;
+  echoes: { decree_id: string; title: string; line: string; detail: string }[];
+  reports: { decree_id: string; handler: string; text: string }[];
+  matters: Matter[];
+  world: { line: string }[];
+  waiting: { line: string }[];
+  delayed: string[];
+}
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null }
 export interface Snapshot {
@@ -33,7 +44,7 @@ export interface Snapshot {
   settings: Configuration;
   required_settings: Partial<Record<Settings['backend'], (keyof Settings)[]>>;
   game: null | {
-    live: Partial<Record<'delta' | 'gazette', string>>;
+    live: { delta?: string };
     face: 'desk' | 'audience' | 'month';
     date: { year: number; month: number };
     night: Night | null;
@@ -41,9 +52,7 @@ export interface Snapshot {
     failure: Interaction | null;
     reported: Interaction | null;
     pending: Interaction | null;
-    unhandled_monthly: { entity_id: string }[];
-    petitions: Petition[];
-    returned_petitions: { petition: Petition; awaiting_drafter: boolean }[];
+    desk: Desk;
   };
 }
 export interface Action {
