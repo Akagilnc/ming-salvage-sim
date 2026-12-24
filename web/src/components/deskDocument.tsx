@@ -15,7 +15,8 @@ export function DeskModal(props: {
   const desk = props.desk;
   const date = `${desk.date.year} 年 ${desk.date.month} 月`;
   const kicker = props.settling ? `${date} · 核账中` : date;
-  const late = (...slots: string[]) => slots.some(slot => desk.delayed.includes(slot));
+  // A delayed call is named after its section, then the paper or decree it is for.
+  const late = (...slots: string[]) => desk.delayed.some(call => slots.some(slot => call === slot || call.startsWith(`${slot}:`)));
   const lines = (section: { line: string }[]) => section.map(({ line }, index) => <Entry key={index} text={line} />);
   return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="奏疏">
     <div className="fullscreen-scrim" onClick={props.onClose} />
@@ -82,7 +83,6 @@ function PetitionCopy(props: { petition: Petition }) {
   return <div className="decision-document-section">
     <span className="decision-section-label">疏文</span>
     {petition.signer ? <MarkdownText>{petition.signer}</MarkdownText> : null}
-    {petition.target ? <MarkdownText>{`被劾人：${petition.target}`}</MarkdownText> : null}
     {petition.revision_of ? <small>改票</small> : null}
     <MarkdownText>{petition.text}</MarkdownText>
   </div>;
