@@ -52,8 +52,9 @@ COLLECTIONS = [
     ("events", "", "historical_event", ("title",)),
 ]
 
-REFERENCES = {
-    ("person", "location"): "region",
+# The kinds a field's value may name; the opening files give ids of the first.
+REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
+    ("person", "location"): ("region", "territory"),
     ("person", "power_id"): "power",
     ("army", "station_region"): "region",
     ("army", "owner_power"): "power",
@@ -84,7 +85,8 @@ def import_opening(ledger: Ledger, content: Path) -> None:
             try:
                 for (source, field), target in REFERENCES.items():
                     if source == kind and field in record:
-                        record[field] = names.get(target, {}).get(record[field], record[field])
+                        ids = names.get(target if isinstance(target, str) else target[0], {})
+                        record[field] = ids.get(record[field], record[field])
                 if {"id", "name"} <= record.keys():
                     record["id"] = record["name"]
                 parts = [record[field] for field in fields]

@@ -122,7 +122,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         }
         assert result["distance"]["entities"][0]["data"]["北直隶 / 京师"]["distance"] == 0
         assert result["person"]["entities"][0]["data"]["arrival_date"] == {"year": 1627, "month": 11, "day": 10}
-        assert result["due_person"]["entities"][0]["data"]["location"] == "北直隶 / 京师"
+        assert result["due_person"]["entities"][0]["data"]["location"] == "京师"
         assert result["due_person"]["entities"][0]["data"]["transit_to"] == "山东"
         assert result["due_person"]["entities"][0]["data"]["arrival_date"] == {"year": 1627, "month": 10, "day": 30}
         result = {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"}

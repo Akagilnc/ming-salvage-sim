@@ -76,7 +76,7 @@ class Change(StrictModel):
     value: Any = Field(description="任意 JSON 值；按输入 allowed_fields 中（实体类型, field）对应行的含义、单位、mode（value 新值、delta 增减）、bounds（落账范围）与 numeric 填写。")
     purpose: Literal["补欠", "当月饷", "犒赏", "专项"] | None = Field(
         default=None,
-        description="账户付军队或财政科目必填：补欠冲减欠额且以欠额封顶；当月饷计当月已付且以本月未付封顶；犒赏、专项不按义务封顶。",
+        description="账户或事务付军队、财政科目必填：补欠冲减欠额且以欠额封顶；当月饷计当月已付且以本月未付封顶；犒赏、专项不按义务封顶。付给其他收方留空。",
     )
     counterpart: EntityRef | None = Field(
         default=None,

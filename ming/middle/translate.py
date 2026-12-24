@@ -31,7 +31,7 @@ from ming.middle.appointments import (
 )
 from ming.middle.rules import (
     MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
-    require_reference,
+    require_location, require_reference,
 )
 from ming.middle.dispatch import (
     SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
@@ -43,7 +43,7 @@ from ming.middle.fields import FIELDS_BY_KIND
 
 APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 和改制对象（incumbency.multiple 或 office.multiple）按字段表填写。首次任职或单地定额由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
 普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
-升转新实职即离原任；旨里写明兼领、仍管的才保留旧职。没有兼领、仍管时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
+升转新实职即离原任；旨里写明兼领、仍管或以原官出任的才保留旧职。没有这类写明时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
 INSTRUCTIONS = """你是御前召对的转译官。退朝后通读整夜已落账的全部轮次，一夜只交一次声明。
@@ -234,7 +234,9 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             if (fact.entity_type, change.field) == ("decree", "people"):
                 people.append((path, change.value))
             kind = REFERENCES.get((fact.entity_type, change.field))
-            if kind and (change.field == "location" or change.value != ""):
+            if isinstance(kind, tuple):
+                change.value = require_location(ledger, (kind, change.value), path, out.facts)
+            elif kind and change.value != "":
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):
         report.entity = require_reference(

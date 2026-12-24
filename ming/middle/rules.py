@@ -14,8 +14,9 @@ from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.appointments import (
     ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, OFFICE_ROWS, catalogue, incumbency_record, office_pairs, office_resolution,
-    reference_rows,
+    named, reference_rows,
 )
+from ming.middle.calendar import CAPITAL
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
@@ -23,6 +24,8 @@ from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 CANDIDATE_LIMIT = 5
+# The great region around the capital is no whereabouts: 京师 and 北直隶 are told apart.
+CAPITAL_REGION, CAPITAL_TERRITORIES = "北直隶 / 京师", [CAPITAL, "北直隶"]
 
 
 def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
@@ -58,11 +61,16 @@ def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     return {kind: found} if found else {"catalogue": kind}
 
 
-def name_expected(ledger: Ledger, kind: str, value: str) -> dict[str, Any]:
-    if kind not in CATALOGUE_KINDS:
+def name_expected(ledger: Ledger, kind: str | tuple[str, ...], value: str) -> dict[str, Any]:
+    """Every owner of the name; failing that a few candidates, under all the kinds when the field takes several."""
+    if isinstance(kind, str) and kind not in CATALOGUE_KINDS:
         return owned(kind, {row["key"]: row["aliases"] for row in reference_rows(ledger, kind, value)})
-    query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
-    return catalogue(ledger.read(matching_names(query, [value]))) or {"status": "not_found", "tool": "read_records"}
+    query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(
+        E.kind.in_((kind,) if isinstance(kind, str) else kind), E.key != CAPITAL_REGION)
+    if owners := named(ledger, None, value, query=query):
+        return catalogue(owners)
+    found = catalogue(ledger.read(matching_names(query, [value])))
+    return (found or {"status": "not_found", "tool": "read_records"}) if isinstance(kind, str) else {"catalogue": kind, **found}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -90,6 +98,18 @@ def require_reference(
     key = reference_key(ledger, *pair, facts)
     if key is None:
         fail(path, pair[1], name_expected(ledger, *pair), action)
+    return key
+
+
+def require_location(ledger: Ledger, place: tuple[tuple[str, ...], str], path: str, facts: Sequence[Fact]) -> str:
+    """A person is in a great region or, one level finer, in one of its territories."""
+    kinds, value = place
+    key = next((key for kind in kinds if (key := reference_key(ledger, kind, value, facts))), None)
+    if key == CAPITAL_REGION:
+        fail(path, value, {"territory": CAPITAL_TERRITORIES},
+             "人的所在分写：在京城写京师，在京外写北直隶或其下府州县正名，重交整份。")
+    if key is None:
+        fail(path, value, name_expected(ledger, *place), REFERENCE_ACTION)
     return key
 
 
@@ -161,7 +181,7 @@ def check_reference_value(entity_type: str, change: Change, path: str) -> None:
             if not isinstance(person, str):
                 fail(f"{path}[{k}]", person, owned("person", {}), MEMBER_ACTION)
     elif not isinstance(value, str) and (kind := REFERENCES.get((entity_type, change.field))):
-        fail(path, value, owned(kind, {}), REFERENCE_ACTION)
+        fail(path, value, {"catalogue": kind}, REFERENCE_ACTION)
 
 
 def check_journey(
@@ -190,12 +210,10 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
             fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
                  "删掉 counterpart。它只属于 taels，重交整份。")
         return
-    if fact.entity_type == "affair":
-        if change.counterpart is None or change.counterpart.entity_type != "army":
-            fail(path + ".counterpart", change.model_dump()["counterpart"], {"entity_type": "army", "entity": "军队正名"},
-                 "事务给散须填收饷军队，按 read_records 核对正名，重交整份。")
-        if change.purpose != "补欠":
-            fail(path + ".purpose", change.purpose, ["补欠"], "事务转付只报实散补欠，重交整份。")
+    if fact.entity_type == "affair" and (change.counterpart is None or change.counterpart.entity_type == "affair"):
+        fail(path + ".counterpart", change.model_dump()["counterpart"],
+             {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"},
+             "事务给散须填实际收银的军队、财政科目、地区、属地或阶级等，不转给另一桩事务；改解的银由原事务直接散给新收方。用 read_records 核对正名，重交整份。")
     if change.counterpart is None:
         if change.value < 0:
             fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
@@ -207,6 +225,8 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
     if kind in {"army", "fiscal"} and change.purpose is None:
         fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
              "付给军队或财政科目的款补上 purpose，重交整份。")
+    if fact.entity_type == "affair" and kind not in {"army", "fiscal"}:
+        change.purpose = None
     if change.value > 0:
         fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
              "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
@@ -215,15 +235,12 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
-    """Keep remittances and old debt in decimal taels until both sides are settled."""
+    """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
     change = fact.changes[0]
     source = projected[payer.kind, payer.key]
-    balance = source["funds"] if payer.kind == "affair" else payer.data.get("taels", 0)
-    requested = change.value
-    if change.purpose == "补欠":
-        requested = Decimal(str(requested))
-        balance = Decimal(str(balance)) if payer.kind == "account" else balance
-    amount = max(requested, -max(0, balance))
+    balance = source["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
+    requested = Decimal(str(change.value))
+    amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
@@ -235,23 +252,21 @@ def money_amounts(
             date = projected["calendar", "world"]["data"]
             prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
             if limit not in row:
-                row[limit] = (Decimal(str(max(0, row["data"].get("arrears", 0)))) if change.purpose == "补欠"
-                              else max(0, obligation(recipient, projected) - prior)) * WAN
+                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
+                row[limit] = Decimal(str(max(0, due))) * WAN
             if -amount > row[limit]:
                 reason = "obligation"
                 amount = -row[limit]
             row[limit] += amount
-            if change.purpose == "当月饷":
+            if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior - float(amount) / WAN}
             elif owes:
                 receipt["arrears"] = float(row[limit] / WAN)
     if payer.kind == "affair":
         source["funds"] += amount
     if row is not None and "funds" in row:
-        row["funds"] -= Decimal(str(amount))
-    if isinstance(amount, Decimal):
-        amount = float(amount)
-    return {**field_values(fact, payer.data, amount), "limit_reason": reason}, receipt
+        row["funds"] -= amount
+    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason}, receipt
 
 
 def field_values(

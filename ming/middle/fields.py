@@ -16,7 +16,7 @@ class FieldRule:
     numeric: bool = False
 
 
-DISTRIBUTION = "解运补饷按原案分笔，只有本次实际散给兵丁抵旧欠的银两才算给散。起解在途、抵军验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
+DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手里的银两才算给散；收方可以是军队、财政科目，也可以是地区、属地、阶级等账本已有实体，赈银即散给受赈的那一处或那一阶级。补饷须实散兵丁才抵旧欠。起解在途、抵达验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
 
 
 # No inferred fields from save data: catalogue edits and new entities use this
@@ -25,7 +25,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "taels"): FieldRule("账户银两；交带正负号的增减，不交余额。有出处的款只在付方声明负数及 counterpart；按出处实有封顶，收方由引擎同数记账。正数且不带 counterpart 只限抄没、捐输等没有出处存量的一次性进项；例行税银等月收支由引擎核算，不申报。", "两", "delta", numeric=True),
     ("account", "payment_order"): FieldRule("交完整付款项目列表，每项一次；第一项先付，余额不足后项记欠。军饷与财政科目沿用账本字符串，事务用 EntityRef {entity_type: 'affair', entity: 正名}，同名不同类互不替代；本份未排定的新立按月专款由引擎追加到出款库末尾；同份改序须列入新专款，引擎保留显式所排位置。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
-    ("affair", "taels"): FieldRule(DISTRIBUTION + "现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案（专项），最后另列原案给散（create=false），多笔按实际给散先后列。给散时在原事务按给散额交负数、counterpart 指向 army、purpose 填补欠；以原款余银和军欠封顶，不再扣库。", "两", "delta", numeric=True),
+    ("affair", "taels"): FieldRule(DISTRIBUTION + "现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案，最后另列原案给散（create=false），多笔按实际给散先后列。给散时在原事务按给散额交负数，counterpart 指向实际收方，purpose 按该栏说明；每笔以原款余银封顶，不再扣库。散给谁、怎么散写在本条 text。事务的银不转给另一桩事务，改解由原事务直接散给新收方。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("按月专款，形状与含义见 MonthlyFunding；自声明当月起由引擎每月付款，首月不再另记一次性 taels；改 amount 减额，零为停拨。"),
@@ -52,7 +52,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
     ("region", "fiscal_surcharge"): FieldRule("省加派月额目标值，不逐月累加，不写进三饷应征。", "万两/月", numeric=True),
-    ("person", "location"): FieldRule("人物启程声明的目的地；同时必填 departure_day。引擎按里程及 travel_speed 在启程落账时算定预计到达日，月末到期才改所在，在途不改道。"),
+    ("person", "location"): FieldRule("人物启程声明的目的地；同时必填 departure_day。写属地（territory）正名或别名，能写到府州县就写到府州县，如蓟州遵化县；没有属地的地区写地区（region）正名，如朝鲜。京城写京师，只有在京师才算在京、能宣入殿；京外不详何处写北直隶。引擎按两地所属大地区的里程及 travel_speed 在启程落账时算定预计到达日，月末到期才改所在，在途不改道。"),
     ("person", "departure_day"): FieldRule("本月启程的日，由转译按戏文声明，夜间与月末相同；交整数，引擎夹到1–30，与当前年月合成 departure_date；不受旨意送达日约束。", "日", bounds=(1, 30), numeric=True),
     ("person", "travel_speed"): FieldRule("启程的行速档：常速、加急、押运；省略为常速。仅在启程时采用，不更改已在途行程；里程除以日行速度得天数，不满一日向上取整记到达日期。", "档"),
     ("person", "name"): FieldRule("人物姓名；账本实体键不随字段更名。"),

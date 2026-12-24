@@ -1,0 +1,921 @@
+{
+ "commissioner": [
+  {
+   "refused": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督帅",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗督理蓟辽"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁督镇易人",
+     "create": true,
+     "changes": [],
+     "text": "着孙承宗回部掌印，另议督师"
+    },
+    {
+     "entity_type": "incumbency",
+     "entity": "兵部尚书",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗起复，掌兵部印"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "incumbency",
+     "entity": "督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗以兵部尚书原官督师蓟辽，宁锦诸将悉听节制"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗以兵部尚书原官督师蓟辽，宁锦诸将悉听节制"
+    }
+   ]
+  },
+  {
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "王在晋"
+       ]
+      }
+     ],
+     "text": "王在晋以南京兵部尚书原官代孙承宗督师蓟辽，孙承宗回部"
+    }
+   ]
+  },
+  {
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": []
+      }
+     ],
+     "text": "王在晋罢督师，追还敕书，仍回南京本任"
+    }
+   ]
+  }
+ ],
+ "relief": [
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": true,
+     "changes": [],
+     "text": "内帑赈陕西饥民，令巡抚按册给散"
+    },
+    {
+     "entity_type": "account",
+     "entity": "内库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "陕西赈务"
+       }
+      }
+     ],
+     "text": "内帑三十万两发陕西赈饥"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -90000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "territory",
+        "entity": "陕西榆林府"
+       }
+      }
+     ],
+     "text": "初六起分解延安、庆阳，先散九万两"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": true,
+     "changes": [],
+     "text": "内帑赈陕西饥民，令巡抚按册给散"
+    },
+    {
+     "entity_type": "account",
+     "entity": "内库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "陕西赈务"
+       }
+      }
+     ],
+     "text": "内帑三十万两发陕西赈饥"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -90000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "territory",
+        "entity": "陕西延安府"
+       }
+      }
+     ],
+     "text": "初六起在延安按册散赈"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -60000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "region",
+        "entity": "陕西"
+       }
+      }
+     ],
+     "text": "各府设粥厂"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -50000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "class",
+        "entity": "陕西·流民"
+       }
+      }
+     ],
+     "text": "近城流民领到赈银"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -150000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "territory",
+        "entity": "庆阳府"
+       }
+      }
+     ],
+     "text": "庆阳按册续散，银尽而止"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "蓟镇补饷",
+     "create": true,
+     "changes": [],
+     "text": "追回宁远银两，改解蓟镇"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -100000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "蓟镇补饷"
+       }
+      }
+     ],
+     "text": "中途追回，改解蓟镇"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": true,
+     "changes": [],
+     "text": "太仓银起解宁远"
+    },
+    {
+     "entity_type": "account",
+     "entity": "国库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -550000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "关宁补饷"
+       }
+      }
+     ],
+     "text": "太仓银五十五万两起解宁远"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -20000,
+       "purpose": "犒赏",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "蓟镇兵"
+       }
+      }
+     ],
+     "text": "改解蓟镇，在遵化唱名犒赏"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -30000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "修边墙"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -200000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远唱名给散"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -200000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远唱名给散"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -1000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "补工程旧欠"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -100,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "拨付工程"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": true,
+     "changes": [],
+     "text": "另案起解"
+    },
+    {
+     "entity_type": "account",
+     "entity": "国库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -2000000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "续解关宁"
+       }
+      }
+     ],
+     "text": "太仓银另案续解宁远"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -400000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远续散，前案银尽而止"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "affair": "关宁补饷",
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "续解银接补前案欠饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -1000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远又报欠饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -900000,
+       "purpose": "当月饷",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "给散当月饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -900000,
+       "purpose": "当月饷",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "拨付当月工程"
+    }
+   ]
+  }
+ ],
+ "whereabouts": [
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "袁崇焕",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "宁远"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "加急"
+      }
+     ],
+     "text": "袁崇焕起复，自东莞加急赴宁远"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "袁崇焕",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "辽东宁远"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "加急"
+      }
+     ],
+     "text": "袁崇焕起复，自东莞加急赴宁远"
+    },
+    {
+     "entity_type": "person",
+     "entity": "杨嗣昌",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "蓟州遵化县"
+      },
+      {
+       "field": "departure_day",
+       "value": 20
+      },
+      {
+       "field": "travel_speed",
+       "value": "押运"
+      }
+     ],
+     "text": "正月二十日当面接旨，押太仓银三万两自京启程赴遵化，奉命逐营唱名，验实即散。"
+    },
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "遵化县"
+      },
+      {
+       "field": "departure_day",
+       "value": 20
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道同往遵化阅视"
+    },
+    {
+     "entity_type": "person",
+     "entity": "张瑞图",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "朝鲜"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "张瑞图奉敕往谕朝鲜"
+    },
+    {
+     "entity_type": "incumbency",
+     "entity": "北直隶巡抚",
+     "create": false,
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "郭允厚"
+       ]
+      }
+     ],
+     "text": "郭允厚出抚北直隶"
+    }
+   ],
+   "summon": {
+    "杨嗣昌": "蓟州遵化县",
+    "孙承宗": "安州高阳县",
+    "卢象升": "北直隶大名府",
+    "张凤翼": "北直隶真定府",
+    "黄立极": null,
+    "吴甡": null
+   }
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "王之臣",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北直隶 / 京师"
+      },
+      {
+       "field": "departure_day",
+       "value": 14
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王之臣与督师当面交割关防文册，缴敕，十四日起程回京"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "王之臣",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "京师"
+      },
+      {
+       "field": "departure_day",
+       "value": 14
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王之臣与督师当面交割关防文册，缴敕，十四日起程回京"
+    },
+    {
+     "entity_type": "person",
+     "entity": "杨嗣昌",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北京"
+      },
+      {
+       "field": "departure_day",
+       "value": 3
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "杨嗣昌散饷毕，自遵化回京复命"
+    },
+    {
+     "entity_type": "person",
+     "entity": "王绍徽",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北直隶"
+      },
+      {
+       "field": "departure_day",
+       "value": 3
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王绍徽出京勘问畿辅"
+    }
+   ],
+   "summon": {
+    "王绍徽": "北直隶",
+    "王之臣": "辽东宁远",
+    "杨嗣昌": null
+   }
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西沙河堡"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自遵化赴陕"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西西安府"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自遵化赴陕"
+    },
+    {
+     "entity_type": "person",
+     "entity": "施凤来",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西西安府"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "施凤来自京赴陕"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "李国普",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "沈阳"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "李国普自京往沈阳议款"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "李国普",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "沈阳 / 辽阳"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "李国普自京往沈阳议款"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "张瑞图",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": null
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "张瑞图自朝鲜启程"
+    }
+   ],
+   "landed": []
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "京"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自西安启程回京"
+    }
+   ],
+   "landed": []
+  }
+ ]
+}

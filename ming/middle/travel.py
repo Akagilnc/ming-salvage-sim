@@ -16,10 +16,14 @@ CLEARED_JOURNEY = {
 }
 
 
-def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item]) -> None:
-    """Only an earlier destination can also be an origin in this declaration."""
+def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item]) -> dict[str, str]:
+    """Load the mileage out of each origin's great region; return the region of every territory on these journeys.
+
+    Only an earlier destination can also be an origin in this declaration.
+    """
     moving: set[str] = set()
     origins: set[str] = set()
+    destinations: set[str] = set()
     for fact in reversed(facts):
         if fact.entity_type == "person":
             for change in fact.changes:
@@ -27,23 +31,33 @@ def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[st
                     if fact.entity in moving:
                         origins.add(change.value)
                     moving.add(fact.entity)
+                    destinations.add(change.value)
     origins.update(place for name in moving if (place := existing["person", name]["data"].get("location")))
-    origins.difference_update(key for kind, key in existing if kind == "distance")
-    if origins:
+    if not origins:
+        return {}
+    regions = {row["key"]: row["region"] for row in ledger.entities(kind="territory", query=ENTITY_ROWS.with_only_columns(
+        E.key, E.data["region"].as_string().label("region"),
+    ).where(E.key.in_(origins | destinations)))}
+    measured = {regions.get(place, place) for place in origins}.difference(
+        key for kind, key in existing if kind == "distance")
+    if measured:
         existing.update((("distance", row["key"]), row) for row in ledger.entities(
-            kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(origins)),
+            kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(measured)),
         ))
+    return regions
 
 
 def journey_route(
-    existing: dict[tuple[str, str], Item], data: Item, changes: Item,
+    existing: dict[tuple[str, str], Item], regions: dict[str, str], data: Item, changes: Item,
 ) -> tuple[str, float] | tuple[str, None] | None:
-    """No departure is distinct from a departure with missing mileage."""
-    destination: str = changes.get("location", data.get("location", ""))
-    if (not data.get("location") or data.get("transit_to")
-            or changes.get("status") not in (None, "active") or destination == data["location"]):
+    """No departure is distinct from a departure with missing mileage; mileage is kept between great regions."""
+    origin: str = data.get("location") or ""
+    destination: str = changes.get("location", origin)
+    if (not origin or data.get("transit_to")
+            or changes.get("status") not in (None, "active") or destination == origin):
         return None
-    return destination, existing.get(("distance", data["location"]), {}).get("data", {}).get(destination)
+    return destination, existing.get(("distance", regions.get(origin, origin)), {}).get("data", {}).get(
+        regions.get(destination, destination))
 
 
 def move_person(

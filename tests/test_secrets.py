@@ -519,7 +519,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         if failure is None:
             returned = next(p.model_response_object() for m in material for p in m.parts if isinstance(p, ToolReturnPart))
             assert {e["key"]: e["data"]["location"] for e in returned["entities"]} == {
-                "毕自严": "北直隶 / 京师", "徐光启": "南直隶 / 南京",
+                "毕自严": "京师", "徐光启": "松江府上海县",
             }
             assert any(f["kind"] == "arrived" for f in returned["facts"])
             assert returned == character_input(client.portal.call(court.read_records, Officials(people=[handler]), "person", ["毕自严", "徐光启"]))
