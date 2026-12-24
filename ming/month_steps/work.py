@@ -80,7 +80,7 @@ secret 的件用 report_back 交，不写话。其余 owed 的件一定要有一
             lambda item, words, _, changed: notes(tasks[item], words, changed),
             lambda item, entry: deliver(replace(entry, decree=tasks[item].decree.id)),
         )
-        await invoke(
+        result = await invoke(
             self.agent, {
                 "today": desk_day(calendar.data), **inputs,
                 "items": [{"item": index, **material(task)} for index, task in enumerate(tasks)],
@@ -90,6 +90,7 @@ secret 的件用 report_back 交，不写话。其余 owed 的件一定要有一
             },
             deps=bench, model=self.model(),
         )
+        self.court.log.info("model output: %s", result.output)
 
 
 def material(task: Task) -> dict[str, Any]:

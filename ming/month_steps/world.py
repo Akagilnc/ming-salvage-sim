@@ -65,7 +65,7 @@ class World:
         desk = Desk.current(self.court)
         if desk.section("waiting"):
             return
-        await invoke(
+        result = await invoke(
             self.agent, {
                 "today": desk_day(calendar.data), **inputs,
                 "on_desk": [m.title for m in desk.matters.values() if not m.secret],
@@ -78,6 +78,7 @@ class World:
                 lambda item, entry: announce(), announce=announce,
             ), model=self.model(),
         )
+        self.court.log.info("model output: %s", result.output)
 
 
 def notes(calendar: UUID, words: dict[str, Any], declaration: Declaration) -> Notes | str:

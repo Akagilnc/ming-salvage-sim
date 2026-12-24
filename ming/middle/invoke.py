@@ -152,13 +152,14 @@ async def invoke(
                         await stream_text(on_delta, kwargs.get("deps"), events)
         result = run.result
         assert result is not None
-        log_of(kwargs.get("deps")).info("model output: %s", result.output)
         return result
 
 
 async def ask(agent: Agent[D, T], prompt: dict[str, Any], deps: D, model: Model, watch: Watch) -> T:
     """One month call that hands over its answer whole, started again when it goes silent."""
-    return (await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))).output
+    result = await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))
+    log_of(deps).info("model output: %s", result.output)
+    return result.output
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:
