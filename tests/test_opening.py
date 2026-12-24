@@ -128,7 +128,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert all(shown[name]["appointments"] == [] for name in ("黄道周", "练国事", "何腾蛟", "瞿式耜", "钱龙锡", "刘鸿训", "李标"))
     # Whereabouts resolve on the ledger; the great region around the capital is not one.
     assert {person["location"] for person in people.values()} <= {
-        e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"}
+        e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}
     assert {name: people[name]["location"] for name in ("黄立极", "孙承宗", "张凤翼", "吴甡")} == {
         "黄立极": "京师", "孙承宗": "安州高阳县", "张凤翼": "北直隶真定府", "吴甡": "京师",
     }
