@@ -90,11 +90,11 @@
       {
        "field": "holders",
        "value": [
-        "袁崇焕"
+        "王在晋"
        ]
       }
      ],
-     "text": "袁崇焕代孙承宗督师蓟辽，孙承宗回部"
+     "text": "王在晋以南京兵部尚书原官代孙承宗督师蓟辽，孙承宗回部"
     }
    ]
   },
@@ -111,7 +111,7 @@
        "value": []
       }
      ],
-     "text": "袁崇焕罢督师，追还敕书"
+     "text": "王在晋罢督师，追还敕书，仍回南京本任"
     }
    ]
   }
@@ -153,8 +153,8 @@
        "value": -90000,
        "purpose": null,
        "counterpart": {
-        "entity_type": "class",
-        "entity": "陕西饥民"
+        "entity_type": "territory",
+        "entity": "陕西榆林府"
        }
       }
      ],

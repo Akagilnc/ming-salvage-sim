@@ -484,12 +484,12 @@ def test_remitted_pay_reduces_army_arrears_only_as_distributed(game_db, steps):
 
 
 def assert_commissioner(ledgers):
-    """Each month's holders of the four posts: only the commissioner's seat ever changes hands."""
-    posts = [("兵部尚书", ""), ("督师", "蓟辽"), ("经略", "蓟辽"), ("总督", "蓟辽")]
+    """Only the commissioner's seat ever changes hands: neighbours and each commissioner's own post stay."""
+    posts = [("督师", "蓟辽"), ("兵部尚书", ""), ("南京兵部尚书", ""), ("经略", "蓟辽"), ("总督", "蓟辽")]
     seats = [{(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"]
               for e in ledger["entities"] if e["kind"] == "incumbency"} for ledger in ledgers]
     assert [[month.get(post) for post in posts] for month in seats] == [
-        [["孙承宗"], commissioner, ["王之臣"], ["阎鸣泰"]] for commissioner in (None, ["孙承宗"], ["袁崇焕"], [])
+        [commissioner, ["孙承宗"], ["王在晋"], ["王之臣"], ["阎鸣泰"]] for commissioner in (None, ["孙承宗"], ["王在晋"], [])
     ]
 
 
@@ -558,7 +558,7 @@ MONTH_LANDINGS = {
         ("facts[0].changes[0].value", {"status": "not_found", "tool": "read_records"}),
     ]),
     "relief": (assert_relief, [
-        ("facts[2].changes[0].counterpart.entity", {"catalogue": "class"}),
+        ("facts[2].changes[0].counterpart.entity", {"status": "not_found", "tool": "read_records"}),
         ("facts[1].changes[0].counterpart", {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"}),
         ("facts[0].changes[0].purpose", ["补欠", "当月饷", "犒赏", "专项"]),
         ("facts[0].changes[0].purpose", ["补欠", "当月饷", "犒赏", "专项"]),
