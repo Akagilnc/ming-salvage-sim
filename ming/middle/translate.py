@@ -234,8 +234,8 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             if (fact.entity_type, change.field) == ("decree", "people"):
                 people.append((path, change.value))
             kind = REFERENCES.get((fact.entity_type, change.field))
-            if (fact.entity_type, change.field) == ("person", "location"):
-                change.value = require_location(ledger, change.value, path, out.facts)
+            if isinstance(kind, tuple):
+                change.value = require_location(ledger, (kind, change.value), path, out.facts)
             elif kind and change.value != "":
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):

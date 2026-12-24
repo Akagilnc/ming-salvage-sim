@@ -298,7 +298,7 @@
      "changes": [
       {
        "field": "taels",
-       "value": -800000,
+       "value": -550000,
        "purpose": null,
        "counterpart": {
         "entity_type": "affair",
@@ -306,7 +306,7 @@
        }
       }
      ],
-     "text": "太仓银八十万两起解宁远"
+     "text": "太仓银五十五万两起解宁远"
     },
     {
      "entity_type": "affair",
@@ -353,7 +353,7 @@
      "changes": [
       {
        "field": "taels",
-       "value": -700000,
+       "value": -200000,
        "purpose": null,
        "counterpart": {
         "entity_type": "army",
@@ -372,7 +372,7 @@
      "changes": [
       {
        "field": "taels",
-       "value": -700000,
+       "value": -200000,
        "purpose": "补欠",
        "counterpart": {
         "entity_type": "army",
@@ -381,23 +381,6 @@
       }
      ],
      "text": "宁远唱名给散"
-    },
-    {
-     "entity_type": "affair",
-     "entity": "关宁补饷",
-     "create": false,
-     "changes": [
-      {
-       "field": "taels",
-       "value": -1000,
-       "purpose": "补欠",
-       "counterpart": {
-        "entity_type": "army",
-        "entity": "关宁军 / 宁锦防线"
-       }
-      }
-     ],
-     "text": "宁远又报欠饷"
     },
     {
      "entity_type": "affair",
@@ -440,6 +423,13 @@
    ],
    "landed": [
     {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": true,
+     "changes": [],
+     "text": "另案起解"
+    },
+    {
      "entity_type": "account",
      "entity": "国库",
      "create": false,
@@ -447,18 +437,70 @@
       {
        "field": "taels",
        "value": -2000000,
-       "purpose": null,
+       "purpose": "专项",
        "counterpart": {
         "entity_type": "affair",
-        "entity": "关宁补饷"
+        "entity": "续解关宁"
        }
       }
      ],
-     "text": "太仓银续解宁远"
+     "text": "太仓银另案续解宁远"
     },
     {
      "entity_type": "affair",
      "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -400000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远续散，前案银尽而止"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "affair": "关宁补饷",
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "续解银接补前案欠饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -1000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远又报欠饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "续解关宁",
      "create": false,
      "changes": [
       {
@@ -475,7 +517,7 @@
     },
     {
      "entity_type": "affair",
-     "entity": "关宁补饷",
+     "entity": "续解关宁",
      "create": false,
      "changes": [
       {
@@ -778,6 +820,102 @@
      "text": "施凤来自京赴陕"
     }
    ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "李国普",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "沈阳"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "李国普自京往沈阳议款"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "李国普",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "沈阳 / 辽阳"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "李国普自京往沈阳议款"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "张瑞图",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": null
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "张瑞图自朝鲜启程"
+    }
+   ],
+   "landed": []
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "京"
+      },
+      {
+       "field": "departure_day",
+       "value": 2
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自西安启程回京"
+    }
+   ],
+   "landed": []
   }
  ]
 }

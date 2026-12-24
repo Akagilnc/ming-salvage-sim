@@ -16,6 +16,7 @@ from ming.middle.appointments import (
     ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, OFFICE_ROWS, catalogue, incumbency_record, office_pairs, office_resolution,
     named, reference_rows,
 )
+from ming.middle.calendar import CAPITAL
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
@@ -24,7 +25,7 @@ from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 CANDIDATE_LIMIT = 5
 # The great region around the capital is no whereabouts: 京师 and 北直隶 are told apart.
-CAPITAL_REGION, CAPITAL_TERRITORIES = "北直隶 / 京师", ["京师", "北直隶"]
+CAPITAL_REGION, CAPITAL_TERRITORIES = "北直隶 / 京师", [CAPITAL, "北直隶"]
 
 
 def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
@@ -60,12 +61,16 @@ def owned(kind: str, found: Mapping[str, Sequence[str]]) -> dict[str, Any]:
     return {kind: found} if found else {"catalogue": kind}
 
 
-def name_expected(ledger: Ledger, kind: str, value: str) -> dict[str, Any]:
-    if kind not in CATALOGUE_KINDS:
+def name_expected(ledger: Ledger, kind: str | tuple[str, ...], value: str) -> dict[str, Any]:
+    """Every owner of the name; failing that a few candidates, under all the kinds when the field takes several."""
+    if isinstance(kind, str) and kind not in CATALOGUE_KINDS:
         return owned(kind, {row["key"]: row["aliases"] for row in reference_rows(ledger, kind, value)})
-    query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
-    found = named(ledger, kind, value, query=query) or ledger.read(matching_names(query, [value]))
-    return catalogue(found) or {"status": "not_found", "tool": "read_records"}
+    query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(
+        E.kind.in_((kind,) if isinstance(kind, str) else kind), E.key != CAPITAL_REGION)
+    if owners := named(ledger, None, value, query=query):
+        return catalogue(owners)
+    found = catalogue(ledger.read(matching_names(query, [value])))
+    return (found or {"status": "not_found", "tool": "read_records"}) if isinstance(kind, str) else {"catalogue": kind, **found}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -96,13 +101,16 @@ def require_reference(
     return key
 
 
-def require_location(ledger: Ledger, value: str, path: str, facts: Sequence[Fact]) -> str:
+def require_location(ledger: Ledger, place: tuple[tuple[str, ...], str], path: str, facts: Sequence[Fact]) -> str:
     """A person is in a great region or, one level finer, in one of its territories."""
-    region = reference_key(ledger, "region", value, facts)
-    if region == CAPITAL_REGION:
+    kinds, value = place
+    key = next((key for kind in kinds if (key := reference_key(ledger, kind, value, facts))), None)
+    if key == CAPITAL_REGION:
         fail(path, value, {"territory": CAPITAL_TERRITORIES},
              "人的所在分写：在京城写京师，在京外写北直隶或其下府州县正名，重交整份。")
-    return region or require_reference(ledger, ("territory", value), path, REFERENCE_ACTION, facts)
+    if key is None:
+        fail(path, value, name_expected(ledger, *place), REFERENCE_ACTION)
+    return key
 
 
 def check_rules(out: Declaration, ledger: Ledger) -> None:
@@ -173,7 +181,7 @@ def check_reference_value(entity_type: str, change: Change, path: str) -> None:
             if not isinstance(person, str):
                 fail(f"{path}[{k}]", person, owned("person", {}), MEMBER_ACTION)
     elif not isinstance(value, str) and (kind := REFERENCES.get((entity_type, change.field))):
-        fail(path, value, owned(kind, {}), REFERENCE_ACTION)
+        fail(path, value, {"catalogue": kind}, REFERENCE_ACTION)
 
 
 def check_journey(
