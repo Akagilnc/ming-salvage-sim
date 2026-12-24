@@ -190,12 +190,10 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
             fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
                  "删掉 counterpart。它只属于 taels，重交整份。")
         return
-    if fact.entity_type == "affair":
-        if change.counterpart is None or change.counterpart.entity_type != "army":
-            fail(path + ".counterpart", change.model_dump()["counterpart"], {"entity_type": "army", "entity": "军队正名"},
-                 "事务给散须填收饷军队，按 read_records 核对正名，重交整份。")
-        if change.purpose != "补欠":
-            fail(path + ".purpose", change.purpose, ["补欠"], "事务转付只报实散补欠，重交整份。")
+    if fact.entity_type == "affair" and (change.counterpart is None or change.counterpart.entity_type == "affair"):
+        fail(path + ".counterpart", change.model_dump()["counterpart"],
+             {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"},
+             "事务给散须填实际收银的军队、财政科目、地区、属地或阶级等，不转给另一桩事务；改解的银由原事务直接散给新收方。用 read_records 核对正名，重交整份。")
     if change.counterpart is None:
         if change.value < 0:
             fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
@@ -207,6 +205,8 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
     if kind in {"army", "fiscal"} and change.purpose is None:
         fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
              "付给军队或财政科目的款补上 purpose，重交整份。")
+    if fact.entity_type == "affair" and kind not in {"army", "fiscal"}:
+        change.purpose = None
     if change.value > 0:
         fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
              "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
@@ -215,15 +215,12 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
-    """Keep remittances and old debt in decimal taels until both sides are settled."""
+    """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
     change = fact.changes[0]
     source = projected[payer.kind, payer.key]
-    balance = source["funds"] if payer.kind == "affair" else payer.data.get("taels", 0)
-    requested = change.value
-    if change.purpose == "补欠":
-        requested = Decimal(str(requested))
-        balance = Decimal(str(balance)) if payer.kind == "account" else balance
-    amount = max(requested, -max(0, balance))
+    balance = source["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
+    requested = Decimal(str(change.value))
+    amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
@@ -235,23 +232,21 @@ def money_amounts(
             date = projected["calendar", "world"]["data"]
             prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
             if limit not in row:
-                row[limit] = (Decimal(str(max(0, row["data"].get("arrears", 0)))) if change.purpose == "补欠"
-                              else max(0, obligation(recipient, projected) - prior)) * WAN
+                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
+                row[limit] = Decimal(str(max(0, due))) * WAN
             if -amount > row[limit]:
                 reason = "obligation"
                 amount = -row[limit]
             row[limit] += amount
-            if change.purpose == "当月饷":
+            if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior - float(amount) / WAN}
             elif owes:
                 receipt["arrears"] = float(row[limit] / WAN)
     if payer.kind == "affair":
         source["funds"] += amount
     if row is not None and "funds" in row:
-        row["funds"] -= Decimal(str(amount))
-    if isinstance(amount, Decimal):
-        amount = float(amount)
-    return {**field_values(fact, payer.data, amount), "limit_reason": reason}, receipt
+        row["funds"] -= amount
+    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason}, receipt
 
 
 def field_values(

@@ -115,5 +115,382 @@
     }
    ]
   }
+ ],
+ "relief": [
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": true,
+     "changes": [],
+     "text": "内帑赈陕西饥民，令巡抚按册给散"
+    },
+    {
+     "entity_type": "account",
+     "entity": "内库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "陕西赈务"
+       }
+      }
+     ],
+     "text": "内帑三十万两发陕西赈饥"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -90000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "class",
+        "entity": "陕西饥民"
+       }
+      }
+     ],
+     "text": "初六起分解延安、庆阳，先散九万两"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": true,
+     "changes": [],
+     "text": "内帑赈陕西饥民，令巡抚按册给散"
+    },
+    {
+     "entity_type": "account",
+     "entity": "内库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -300000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "陕西赈务"
+       }
+      }
+     ],
+     "text": "内帑三十万两发陕西赈饥"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -90000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "territory",
+        "entity": "陕西延安府"
+       }
+      }
+     ],
+     "text": "初六起在延安按册散赈"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -60000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "region",
+        "entity": "陕西"
+       }
+      }
+     ],
+     "text": "各府设粥厂"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -50000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "class",
+        "entity": "陕西·流民"
+       }
+      }
+     ],
+     "text": "近城流民领到赈银"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -150000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "territory",
+        "entity": "庆阳府"
+       }
+      }
+     ],
+     "text": "庆阳按册续散，银尽而止"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "蓟镇补饷",
+     "create": true,
+     "changes": [],
+     "text": "追回宁远银两，改解蓟镇"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "陕西赈务",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -100000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "蓟镇补饷"
+       }
+      }
+     ],
+     "text": "中途追回，改解蓟镇"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": true,
+     "changes": [],
+     "text": "太仓银起解宁远"
+    },
+    {
+     "entity_type": "account",
+     "entity": "国库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -800000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "关宁补饷"
+       }
+      }
+     ],
+     "text": "太仓银八十万两起解宁远"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -20000,
+       "purpose": "犒赏",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "蓟镇兵"
+       }
+      }
+     ],
+     "text": "改解蓟镇，在遵化唱名犒赏"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -30000,
+       "purpose": "专项",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "修边墙"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -700000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远唱名给散"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -700000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远唱名给散"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -1000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "宁远又报欠饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -1000,
+       "purpose": "补欠",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "补工程旧欠"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -100,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "拨付工程"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "account",
+     "entity": "国库",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -2000000,
+       "purpose": null,
+       "counterpart": {
+        "entity_type": "affair",
+        "entity": "关宁补饷"
+       }
+      }
+     ],
+     "text": "太仓银续解宁远"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -900000,
+       "purpose": "当月饷",
+       "counterpart": {
+        "entity_type": "army",
+        "entity": "关宁军 / 宁锦防线"
+       }
+      }
+     ],
+     "text": "给散当月饷"
+    },
+    {
+     "entity_type": "affair",
+     "entity": "关宁补饷",
+     "create": false,
+     "changes": [
+      {
+       "field": "taels",
+       "value": -900000,
+       "purpose": "当月饷",
+       "counterpart": {
+        "entity_type": "fiscal",
+        "entity": "工程_base"
+       }
+      }
+     ],
+     "text": "拨付当月工程"
+    }
+   ]
+  }
  ]
 }

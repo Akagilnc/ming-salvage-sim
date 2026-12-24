@@ -5,6 +5,7 @@
 `month_landings.json` 供 `test_corrected_month_declarations_land`：每月 `refused` 先交、被退后交 `landed`。取自 `~/WorkSpace/vault/ak-cc-wiki/raw/ming-llm-runner/2026-12-24/proto-month-v10/` 两次真跑的 `tools.json`，删去原型独有的 `decree`、`discovered`，按现行契约改编，不冒充逐字录音。
 
 - `commissioner`：`smoke1/tools.json` 第 7 条（夜 1，「着兵部尚书孙承宗以原官督师蓟辽」，当时因官职表无督师被退）；起复掌部、换人、免去三个月是同形补写。
+- `relief`：`smoke1/tools.json` 第 16 条（夜 2，太仓银改解蓟镇，事务转事务被退）与第 52 条（旨 2，内帑三十万两赈延安、庆阳，赈银无处可收被退）；各收方、用途与封顶的笔数是同形补写。
 
 ## #2094 议处人随明旨指定（契约迁移）
 

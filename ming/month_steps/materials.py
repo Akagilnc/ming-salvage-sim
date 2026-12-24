@@ -78,7 +78,7 @@ class Deliberation(StrictModel):
 
 
 class MonthText(StrictModel):
-    text: str = Field(description=f"本月推演正文，含义见月草稿、月定稿。{DISTRIBUTION}须查在办事务及其收付续演，给散时写明从哪笔解运款给哪支军队、本次抵旧欠多少两。")
+    text: str = Field(description=f"本月推演正文，含义见月草稿、月定稿。{DISTRIBUTION}须查在办事务及其收付续演，给散时写明从哪桩事务的银散给谁、本次多少两，散给军队的写明抵旧欠多少。")
 
 
 class Simulation(MonthText):

@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCa
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from ming.middle.fields import FIELDS_BY_KIND
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
@@ -492,7 +493,35 @@ def assert_commissioner(ledgers):
     ]
 
 
+def assert_relief(ledgers):
+    """An affair pays people and places in full up to its own balance; armies and fiscal items keep the purpose caps."""
+    ledger = ledgers[-1]
+    names = {e["id"]: e["key"] for e in ledger["entities"]}
+    relief, supply, garrison = "陕西赈务", "关宁补饷", "关宁军 / 宁锦防线"
+    receipts = [(names[f["entity_id"]], f["detail"]) for f in ledger["facts"] if f["kind"] == "received"]
+    assert sorted((d["source"], name, d["purpose"] or "", d["nominal"], d["actual"], d["limit_reason"] or "") for name, d in receipts) == sorted([
+        ("内库", relief, "专项", 300000, 300000, ""),
+        (relief, "陕西延安府", "", 90000, 90000, ""), (relief, "陕西", "", 60000, 60000, ""),
+        (relief, "陕西·流民", "", 50000, 50000, ""), (relief, "陕西庆阳府", "", 150000, 100000, "balance"),
+        ("国库", supply, "", 800000, 800000, ""), ("国库", supply, "", 2000000, 2000000, ""),
+        (supply, "蓟镇兵", "犒赏", 20000, 20000, ""), (supply, "工程_base", "专项", 30000, 30000, ""),
+        (supply, garrison, "补欠", 700000, 600000, "obligation"), (supply, garrison, "补欠", 1000, 0, "obligation"),
+        (supply, "工程_base", "补欠", 1000, 0, "obligation"),
+        (supply, garrison, "当月饷", 900000, 144000, "obligation"), (supply, "工程_base", "当月饷", 900000, 50000, "obligation"),
+    ])
+    assert all(names[d["affair_id"]] == d["source"] for _, d in receipts if d["source"] in {relief, supply})
+    assert sorted((names[f["entity_id"]], f["detail"]["actual"]["taels"]) for f in ledger["facts"]
+                  if f["kind"] == "changed" and "taels" in f["detail"]["actual"] and names[f["entity_id"]] in {"国库", "内库"}) == [
+        ("内库", -300000), ("国库", -2000000), ("国库", -800000)]
+
+
 MONTH_LANDINGS = {
+    "relief": (assert_relief, [
+        ("facts[2].changes[0].counterpart.entity", {"catalogue": "class"}),
+        ("facts[1].changes[0].counterpart", {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"}),
+        ("facts[0].changes[0].purpose", ["补欠", "当月饷", "犒赏", "专项"]),
+        ("facts[0].changes[0].purpose", ["补欠", "当月饷", "犒赏", "专项"]),
+    ]),
     "commissioner": (assert_commissioner, [
         ("facts[0].entity", {"status": "office_not_found", "territories": [], "pairs": []}),
         ("facts[0].entity", {"status": "territory_required", "territories": [], "pairs": []}),
@@ -516,7 +545,7 @@ def test_corrected_month_declarations_land(game_db, steps, audit, case):
             feedback.extend(retried(received))
             ledgers.append(audit(game_db))
     assert [(f["field"], f["expected"]) for f in feedback] == refusals
-    assert all(f["current"] and f["action"] for f in feedback)
+    assert all("current" in f and f["action"] for f in feedback)
     assert not [f for f in ledgers[-1]["facts"] if f["kind"] == "unhandled"]
     check(ledgers)
 
