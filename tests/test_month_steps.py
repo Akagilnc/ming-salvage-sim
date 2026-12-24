@@ -458,16 +458,19 @@ def assert_relief(ledgers):
     relief, supply, follow_up, garrison = "陕西赈务", "关宁补饷", "续解关宁", "关宁军 / 宁锦防线"
     assert [next(e["data"]["arrears"] for e in month["entities"] if e["key"] == garrison) for month in ledgers] == [60, 60, 40, 0]
     receipts = [(names[f["entity_id"]], f["detail"]) for f in ledger["facts"] if f["kind"] == "received"]
-    assert sorted((d["source"], name, d["purpose"] or "", d["nominal"], d["actual"], d["limit_reason"] or "") for name, d in receipts) == sorted([
+    assert [(d["source"], d["purpose"], d["nominal"], d["actual"], d["limit_reason"]) for name, d in receipts if name == garrison] == [
+        (supply, "补欠", 200000, 200000, None), (supply, "补欠", 400000, 300000, "balance"),
+        (follow_up, "补欠", 300000, 100000, "obligation"), (follow_up, "补欠", 1000, 0, "obligation"),
+        (follow_up, "当月饷", 900000, 144000, "obligation"),
+    ]
+    assert sorted((d["source"], name, d["purpose"] or "", d["nominal"], d["actual"], d["limit_reason"] or "")
+                  for name, d in receipts if name != garrison) == sorted([
         ("内库", relief, "专项", 300000, 300000, ""),
         (relief, "陕西延安府", "", 90000, 90000, ""), (relief, "陕西", "", 60000, 60000, ""),
         (relief, "陕西·流民", "", 50000, 50000, ""), (relief, "陕西庆阳府", "", 150000, 100000, "balance"),
         ("国库", supply, "", 550000, 550000, ""), ("国库", follow_up, "专项", 2000000, 2000000, ""),
         (supply, "蓟镇兵", "犒赏", 20000, 20000, ""), (supply, "工程_base", "专项", 30000, 30000, ""),
-        (supply, garrison, "补欠", 200000, 200000, ""), (supply, "工程_base", "补欠", 1000, 0, "obligation"),
-        (supply, garrison, "补欠", 400000, 300000, "balance"),
-        (follow_up, garrison, "补欠", 300000, 100000, "obligation"), (follow_up, garrison, "补欠", 1000, 0, "obligation"),
-        (follow_up, garrison, "当月饷", 900000, 144000, "obligation"), (follow_up, "工程_base", "当月饷", 900000, 50000, "obligation"),
+        (supply, "工程_base", "补欠", 1000, 0, "obligation"), (follow_up, "工程_base", "当月饷", 900000, 50000, "obligation"),
     ])
     assert all(names[d["affair_id"]] == d["source"] for _, d in receipts if d["source"] in {relief, supply, follow_up})
     assert sorted((names[f["entity_id"]], f["detail"]["actual"]["taels"]) for f in ledger["facts"]
