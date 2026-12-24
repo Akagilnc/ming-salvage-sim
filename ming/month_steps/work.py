@@ -30,15 +30,13 @@ class Works:
 皇帝在等，多想一刻就多等一刻：材料已经附在 linked，第一轮直接交头一件的声明；真缺哪一样才用 read_records 查，一次点齐。
 御批批下时只记了旨，一件都还没有办，由你办：petitions 是各人的疏和皇帝逐疏批的，几疏所批不同就各照各的办，同一处置只办一次；批留中、收回、发回改票的，原拟不办。verdict 是外廷议处：驳了的旨没有颁行，不执行，写它被驳。tonight 是皇帝今夜另下的旨，别处在办，不替它写；与你的几件相抵的地方以它为准。told 是已经办完的各件，接着它们往下走，不改它们。
 每道旨意办了什么，用 decree_events 记经办；办完了的、已经答过而无事可办的，记办结。人物按各自的性情、立场和利害行事。
-secret 的件用 report_back 交，不写话。其余 owed 的件一定要有一句话给皇帝：没有新的变动，也照实说办到哪一步。owed 为 false 的旧旨，这个月账上办出了变动或办结的才交，照旧在办、没有变动的整件略过。again 写明这一件先前为什么被退回，先查清现在的账，再照实重写。
+secret 的件用 report_back 交，不写话。其余 owed 的件一定要有一句话给皇帝：没有新的变动，也照实说办到哪一步。owed 为 false 的旧旨，这个月账上办出了变动或办结的才交，照旧在办、没有变动的整件略过。
 话由经手的人自己回，口气随他的性情、官守和处境，让人一看就知道是谁在说；line 一句话说清办到哪一步，detail 写详情，只写 today 以前京里已经知道的。
 """ + DECLARING,
     )
 
-    def __init__(self, court: Court, model: Callable[[], Model], again: dict[UUID, str]) -> None:
+    def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
-        # Why an item handed over earlier was sent back.
-        self.again = again
 
     async def run(
         self, tasks: list[Task], inputs: dict[str, Any], deliver: Callable[[Entry], None], watch: Watch,
@@ -82,18 +80,16 @@ secret 的件用 report_back 交，不写话。其余 owed 的件一定要有一
             lambda item, words, _, changed: notes(tasks[item], words, changed),
             lambda item, entry: deliver(replace(entry, decree=tasks[item].decree.id)),
         )
-        result = await invoke(
+        await invoke(
             self.agent, {
                 "today": desk_day(calendar.data), **inputs,
-                "items": [{"item": index, **material(task), "again": self.again.get(task.decree.id)}
-                          for index, task in enumerate(tasks)],
+                "items": [{"item": index, **material(task)} for index, task in enumerate(tasks)],
                 "linked": linked_state(self.court, ids, calendar.data),
                 "arrivals": self.court.read.journeys_due(calendar.data),
                 "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
             },
             deps=bench, model=self.model(),
         )
-        self.court.log.info("model output: %s", result.output)
 
 
 def material(task: Task) -> dict[str, Any]:

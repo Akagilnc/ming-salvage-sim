@@ -50,16 +50,16 @@ class Entry:
     basis: int = 0
 
 
-def enter(court: Court, entry: Entry) -> str | None:
-    """Land the entry if it still does what its words say; otherwise the reason it does not."""
+def enter(court: Court, entry: Entry) -> bool:
+    """Land the entry if it still does what its words say."""
     try:
         _, work, result = court.propose(entry.declaration, entry.decrees)
-    except ModelRetry as refusal:
-        return refusal.message
+    except ModelRetry:
+        return False
     if effect(result) != effect(entry.result):
-        return json.dumps({"written_for": entry.result, "now": result}, ensure_ascii=False)
+        return False
     court.land_item(work, entry.notes)
-    return None
+    return True
 
 
 @dataclass

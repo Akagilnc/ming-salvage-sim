@@ -11,6 +11,7 @@ from pydantic_ai.messages import TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
+from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
 from tests.desk_models import ToolScript, choose_all, matter, matters, request, works, worlds
@@ -100,9 +101,10 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     voices = []
     steps["petition"] = replaying(lambda messages: voices.append(request(messages)) or json.dumps(
         {"text": "臣谨奏。", "options": [{"title": "拨银", "note": "由户部办。"}, {"title": "缓议", "note": "下月再议。"}]}))
-    work = works(("御批", pay(300000)))
+    work = works(("御批", pay(300000, decree=0)))
     steps["work"] = work.model()
-    steps["world"] = worlds(("沈阳有调马的动静。", {})).model()
+    world = worlds(("沈阳有调马的动静。", {}))
+    steps["world"] = world.model()
     opened = player.press()
     assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("month", None, 11)
     desk = opened["desk"]
@@ -121,7 +123,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert not player.desk["matters"][0]["ruled"]
     assert not kinds(audit(game_db), "ruled")
     # A petition is answered once.
-    assert [player.act("choose", petition=first["id"], option=option) for option in (1, 0)] == [409, 204]
+    assert [player.act("choose", petition=first["id"], option=option) for option in (1, 0)] == [409, 409]
     assert player.act("choose", petition=second["id"], option=2) == 204
     prepared = player.settle()
     assert (prepared["face"], prepared["petitions"]) == ("desk", [])
@@ -137,6 +139,8 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert answered["desk"]["echoes"][0]["title"] == "关宁欠饷"
     assert worked(work) == [("御批", "毕自严")]
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000]
+    # The news starts from how the month's work left whatever it touched.
+    assert {"国库", "内库"} <= {row["key"] for row in world.inputs[-1]["linked"]["state"]}
     # The returned one is redrafted by the same man, told which paper of his came back.
     assert [(m["title"], m["signers"], [p["revision_of"] for p in m["petitions"]]) for m in answered["desk"]["matters"]] == [
         ("关宁欠饷", [second["signer"]], [second["id"]])]
@@ -242,8 +246,6 @@ def test_an_answer_whose_money_went_elsewhere_is_done_again_alone(player, steps,
     echoes = player.press()["desk"]["echoes"]
     assert sorted(e["title"] for e in echoes) == ["内库支应", "安抚朝臣"]
     assert worked(work) == [("御批", "毕自严"), ("御批", "黄立极"), ("御批", "毕自严")]
-    # The second time it is told what it had written for, and what the ledger now gives.
-    assert json.loads(work.inputs[-1]["items"][0]["again"]).keys() == {"written_for", "now"}
     paid = [f["detail"] for f in kinds(audit(game_db), "received")]
     assert (paid[-1]["nominal"], paid[-1]["limit_reason"]) == (12000000, "balance")
 
@@ -281,8 +283,9 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     # Its petition is the report; it is ruled apart from the open matter beside it.
     assert (desk["reports"], [(m["title"], m["signers"]) for m in asked]) == ([], [(ask, ["李若琏"])])
     assert len(desk["matters"]) == 2
-    for identity in ("public", "official"):
-        assert not [f for f in audit(game_db, identity="public")["facts"] if ask in json.dumps(f, ensure_ascii=False)]
+    # Neither the request nor who waits outside is anyone else's to know.
+    told = player.client.app.state.web.game.court.read.facts(Officials(people=["黄立极"]), kind=("desk", "matter", "worked", "petition"))
+    assert told and not [f for f in told if any(line in f.model_dump_json() for line in (ask, desk["waiting"][0]["line"]))]
     player.answer()
     player.settle()
     ruled = {f["entity_id"]: f["detail"]["secret"] for f in kinds(audit(game_db), "ruled")}
@@ -418,11 +421,17 @@ def test_work_ahead_of_the_press_may_fail_or_be_lost_unseen(player, steps, game_
 
 
 @contextmanager
-def events(player):
+def events(player, heard=lambda event: None):
     """What the page is told while the player waits."""
     game = player.client.app.state.web.game
     emit, seen = game.emit, []
-    game.emit = lambda event: seen.append(json.loads(json.dumps(event, ensure_ascii=False))) or emit(event)
+
+    def note(event):
+        seen.append(json.loads(json.dumps(event, ensure_ascii=False)))
+        heard(seen[-1])
+        emit(event)
+
+    game.emit = note
     yield seen
     game.emit = emit
 
@@ -461,6 +470,33 @@ def test_a_silent_call_alone_is_started_again(player, steps, monkeypatch, silenc
         state = player.settle()
     assert (state["failure"], state["desk"]["delayed"]) == (None, [])
     assert {p["signer"] for p in state["desk"]["matters"][0]["petitions"]} == {"毕自严", "黄立极"}
+
+
+def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, steps, game_db, audit, monkeypatch):
+    asked, told = [], asyncio.Event()
+
+    async def review(messages):
+        slow = "甲" in request(messages)["context"]["decree"]["data"]["text"]
+        asked.append(slow)
+        if slow and asked.count(True) == 1:
+            await silence(monkeypatch)
+        if slow:
+            await told.wait()
+        else:
+            while asked.count(True) < 2:
+                await asyncio.sleep(0)
+        return ACCEPTED
+
+    steps["deliberation"] = replaying(review)
+    player.act("open")
+    steps["NightDeclaration"] = replaying([json.dumps({"facts": [], "decrees": [decree("甲旨。"), decree("乙旨。")]}, ensure_ascii=False)])
+    with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
+        player.act("say", words="就这样颁。")
+        player.act("dismiss")
+        player.press()
+    slow = next(e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["text"] == "甲旨。")
+    first = next(e["data"] for e in seen if e["event"] == "desk" and e["data"]["echoes"])
+    assert (first["delayed"], [e["decree_id"] == slow for e in first["echoes"]]) == ([f"echo:{slow}"], [False])
 
 
 @pytest.mark.parametrize("pressed", [False, True])

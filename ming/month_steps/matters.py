@@ -10,14 +10,14 @@ from pydantic_ai.models import Model
 
 from ming.middle.court import Court
 from ming.middle.declaration import EntityRef, StrictModel
-from ming.middle.invoke import invoke
+from ming.middle.invoke import ask
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, desk_day, known, linked_state
+from ming.month_steps.materials import PETITION_OFFICES, desk_day, known
 from ming.month_steps.petitions import deliberation_options
 
 
@@ -94,20 +94,18 @@ class Matters:
                 matter["revises"][signer] = petition.detail["id"]
         return list(matters.values())
 
-    async def run(self, closing: dict[str, Any], inputs: dict[str, Any], linked: list[UUID], watch: Watch) -> None:
+    async def run(self, closing: dict[str, Any], inputs: dict[str, Any], watch: Watch) -> None:
         """Titles land together, so a reopened month never fixes them twice."""
         calendar = self.court.read.calendar()
         standing = self.standing(closing)
-        result = await watch.run(lambda: invoke(self.agent, {
+        output = await ask(self.agent, {
             "today": desk_day(calendar.data), **inputs, "on_desk": [m["title"] for m in standing if not m["secret"]],
             "fiscal_events": self.court.read.levies_due(calendar.data),
-            "linked": linked_state(self.court, linked, calendar.data),
             "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
-        }, deps=Materials(self.court, "world"), model=self.model()))
-        self.court.log.info("model output: %s", result.output.model_dump_json())
+        }, Materials(self.court, "world"), self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *({
             **blank(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
-        } for m in result.output.matters)]
+        } for m in output.matters)]
         related: list[tuple[FactView, None]] = []
         for matter in matters:
             if opened := matter.pop("petition", None):

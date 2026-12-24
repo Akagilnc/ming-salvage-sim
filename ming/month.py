@@ -19,7 +19,7 @@ from ming.month_steps.agenda import Agenda, Task, agenda
 from ming.month_steps.bench import Entry, enter
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import DESK_DAY, desk_day, next_month, previous_month
+from ming.month_steps.materials import DESK_DAY, desk_day, linked_state, next_month, previous_month
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
 from ming.month_steps.rumour import Rumour
@@ -46,14 +46,12 @@ class Month:
         self.world, self.rumour = World(court, model), Rumour(court, model)
         # Prepared items, in the order they were worked; the ledger holds none of them yet.
         self.entries: list[Entry] = []
-        self.again: dict[UUID, str] = {}
         self.reviews: dict[UUID, asyncio.Task[None]] = {}
         self.side: Side | None = None
         self.directory = TemporaryDirectory(prefix="ming-side-")
         self.talk: asyncio.Task[str] | None = None
         self.working = asyncio.Lock()
-        # From the press until the next desk is filled there is nothing left to do ahead.
-        self.closing = False
+        # Calls being started again, each by its own name; two at work in one section never clear each other.
         self.delayed: set[str] = set()
 
     def close(self) -> None:
@@ -81,14 +79,14 @@ class Month:
         }
 
     def choose(self, petition_id: str, option: int) -> bool:
-        """An answer stands once given; giving the same one again changes nothing."""
+        """Rule on one petition; an answer once given stands, and no other is taken."""
         desk = Desk.current(self.court)
         found = desk.find(petition_id)
         if found is None or not 0 <= option < len(found[1].detail["options"]):
             raise ValueError("not a petition option")
         matter, petition = found
-        if (given := matter.answers.get(petition_id)) is not None:
-            return given["option"] == option
+        if petition_id in matter.answers:
+            return False
         answer(self.court, matter, petition, option)
         return True
 
@@ -97,7 +95,7 @@ class Month:
     async def prepare(self) -> None:
         """Everything the next month can have ready; the ledger the emperor sees does not move for it."""
         desk = Desk.current(self.court)
-        if self.closing or not desk.filled or not (desk.opened or self.court.latest_night()):
+        if not desk.filled or not (desk.opened or self.court.latest_night()):
             return
         talk = self.talk
         if desk.closed and talk is None:
@@ -116,13 +114,6 @@ class Month:
 
     async def advance(self, translated: Callable[[], Awaitable[bool]]) -> bool:
         """Close the month on the desk, or go on filling the one already opened."""
-        self.closing = True
-        try:
-            return await self.close_and_fill(translated)
-        finally:
-            self.closing = False
-
-    async def close_and_fill(self, translated: Callable[[], Awaitable[bool]]) -> bool:
         desk = Desk.current(self.court)
         if desk.filled:
             self.open()
@@ -184,16 +175,18 @@ class Month:
         self.court.settle_journeys({**self.court.read.calendar().data, "day": DESK_DAY})
 
     async def bring(self, closing: dict[str, Any]) -> None:
+        """Titles, news and those waiting all start from the same month's work and what it touched."""
         desk = Desk.current(self.court)
+        worked = self.court.read.entities("audit", ids=[f.entity_id for f in desk.facts["worked"]]) if desk.facts["worked"] else ()
+        linked = [entity for found in self.court.read.links(worked).values() for entity in found]
+        inputs = {**self.told(self.court, closing), "linked": linked_state(self.court, linked, desk.date)}
         if not desk.facts["matters_set"]:
-            worked = self.court.read.entities("audit", ids=[f.entity_id for f in desk.facts["worked"]]) if desk.facts["worked"] else ()
-            linked = [entity for found in self.court.read.links(worked).values() for entity in found]
-            await self.matters.run(closing, self.told(self.court, closing), linked, self.watch("matters"))
+            await self.matters.run(closing, inputs, self.watch("matters"))
             self.shown()
             desk = Desk.current(self.court)
         await gather_or_raise(
             self.voices.run(desk, self.shown, self.watch),
-            self.world.run(self.told(self.court, closing), self.shown, self.watch("world")),
+            self.world.run(inputs, self.shown, self.watch("world")),
         )
 
     def review(self, closing: dict[str, Any]) -> None:
@@ -242,7 +235,7 @@ class Month:
         for decree, decision in due.unreviewed:
             if decree.id not in self.reviews:
                 self.reviews[decree.id] = asyncio.create_task(
-                    self.deliberations.review(decree, decision, closing, self.watch("echo")))
+                    self.deliberations.review(decree, decision, closing, self.watch(f"echo:{decree.id}")))
         return due
 
     async def do(self, tasks: list[Task], due: Agenda, closing: dict[str, Any]) -> None:
@@ -263,11 +256,11 @@ class Month:
             self.shown()
 
         doing = {t.decree.id for t in tasks}
-        await Works(court, lambda: self.model, self.again).run(tasks, {
+        await Works(court, lambda: self.model).run(tasks, {
             **self.told(court, closing),
             "tonight": [{"text": t.decree.data["text"], "secret": t.secret} for t in due.tasks
                         if t.kind == "night" and not t.refused and t.decree.id not in doing],
-        }, deliver, self.watch("echo"))
+        }, deliver, self.watch(f"echo:{tasks[0].decree.id}"))
         if night:
             self.withdraw(set[tuple[str, str]]().union(*(e.touched for e in worked)), night.position)
 
@@ -298,15 +291,9 @@ class Month:
             if any(entry.touched & pairs and (position is None or entry.basis < position) for pairs, position in reach):
                 self.entries.append(entry)
             else:
-                self.enter(self.court, entry)
+                enter(self.court, entry)
                 self.shown()
         return len(self.entries) < len(entries)
-
-    def enter(self, court: Court, entry: Entry) -> bool:
-        assert entry.decree is not None
-        if reason := enter(court, entry):
-            self.again[entry.decree] = reason
-        return reason is None
 
     def side_court(self, closing: dict[str, Any]) -> Court:
         """The side copy, made again whenever the ledger has gone on or an item was taken back."""
@@ -316,7 +303,7 @@ class Month:
             court = self.court.side(Path(self.directory.name))
             self.side = Side(court, position)
             court.settle(court.read.calendar(), next_month(closing))
-            self.entries = [entry for entry in self.entries if self.enter(court, entry)]
+            self.entries = [entry for entry in self.entries if enter(court, entry)]
         return self.side.court
 
     def leave_side(self) -> None:

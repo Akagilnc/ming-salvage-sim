@@ -7,7 +7,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from ming.middle.court import Court
-from ming.middle.invoke import invoke
+from ming.middle.invoke import ask
 from ming.middle.records import Materials, read_records
 from ming.middle.watch import Watch
 from ming.month_steps.materials import desk_day, prompt
@@ -25,10 +25,7 @@ class Rumour:
 
     async def write(self, date: dict[str, Any], watch: Watch) -> str:
         inputs = {**prompt(self.court, "public", {}, date=self.court.read.calendar().data), "today": desk_day(date)}
-        result = await watch.run(lambda: invoke(
-            self.agent, inputs, deps=Materials(self.court, "public"), model=self.model(),
-        ))
-        self.court.log.info("model output: %s", result.output)
-        if not result.output.strip():
+        output = await ask(self.agent, inputs, Materials(self.court, "public"), self.model(), watch)
+        if not output.strip():
             raise ValueError("模型没有写京中见闻")
-        return result.output.strip()
+        return output.strip()

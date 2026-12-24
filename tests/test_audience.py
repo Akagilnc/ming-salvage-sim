@@ -305,7 +305,7 @@ def run_scene_tools_night(client, case, received, translated, multi):
     assert received[0].parts[1].part_kind == "system-prompt"
     material = json.loads(received[0].parts[1].content)
     assert isinstance(material["imperial_prestige"], str)
-    assert set(material["news"]) == {f.detail["text"] for f in court.read.facts("public", kind="desk")}
+    assert set(material["news"]) == {e["line"] for e in game["desk"]["world"]}
     assert court.nights()[0].result == "translated"
     assert _declaration_prompt(translated)["turns"] == [t.model_dump(mode="json") for t in court.nights()[0].turns]
     first, second = sorted(

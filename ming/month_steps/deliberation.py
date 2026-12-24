@@ -8,7 +8,7 @@ from pydantic_ai.models import Model
 
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
-from ming.middle.invoke import invoke
+from ming.middle.invoke import ask
 from ming.month_steps.materials import Deliberation, prompt
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
@@ -37,10 +37,7 @@ class Deliberations:
         inputs = prompt(self.court, identity, {
             "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": prestige,
         }, date=date)
-        result = await watch.run(lambda: invoke(
-            self.agent, inputs, deps=Materials(self.court, identity), model=self.model(),
-        ))
-        self.court.log.info("model output: %s", result.output.model_dump_json())
+        output = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         self.court.record(decree.id, [("deliberation", {
-            **result.output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision, "date": date,
+            **output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision, "date": date,
         })])

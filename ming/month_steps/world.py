@@ -34,7 +34,7 @@ async def waiting(
         return {"refused": "候见已经交过了。"}
     calendar = court.read.calendar()
     court.record(calendar.id, [("desk", {
-        "section": "waiting", "line": line, "detail": "", "text": line, "audience": "public", "date": calendar.data,
+        "section": "waiting", "line": line, "detail": "", "text": line, "date": calendar.data,
     })])
     ctx.deps.announce()
     return {"recorded": True}
@@ -45,7 +45,7 @@ class World:
         name="world", deps_type=WorldBench, output_type=str, retries=1,
         tools=[read_records, declare, tell, waiting],
         instructions="""你推演真实世界，办皇帝没有碰的事。今天是输入的 today，皇帝坐到案头；输入 told 是这一个月里各道旨意、御批办成了什么，都已经入账，你接着它们往下走，不改它们，也不重报。on_desk 是正等皇帝拿主意的事，你不替他定。
-天下五到八处，从输入 since 到 today 各有什么动静，由该管的人报上来。先用 read_records 查一轮要用的事务、军队、地方、势力，一次点齐；再把各处的声明用 declare 在一轮里一起交，每处一个编号；下一轮照回报用 tell 一起交话，只写 line，写明由谁报来。声明被拒，照原因改交一次；再被拒，就照没有办成写。already 里的几处已经呈上，不再写。
+天下五到八处，从输入 since 到 today 各有什么动静，由该管的人报上来。这个月牵动过的人和事已经附在 linked，不必再查；别处要用的事务、军队、地方、势力，用 read_records 查一轮，一次点齐。各处的声明用 declare 在一轮里一起交，每处一个编号；下一轮照回报用 tell 一起交话，只写 line，写明由谁报来。声明被拒，照原因改交一次；再被拒，就照没有办成写。already 里的几处已经呈上，不再写。
 最后用 waiting 交今夜的候见：谁求见、为什么，每人一句，只从此刻人在京师、行动自由的人里出；没有人求见也交。交了候见就停笔，只回一个「完」字，不作总结。皇帝在等，第一轮就动手。
 """+ DECLARING,
     )
@@ -65,7 +65,7 @@ class World:
         desk = Desk.current(self.court)
         if desk.section("waiting"):
             return
-        result = await invoke(
+        await invoke(
             self.agent, {
                 "today": desk_day(calendar.data), **inputs,
                 "on_desk": [m.title for m in desk.matters.values() if not m.secret],
@@ -78,7 +78,6 @@ class World:
                 lambda item, entry: announce(), announce=announce,
             ), model=self.model(),
         )
-        self.court.log.info("model output: %s", result.output)
 
 
 def notes(calendar: UUID, words: dict[str, Any], declaration: Declaration) -> Notes | str:

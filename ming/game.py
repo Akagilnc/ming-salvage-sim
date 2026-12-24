@@ -72,7 +72,7 @@ class Game:
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
         self.month = Month(court, self.show_desk)
-        self.audience.watch = self.month.watch("echo", armed=False)
+        self.audience.watch = self.month.watch("echo:night", armed=False)
         # A process that ends with its one action has no use for work prepared in memory.
         self.prepares = True
         self.configure(model, month_model=month_model)
@@ -376,13 +376,16 @@ class Game:
             calendar, pending = None, None
 
     async def precompute(self) -> None:
-        while self.active is not None and not self.active.done():
-            await asyncio.shield(self.active)
-        facts = self.actions()
-        if facts.failures or not self.prepares:
-            return
-        if await self.translate(calendar=facts.calendar, pending=facts.pending_nights) is None:
-            return
+        while True:
+            while self.active is not None and not self.active.done():
+                await asyncio.shield(self.active)
+            facts = self.actions()
+            if facts.failures or not self.prepares:
+                return
+            if await self.translate(calendar=facts.calendar, pending=facts.pending_nights) is None:
+                return
+            if not self.busy():  # Otherwise a press came meanwhile, and the month is its own to work.
+                break
         try:
             await self.month.prepare()
         except Exception:
@@ -456,7 +459,7 @@ class Game:
             if not await self.month.advance(translated):
                 return False
         finally:
-            self.audience.watch = self.month.watch("echo", armed=False)
+            self.audience.watch = self.month.watch("echo:night", armed=False)
         self.start_background()
         return None
 

@@ -9,22 +9,21 @@ from pydantic_ai.models import Model
 
 from ming.middle.court import Court
 from ming.middle.concepts import HANDLER, PEOPLE, SECRET
-from ming.middle.invoke import gather_or_raise, invoke
+from ming.middle.invoke import ask, gather_or_raise
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
 from ming.middle.watch import Watch
 from ming.month_steps.materials import prompt
 
 
-def errand(court: Court, decree: UUID, identity: Officials) -> dict[str, Any]:
+def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any]) -> dict[str, Any]:
     """The order, what this month's work on it did, and what its handler knows came of it."""
-    date = court.read.calendar().data
     return {
-        "decree": character_input(court.read.entities("audit", ids=[decree])[0].model_dump(mode="json")),
+        "decree": character_input(decree.model_dump(mode="json")),
         "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
-            identity, kind=("changed", "received", "reported"), date=date, detail={"origin_ref": str(decree)})],
+            identity, kind=("changed", "received", "reported"), date=date, detail={"origin_ref": str(decree.id)})],
         "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
-            "audit", entity_id=decree, kind=("completed", "handled"), date=date)],
+            "audit", entity_id=decree.id, kind=("completed", "handled"), date=date)],
     }
 
 
@@ -41,16 +40,18 @@ class Secrets:
         self.court, self.model = court, model
 
     async def run(self, ids: list[UUID], written: Callable[[], None], watch: Callable[[str], Watch]) -> None:
-        decrees = self.court.read.entities("audit", ids=ids) if ids else ()
-        await gather_or_raise(*(self.report(decree, written, watch("reports")) for decree in decrees))
+        if ids:
+            date = self.court.read.calendar().data
+            await gather_or_raise(*(
+                self.report(decree, date, written, watch(f"reports:{decree.id}"))
+                for decree in self.court.read.entities("audit", ids=ids)
+            ))
 
-    async def report(self, decree: EntityView, written: Callable[[], None], watch: Watch) -> None:
+    async def report(
+        self, decree: EntityView, date: dict[str, Any], written: Callable[[], None], watch: Watch,
+    ) -> None:
         identity = Officials(people=[decree.data["handler"]])
-        date = self.court.read.calendar().data
-        inputs = prompt(self.court, identity, errand(self.court, decree.id, identity), date=date)
-        result = await watch.run(lambda: invoke(
-            self.agent, inputs, deps=Materials(self.court, identity), model=self.model(),
-        ))
-        self.court.log.info("model output: %s", result.output)
-        self.court.record(decree.id, [("secret_report", {"text": result.output, "date": date})])
+        inputs = prompt(self.court, identity, errand(self.court, decree, identity, date), date=date)
+        text = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
+        self.court.record(decree.id, [("secret_report", {"text": text, "date": date})])
         written()
