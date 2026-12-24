@@ -1,47 +1,51 @@
-"""Month interprets bounded records and assembles complete model materials."""
+"""Dates, petition shapes and the bounded material a month call is given."""
 
-from collections.abc import Collection, Sequence
+import json
+from collections.abc import Iterable
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
 
 from ming.middle.court import Court
-from ming.middle.reading import LandingSource
 from ming.middle.declaration import StrictModel
-from ming.middle.fields import DISTRIBUTION
 from ming.middle.rules import fail, owned
-from ming.middle.view import EntityView, FactView, Identity, Officials, character_input
+from ming.middle.view import Identity, Officials, character_input
 
 
 PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
+# The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
+DESK_DAY = 20
+# Characters of linked state given to one call before the rest is names only (ADR 0167).
+MATERIAL = 40_000
+# Profile and bookkeeping fields; a call that needs one reads it.
+PROFILE = frozenset((
+    "id", "name", "aliases", "source", "birth_year", "historical_death_year", "historical_death_month",
+    "seed_guilt", "style", "summary", "personal_skills", "distinction", "debut_year", "debut_month",
+    "debut_office", "historical_office", "payment_order", "army_order", "month_paid", "known_to",
+))
 
 COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨。
 强颁与预先中旨共用代价轨：实际颁出才付皇威；相关派系／阶级满意度反应可正可负可零。
 预先中旨被驳也有满意度反应与中旨名声，但不执行旨意、不扣皇威；收回、留中不抹去已经发生的中旨尝试反应。
-同旨背书与中旨并存只计一份代价。prior_interim 是本旨已记的中旨历史，重议不重复已付反应；后来获准或强颁只补实际颁出的皇威代价。
+同旨背书与中旨并存只计一份代价。本旨已付过的反应不重付；后来获准或强颁只补实际颁出的皇威代价。
 撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
 
 
-def known(
-    court: Court, refs: dict[str, str], speakers: Collection[str] = (), *, restricted: bool = False,
-) -> None:
-    """Check canonical names. Urgent signers must already be among the speakers."""
-    missing = set(refs.values()).difference(speakers)
-    rows = court.read.named("audit", "person", sorted(missing)) if missing and not restricted else ()
-    missing.difference_update(row["key"] for row in rows)
+def known(court: Court, refs: dict[str, str]) -> None:
+    """Check canonical names against the ledger."""
+    rows = court.read.named("audit", "person", sorted(set(refs.values()))) if refs else ()
+    names = {row["key"] for row in rows}
     for field, name in refs.items():
-        if name in missing:
+        if name not in names:
             fail(
-                field, name, list(speakers) if restricted else owned("person", {
-                    row["key"]: row["aliases"] for row in rows if name in row["matches"]
-                }),
+                field, name, owned("person", {row["key"]: row["aliases"] for row in rows if name in row["matches"]}),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
 
 
 class PetitionOption(StrictModel):
-    title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话。")
+    title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话；用人的写明是谁，拨银的写明哪个库、多少两。")
     note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
 
     @field_validator("title", "note")
@@ -53,23 +57,10 @@ class PetitionOption(StrictModel):
 
 
 class Petition(StrictModel):
-    text: str
-    options: list[PetitionOption] = Field(min_length=1)
-
-
-class SignedPetition(Petition):
-    signer: str = Field(description="上奏人的账本正名")
-
-
-class PendingPetition(Petition):
-    id: UUID
-    entity_id: UUID
-    available: dict[str, Any]
-    source: str
-    signer: str | None = None
-    target: str | None = None
-    revision_of: UUID | None = None
-    ordinal: int = 0
+    text: str = Field(description="奏疏正文，二百字内，先说主张，再说缘由。")
+    options: list[PetitionOption] = Field(
+        min_length=1, max_length=3, description="你请皇帝批的处置，一到三个，都是真正可行的办法；不附发回改票。",
+    )
 
 
 class Deliberation(StrictModel):
@@ -77,51 +68,38 @@ class Deliberation(StrictModel):
     verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
 
 
-class MonthText(StrictModel):
-    text: str = Field(description=f"本月推演正文，含义见月草稿、月定稿。{DISTRIBUTION}须查在办事务及其收付续演，给散时写明从哪桩事务的银散给谁、本次多少两，散给军队的写明抵旧欠多少。")
-
-
-class Simulation(MonthText):
-    petitions: list[SignedPetition] = Field(default_factory=list[SignedPetition], description="本月岔路口奏疏列表，无岔路可省略；含义见岔路口。")
-
-
 def next_month(date: dict[str, Any]) -> dict[str, Any]:
     return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
 
 
-def month_petitions(date: dict[str, Any], choices: dict[str, int] | None = None) -> dict[str, Any]:
-    return {"kind": "petition", "date": date, "exclude": {"id": list(choices)} if choices else None}
+def previous_month(date: dict[str, Any]) -> dict[str, Any]:
+    return {"year": date["year"] - (date["month"] == 1), "month": (date["month"] - 2) % 12 + 1}
 
 
-def pending_pushes(court: Court, date: dict[str, Any]) -> tuple[tuple[EntityView, dict[str, Any]], ...]:
-    backings = [f for f in court.read.unmatched("audit", "endorsed", "deliberation", ("decision_key", "decision_key"))
-                if f.detail["decision_key"].get("petition_id") is not None
-                and (f.detail["date"]["year"], f.detail["date"]["month"]) < (date["year"], date["month"])]
-    return tuple((e, f.detail["decision_key"]) for e in court.read.entities("audit", kind="decree", ids=[f.entity_id for f in backings])
-                 for f in backings if f.entity_id == e.id)
+def desk_day(date: dict[str, Any]) -> str:
+    return f"{date['year']}年{date['month']}月{DESK_DAY}日"
 
 
-def landing_materials(court: Court, sources: Sequence[LandingSource]) -> tuple[dict[str, Any], ...]:
-    materials: list[dict[str, Any]] = []
-    known = court.read.known_people([s.row["id"] for s in sources if s.row["data"]["secret"]])
-    for source in sources:
-        decree = EntityView.model_validate(source.row)
-        deliberations = [FactView(**event) for event in source.events]
-        current = source.mode is not None or bool(deliberations)
-        materials.append({
-            "decree": decree.model_dump(mode="json", exclude={"source"} if not current else None),
-            "mode": source.mode,
-            "deliberations": [f.model_dump(mode="json") for f in deliberations],
-            "prior_interim": source.prior,
-            **({"known_people": known[decree.id]} if decree.data["secret"] else {}),
-        })
-    return tuple(materials)
-
-
-def prepare(
-    court: Court, pending: dict[int, Officials], context: Any, *, date: dict[str, Any],
-) -> dict[int, tuple[Officials, dict[str, Any]]]:
-    return {i: (identity, prompt(court, identity, context, date=date)) for i, identity in pending.items()}
+def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any]) -> dict[str, Any]:
+    """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
+    wanted = list(dict.fromkeys(ids))
+    entities, facts = court.read.recent(wanted, (previous_month(previous_month(date)), previous_month(date), date))
+    given: list[dict[str, Any]] = []
+    names: list[list[str]] = []
+    room = MATERIAL
+    for entity in sorted(entities, key=lambda e: wanted.index(e.id)):
+        row: dict[str, Any] = {
+            "kind": entity.kind, "key": entity.key,
+            "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},
+            "recent": list(dict.fromkeys(facts.get(entity.id, ()))),
+        }
+        size = len(json.dumps(row, ensure_ascii=False))
+        if size > room:
+            names.append([entity.kind, entity.key])
+            continue
+        room -= size
+        given.append(row)
+    return {"state": given, "names_only": names}
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:

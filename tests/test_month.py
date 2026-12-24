@@ -1,21 +1,17 @@
-"""Medium: month products and landing through HTTP, read through the CLI."""
+"""Medium: a month's accounts, levies and declarations through HTTP, read through the CLI."""
 
 import json
 import sqlite3
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelMessagesTypeAdapter
-from pydantic_ai.models.test import TestModel
-from sqlalchemy import event, text
-from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
 
 from ming.middle.view import Officials
 from ming.web import create_app
+from tests.desk_models import choose_all, nightly, recorded_declarations, works
+from tests.recorded import RECORDED
 from tests.test_court import reopening, replaying, retried
-from tests.test_secrets import _declaration_prompt
-from tests.recorded import RECORDED, RECORDED_REPLIES
 
 GUOKU_ORDER = [
     "军饷",
@@ -61,329 +57,58 @@ BORDER_ARMIES = [
     "广东水师",
     "西南土司兵",
 ]
-# Event log and read rows share the same landing transaction.
-LANDING = (
-    "SELECT max(id) FROM ledger_events",
-    "SELECT count(*) FROM facts WHERE kind = 'landed'",
-)
 
 
-@pytest.mark.parametrize(
-    ("first", "steps"),
-    [
-        ("simulation.txt", None),
-        ("sources-write", None),
-        ("deltas", None),
-    ],
-    indirect=["steps"],
-)
-def test_month_advances_after_reopening(
-    game_db: Path, steps, audit, first: str
-) -> None:
-    received = []
-    declarations = []
-    steps["Declaration"] = replaying(
-        [RECORDED_REPLIES["Declaration"]] * 6,
-        declarations,
-    )
-    finals = []
-    steps["month_final"] = replaying([RECORDED_REPLIES["month_final"]] * 3, finals)
-    if first == "sources-write":
-        for name in ("urgent", "impeachment"):
-            steps[name] = TestModel(
-                call_tools=[],
-                custom_output_text=(RECORDED / f"sources_{name}.txt").read_text(),
-            )
-    steps["simulation"] = replaying(
-        [(RECORDED / "month_petition.txt").read_text() if first == "sources-write" else RECORDED_REPLIES["simulation"]] * 3,
-        received,
-    )
+@pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
+@pytest.mark.parametrize("payments", ["combined", "split"])
+def test_a_decree_pays_both_sides_and_is_answered_in_the_same_commit(game_db: Path, payments, steps, audit) -> None:
+    work = works(("赈", json.loads((RECORDED / f"month_two_payments_{payments}.txt").read_text())))
+    steps["work"] = work.model()
     with reopening(game_db.parent) as reopen:
-        client = reopen()
-        save = client.post(
-            "/actions", json={"action": "load", "save": game_db.name}
-        ).json()["save"]
-        if first == "deltas":
-            steps["Declaration"] = replaying(lambda messages: json.dumps({"facts": [{"entity_type": "faction", "entity": "阉党", "create": False,
-                "changes": [{"field": "satisfaction", "value": delta}], "text": ""} for delta in {10: (8, -3), 11: (80, -3), 12: (-200, 0)}[_declaration_prompt(messages)["date"]["month"]]]}), declarations)
-            steps["scene"] = replaying(["done"])
-            steps["NightDeclaration"] = replaying([json.dumps({"facts": [{"entity_type": "faction", "entity": "阉党", "create": False, "changes": [{"field": "satisfaction", "value": 5}], "text": ""}],
-                "decrees": [{"text": "", "origin": "emperor", "secret": True, "handler": "王承恩", "turn": 1, "people": ["王承恩"]}] * 2})])
-            client.post("/actions", json={"action": "open"}).raise_for_status()
-            client.post("/actions", json={"action": "say", "words": "拟旨。"}).raise_for_status()
-            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
-            assert next(e["data"]["satisfaction"] for e in audit(game_db)["entities"] if e["kind"] == "faction" and e["key"] == "阉党") == 67
-        if first == "sources-write":
-            with sqlite3.connect(game_db) as connection:
-                connection.execute("CREATE TRIGGER interrupt BEFORE INSERT ON facts WHEN NEW.kind='urgent' BEGIN SELECT RAISE(ABORT, 'injected product failure'); END")
-        for index, (year, month) in enumerate([(1627, 11), (1627, 12), (1628, 1)]):
-            declarations.clear()
-            assert client.post("/actions", json={"action": "month"}).status_code == 204
-            if first == "sources-write" and index == 0:
-                failed = client.get("/state").json()["game"]
-                assert failed["failure"]["payload"]["type"] == "IntegrityError"
-                assert failed["date"]["month"] == 10
-                assert not failed["petitions"]
-                assert not any(f["kind"] == "petition" for f in client.get("/records").json()["facts"])
-                ledger = audit(game_db)
-                assert not any(f["kind"] in {"month_final", "gazette", "month_accounts"} for f in ledger["facts"])
-                early = next(f["detail"]["petitions"][0] for f in ledger["facts"] if f["kind"] == "impeachment")
-                assert client.post("/actions", json={"action": "choose", "petition": early["id"], "option": 0}).status_code == 400
-                assert not [f for f in ledger["facts"] if f["kind"] == "urgent" or f["detail"].get("source") == "urgent"]
-                assert audit(game_db, replay=True) == ledger
-                assert next(e["data"]["month"] for e in client.get("/records").json()["entities"] if e["kind"] == "calendar") == 10
-                with sqlite3.connect(game_db) as connection:
-                    connection.execute("DROP TRIGGER interrupt")
-                client = reopen()
-                client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
-                client.post("/actions", json={"action": "retry"}).raise_for_status()
-            state = client.get("/state").json()["game"]
-            assert (state["running"], state["pending"], state["failure"]) == (
-                False,
-                None,
-                None,
-            )
-            if first == "sources-write":
-                urgent = [p for p in state["petitions"] if p["source"] == "urgent"]
-                assert [p["signer"] for p in urgent] == ["王体乾", "黄立极"]
-                assert state["face"] == "month" and state["date"]["month"] == 10 + index
-                assert len(finals) == index
-                people = {
-                    e["key"]: e["id"]
-                    for e in audit(game_db)["entities"]
-                    if e["kind"] == "person"
-                }
-                assert {p["source"] for p in state["petitions"]} == {"urgent", "impeachment", "simulation"}
-                assert all(p["entity_id"] == people[p["signer"]] for p in state["petitions"] if p["source"] != "simulation")
-                assert all(
-                    p["target"] in people
-                    for p in state["petitions"]
-                    if p["source"] == "impeachment"
-                )
-            petitions = state["petitions"]
-            for petition in petitions:
-                assert (
-                    client.post(
-                        "/actions",
-                        json={
-                            "action": "choose",
-                            "petition": petition["id"],
-                            "option": 2 if petition["source"] == "impeachment" else 0,
-                        },
-                    ).status_code
-                    == 204
-                )
-                assert len(received) == index + 1
-            if petitions:
-                client.portal.call(client.app.state.web.game.drain)
-                state = client.get("/state").json()["game"]
-            months = index + 1
-            assert len(finals) == (months if first == "sources-write" else 0)
-            if first == "sources-write":
-                assert {c["petition_id"]: c["option"] for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]} == {
-                    p["id"]: 2 if p["source"] == "impeachment" else 0 for p in petitions
-                }
-            assert state["date"] == {"id": "world", "year": year, "month": month}
-            assert state["petitions"] == []
-            assert next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "calendar") == state["date"]
-            ledger = audit(game_db.parent / save)
-            assert len([f for f in ledger["facts"] if f["kind"] == "urgent"]) == months
-            assert len(
-                [f for f in ledger["facts"] if f["kind"] == "impeachment"]
-            ) == months * len([e for e in ledger["entities"] if e["kind"] == "faction"])
-            assert [
-                f["kind"]
-                for f in ledger["facts"]
-                if f["kind"] in {"month_accounts", "gazette"}
-            ] == ["month_accounts", "gazette"] * months
-            assert (
-                next(
-                    e["data"]["arrears"]
-                    for e in ledger["entities"]
-                    if e["kind"] == "army" and e["key"] == "关宁军 / 宁锦防线"
-                )
-                == 60
-            )
-            assert not [e for e in ledger["entities"] if e["kind"] == "affair"]
-            assert not [f for f in ledger["facts"] if f["kind"] == "forecast"]
-            material = _declaration_prompt(declarations)
-            if first == "deltas":
-                assert next(e["data"]["satisfaction"] for e in ledger["entities"] if e["kind"] == "faction" and e["key"] == "阉党") == [72, 97, 0][index]
-                assert "entities" not in material
-            assert material["scope"] == "month"
-            assert [o["decree"]["id"] for o in material["decrees"]] == [
-                e["id"] for e in ledger["entities"] if e["kind"] == "decree"
-                and (months == 1 or e["data"]["secret"])
-            ]
-            assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == months
-            assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == months
-            assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == months
-            assert len(received) == months
-            calendar = next(
-                e["id"] for e in ledger["entities"] if e["kind"] == "calendar"
-            )
-            assert {
-                f["entity_id"] for f in ledger["facts"] if f["kind"] in {"month_draft", "month_final"}
-            } == {calendar}
-            client = reopen()
-            client.post("/actions", json={"action": "load", "save": save})
-            assert client.get("/state").json()["game"] == state
-
-
-@pytest.mark.usefixtures("opening_db")
-@pytest.mark.parametrize(
-    ("opening_db", "case", "game_db"),
-    [(None, case, "payment_night" if isinstance(case[0], str) else "opening_db") for case in [
-        ("combined", 300000, False),
-        ("split", 300000, False),
-        ("combined", 300000, "commit"),
-        (300000, 300000, False),
-        (3200000, 3200000, False),
-        (5000000, 3200000, False),
-        (5000000, 3200000, "write"),
-        (5000000, 3200000, "commit"),
-        (5000000, 3200000, "archive"),
-    ]] + [("two-payments-shortage", ("combined", 250000, False), "shortage_payment_night"),
-          pytest.param(None, ("county", None, "archive"), "county_night", id="archive-county"),
-          pytest.param(None, ("calendar", None, False), "county_night", id="calendar-report")],
-    indirect=["opening_db", "game_db"],
-)
-def test_month_lands_both_sides_at_source_stock_and_preserves_nominal(
-    game_db: Path, case, steps, audit
-) -> None:
-    nominal, actual, interrupt = case
-    declaration_calls = []
-    steps["Declaration"] = replaying([
-        # Synthetic report to the same aggregate on which the declaration is archived.
-        json.dumps({"facts": [], "reports": [{"entity_type": "calendar", "entity": "world", "text": "月事奏报", "audience": "public"}]})
-        if nominal == "calendar" else
-        (RECORDED / ("month_provincial_county.txt" if nominal == "county" else f"month_two_payments_{nominal}.txt")).read_text()
-        if isinstance(nominal, str)
-        else json.loads((RECORDED / f"month_money_once_{nominal}.json").read_text())["reply"]
-    ], identities=declaration_calls)
-    observed = []
-
-    def interrupt_commit(session):
-        if interrupt == "archive":
-            # The declaration is durable, but no prepared consequences have landed.
-            with sqlite3.connect(game_db) as connection:
-                current = tuple(connection.execute(q).fetchone()[0] for q in LANDING)
-                ready = connection.execute("SELECT count(*) FROM facts WHERE kind='declaration'").fetchone()[0]
-        else:
-            # Outer commit: events and read rows exist, none durable.
-            current = tuple(session.execute(text(q)).scalar_one() for q in LANDING)
-            ready = current[1]
-        if ready and not observed:
-            observed.append(current)
-            raise RuntimeError("injected commit interruption")
-
-    with reopening(game_db.parent) as reopen:
-        client = reopen()
-        client.post(
-            "/actions", json={"action": "load", "save": game_db.name}
-        ).raise_for_status()
-        if interrupt == "write":
-            with sqlite3.connect(game_db) as connection:
-                connection.execute(
-                    "CREATE TRIGGER interrupt BEFORE UPDATE ON entities WHEN NEW.key='内库' BEGIN SELECT RAISE(ABORT, 'injected'); END"
-                )
-        commit_event = "after_commit" if interrupt == "archive" else "before_commit"
-        if interrupt in {"commit", "archive"}:
-            event.listen(Session, commit_event, interrupt_commit)
-        try:
-            client.post("/actions", json={"action": "month"})
-        finally:
-            if interrupt in {"commit", "archive"}:
-                event.remove(Session, commit_event, interrupt_commit)
-        with sqlite3.connect(game_db) as connection:
-            durable = tuple(connection.execute(q).fetchone()[0] for q in LANDING)
-        assert bool(durable[1]) != bool(interrupt)
-        if interrupt == "commit":
-            assert observed[0][0] > durable[0]
-            assert observed[0][1] > durable[1] == 0
-        if interrupt:
-            ledger = audit(game_db)
-            assert {
-                e["key"]: e["data"]["taels"]
-                for e in ledger["entities"]
-                if e["kind"] == "account"
-            } == {"国库": 3200000, "内库": 4400000, "节慎库": 600000, "常盈库": 1200000}
-            assert not [
-                f for f in ledger["facts"] if f["kind"] in {"changed", "landed", "received", "unhandled"}
-            ]
-            assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
-            with sqlite3.connect(game_db) as connection:
-                connection.execute("DROP TRIGGER IF EXISTS interrupt")
-            client = reopen()
-            client.post("/actions", json={"action": "load", "save": game_db.name})
-            assert client.get("/state").json()["game"]["failure"] is not None
-            client.post("/actions", json={"action": "retry"})
-        ledger = audit(game_db)
-        public = audit(game_db, identity="public")
-        assert not [e for e in public["entities"] if e["kind"] == "account"]
-        assert all(
-            "nominal" not in f["detail"] and "actual" not in f["detail"]
-            for f in public["facts"]
-        )
-        if nominal == 5000000:
-            assert not [f for f in public["facts"] if f["kind"] == "reported"]
-            reports = client.app.state.web.game.court.read.facts(Officials(people=["郭允厚"]), kind="reported")
-            assert reports
-            assert all(set(f.detail) == {"text"} for f in reports)
-            assert {str(f.entity_id) for f in reports} == {
-                next(e["id"] for e in ledger["entities"] if e["key"] == "国库")
-            }
-        state = client.get("/state").json()["game"]
-        assert state["failure"] is None
-        assert state["date"]["month"] == 11
-        assert len(declaration_calls) == 1
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        state = client.get("/state").json()["game"]
+        assert (state["failure"], state["date"]["month"]) == (None, 11)
+        ledger = audit(game_db)
+        client = reopen()
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        assert client.get("/state").json()["game"]["desk"] == state["desk"]
         assert audit(game_db) == ledger
-        assert len(declaration_calls) == 1
-        if nominal in {"county", "calendar"}:
-            if nominal == "county":
-                assert next(e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"
-                            and e["data"]["office"] == "知县" and e["data"]["territory"] == "保定府新城县") == ["徐应秋"]
-            else:
-                assert [f["entity_id"] for f in ledger["facts"] if f["kind"] == "reported"] == [
-                    next(e["id"] for e in ledger["entities"] if e["kind"] == "calendar")
-                ]
-            assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
-            assert len([f for f in ledger["facts"] if f["kind"] == "landed"]) == 2
-            return
-        if actual != 250000:
-            assert {
-                e["key"]: e["data"]["taels"]
-                for e in ledger["entities"]
-                if e["kind"] == "account"
-            } == pytest.approx(
-                {"国库": 11940269.2869425 - actual, "内库": 7657600 + (0 if isinstance(nominal, str) else actual), "节慎库": 630000, "常盈库": 1250000}
-            )
-        transfers = [
-            f["detail"]
-            for f in ledger["facts"]
-            if f["kind"] == "changed" and "taels" in f["detail"]["nominal"]
-        ]
-        expected = [(100000, 100000), (200000, actual - 100000)] if isinstance(nominal, str) else [(nominal, actual)]
-        assert [(t["nominal"]["taels"], t["actual"]["taels"]) for t in transfers] == [
-            (-n, -a) for n, a in expected
-        ]
-        assert [(f["detail"]["nominal"], f["detail"]["actual"], f["detail"]["source"])
-                for f in ledger["facts"] if f["kind"] == "received"] == [(n, a, "国库") for n, a in expected]
-        entities = {e["id"]: e for e in ledger["entities"]}
-        assert [entities[f["entity_id"]]["key"] for f in ledger["facts"] if f["kind"] == "received"] == (
-            ["陕西十万两赈银起解", "关宁二十万两补欠饷银起解"] if isinstance(nominal, str) else ["内库"]
-        )
-        if isinstance(nominal, str):
-            assert {t["origin_ref"] for t in transfers} == {
-                f["detail"]["origin_ref"] for f in ledger["facts"] if f["kind"] == "received"
-            } == {e["id"] for e in ledger["entities"] if e["kind"] == "decree"}
-            assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
-            assert next(e["data"]["imperial_prestige"] for e in ledger["entities"] if e["kind"] == "world") == 25
-            assert [t["limit_reason"] for t in transfers] == [None, "balance" if actual == 250000 else None]
-            assert [f["detail"]["limit_reason"] for f in ledger["facts"] if f["kind"] == "received"] == [None, "balance" if actual == 250000 else None]
+    decree = next(e["id"] for e in ledger["entities"] if e["kind"] == "decree")
+    assert [e["decree_id"] for e in state["desk"]["echoes"]] == [decree]
+    assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == pytest.approx(
+        {"国库": 11940269.2869425 - 300000, "内库": 7657600, "节慎库": 630000, "常盈库": 1250000})
+    transfers = [f["detail"] for f in ledger["facts"] if f["kind"] == "changed" and "taels" in f["detail"]["nominal"]]
+    received = [f for f in ledger["facts"] if f["kind"] == "received"]
+    assert [(t["nominal"]["taels"], t["actual"]["taels"], t["origin_ref"]) for t in transfers] == [
+        (-100000, -100000, decree), (-200000, -200000, decree)]
+    names = {e["id"]: e["key"] for e in ledger["entities"]}
+    assert [(names[f["entity_id"]], f["detail"]["actual"], f["detail"]["origin_ref"]) for f in received] == [
+        ("陕西十万两赈银起解", 100000, decree), ("关宁二十万两补欠饷银起解", 200000, decree)]
+
+
+def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, audit) -> None:
+    steps["NightDeclaration"] = replaying([
+        nightly(json.loads((RECORDED / "month_money_once_5000000.json").read_text())["reply"])])
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        for action in ("open", "dismiss"):
+            client.post("/actions", json={"action": action}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        reports = client.app.state.web.game.court.read.facts(Officials(people=["郭允厚"]), kind="reported")
+    ledger = audit(game_db)
+    public = audit(game_db, identity="public")
+    # The office may hold that everything was paid; only the ledger knows better.
+    assert reports and all(set(f.detail) == {"text"} for f in reports)
+    assert not [e for e in public["entities"] if e["kind"] == "account"]
+    assert not [f for f in public["facts"] if f["kind"] == "reported" or {"nominal", "actual"} & f["detail"].keys()]
+    assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == {
+        "国库": 0, "内库": 7600000, "节慎库": 600000, "常盈库": 1200000}
+    assert [(f["detail"]["nominal"], f["detail"]["actual"], f["detail"]["source"])
+            for f in ledger["facts"] if f["kind"] == "received"] == [(5000000, 3200000, "国库")]
 
 
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
@@ -489,7 +214,7 @@ DEBT = {
         pytest.param(
             "prestige",
             {
-                "recording": RECORDED_REPLIES["Declaration"],
+                "recording": '{"facts": []}',
                 "prestige": 100,
                 "interrupt": True,
             },
@@ -509,9 +234,8 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
         recording = json.loads(recording)
         next(f for f in recording["facts"] if f["entity_type"] == "building")["changes"].append({"field": "maintenance", "value": case["maintenance"]})
         recording = json.dumps(recording)
-    steps["Declaration"] = replaying(
-        ModelMessagesTypeAdapter.validate_python(json.loads((RECORDED / "declarations_1972.json").read_text())["cases"]["shared_obligation"])
-        if case["recording"] == "shared_obligation" else [recording]
+    steps["NightDeclaration"] = replaying(
+        recorded_declarations("shared_obligation") if case["recording"] == "shared_obligation" else [nightly(recording)]
     )
     with reopening(game_db.parent) as reopen:
         client = reopen()
@@ -520,6 +244,10 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             if case.get("interrupt") and index == 0:
                 with sqlite3.connect(game_db) as connection:
                     connection.execute("CREATE TRIGGER interrupt BEFORE INSERT ON facts WHEN NEW.kind='month_accounts' BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END")
+            if index == 0:
+                # What a night puts on the ledger is there before its month is settled.
+                for action in ("open", "dismiss"):
+                    client.post("/actions", json={"action": action}).raise_for_status()
             assert client.post("/actions", json={"action": "month"}).status_code == 204
             if case.get("interrupt") and index == 0:
                 ledger = client.get("/state").json()["game"]
@@ -634,96 +362,51 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                     )
                     == 0
                 )
-            steps["Declaration"] = TestModel(
-                call_tools=[],
-                custom_output_text=RECORDED_REPLIES["Declaration"],
-            )
 
 
 @pytest.mark.parametrize(
     ("opening_db", "case"),
     [
-        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", None, 51.79786519425, 0, None)),
-        (
-            1631,
-            ("month_fiscal_1631.json", "辽饷升至一分二厘", "已准", 69.063820259, 0, None),
-        ),
-        (
-            1640,
-            ("month_fiscal_1640.json", "剿饷议停", "已停", 51.79786519425, 0, None),
-        ),
-        pytest.param(
-            1631,
-            ("month_fiscal_1631.json", "辽饷升至一分二厘", None, 51.79786519425, 2, RECORDED_REPLIES["Declaration"]),
-            id="retained",
-        ),
-        pytest.param(
-            1631,
-            ("month_fiscal_1631.json", "辽饷升至一分二厘", "已驳", 51.79786519425, 1, (RECORDED / "month_fiscal_reject.txt").read_text()),
-            id="rejected",
-        ),
+        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", None, 51.79786519425)),
+        (1631, ("month_fiscal_1631.json", "辽饷升至一分二厘", "已准", 69.063820259)),
+        (1640, ("month_fiscal_1640.json", "剿饷议停", "已停", 51.79786519425)),
+        pytest.param(1631, ("month_fiscal_reject.txt", "辽饷升至一分二厘", "已驳", 51.79786519425), id="rejected"),
     ],
     indirect=["opening_db"],
 )
-def test_fiscal_petition_lands_only_declared_outcome_without_readding_levies(
+def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
     opening_db, game_db: Path, steps, audit, case: tuple
 ) -> None:
-    recording = json.loads((RECORDED / case[0]).read_text())
-    drafted = []
-    steps["simulation"] = replaying(recording["simulation"][:1], drafted)
-    steps["month_final"] = replaying(recording["simulation"][1:])
-    steps["Declaration"] = replaying(recording["Declaration"])
-    if case[5] is not None:
-        steps["Declaration"] = replaying([case[5]])
+    file, levy, reason, levied = case
+    recording = json.loads((RECORDED / file).read_text())
+    declaration = json.loads(recording["Declaration"][0]) if "Declaration" in recording else recording
+    asked = []
+    steps["matters"] = replaying(lambda messages: json.dumps({"matters": [{
+        "title": event["entity"], "signers": ["毕自严"], "about": [{"entity_type": "historical_event", "entity": event["entity"]}],
+    } for event in asked.append(json.loads(messages[0].parts[0].content)) or asked[-1]["fiscal_events"]]}, ensure_ascii=False))
+    steps["work"] = works(("御批", declaration)).model()
     with TestClient(create_app(game_db.parent)) as client:
-        client.post("/actions", json={"action": "load", "save": game_db.name})
-        client.post("/actions", json={"action": "month"})
-        client.portal.call(client.app.state.web.game.drain)
-        state = client.get("/state").json()["game"]
-        assert state["failure"] is None
-        assert state["date"]["month"] == 1
-        assert [e["entity"] for e in json.loads(drafted[-1].parts[0].content)["context"]["fiscal_events"]] == [case[1]]
-        client.post(
-            "/actions",
-            json={
-                "action": "choose",
-                "petition": state["petitions"][0]["id"],
-                "option": case[4],
-            },
-        )
-        client.portal.call(client.app.state.web.game.drain)
-        for month in (2, 3, 4):
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        outcomes = []
+        for _ in range(3):
+            client.post("/actions", json={"action": "month"}).raise_for_status()
+            client.portal.call(client.app.state.web.game.drain)
             state = client.get("/state").json()["game"]
             assert state["failure"] is None
-            assert state["date"]["month"] == month
+            choose_all(client)
+            client.portal.call(client.app.state.web.game.drain)
             ledger = audit(game_db)
-            assert (
-                next(
-                    e["data"].get("terminal_reason")
-                    for e in ledger["entities"]
-                    if (e["kind"], e["key"]) == ("historical_event", case[1])
-                )
-                == case[2]
-            )
-            assert sum(
-                e["data"]["fiscal"]["settle"]["p"]["三饷应征"]
-                for e in ledger["entities"]
-                if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})
-            ) == pytest.approx(case[3])
-            if month < 4:
-                received = []
-                for name in ("simulation", "Declaration"):
-                    steps[name] = replaying(
-                        [RECORDED_REPLIES[name]],
-                        received if name == "simulation" else None,
-                    )
-                client.post("/actions", json={"action": "month"})
-                assert (
-                    json.loads(received[-1].parts[0].content)["context"][
-                        "fiscal_events"
-                    ]
-                    == []
-                )
+            outcomes.append((
+                next(e["data"].get("terminal_reason") for e in ledger["entities"]
+                     if (e["kind"], e["key"]) == ("historical_event", levy)),
+                sum(e["data"]["fiscal"]["settle"]["p"]["三饷应征"] for e in ledger["entities"]
+                    if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})),
+            ))
+            steps["work"] = works().model() if len(outcomes) == 2 else works(("御批", declaration)).model()
+    assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy], [], []]
+    # Nothing moves until the answer is worked; the next assessment levies by it.
+    assert [outcome for outcome, _ in outcomes] == [None, reason, reason]
+    assert outcomes[-1][1] == pytest.approx(levied)
 
 
 @pytest.mark.parametrize(
@@ -901,48 +584,27 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
     )
     if isinstance(declared, tuple) and declared[0] not in {"duplicate_state", "missing_counterpart_v2"}:
         reply = json.dumps(json.loads((RECORDED / {"fiscal_target": "cabinet_wei.json"}.get(declared[0], "declarations_v9.json")).read_text())["cases"][declared[0]], ensure_ascii=False)
-    # Keep the recorded monthly shape error and validator failures (including
-    # partial money movement). Local field/reference errors need no settlement.
-    monthly = isinstance(declared, str) or (isinstance(declared, tuple) and declared[0] in {"duplicate_state", "missing_counterpart_v2"})
-    if not monthly:
-        reply = json.dumps({"decrees": [], **json.loads(reply)}, ensure_ascii=False)
+    reply = nightly(reply)
     received = []
-    steps["Declaration" if monthly else "NightDeclaration"] = replaying(
-        ModelMessagesTypeAdapter.validate_python(json.loads((RECORDED / "declarations_1972.json").read_text())["cases"][declared[0]])
+    steps["NightDeclaration"] = replaying(
+        recorded_declarations(declared[0])
         if isinstance(declared, tuple) and declared[0] in {"duplicate_state", "missing_counterpart_v2"}
         else [reply, reply], received,
     )
     with TestClient(create_app(tmp_path)) as client:
-        save = client.post(
-            "/actions", json={"action": "load", "save": game_db.name}
-        ).json()["save"]
-        if monthly:
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-        else:
-            client.post("/actions", json={"action": "open"}).raise_for_status()
-            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        for action in ("open", "dismiss"):
+            client.post("/actions", json={"action": action}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
-        assert (state["date"]["month"], state["running"], state["failure"]) == (
-            11 if monthly else 10,
-            False,
-            None,
-        )
-        if not monthly:
-            assert state["night"]["result"] == "unhandled"
+        assert (state["date"]["month"], state["running"], state["failure"]) == (10, False, None)
+        assert state["night"]["result"] == "unhandled"
         facts = client.get("/records").json()["facts"]
-        assert {f["kind"] for f in facts if f["kind"] != "interaction"} == ({"unhandled", "gazette"} if monthly else {"unhandled"})
+        assert {f["kind"] for f in facts if f["kind"] not in {"interaction", "desk"}} == {"unhandled"}
         assert all(not f["detail"] for f in facts if f["kind"] == "unhandled")
-        ledger = audit(tmp_path / save)
-        assert state["unhandled_monthly"] == ([{"entity_id": next(e["id"] for e in ledger["entities"] if e["kind"] == "calendar")}] if monthly else [])
-        assert {
-            e["key"]: e["data"]["taels"]
-            for e in ledger["entities"]
-            if e["kind"] == "account"
-        } == pytest.approx(
-            {"国库": 11940269.2869425, "内库": 7657600, "节慎库": 630000, "常盈库": 1250000}
-            if monthly else {"国库": 3200000, "内库": 4400000, "节慎库": 600000, "常盈库": 1200000}
-        )
+        ledger = audit(game_db)
+        assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == {
+            "国库": 3200000, "内库": 4400000, "节慎库": 600000, "常盈库": 1200000}
         rows = {(e["kind"], e["key"]): e["data"] for e in ledger["entities"]}
         assert rows[("historical_event", "辽饷升至一分二厘")].get("terminal_reason") is None
         assert rows[("army", "关宁军 / 宁锦防线")]["arrears"] == 60
@@ -952,8 +614,6 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
         assert not any(e["key"] == "不存在省" for e in ledger["entities"])
         assert not any(e["kind"] == "decree" for e in ledger["entities"])
         assert not any(f["kind"] == "received" for f in ledger["facts"])
-        settled = [f for f in ledger["facts"] if f["kind"] == "month_accounts"]
-        assert [f["detail"]["date"] for f in settled] == ([{"id": "world", "year": 1627, "month": 10}] if monthly else [])
         if isinstance(declared, tuple):
             failure = retried(received)[0]
             assert failure["field"] == declared[1]
@@ -965,7 +625,3 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
                 assert failure["expected"] == {"catalogue": "account"}
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
-            if declared[0] == "duplicate_state":
-                steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]])
-                client.post("/actions", json={"action": "month"}).raise_for_status()
-                assert client.get("/state").json()["game"]["unhandled_monthly"] == []

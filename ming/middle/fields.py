@@ -151,7 +151,6 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("dossier", "identity"): FieldRule("人物身份材料。"),
     ("dossier", "motivation"): FieldRule("人物动机材料。"),
     ("dossier", "temperament"): FieldRule("人物性情材料。"),
-    ("gazette", "text"): FieldRule("邸报原文。"),
     ("office", "aliases"): FieldRule("官职别名列表。"),
     ("office", "department"): FieldRule("所属衙门。"),
     ("office", "external"): FieldRule("是否外官、须带属地。"),

@@ -15,13 +15,11 @@ from ming.middle.declaration import (
     DecreeEvent,
     EntityRef,
     Fact,
-    LandingMode,
     NightDeclaration,
     Unhandled,
     changed_entities,
 )
 from ming.middle.night import NightView
-from ming.middle.reading import LandingSource
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
 from ming.middle.fiscal import WAN, expense_rate
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
@@ -102,17 +100,18 @@ def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
 
 
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, sources: Sequence[LandingSource],
-    *, archived: Item | None = None,
+    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, decrees: Sequence[Item] = (),
 ) -> Translation:
+    """The caller's decrees are the ones the declaration numbers; a night numbers its own."""
     owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
-    words = check_decrees(ledger, result, origin)
     work = Translation(
-        snapshot=archived if archived is not None else result.model_dump(mode="json"),
+        # First: it writes the full names of the people a decree names into what the snapshot keeps.
+        words=check_decrees(ledger, result, origin),
+        snapshot=result.model_dump(mode="json"),
         unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},
-        words=words, owner_events=[],
+        owner_events=[],
         date=owner.data if owner.kind == "calendar" else ledger.entities(kind="calendar", key="world")[0]["data"],
     )
     existing["calendar", "world"] = {"data": work.date}
@@ -146,7 +145,7 @@ def prepare(
         if entity is owner:
             work.owner_events.append((kind, detail, changes))
             return
-        entity.record(kind, words, detail, changes)
+        entity.record(kind, work.words, detail, changes)
         work.targets[(entity.kind, entity.key)] = entity
         existing[(entity.kind, entity.key)] = entity.snapshot()
 
@@ -182,9 +181,7 @@ def prepare(
         if changes:
             change_seat(chief, changes, association)
 
-    decrees = [(decree.key, decree.id) for decree in record_decrees(work, known, record)] + [
-        (s.row["key"], s.row["id"]) for s in sources
-    ]
+    decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(ledger, result, entries, existing, known)
@@ -200,7 +197,7 @@ def prepare(
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
-                **({"origin_ref": str(decrees[fact.decree][1])} if fact.decree is not None else {}),
+                **({"origin_ref": str(decrees[fact.decree]["id"])} if fact.decree is not None else {}),
             }
             if entity.kind == "person":
                 move_person(entity, detail["changes"], check_journey(
@@ -222,19 +219,10 @@ def prepare(
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         for event in result.decree_events:
-            entity = known("decree", *decrees[cast(int, event.decree)])
+            entity = known("decree", *(decrees[cast(int, event.decree)][field] for field in ("key", "id")))
             fact_origin = {"origin_ref": str(entity.id)}
             record(entity, event.kind, {"text": event.text})
         fact_origin = {}
-    for source in sources:
-        if source.mode is None:
-            continue
-        entity = known(source.row["kind"], source.row["key"], source.row["id"])
-        for kind, detail in decree_disposition(
-            bool(source.prior), entity, source.mode, source.interim,
-            not isinstance(result, Unhandled),
-        ):
-            record(entity, kind, detail)
     for report in work.snapshot.get("reports", ()):
         record(known(report["entity_type"], report["entity"]), "reported", report)
     return work
@@ -480,13 +468,6 @@ def record_receipts(
     }, changes)
 
 
-def decree_disposition(
-    prior_interim: bool, decree: Entity, mode: LandingMode, interim: bool, translated: bool,
-) -> list[tuple[str, Item]]:
-    return ([('interim', {"text": decree.data["text"]})]
-            if interim and not prior_interim else []) + ([(mode, {"monthly": mode})] if translated else [])
-
-
 def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> tuple[str | None, set[str]]:
     """Fill in missing cabinet rows without overwriting changes already applied."""
     offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
@@ -504,7 +485,7 @@ def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -
     return chief, cabinet_members(existing, cabinet)
 
 
-# This rule is shared by immediate and monthly landing, not a second dispatch path.
+# Night facts and month items share this rule, not a second dispatch path.
 def displace(
     appointment: Entity,
     changes: Item,

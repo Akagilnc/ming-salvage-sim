@@ -1,0 +1,120 @@
+"""What still has to be worked for a month: always a decree, always derived from the ledger."""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from itertools import takewhile
+from typing import Any, Literal
+from uuid import UUID
+
+from ming.middle.court import Court
+from ming.middle.reading import in_month
+from ming.middle.view import EntityView
+from ming.month_steps.desk import Desk, Matter
+from ming.month_steps.materials import next_month, previous_month
+
+
+EVENTS = ("decreed", "deliberation", "ruled", "endorsed", "worked", "handled", "unhandled")
+
+
+@dataclass
+class Task:
+    decree: EntityView
+    kind: Literal["ruling", "night", "old"]
+    # The ledger event that made it due; tasks are worked in this order.
+    position: int
+    # Whatever happens to it, the emperor is told.
+    owed: bool
+    matter: Matter | None
+    verdict: dict[str, Any] | None
+    recent: list[str]
+
+    @property
+    def secret(self) -> bool:
+        return self.decree.data["secret"]
+
+    @property
+    def refused(self) -> bool:
+        """The court turned it back, so it is not in force."""
+        return self.verdict is not None and self.verdict["verdict"] != "准"
+
+
+@dataclass
+class Agenda:
+    tasks: list[Task]
+    # Decrees the outer court has still to review, with the autograph that sends one back.
+    unreviewed: list[tuple[EntityView, dict[str, Any] | None]]
+
+    def ready(self, passed: Collection[UUID]) -> list[Task]:
+        """The next call: one ruling or night decree with the old ones that follow it, or the old ones due before any."""
+        due = sorted((t for t in self.tasks if t.decree.id not in passed), key=lambda t: (t.position, t.kind == "old"))
+        return due[:1] + list(takewhile(lambda t: t.kind == "old", due[1:]))
+
+
+class History:
+    """One decree's own events, latest of each kind."""
+
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        self.events = events
+
+    def latest(self, kind: str, date: dict[str, Any]) -> dict[str, Any] | None:
+        return next((e for e in reversed(self.events) if e["kind"] == kind and in_month(e["detail"], date)), None)
+
+
+def agenda(court: Court, desk: Desk) -> Agenda:
+    """Rulings and night decrees of the desk's month, and every older decree still open."""
+    result = Agenda([], [])
+    decrees = [EntityView.model_validate(row) for row in court.read.month_decrees(desk.date)]
+    events = court.read.decree_events([d.id for d in decrees], EVENTS)
+    old: list[tuple[EntityView, History]] = []
+    for decree in decrees:
+        history = History(events[decree.id])
+        if history.latest("worked", next_month(desk.date)):
+            continue
+        ruled, issued = (history.latest(kind, desk.date) for kind in ("ruled", "decreed"))
+        verdict, backing = (history.latest(kind, desk.date) for kind in ("deliberation", "endorsed"))
+        if ruled is None and issued is None:
+            old.append((decree, history))
+            continue
+        decision = backing["detail"]["decision_key"] if backing else None
+        reviewed = verdict is not None and verdict["detail"]["decision_key"] == decision
+        needs_review = decision is not None if ruled else not decree.data["secret"]
+        if needs_review and not reviewed:
+            result.unreviewed.append((decree, decision))
+            continue
+        start = verdict if needs_review else ruled or issued
+        assert start is not None
+        result.tasks.append(Task(
+            decree, "ruling" if ruled else "night", start["position"], True,
+            desk.matters[ruled["detail"]["matter_id"]] if ruled else None,
+            verdict["detail"] if verdict and needs_review else None, [],
+        ))
+    result.tasks.extend(old_tasks(court, desk, old, {
+        event["detail"]["matter_id"]: event["position"]
+        for rows in events.values() for event in rows if event["kind"] == "ruled" and in_month(event["detail"], desk.date)
+    }))
+    return result
+
+
+def old_tasks(
+    court: Court, desk: Desk, old: list[tuple[EntityView, History]], ruled: dict[str, int],
+) -> list[Task]:
+    """An old decree touching a matter on the desk waits for it, and follows it."""
+    if not old:
+        return []
+    start = court.read.position(kind=("petition", "desk"), date=desk.date)
+    links = court.read.links([decree for decree, _ in old]) if desk.matters else {}
+    about = {m.id: {(kind, key) for kind, key in m.about} for m in desk.matters.values()}
+    months = (previous_month(desk.date), desk.date)
+    tasks: list[Task] = []
+    for decree, history in old:
+        linked = set(links.get(decree.id, {}).values())
+        related = [m for m in desk.matters.values() if m.decree_id == str(decree.id) or about[m.id] & linked]
+        if any(m.id not in ruled for m in related):
+            continue
+        tasks.append(Task(
+            decree, "old", max([start, *(ruled[m.id] for m in related)]),
+            decree.data["secret"] or history.latest("unhandled", desk.date) is not None, None, None,
+            [e["detail"]["text"] for e in history.events
+             if e["kind"] == "handled" and any(in_month(e["detail"], month) for month in months)],
+        ))
+    return tasks

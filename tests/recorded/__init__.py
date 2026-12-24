@@ -11,15 +11,11 @@ INVALID_NIGHT = INVALID_RECORDING["cases"]["missing_fields"]
 RECORDED_REPLIES = {
     "scene": INVALID_NIGHT["scene"],
     "NightDeclaration": INVALID_NIGHT["reply"],
-    "Declaration": (RECORDED / "month_empty.txt").read_text(),
-    "month_final": (RECORDED / "simulation.txt").read_text(),
-    **dict.fromkeys(("urgent", "impeachment"), (RECORDED / "sources_empty.txt").read_text()),
-    **{
-        name: (RECORDED / f"{name}.txt").read_text()
-        for name in ("deliberation", "gazette", "secret_report")
-    },
+    "rumour": "正阳门外茶肆里都在说新君裁省宫中用度。",
+    "matters": '{"matters": []}',
+    "petition": json.dumps({"text": "臣谨奏。", "options": [{"title": "准行", "note": "照办，由该部支应。"}]}, ensure_ascii=False),
+    **{name: (RECORDED / f"{name}.txt").read_text() for name in ("deliberation", "secret_report")},
 }
-RECORDED_REPLIES["simulation"] = RECORDED_REPLIES["month_final"]
 
 
 @cache

@@ -2,14 +2,11 @@
 
 import asyncio
 import json
-from itertools import pairwise
 from collections import Counter
-from functools import partial
 from pathlib import Path
 from uuid import UUID
 
 import pytest
-from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCallPart, ToolReturnPart
 from starlette.testclient import TestClient
@@ -17,6 +14,8 @@ from starlette.testclient import TestClient
 from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import record_results, reopening, replaying
+from tests.conftest import CALLS
+from tests.desk_models import matter, matters, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
@@ -25,10 +24,10 @@ def _declaration_prompt(messages):
     return json.loads(messages[0].parts[0].content.split("\n", 1)[1])
 
 
-def declaration_reply(messages, response_file, quiet_month=None):
-    prompt = _declaration_prompt(messages)
-    secret = any(item["decree"]["data"]["secret"] for item in prompt["decrees"])
-    return (RECORDED / response_file).read_text() if secret and prompt["date"]["month"] != quiet_month else RECORDED_REPLIES["Declaration"]
+def recorded(file: str, decree: int = 0) -> dict:
+    """One decree's part of a recorded month, as that item's own declaration."""
+    parts = json.loads((RECORDED / file).read_text())
+    return {name: [{**row, "decree": 0} for row in rows if row.get("decree", 0) == decree] for name, rows in parts.items()}
 
 
 def record_queries(catalogue):
@@ -61,22 +60,17 @@ def record_queries(catalogue):
 def assert_model_read_tools(received, tools, model_invocations, court, continuations):
     expected = {
         "scene": Officials(people=["王承恩"]),
-        "NightDeclaration": "world", "Declaration": "world", "simulation": "world", "gazette": "public",
+        "NightDeclaration": "world", "work": "world", "matters": "world", "world": "world", "rumour": "public",
         "deliberation": Officials(people=["郭允厚"], exclude_secrets=True),
-        "urgent": Officials(people=["黄立极", "王体乾"]),
         "secret_report": Officials(people=["王承恩"]),
     }
     for name, messages in received.items():
         assert model_invocations[name]
-        if name != "impeachment":
-            assert all(identity == expected[name] for identity in model_invocations[name])
-        else:
-            people = court.entities("world", kind="person")
-            assert all(isinstance(identity, Officials) and not identity.exclude_secrets for identity in model_invocations[name])
-            assert {tuple(identity.people) for identity in model_invocations[name]} == {
-                tuple(p.key for p in people if p.data["appointments"] and p.data.get("faction") == faction.key)
-                for faction in court.entities("audit", kind="faction")
-            }
+        # A petitioner reads as himself alone, and nothing of any secret.
+        assert all(identity == expected[name] for identity in model_invocations[name]) if name != "petition" else (
+            sorted(str(i) for i in model_invocations[name]) == sorted(
+                str(Officials(people=[person], exclude_secrets=True)) for person in ("王体乾", "黄立极")
+                for _ in range(len(model_invocations[name]) // 2)))
         identity = model_invocations[name][0]
         assert tools[name]
         assert all("read_records" in available and "read_person" not in available for available in tools[name])
@@ -92,18 +86,18 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             field: [item for page in group for item in page.get(field, [])]
             for field, value in group[0].items() if isinstance(value, list)
         }} for label, group in pages.items()}
-        if name != "impeachment":
+        if name != "petition":
             assert ("dossier" in responses["person"]["entities"][0]["data"]) == (
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                name in {"NightDeclaration", "Declaration", "simulation", "deliberation", "urgent"}
+                identity == "world" or name == "deliberation"
             )
-        if isinstance(identity, Officials) and name != "impeachment":
+        if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}
-            assert ("satisfaction" in factions["阉党"]) == (name in {"deliberation", "urgent"})
+            assert ("satisfaction" in factions["阉党"]) == (name == "deliberation")
             assert factions["东林"] == {"name": "东林"}
-        if name in {"scene", "simulation", "gazette"}:
+        if name in READERS:
             assert {row["kind"] for row in responses["empty"]["catalogue"]} >= {"office", "territory", "person"}
             assert all(responses[label]["status"] == "not_found" and "names_and_aliases" not in responses[label]
                        for label in ("unknown-key", "unknown-kind"))
@@ -118,13 +112,13 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             assert responses["date"] == responses["date-original"] == responses["date-reordered"]
             if name == "scene":
                 assert accounts == {key: {"name": key} for key in ("国库", "内库", "节慎库", "常盈库")}
-            elif name == "gazette":
+            elif name == "rumour":
                 assert responses["account"] == {"status": "not_found"}
                 assert accounts == {}
                 assert not [f for f in responses["many"]["facts"] if f["kind"] == "reported"]
             else:
                 assert {key: data["taels"] for key, data in accounts.items()} == {
-                    "国库": 3200000, "内库": 4400000, "节慎库": 600000, "常盈库": 1200000,
+                    e.key: e.data["taels"] for e in court.entities("audit", kind="account")
                 }
                 assert {tuple(f["detail"]["date"][k] for k in ("year", "month"))
                         for f in responses["dated"]["facts"]} == {(1627, 10)}
@@ -141,7 +135,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                     (e.key, field): e.data[field] for e in court.entities("audit", kind="army")[:12]
                     for field in ("firearm_equipment", "cannon_equipment")
                 }
-        if name in {"urgent", "impeachment", "deliberation", "secret_report"}:
+        if name in {"petition", "deliberation", "secret_report"}:
             for identity, message in zip(model_invocations[name], (
                 m for m in messages if m.kind == "request" and m.parts[0].part_kind == "user-prompt"
             ), strict=True):
@@ -153,82 +147,57 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 assert "factions" not in data["context"]
 
 
+READERS = ("scene", "matters", "rumour")
+
+
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
 def test_every_model_call_reads_identity_scoped_records(game_db, steps):
-    received = {name: [] for name in ("scene", "NightDeclaration", "Declaration", "simulation", "deliberation", "urgent", "impeachment", "secret_report", "gazette")}
+    received = {name: [] for name in CALLS}
     tools = {name: [] for name in received}
     model_invocations = {name: [] for name in received}
     report = "官报：户部实存银若干。"
     outputs = {
-        "scene": "done",
+        **RECORDED_REPLIES, "scene": "done",
         # Spec boundary: two public tasks share readers, and a second secret task
         # shares the recorded night's handler.
         "NightDeclaration": json.dumps({"facts": [], "decrees": [
-            *[{"text": "", "origin": origin, "secret": False, "turn": 1, "people": people, "deliberator": "郭户部"}
+            *[{"text": origin, "origin": origin, "secret": False, "turn": 1, "people": people, "deliberator": "郭户部"}
               for origin, people in (("emperor", ["洪承畴", "王承恩"]), ("minister", ["洪承畴"]))],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
         ]}),
-        "Declaration": json.dumps({"facts": [], "decree_events": [], "reports": [{
-            "entity_type": "incumbency", "entity": "户部尚书",
-            "text": report, "audience": "official",
-        }]}),
-        "urgent": RECORDED_REPLIES["urgent"],
-        "impeachment": RECORDED_REPLIES["impeachment"],
-        **{name: RECORDED_REPLIES[name] for name in ("simulation", "deliberation", "secret_report", "gazette")},
+        "matters": json.dumps({"matters": [matter("陕西饥荒", ["黄立极", "王体乾"], ("person", "洪承畴"))]}),
     }
+    scripts = {"world": worlds(), "work": works(("emperor", {"facts": [], "reports": [{
+        "entity_type": "incumbency", "entity": "户部尚书", "text": report, "audience": "official",
+    }]}))}
     continuations = {}
     running = Counter()
     overlap = set()
-    started, completed = [], []
-    release = asyncio.Event()
-    precompute = True
     for name in received:
         async def respond(messages, name=name):
-            # Leave both verdicts unfinished for the real month batch, rather
-            # than accidentally testing only already-persisted precomputation.
-            if name == "deliberation" and precompute:
-                return ModelHTTPError(429, "recorded")
-            if name in {"deliberation", "urgent", "impeachment", "secret_report"} and not any(
-                isinstance(p, ToolReturnPart) for m in messages for p in m.parts
-            ):
-                deps = get_current_run_context().deps
-                data = json.loads(messages[0].parts[0].content)
-                assert [e["key"] for e in data["speakers"]] == deps.identity.people
-                if name == "deliberation":
-                    started.append(data["context"]["decree"]["id"])
-                assert data["catalogue"] == deps.court.read.query(deps.identity)
-            if name in {"deliberation", "impeachment", "secret_report"}:
-                running[name] += 1
-                if running[name] > 1:
-                    overlap.add(name)
-                await asyncio.sleep(0)  # Yield at the model boundary, never wait on a wall clock.
-                running[name] -= 1
+            running[name] += 1
+            if running[name] > 1:
+                overlap.add(name)
+            await asyncio.sleep(0)  # Yield at the model boundary, never wait on a wall clock.
+            running[name] -= 1
             returned = {p.tool_call_id: p.model_response_object() for m in messages for p in m.parts
                         if isinstance(p, ToolReturnPart)}
-            calls = ([ToolCallPart("read_records", {"kind": kind}, tool_call_id=kind) for kind in ("account", "army")]
-                     if name in {"scene", "simulation", "gazette"} and not returned else [])
-            if calls:
-                return ModelResponse(parts=calls)
+            if name in READERS and not returned:
+                return ModelResponse(parts=[
+                    ToolCallPart("read_records", {"kind": kind}, tool_call_id=kind) for kind in ("account", "army")])
             if "office" in returned:
-                # Distinct recorded verdicts are assigned by the task's structured
-                # origin, not call order or the prose of either decree.
-                if name == "deliberation":
-                    decree = json.loads(messages[0].parts[0].content)["context"]["decree"]
-                    if decree["id"] == started[0] and len(started) > 1:
-                        await release.wait()
-                    else:
-                        release.set()
-                    completed.append(decree["id"])
-                    if decree["data"]["origin"] == "minister":
-                        return (RECORDED / "deliberation_rejected.txt").read_text()
+                if name in scripts:
+                    return scripts[name].reply(messages, None)
+                if name == "deliberation" and json.loads(messages[0].parts[0].content)["context"]["decree"]["data"]["origin"] == "minister":
+                    return (RECORDED / "deliberation_rejected.txt").read_text()
                 return outputs[name]
             return ModelResponse(parts=[
                 *(ToolCallPart("read_records", args, tool_call_id=label)
                   for label, args in (record_queries(
                       returned["account"].get("catalogue", []) + returned["army"].get("catalogue", [])
-                  ) if name in {"scene", "simulation", "gazette"} else {}).items()),
+                  ) if name in READERS else {}).items()),
                 ToolCallPart("read_records", {"kind": "incumbency", "key": "户部尚书"}, tool_call_id="office"),
-                *([] if name == "impeachment" else [
+                *([] if name == "petition" else [
                     ToolCallPart("read_records", {"kind": "person", "key": "王体乾"}, tool_call_id="person"),
                     ToolCallPart("read_records", {"kind": "account", "key": "国库"}, tool_call_id="treasury"),
                     ToolCallPart("read_records", {"kind": "faction", "key": ["阉党", "东林"]}, tool_call_id="factions"),
@@ -238,37 +207,19 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         steps[name] = replaying(respond, received[name], tools[name], model_invocations[name], continuations)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        client.post("/actions", json={"action": "open"}).raise_for_status()
-        client.post("/actions", json={"action": "say", "words": "目前陕西巡抚可有？最高长官是谁？"}).raise_for_status()
-        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+        for action in ({"action": "open"}, {"action": "say", "words": "目前陕西巡抚可有？最高长官是谁？"}, {"action": "dismiss"}, {"action": "month"}):
+            client.post("/actions", json=action).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
-        precompute = False
-        assert not received["urgent"] and not received["impeachment"]
+        state = client.get("/state").json()["game"]
+        assert state["failure"] is None
         court = client.app.state.web.game.court.read
-        public = {str(d.id): None for d in court.entities("audit", kind="decree") if not d.data["secret"]}
-        public.update({str(f.entity_id): f.detail["verdict"] for f in court.facts("audit", kind="deliberation")})
-        client.post("/actions", json={"action": "month"}).raise_for_status()
-        assert {(p["entity_id"], p["signer"]) for p in client.get("/state").json()["game"]["petitions"]} == {
-            (str(d.id), "郭允厚") for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister"
-        }
-        client.post("/actions", json={
-            "action": "choose", "petition": client.get("/state").json()["game"]["petitions"][0]["id"], "option": 1,
-        }).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
-        for name in ("urgent", "impeachment"):
-            for m in received[name]:
-                if m.kind == "request" and m.parts[0].part_kind == "user-prompt":
-                    assert {d["id"]: d["verdict"] for d in json.loads(m.parts[0].content)["context"]["public_decrees"]} == public
-        assert completed == started[::-1]
-        assert overlap == {"deliberation", "impeachment", "secret_report"}
-        assert client.get("/state").json()["game"]["failure"] is None
+        refused = next(str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister")
+        assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["郭允厚"])]
+        assert overlap == {"deliberation", "petition", "secret_report"}
         reports = court.facts(Officials(people=["郭允厚"]), kind="reported")
-        assert {f.detail["text"] for f in reports} == {report}
-        assert {f.entity_id for f in reports} == {
-            e.id for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书"
-        }
-        assert not court.facts("public", kind="reported")
-        assert not court.facts("emperor", kind="reported")
+        assert {f.detail["text"] for f in reports} >= {report}
+        for identity in ("public", "emperor"):
+            assert not [f for f in court.facts(identity, kind="reported") if f.detail["text"] == report]
         assert_model_read_tools(received, tools, model_invocations, court, continuations)
 
 
@@ -288,9 +239,9 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     # The handler (王承恩) and the subject cannot pool partial access to a discovery.
     facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
                   "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
-    steps["Declaration"] = replaying([json.dumps({"facts": facts, "reports": [
+    steps["work"] = works(("密谕司礼监", {"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
-    ]}), RECORDED_REPLIES["Declaration"]])
+    ]})).model()
     queries = {
         "list": {"kind": "affair"}, "near": {"kind": "affair", "key": "陕"},
         "secret": {"kind": "affair", "key": hidden}, "absent": {"kind": "affair", "key": "无此事"},
@@ -302,8 +253,9 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         client.post("/actions", json={"action": "month"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
-        # Both readers need the affairs landed at the end of the first month.
-        for step in ("urgent", "scene"):
+        # Both readers need the affairs landed by the first month.
+        steps["matters"] = matters(matter("陕西赈务", [witness], ("affair", affair)))
+        for step in ("petition", "scene"):
             script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]
             if step == "scene":
                 script.extend([
@@ -333,7 +285,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
             continuations,
         )
         assert {e["key"] for e in result["list"]["catalogue"]} == set(result["near"]["names_and_aliases"]["affair"]) == (
-            {affair, other} if step == "urgent" else {other}
+            {affair, other} if step == "petition" else {other}
         )
         assert result["secret"] == result["absent"] == {"status": "not_found"}
         assert {e["key"] for e in result["people"]["entities"]} == {witness, outsider}
@@ -341,12 +293,12 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"), f["detail"]["text"])
                        for f in result["people"]["facts"] if f["kind"] == "changed") == Counter([
             (people[witness], None, None, text["change"]),
-            (people[witness], witness, affair, text["personal"]) if step == "urgent" else
+            (people[witness], witness, affair, text["personal"]) if step == "petition" else
             (people[outsider], outsider, other, text["personal"]),
         ])
         assert not result["news"]["entities"]
         expected = {"news": [("reported", other, None, text["report"])]}
-        if step == "urgent":
+        if step == "petition":
             assert {"kind": "affair"} in json.loads(history[0].parts[0].content)["catalogue"]["catalogue"]
             assert not result["one"]["entities"]
             expected["one"] = [("changed", affair, witness, text["personal"])]
@@ -359,39 +311,9 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
                            for f in result[label]["facts"]) == Counter(rows)
 
 
-@pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
-def test_month_retries_only_failed_source(game_db, steps, audit):
-    before = audit(game_db)
-    factions = sum(e["kind"] == "faction" for e in before["entities"])
-    calls = {name: [] for name in ("urgent", "impeachment", "secret_report", "gazette")}
-    for name in calls:
-        steps[name] = replaying(
-            [ModelHTTPError(429, "recorded"), *[RECORDED_REPLIES[name]] * factions] if name == "impeachment" else [RECORDED_REPLIES[name]] * 2,
-            identities=calls[name],
-        )
-    with reopening(game_db.parent) as reopen:
-        client = reopen()
-        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        client.post("/actions", json={"action": "month"}).raise_for_status()
-        assert client.get("/state").json()["game"]["failure"]["payload"]["type"] == "ModelHTTPError"
-        before = audit(game_db)
-        completed = {(f["entity_id"], f["kind"]) for f in before["facts"] if f["kind"] in calls}
-        assert sum(kind == "impeachment" for _, kind in completed) == factions - 1
-        counts = {name: len(values) for name, values in calls.items()}
-        client = reopen()
-        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        client.post("/actions", json={"action": "retry"}).raise_for_status()
-        assert client.get("/state").json()["game"]["failure"] is None
-        before = audit(game_db)
-        assert all(sum((f["entity_id"], f["kind"]) == key for f in before["facts"]) == 1 for key in completed)
-        assert {name: len(values) - counts[name] for name, values in calls.items()} == {
-            name: int(name != "urgent") for name in calls
-        }
-
-
 def configure_secret_order_retries(steps, case, handler, failure):
     declaration = json.loads(case["replies"][0])
-    declaration["decrees"][0]["people"] = ["毕自严", "王承恩"] if handler == "毕尚书" else [] if failure == "declaration" else ["王承恩"]
+    declaration["decrees"][0]["people"] = ["毕自严", "王承恩"] if handler == "毕尚书" else ["王承恩"]
     declaration["decrees"][0].pop("handler")
     declaration["decrees"][0].update({} if handler == "毕尚书" else {"handler": "户部那位老先生"})
     invalid = json.dumps(declaration, ensure_ascii=False)
@@ -401,7 +323,7 @@ def configure_secret_order_retries(steps, case, handler, failure):
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-@pytest.mark.parametrize("handler,failure", [("毕尚书", None), ("徐光启", "declaration"), ("徐光启", "report")], ids=["alias", "absent-handler", "report-retry"])
+@pytest.mark.parametrize("handler,failure", [("毕尚书", None), ("徐光启", "report")], ids=["alias", "report-retry"])
 def test_secret_orders_keep_their_readers_and_monthly_products(
     game_db: Path, steps, audit, failure, handler
 ) -> None:
@@ -409,14 +331,9 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
     configure_secret_order_retries(steps, case, handler, failure)
     handler = "毕自严" if handler == "毕尚书" else handler
     material = []
-    declarations = []
-    steps["Declaration"] = replaying(
-        partial(
-            declaration_reply,
-            response_file="month_invalid.txt" if failure == "declaration" else "month_secret_appointment.json" if failure is None else "month_journey_dates.json",
-        ),
-        declarations,
-    )
+    declaration = recorded("month_secret_appointment.json" if failure is None else "month_journey_dates.json")
+    work = works(("密谕", declaration))
+    steps["work"] = work.model()
     if failure == "report":
         steps["secret_report"] = replaying([ModelHTTPError(429, "recorded")])
     else:
@@ -436,11 +353,11 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         court = client.app.state.web.game.court.read
         secret, public = court.entities("audit", kind="decree")
         assert (secret.data["secret"], public.data["secret"]) == (True, False)
-        gazettes = []
-        steps["gazette"] = replaying([
+        rumours = []
+        steps["rumour"] = replaying([
             ModelResponse(parts=[ToolCallPart("read_records", {"kind": "decree", "key": secret.key}, tool_call_id="secret")]),
-            RECORDED_REPLIES["gazette"],
-        ] * 2, gazettes)
+            RECORDED_REPLIES["rumour"],
+        ] * 4, rumours)
         assert (secret.data["turn"], public.data["turn"]) == (3, 6)
         assert secret.data["handler"] == handler
         assert public.data.get("handler") is None
@@ -470,7 +387,6 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         assert {f.entity_id for f in court.facts("audit", kind="deliberation")} == {
             public.id
         }
-        views = [client.get("/records").json()]
         client.post("/actions", json={"action": "month"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         if failure == "report":
@@ -479,8 +395,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 == "ModelHTTPError"
             )
             before = audit(game_db)
-            views.append(client.get("/records").json())
-            assert any(f["kind"] == "arrived" for f in before["facts"])
+            views = [client.get("/records").json()]
             client = reopen()
             client.post(
                 "/actions", json={"action": "load", "save": game_db.name}
@@ -519,18 +434,14 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
         if failure is None:
             returned = next(p.model_response_object() for m in material for p in m.parts if isinstance(p, ToolReturnPart))
             assert {e["key"]: e["data"]["location"] for e in returned["entities"]} == {
-                "毕自严": "京师", "徐光启": "松江府上海县",
+                "毕自严": "济南府淄川县", "徐光启": "松江府上海县",
             }
-            assert any(f["kind"] == "arrived" for f in returned["facts"])
+            assert any(f["kind"] == "departed" for f in returned["facts"])
             assert returned == character_input(client.portal.call(court.read_records, Officials(people=[handler]), "person", ["毕自严", "徐光启"]))
         # Repeated months keep recorded knowledge without an exposure accumulator.
         for month in range(2):
             court = client.app.state.web.game.court.read
             assert client.get("/state").json()["game"]["failure"] is None
-            assert client.get("/state").json()["game"]["unhandled_monthly"] == (
-                [{"entity_id": str(court.calendar().id)}]
-                if failure == "declaration" else []
-            )
             if failure is None:
                 assert [(
                     court.office_record(identity, "陕西巡抚")["status"],
@@ -543,25 +454,13 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 assert private
                 for person in ("emperor", handler, "王承恩", "杨嗣昌", "韩爌"):
                     assert private & {f.entity_id for f in court.facts("emperor" if person == "emperor" else Officials(people=[person]), kind="changed")} == (private if person in ("emperor", handler) else set())
-            assert {d.id for d in court.entities("public", kind="decree")} == (
-                set() if failure == "declaration" else {public.id}
-            )
+            assert {d.id for d in court.entities("public", kind="decree")} == {public.id}
             assert not court.facts("audit", entity_id=secret.id, kind="exposure", date=None)
             assert "exposure" not in court.entities("audit", ids=[secret.id])[0].data
-            assert {f.entity_id for f in court.facts("audit", kind="unhandled")} == (
-                {court.calendar().id} if failure == "declaration" else set()
-            )
-            world = next(
-                prompt for previous, r in pairwise([None, *declarations])
-                # A request after a response is a retry turn, not the declaration input.
-                if r.kind == "request" and not isinstance(previous, ModelResponse) and r.parts[0].part_kind == "user-prompt"
-                and (prompt := _declaration_prompt([r]))["scope"] == "month"
-                and prompt["date"] == court.facts("emperor", kind="secret_report")[-1].detail["date"]
-            )
-            assert set(next(o["known_people"] for o in world["decrees"] if o["decree"]["id"] == str(secret.id))) == {handler, "王承恩", "杨嗣昌"}
-            assert {o["decree"]["id"] for o in world["decrees"]} == {
-                str(d.id) for d in (secret, public) if month == 0 or d.id == secret.id or failure != "declaration"
-            }
+            # Nothing in the ledger ever came of the public order, which is recorded once, as its first month closes.
+            assert [f.entity_id for f in court.facts("audit", kind="unhandled")] == [public.id]
+            # The errand is worked in one call of its own while it is new, and stays under way after.
+            assert [i["secret"] for given in work.inputs for i in given["items"] if i["kind"] == "夜旨"] == [True, False]
             for person, count in (
                 (handler, month + 1),
                 ("王承恩", 0),
@@ -576,7 +475,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
             assert [
                 f.detail["date"] for f in court.facts("emperor", kind="secret_report")
             ] == [{"id": "world", "year": year, "month": number}
-                  for year, number in [(1627, 10), (1627, 11)][:month + 1]]
+                  for year, number in [(1627, 11), (1627, 12)][:month + 1]]
             assert not court.facts("public", kind="secret_report")
             if month < 1:
                 client = reopen()
@@ -585,10 +484,10 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 ).raise_for_status()
                 client.post("/actions", json={"action": "month"}).raise_for_status()
                 client.portal.call(client.app.state.web.game.drain)
-        assert {p.model_response_object()["status"] for m in gazettes for p in m.parts
+        assert {p.model_response_object()["status"] for m in rumours for p in m.parts
                 if isinstance(p, ToolReturnPart) and p.tool_call_id == "secret"} == {"not_found"}
         assert all(not {"entities", "facts", "names_and_aliases"}.intersection(p.model_response_object())
-                   for m in gazettes for p in m.parts if isinstance(p, ToolReturnPart) and p.tool_call_id == "secret")
+                   for m in rumours for p in m.parts if isinstance(p, ToolReturnPart) and p.tool_call_id == "secret")
         for prompt in [json.loads(part.content) for message in material for part in message.parts if part.part_kind == "user-prompt"]:
             assert prompt["context"]["decree"]["id"] == str(secret.id)
             assert all("emperor_words" not in f for f in prompt["context"]["facts"] + prompt["context"]["products"])
@@ -597,21 +496,12 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
 
 
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
-@pytest.mark.parametrize("quiet_month", [None, 10], ids=["done-in-decree-month", "done-next-month"])
+@pytest.mark.parametrize("quiet", [False, True], ids=["done-in-decree-month", "done-next-month"])
 def test_discoveries_stay_private_and_completion_stops_only_reports(
-    tmp_path: Path, game_db: Path, steps, quiet_month
+    tmp_path: Path, game_db: Path, steps, quiet
 ) -> None:
-    steps["Declaration"] = replaying(
-        partial(
-            declaration_reply,
-            response_file="month_secret_completed.txt",
-            quiet_month=quiet_month,
-        )
-    )
-    simulations = []
-    steps["simulation"] = replaying(
-        [RECORDED_REPLIES["simulation"]] * 3, simulations
-    )
+    completed = works(("密谕", recorded("month_secret_completed.txt")))
+    steps["work"] = (works() if quiet else completed).model()
     with reopening(tmp_path) as reopen:
         client = reopen()
         client.post(
@@ -626,13 +516,13 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
             client.portal.call(client.app.state.web.game.drain)
             assert client.get("/state").json()["game"]["failure"] is None
             court = client.app.state.web.game.court.read
-            done = month >= (quiet_month is not None)
+            done = month >= quiet
             assert len(
                 court.facts("audit", entity_id=secret.id, kind="completed", date=None)
             ) == int(done)
             for identity in ("emperor", Officials(people=["王承恩"])):
                 assert len(court.facts(identity, kind="secret_report")) == min(
-                    month + 1, 1 + (quiet_month is not None)
+                    month + 1, 1 + quiet
                 )
             assert not court.facts("audit", entity_id=secret.id, kind="exposure", date=None)
             assert "exposure" not in court.entities("audit", ids=[secret.id])[0].data
@@ -667,47 +557,9 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
                     "origin_ref" not in f.detail
                     for f in court.facts(identity, kind="changed")
                 )
+            steps["work"] = completed.model()
             client = reopen()
             client.post(
                 "/actions", json={"action": "load", "save": game_db.name}
             ).raise_for_status()
-        for message in simulations:
-            if message.parts[0].part_kind == "user-prompt":
-                for order in json.loads(message.parts[0].content)["context"]["decrees"]:
-                    if order["decree"]["data"]["secret"]:
-                        assert "exposure" not in order["decree"]["data"]
-                        assert set(order["known_people"]) == {"王承恩", "杨嗣昌"}
-        assert not json.loads(simulations[-1].parts[0].content)["context"]["decrees"]
-
-
-@pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-def test_month_lands_an_earlier_public_decree_before_a_later_secret(
-    tmp_path: Path, game_db: Path, steps, audit
-) -> None:
-    """Both decrees share one monthly declaration, without per-decree landing."""
-    cases = json.loads((RECORDED / "night_ordering.json").read_text())
-    steps["Declaration"] = replaying([(RECORDED / "month_ordering.txt").read_text()])
-    with TestClient(create_app(tmp_path)) as client:
-        save = client.post(
-            "/actions", json={"action": "load", "save": game_db.name}
-        ).json()["save"]
-        for case in cases.values():
-            steps["scene"] = replaying(ModelMessagesTypeAdapter.validate_python(case["scene_responses"]))
-            steps["NightDeclaration"] = replaying([case["declaration"]])
-            client.post("/actions", json={"action": "open"}).raise_for_status()
-            for words in case["words"]:
-                client.post("/actions", json={"action": "say", "words": words}).raise_for_status()
-            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
-            assert client.get("/state").json()["game"]["failure"] is None
-        client.post("/actions", json={"action": "month"}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
-        assert client.get("/state").json()["game"]["failure"] is None
-        ledger = audit(tmp_path / save)
-        decrees = [e for e in ledger["entities"] if e["kind"] == "decree"]
-        appointment = next(e for e in ledger["entities"] if e["kind"] == "incumbency" and e["data"]["office"] == "巡抚" and e["data"]["territory"] == "陕西")
-        assert [e["data"]["secret"] for e in decrees] == [False, True]
-        assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
-        assert appointment["data"]["holders"] == ["杨嗣昌"]
-        assert [f["detail"]["actual"]["holders"] for f in ledger["facts"] if f["entity_id"] == appointment["id"] and f["kind"] == "changed"] == [["洪承畴"], ["杨嗣昌"]]
-        assert [f["detail"]["origin_ref"] for f in ledger["facts"] if f["entity_id"] == appointment["id"] and f["kind"] == "changed"] == [d["id"] for d in decrees]
+        assert not [i for given in completed.inputs[1:] for i in given["items"] if i["secret"]]

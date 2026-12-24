@@ -16,10 +16,11 @@ def calendar_row(ledger: Ledger) -> Item:
 
 
 def journeys_due(date: Item) -> Select[Any]:
-    """Stored journeys due this month, shared by the draft read and settlement."""
+    """Stored journeys due this month, or by the given day of it."""
     return ENTITY_ROWS.where(
         E.kind == "person",
         E.data["transit_to"].as_string() != "",
         E.data["arrival_date"]["year"].as_integer() == date["year"],
         E.data["arrival_date"]["month"].as_integer() == date["month"],
+        E.data["arrival_date"]["day"].as_integer() <= date.get("day", 30),
     )

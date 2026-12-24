@@ -1,19 +1,18 @@
-"""Per-decree verdict products; month drafts publish the initial forks together."""
+"""The outer court's verdict on one decree."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable
 from typing import Any
-from uuid import UUID
 
 from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.models import Model
 
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
-from ming.middle.invoke import gather_or_raise, invoke
-from ming.month_steps.materials import Deliberation, prepare
+from ming.middle.invoke import invoke
+from ming.month_steps.materials import Deliberation, prompt
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials, character_input
-from ming.month_steps.products import record_product
+from ming.middle.watch import Watch
 
 
 class Deliberations:
@@ -29,42 +28,19 @@ class Deliberations:
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
 
-    async def run(
-        self, decrees: Sequence[tuple[EntityView, dict[str, Any] | None]], date: dict[str, Any],
-        products: dict[UUID, dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Prepare unchanged inputs before starting independent verdict calls."""
-        done: dict[int, dict[str, Any]] = {}
-        pending: dict[int, Officials] = {}
-        for index, (decree, decision) in enumerate(decrees):
-            product = products.get(decree.id)
-            if product is not None and product["decision_key"] == decision:
-                done[index] = product
-            else:
-                pending[index] = Officials(people=[decree.data["deliberator"]], exclude_secrets=True)
-        calls: dict[int, Awaitable[dict[str, Any]]] = {}
-        if pending:
-            prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
-            for index, (identity, inputs) in prepare(self.court, pending, {"imperial_prestige": prestige}, date=date).items():
-                decree, decision = decrees[index]
-                calls[index] = self.call(decree, decision, identity, inputs)
-        done.update(zip(calls, await gather_or_raise(*calls.values()), strict=True))
-        return [done[index] for index in range(len(decrees))]
-
-    async def call(
-        self, decree: EntityView, decision: dict[str, Any] | None,
-        identity: Officials, inputs: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = await invoke(
-            self.agent,
-            {**inputs, "context": {"decree": character_input(decree.model_dump(mode="json")), **inputs["context"]}},
-            deps=Materials(self.court, identity), model=self.model(),
-        )
+    async def review(
+        self, decree: EntityView, decision: dict[str, Any] | None, date: dict[str, Any], watch: Watch,
+    ) -> None:
+        """The verdict belongs to the month the decree was issued in, whenever it comes back."""
+        identity = Officials(people=[decree.data["deliberator"]], exclude_secrets=True)
+        prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
+        inputs = prompt(self.court, identity, {
+            "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": prestige,
+        }, date=date)
+        result = await watch.run(lambda: invoke(
+            self.agent, inputs, deps=Materials(self.court, identity), model=self.model(),
+        ))
         self.court.log.info("model output: %s", result.output.model_dump_json())
-        verdict: dict[str, Any] = {
-            **result.output.model_dump(),
-            "signer": decree.data["deliberator"],
-            "decision_key": decision,
-        }
-        record_product(self.court, decree.id, "deliberation", {**verdict, "date": inputs["date"]})
-        return verdict
+        self.court.record(decree.id, [("deliberation", {
+            **result.output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision, "date": date,
+        })])

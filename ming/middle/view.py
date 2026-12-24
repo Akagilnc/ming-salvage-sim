@@ -11,7 +11,7 @@ from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
 from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, FACT_ROWS, ENTITY_ORDER
-from ming.middle.queries import CALENDAR, available_on, public_decree
+from ming.middle.queries import public_decree
 from ming.middle.appointments import APPOINTMENT_ROLES, CATALOGUE_KINDS, held_by
 from ming.middle.night import known_people, read_nights, witnessed_nights
 from ming.middle.travel import travel_days
@@ -19,7 +19,7 @@ from ming.middle.travel import travel_days
 if TYPE_CHECKING:
     from ming.middle.record_pages import TextPage
 
-OPENING_CONTROLS = {"interaction", "petition", "choice", "gazette", "secret_report"}
+OPENING_CONTROLS = {"interaction"}
 # Emperor projection labels (status at person_projection; origin on decrees).
 EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
 # The data fields an exposure shows; every other field stays in the ledger.
@@ -321,6 +321,7 @@ DISCOVERED = F.detail["discovered"].as_boolean().is_(True)
 ORIGIN = E.id.table.alias("origin").c
 SOURCE = func.replace(F.detail["origin_ref"].as_string(), "-", "")
 ENDORSED = func.replace(F.detail["decree_id"].as_string(), "-", "")
+SECRET_MATTER = F.detail["secret"].as_boolean().is_(True)
 APPOINTMENT = F.kind.in_(("appointed", "displaced"))
 DECREE_READERS = select(E.id, case((public_decree(), None), else_=known_people(READ_PEOPLE)).label("people")).where(
     E.kind == "decree", ~EXCLUDE_SECRETS | E.data["secret"].as_boolean().is_(False),
@@ -383,7 +384,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
     rules = [
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
         (E.kind == "person", "person"),
-        (E.kind.in_(("gazette", "calendar")), "full"),
+        (E.kind == "calendar", "full"),
         ((E.kind == "decree") & E.id.in_(VISIBLE_DECREES[identity_key(identity)]), "decree"),
     ]
     rules.append((READ_KIND.in_(CATALOGUE_KINDS) & REFERENCE, "full"))
@@ -430,7 +431,8 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
             (
                 (E.kind == "person")
                 & E.key.in_(READ_PEOPLE)
-                & (F.kind != "decreed"),
+                & (F.kind != "decreed")
+                & ~(EXCLUDE_SECRETS & SECRET_MATTER),
                 "dated",
             )
         ]
@@ -438,13 +440,9 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         else []
     )
     if identity == "emperor":
-        rules.append((F.kind == "gazette", "dated"))
-    rules.append(
-        (
-            or_(F.kind == "gazette", F.detail["audience"].as_string().in_(audiences)),
-            "text",
-        )
-    )
+        rules.append((F.kind == "desk", "full"))
+    told = F.detail["audience"].as_string().in_(audiences)
+    rules.extend((((F.kind == "desk") & told, "dated"), (told, "text")))
     rules.extend(
         [
             ((F.kind == "decreed") & E.id.in_(known), "dated"),
@@ -468,7 +466,8 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     )
     if identity == "emperor":
         rules.append((F.kind == "interaction", "full"))
-    rules.append((F.kind.in_(("petition", "choice")), "full"))
+    # A secret errand's petition and its answer are the handler's own history, not the court's.
+    rules.append((F.kind.in_(("petition", "choice")) & (literal(identity == "emperor") | ~SECRET_MATTER), "full"))
     if identity == "emperor":
         rules.append((F.kind == "unhandled", "empty"))
     if isinstance(identity, Officials):
@@ -505,8 +504,6 @@ def with_exposure(query: Select[Any], exposure: ColumnElement[str], *, visible_o
 def fact_sources(identity: Identity, *, cutoff: int | None = None) -> Select[Any]:
     """One query for live controls and immutable facts at the opening cutoff."""
     query = FACT_ROWS
-    if identity != "audit":
-        query = query.where(AVAILABLE)
     if identity == "emperor" and cutoff is not None:
         live = F.kind.in_(OPENING_CONTROLS)
         query = query.where(or_(live, F.position < cutoff)).order_by(None).order_by(
@@ -583,6 +580,3 @@ VISIBLE_DECREES = {
 ENTITY_EXPOSURE = {key: entity_exposure(identity) for key, identity in IDENTITIES.items()}
 ENTITY_SOURCES = {key: with_exposure(ENTITY_ROWS, exposure) for key, exposure in ENTITY_EXPOSURE.items()}
 FACT_EXPOSURE = {key: fact_exposure(identity) for key, identity in IDENTITIES.items()}
-AVAILABLE = or_(CALENDAR.is_(None), available_on({
-    "year": CALENDAR["year"].as_integer(), "month": CALENDAR["month"].as_integer(),
-}))

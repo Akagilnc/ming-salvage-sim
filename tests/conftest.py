@@ -16,27 +16,31 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.audience import Audience, scene
 from ming.month_steps.deliberation import Deliberations
-from ming.month_steps.gazette import Gazette
-from ming.month_steps.landing import Landing
+from ming.month_steps.matters import Matters
+from ming.month_steps.rumour import Rumour
 from ming.month_steps.secrets import Secrets
-from ming.month_steps.simulation import Simulations
-from ming.month_steps.sources import Sources
+from ming.month_steps.voices import Voices
+from ming.month_steps.work import Works
+from ming.month_steps.world import World
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
+from tests.desk_models import matter, matters, works, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
 CALLS = {agent.name: agent for agent in (
-    scene, Audience.translation, Deliberations.agent, Gazette.agent, Landing.agent,
-    Secrets.agent, Simulations.draft_agent, Simulations.final_agent,
-    Sources.urgent, Sources.impeachment,
+    scene, Audience.translation, Deliberations.agent, Works.agent, Matters.agent,
+    Voices.agent, World.agent, Secrets.agent, Rumour.agent,
 )}
 HISTORY_ACTIONS = {
     "month": ({"action": "month"},),
     "night": ({"action": "open"}, {"action": "dismiss"}),
 }
+PENDING = (
+    matter("内库支应", ["郭允厚"], ("account", "内库")), matter("关宁欠饷", ["崔呈秀", "黄立极"], ("army", "关宁军 / 宁锦防线")),
+)
 
 
 class StepOverrides(UserDict):
@@ -63,6 +67,7 @@ def recorded_steps(case=None, start=0):
         replies = StepOverrides(stack)
         for name, text in RECORDED_REPLIES.items():
             replies[name] = TestModel(call_tools=[], custom_output_text=text)
+        replies["work"], replies["world"] = works().model(), worlds().model()
         if case is not None:
             case = json.loads((RECORDED / f"night_{case}.json").read_text())
             replies["scene"] = replaying(
@@ -106,12 +111,11 @@ def opening_node(tmp_path_factory, variant=None):
                 if item["key"] in {"官俸_base", "宫廷_base"}:
                     item["value"] = {"官俸_base": 2000, "宫廷_base": 1000}[item["key"]]
             (content / "fiscal_config.json").write_text(json.dumps(config))
-        elif variant == "two-payments-shortage":
-            next(a for a in opening["accounts"] if a["name"] == "国库")["taels"] = 250000
         elif variant == "prestige":
             opening["world"][0]["imperial_prestige"] = 100
         else:
-            opening["calendar"][0].update(year=variant, month=1)
+            # The month before, so the levies due in the variant's first month reach its desk.
+            opening["calendar"][0].update(year=variant - 1, month=12)
         (content / "opening.json").write_text(json.dumps(opening))
         if variant == 1640:
             events = json.loads((content / "events.json").read_text())
@@ -144,11 +148,6 @@ def opening_shortage(tmp_path_factory, opening_template_db):
 
 
 @pytest.fixture(scope="session")
-def opening_two_payments_shortage(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory, "two-payments-shortage")
-
-
-@pytest.fixture(scope="session")
 def opening_prestige(tmp_path_factory, opening_template_db):
     return opening_node(tmp_path_factory, "prestige")
 
@@ -169,7 +168,6 @@ def opening_db(request):
     # session lifetime when pytest switches away from, then back to an input.
     return request.getfixturevalue({
         None: "opening_default", "shortage": "opening_shortage",
-        "two-payments-shortage": "opening_two_payments_shortage",
         "prestige": "opening_prestige", 1631: "opening_1631", 1640: "opening_1640",
     }[getattr(request, "param", None)])
 
@@ -178,13 +176,6 @@ def opening_db(request):
 def first_night(opening_default, tmp_path_factory):
     return extend_history(
         opening_default, tmp_path_factory.mktemp("first-night"), ({"action": "open"},),
-    )
-
-
-@pytest.fixture(scope="session")
-def shortage_first_night(opening_two_payments_shortage, tmp_path_factory):
-    return extend_history(
-        opening_two_payments_shortage, tmp_path_factory.mktemp("shortage-first-night"), ({"action": "open"},),
     )
 
 
@@ -234,20 +225,6 @@ def rejected_month(rejected_night, tmp_path_factory):
     )
 
 
-@pytest.fixture(scope="session")
-def endorsed_month(rejected_month, tmp_path_factory):
-    path = tmp_path_factory.mktemp("endorsed-month") / rejected_month.name
-    copyfile(rejected_month, path)
-    with recorded_steps("approved"), TestClient(create_app(configured_directory(path.parent))) as client:
-        client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
-        petition = client.get("/state").json()["game"]["petitions"][0]
-        client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 3}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
-        state = client.get("/state").json()["game"]
-        assert (state["date"]["month"], state["failure"], state["petitions"]) == (11, None, [])
-    return path
-
-
 def declared_night(source, tmp_path_factory, recording):
     case = json.loads((RECORDED / f"night_{recording}.json").read_text())
     return extend_history(
@@ -265,26 +242,6 @@ def payment_night(first_night, tmp_path_factory):
 @pytest.fixture(scope="session")
 def county_night(first_night, tmp_path_factory):
     return declared_night(first_night, tmp_path_factory, "county")
-
-
-@pytest.fixture(scope="session")
-def travel_night(first_night, tmp_path_factory):
-    return declared_night(first_night, tmp_path_factory, "travel")
-
-
-@pytest.fixture(scope="session")
-def shortage_payment_night(shortage_first_night, tmp_path_factory):
-    return declared_night(shortage_first_night, tmp_path_factory, "payments")
-
-
-@pytest.fixture(scope="session")
-def two_nights(travel_night, tmp_path_factory):
-    case = json.loads((RECORDED / "night_approved.json").read_text())
-    return extend_history(
-        travel_night, tmp_path_factory.mktemp("two-nights"),
-        [{"action": "open"}, *({"action": "say", "words": words} for words in case["words"]), {"action": "dismiss"}],
-        case="approved",
-    )
 
 
 @pytest.fixture(scope="session")
@@ -327,11 +284,6 @@ def double_backed_night(backing_offer, tmp_path_factory):
     return finish_backing(backing_offer, tmp_path_factory, "double")
 
 
-@pytest.fixture(scope="session")
-def interim_backed_night(backing_offer, tmp_path_factory):
-    return finish_backing(backing_offer, tmp_path_factory, "interim")
-
-
 def extend_history(source, directory, actions, case=None, start=0):
     path = directory / source.name
     copyfile(source, path)
@@ -358,9 +310,10 @@ def funded_month(opening_db, tmp_path_factory, name, account):
         "text": "每月拨五十万两",
     }]}
     with recorded_steps() as replies, TestClient(create_app(configured_directory(path.parent))) as client:
-        replies["Declaration"] = TestModel(call_tools=[], custom_output_text=json.dumps(declaration, ensure_ascii=False))
+        replies["NightDeclaration"] = TestModel(call_tools=[], custom_output_text=json.dumps({**declaration, "decrees": []}))
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
-        client.post("/actions", json={"action": "month"}).raise_for_status()
+        for action in ("open", "dismiss", "month"):
+            client.post("/actions", json={"action": action}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["failure"]) == (11, None)
@@ -404,8 +357,7 @@ def pending_histories(request, tmp_path_factory):
             else copyfile(node, directory / node.name)
         )
         with recorded_steps() as replies, TestClient(create_app(configured_directory(directory))) as client:
-            petitions = (RECORDED / "month_multiple_petitions.txt").read_text()
-            replies["simulation"] = replaying([petitions])
+            replies["matters"] = matters(*PENDING)
             client.post("/actions", json={"action": "load", "save": path.name})
             client.post("/actions", json={"action": "month"}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)

@@ -1,0 +1,82 @@
+"""What a prepared declaration does to the ledger, read off its pending events."""
+
+from collections.abc import Iterator
+from typing import cast
+
+from ming.ledger import Entity, Item, Ledger
+from ming.middle.declaration import Declaration
+from ming.middle.dispatch import Translation, find_entity
+
+# Prose on a person or thing is not a movement of the ledger.
+PROSE = {"text", "status_reason", "identity_description"}
+# A decree overturns an unshown item through these (ADR 0167).
+TOUCHED = ("person", "army", "affair", "incumbency")
+RECEIPT = ("purpose", "source", "limit_reason")
+JOURNEY = ("destination", "distance", "departure_date", "arrival_date", "travel_speed")
+
+
+def outcome(ledger: Ledger, work: Translation) -> list[Item]:
+    """The result as the ledger computed it, for the model to write from; nothing is worded here."""
+    return [row for entity in work.targets.values() for row in entity_rows(ledger, entity)]
+
+
+def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
+    before: Item | None = None
+    for event in entity.pending_events:
+        row: Item = {"entity": [entity.kind, entity.key]}
+        if not isinstance(event, Entity.Recorded):
+            yield {**row, "event": "created"}
+            continue
+        detail, row["event"] = event.detail, event.kind
+        if event.kind == "changed":
+            if before is None:
+                stored = find_entity(ledger, entity.kind, entity.key)
+                before = dict(stored.data) if stored else {}
+            row["before_after"] = {field: [before.get(field), value] for field, value in detail["changes"].items()}
+            before.update(detail["changes"])
+            if "taels" in detail["nominal"]:
+                row.update(asked=detail["nominal"]["taels"], paid=detail["actual"]["taels"], limit_reason=detail["limit_reason"])
+        elif event.kind == "received":
+            row.update(received=detail["actual"], **{key: detail[key] for key in RECEIPT})
+        elif event.kind == "departed":
+            row.update({key: detail[key] for key in JOURNEY})
+        elif event.kind in ("appointed", "displaced"):
+            row.update(office=f"{detail['territory']}{detail['office']}", role=detail["role"], now=detail[detail["role"]])
+        elif event.kind not in ("handled", "completed"):
+            continue
+        yield row
+
+
+def moved(result: list[Item]) -> bool:
+    """An old decree is told only when its ledger moved, or its errand closed."""
+    return any(
+        row["event"] == "completed" or "paid" in row or row["event"] not in ("created", "handled", "changed")
+        or any(old != new for field, (old, new) in row.get("before_after", {}).items() if field not in PROSE)
+        for row in result
+    )
+
+
+def effect(result: list[Item]) -> list[Item]:
+    """The same change on another balance is the same change; a decree's own id is not part of it."""
+    return [{
+        **{key: value for key, value in row.items() if key != "before_after"},
+        "changes": {
+            field: round(new - old, 2) if isinstance(old, (int, float)) and isinstance(new, (int, float)) else new
+            for field, (old, new) in row.get("before_after", {}).items() if old != new
+        },
+    } for row in result]
+
+
+def changed(declaration: Declaration) -> set[tuple[str, str]]:
+    """People, armies, affairs and offices whose fields this declaration changes."""
+    touched: set[tuple[str, str]] = set()
+    for fact in declaration.facts:
+        for change in fact.changes:
+            if change.field in PROSE:
+                continue
+            touched.add((fact.entity_type, fact.entity))
+            if change.counterpart is not None:
+                touched.add((change.counterpart.entity_type, change.counterpart.entity))
+            if change.field in ("holders", "acting"):
+                touched.update(("person", person) for person in cast(list[str], change.value))
+    return {pair for pair in touched if pair[0] in TOUCHED}

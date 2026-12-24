@@ -2,17 +2,15 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
-from dataclasses import dataclass, field
 from functools import partial
-from typing import Any, Literal, TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import Integer, Select, select
-from sqlalchemy.sql.functions import Function
+from sqlalchemy import Select, func, or_, select, tuple_
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
-    FACT_ROWS, Item, Ledger, fact_selection,
+    FACT_ROWS, Item, Ledger, fact_selection, facts_in_month,
 )
 from ming.middle import queries
 from ming.middle.appointments import (
@@ -27,16 +25,8 @@ from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, visible_appointments,
-    view_parameters, visible_facts,
+    view_parameters,
 )
-
-
-def latest_detail(events: Sequence[Item], kind: str) -> Item | None:
-    """Latest deliberation or choice of this month, the row both landing and interim use."""
-    return next(
-        (event["detail"] for event in reversed(events) if event["kind"] == kind),
-        None,
-    )
 
 
 class FactSelection(TypedDict, total=False):
@@ -45,13 +35,12 @@ class FactSelection(TypedDict, total=False):
     date: Item | None
 
 
-@dataclass
-class LandingSource:
-    row: Item
-    mode: LandingMode | None
-    events: list[Item]
-    interim: bool
-    prior: list[Item] = field(default_factory=list[Item])
+def in_month(detail: Item, date: Item) -> bool:
+    return (detail["date"]["year"], detail["date"]["month"]) == (date["year"], date["month"])
+
+
+def decree_people(decree: EntityView) -> list[str]:
+    return [*decree.data["people"], *([decree.data["handler"]] if decree.data.get("handler") else [])]
 
 
 class Records:
@@ -192,14 +181,6 @@ class Records:
             ).order_by(None).limit(1),
         ))
 
-    def petition_option_count(self, date: Item, petition_id: str) -> int:
-        count = Function("json_array_length", F.detail, "$.options", type_=Integer)
-        rows = self._ledger.facts(
-            kind="petition", date=date,
-            query=FACT_ROWS.with_only_columns(count.label("count")).where(F.detail["id"].as_string() == petition_id).limit(1),
-        )
-        return rows[0]["count"] if rows else 0
-
     def entities(
         self, identity: Identity, *,
         kind: str | None = None, key: str | list[str] | None = None,
@@ -210,49 +191,10 @@ class Records:
         selection: Item = {k: v for k, v in {"kind": kind, "keys" if isinstance(key, list) else "key": key, "ids": ids}.items() if v is not None}
         return tuple(entities(self._ledger, identity, selection, opening=self._opening(identity, snapshot=True)))
 
-    def _unmatched_query(self, identity: Identity, kind: str, response: str, link: tuple[str, str]) -> Select[Any]:
-        return fact_sources(identity).where(queries.unmatched(kind, response, link))
-
-    def unmatched(
-        self, identity: Identity, kind: str, response: str, link: tuple[str, str],
-        *, detail: Item | None = None,
-    ) -> tuple[FactView, ...]:
-        """Facts whose reference has no matching response, ordered by event position."""
-        query = self._unmatched_query(identity, kind, response, link).where(
-            *queries.matching_details(F.detail, detail or {}),
-        ).order_by(None).order_by(F.position)
-        return project_facts(self._ledger, identity, query)
-
-    def without_events(self, kind: str, data: Item, event: str, date: Item) -> tuple[EntityView, ...]:
-        """Audit rows without the specified event outside the supplied month."""
-        query = queries.without_events(kind, data, event, date)
-        return tuple(EntityView.model_validate(row) for row in self._ledger.read(query))
-
-    def fact_ids(
-        self, identity: Identity, kind: str | tuple[str, ...], *, date: Item | None = None,
-        has: str | None = None,
-    ) -> tuple[UUID, ...]:
-        query, _ = self._sources(identity, kind=kind, date=date)
-        if has is not None:
-            query = query.where(F.detail[has].as_string().is_not(None))
-        parameters = view_parameters(self._ledger, identity, history=query)
-        return tuple(row["entity_id"] for row in self._ledger.scan(visible_facts(identity, query).with_only_columns(F.entity_id), parameters))
-
-    def month_output(self, calendar: EntityView, kind: Literal["month_draft", "month_final"]) -> Item:
-        return self._ledger.facts(
-            entity_id=calendar.id, kind=kind, date=calendar.data,
-            query=FACT_ROWS.with_only_columns(F.detail["output"].label("output")),
-        )[0]["output"]
-
     def journeys_due(self, date: Item) -> tuple[Item, ...]:
         return self._ledger.read(journeys_due(date).with_only_columns(
             E.key.label("person"), E.data["transit_to"].as_string().label("destination"), E.data["arrival_date"].label("date"),
         ))
-
-    def public_decrees(self, date: Item) -> tuple[EntityView, ...]:
-        """Public decrees issued this month; secret ones never take deliberation."""
-        query = queries.decrees_with("decreed", date).where(E.data["secret"].as_boolean().is_(False))
-        return tuple(EntityView.model_validate(row) for row in self._ledger.read(query))
 
     def levies_due(self, date: Item) -> list[Item]:
         due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
@@ -271,37 +213,85 @@ class Records:
                    for subject, required in row["data"]["trigger_gate"].items())
         ]
 
-    def landing_sources(
-        self, date: Item, *, include_history: bool = True,
-    ) -> list[LandingSource]:
-        """Ordered sources with decisions and the interim consequence resolved once."""
-        records = self._ledger.entities(query=queries.landing_rows(date, include_history=include_history))
-        if not records:
-            return []
-        decisions: dict[UUID, list[Item]] = defaultdict(list)
-        for event in self._ledger.facts(entity_id=[row["id"] for row in records], kind=("deliberation", "choice"), date=date):
-            decisions[event["entity_id"]].append(event)
-        sources: list[LandingSource] = []
-        for row in records:
-            mode: LandingMode | None = "landed" if row.pop("errand") else None
-            events = decisions[row["id"]]
-            choice = latest_detail(events, "choice")
-            forced = choice is not None and choice["disposition"] == "forced"
-            if row.pop("deliberated"):
-                verdict = latest_detail(events, "deliberation")
-                mode = None
-                if verdict and (verdict["verdict"] == "准" or forced):
-                    mode = "landed"
-                elif row["data"].get("interim"):
-                    mode = "attempted"
-            sources.append(LandingSource(row, mode, events, bool(row["data"].get("interim") or forced)))
-        current = {s.row["id"]: s for s in sources if s.mode is not None or s.events}
-        if current:
-            for event in self._ledger.facts(
-                entity_id=list(current), kind="interim", query=FACT_ROWS.with_only_columns(F.entity_id, F.detail),
-            ):
-                current[event["entity_id"]].prior.append(event["detail"])
-        return sources
+    def in_force(self, date: Item) -> list[tuple[Item, LandingMode, bool]]:
+        """Decrees this month's review or ruling puts in force, or whose direct edict was attempted.
+
+        The flag says this is the direct edict's first attempt. A decree already marked is not marked again.
+        """
+        decrees = {row["id"]: row for row in self.month_decrees(date)}
+        history: dict[UUID, dict[str, Item]] = defaultdict(dict)
+        for event in self._ledger.facts(entity_id=list(decrees), kind=("deliberation", "ruled", "interim", "landed", "attempted")):
+            if event["kind"] not in ("deliberation", "ruled") or in_month(event["detail"], date):
+                history[event["entity_id"]][event["kind"]] = event["detail"]
+        marks: list[tuple[Item, LandingMode, bool]] = []
+        for decree, events in history.items():
+            verdict = events.get("deliberation")
+            forced = "ruled" in events and events["ruled"]["disposition"] == "forced"
+            interim = bool(decrees[decree]["data"].get("interim"))
+            mode: LandingMode | None = (
+                "landed" if forced or (verdict and verdict["verdict"] == "准") else "attempted" if verdict and interim else None
+            )
+            if mode is not None and mode not in events:
+                marks.append((decrees[decree], mode, (interim or forced) and "interim" not in events))
+        return marks
+
+    def month_decrees(self, date: Item) -> tuple[Item, ...]:
+        return self._ledger.read(queries.month_decrees(date))
+
+    def month_facts(self, date: Item, kinds: tuple[str, ...]) -> tuple[FactView, ...]:
+        """The month's own events in the order they were recorded."""
+        return tuple(FactView(**row) for row in self._ledger.facts(
+            kind=kinds, date=date, query=FACT_ROWS.order_by(None).order_by(F.position)))
+
+    def recent(self, ids: list[UUID], months: Sequence[Item]) -> tuple[tuple[EntityView, ...], dict[UUID, list[str]]]:
+        """Entities as they stand, and what their history says of these months."""
+        texts: dict[UUID, list[str]] = defaultdict(list)
+        if ids:
+            for row in self._ledger.read(FACT_ROWS.where(
+                F.entity_id.in_(ids), F.kind.in_(("changed", "reported", "handled", "completed", "arrived", "departed")),
+                F.detail["text"].as_string() != "", or_(*(facts_in_month(month) for month in months)),
+            )):
+                texts[row["entity_id"]].append(f"{row['detail']['date']['month']}月：{row['detail']['text']}")
+        return self.entities("world", ids=ids), texts
+
+    def decree_events(self, decrees: list[UUID], kinds: tuple[str, ...]) -> dict[UUID, list[Item]]:
+        events: dict[UUID, list[Item]] = defaultdict(list)
+        if decrees:
+            for event in self._ledger.facts(entity_id=decrees, kind=kinds):
+                events[event["entity_id"]].append(event)
+        return events
+
+    def referenced(self, decrees: list[UUID]) -> set[UUID]:
+        """The decrees something in the ledger came of."""
+        origin = F.detail["origin_ref"].as_string()
+        return {UUID(row["origin"]) for row in self._ledger.read(FACT_ROWS.with_only_columns(origin.label("origin")).where(
+            origin.in_([str(decree) for decree in decrees])).distinct())} if decrees else set()
+
+    def links(self, decrees: Sequence[EntityView]) -> dict[UUID, dict[UUID, tuple[str, str]]]:
+        """The entities the ledger ties to each decree: people in its record, and whatever its landing changed."""
+        if not decrees:
+            return {}
+        names = {name for decree in decrees for name in decree_people(decree)}
+        people = {row["key"]: row["id"] for row in self._ledger.entities(
+            kind="person", query=ENTITY_ROWS.with_only_columns(E.id, E.key).where(E.key.in_(names)))}
+        linked = {decree.id: {people[name]: ("person", name) for name in decree_people(decree) if name in people} for decree in decrees}
+        origins = {str(decree.id): decree.id for decree in decrees}
+        origin = F.detail["origin_ref"].as_string()
+        for row in self._ledger.read(FACT_ROWS.with_only_columns(
+            F.entity_id, E.kind, E.key, origin.label("origin"),
+        ).where(origin.in_(origins), E.kind != "decree").distinct()):
+            linked[origins[row["origin"]]][row["entity_id"]] = row["kind"], row["key"]
+        return linked
+
+    def named_entities(self, pairs: Iterable[tuple[str, str]]) -> dict[UUID, tuple[str, str]]:
+        wanted = list(pairs)
+        return {row["id"]: (row["kind"], row["key"]) for row in self._ledger.read(
+            ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key).where(tuple_(E.kind, E.key).in_(wanted)),
+        )} if wanted else {}
+
+    def position(self, *, kind: tuple[str, ...] | None = None, date: Item | None = None) -> int:
+        """The latest event, of the ledger or of these kinds in this month."""
+        return self._ledger.facts(kind=kind, date=date, query=select(func.max(F.position).label("position")))[0]["position"] or 0
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
         query = select(E.id, known_people().label("people")).where(E.id.in_(ids))

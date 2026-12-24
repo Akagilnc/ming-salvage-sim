@@ -121,6 +121,14 @@ def import_opening(ledger: Ledger, content: Path) -> None:
     except (OSError, ValueError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
     entities.extend(Entity("dossier", name, path.name, data) for name, data in dossiers.items())
-    gazette = (content / "opening_gazette.md").read_text()
-    entities.append(Entity("gazette", "opening", "opening_gazette.md", {"text": gazette}))
+    record_news(content, next(entity for entity in entities if entity.kind == "calendar"))
     ledger.commit(entities)
+
+
+def record_news(content: Path, calendar: Entity) -> None:
+    """The opening month has no desk of its own making; its news comes with the world."""
+    _, *news = (content / "opening_gazette.md").read_text().strip().split("\n\n")
+    for text in news:
+        calendar.record("desk", "", {
+            "section": "world", "line": text, "detail": "", "text": text, "audience": "public", "date": calendar.data,
+        })

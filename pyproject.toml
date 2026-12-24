@@ -42,8 +42,8 @@ layers = ["ming.desktop", "ming.web | ming.__main__", "ming.game", "ming.audienc
 [[tool.importlinter.contracts]]
 name = "month steps communicate only through the ledger door"
 type = "independence"
-# Petition rules are shared by drafting and choosing, not an independent step.
-modules = ["ming.month_steps.deliberation", "ming.month_steps.simulation", "ming.month_steps.landing", "ming.month_steps.gazette", "ming.month_steps.sources", "ming.month_steps.secrets"]
+# The desk, agenda, tools and petition rules are shared; these steps never call one another.
+modules = ["ming.month_steps.deliberation", "ming.month_steps.work", "ming.month_steps.world", "ming.month_steps.voices", "ming.month_steps.rumour"]
 
 # 账本只有一个门：只被中间层导入。
 [[tool.importlinter.contracts]]

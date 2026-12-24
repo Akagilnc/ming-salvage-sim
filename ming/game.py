@@ -15,6 +15,8 @@ from ming.middle.invoke import Settings, configured_model
 from ming.middle.view import EntityView
 from ming.middle.night import NightHeader, NightView
 from ming.month import Month
+from ming.month_steps.desk import Desk, petition_view
+from ming.month_steps.materials import previous_month
 
 
 def same_call(item: dict[str, Any], action: str, payload: dict[str, Any]) -> bool:
@@ -50,7 +52,7 @@ class ActionFacts(NamedTuple):
     calendar: EntityView
     night: NightHeader | None
     interactions: dict[str, Any]
-    choices: dict[str, int]
+    desk: Desk
     pending_nights: tuple[UUID, ...] | None
     failures: tuple[dict[str, Any], ...]
     # The last turn that failed on the closed desk night, whoever closed it: reported, never retried (ADR 0158, 2026-12-07).
@@ -69,7 +71,10 @@ class Game:
         self.emit: Callable[[dict[str, Any]], None] | None = None
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
-        self.month = Month(court, partial(self.notify, "gazette"))
+        self.month = Month(court, self.show_desk)
+        self.audience.watch = self.month.watch("echo", armed=False)
+        # A process that ends with its one action has no use for work prepared in memory.
+        self.prepares = True
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
@@ -84,8 +89,16 @@ class Game:
             if month_model is not None else self.audience.model
         )
 
+    def close(self) -> None:
+        self.month.close()
+        self.court.close()
+
+    def show_desk(self) -> None:
+        if self.emit is not None:
+            self.notify("desk", self.month.presentation(Desk.current(self.court), pressed=True))
+
     def notify(self, event: str, data: Any) -> None:
-        if event in {"delta", "gazette"}:
+        if event == "delta":
             self.live[event] = (
                 data["replace"] if isinstance(data, dict)
                 else self.live.get(event, "") + data
@@ -96,8 +109,7 @@ class Game:
     def interaction(
         self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView,
     ) -> dict[str, Any]:
-        key = f"choose:{payload['petition']}" if action == "choose" else action
-        item = {"key": key, "action": action, "status": status, "payload": payload, "date": calendar.data}
+        item = {"key": action, "action": action, "status": status, "payload": payload, "date": calendar.data}
         self.court.record(calendar.id, [("interaction", item)])
         return item
 
@@ -108,7 +120,7 @@ class Game:
         """Synchronous action materials; never carried into scheduled work."""
         calendar = self.court.read.calendar() if calendar is None else calendar
         items = self.court.interactions(calendar.data)
-        choices = self.month.choices(items)
+        desk = Desk(self.court, calendar.data)
         if full_night:
             night = next(iter(self.court.nights()), None)
         elif night is None and "say" in items:
@@ -127,31 +139,35 @@ class Game:
         )
         said = failed.get("say")
         reported = said if (said and night and night.closed and said["payload"]["night_id"] == str(night.id)) else None
-        items = {key: item for key, item in items.items() if key in pending or key == "month"}
-        failures = tuple(sorted((failed[key] for key in items if key in failed),
+        if month := self.month_item(items.get("month"), desk):
+            pending["month"] = month
+        failures = tuple(sorted((failed[key] for key in pending if key in failed),
                                 key=lambda i: i["action"] == "translation"))
-        return ActionFacts(calendar, night, items, choices, pending_nights, failures, reported)
+        return ActionFacts(calendar, night, pending, desk, pending_nights, failures, reported)
 
-    def running(self, interactions: dict[str, Any], *, waiting: bool) -> tuple[dict[str, Any], ...]:
-        return tuple(i for i in interactions.values()
-                     if i["status"] != "failed" and i["action"] != "translation"
-                     and not (i["action"] == "month" and waiting))
+    @staticmethod
+    def month_item(item: dict[str, Any] | None, desk: Desk) -> dict[str, Any] | None:
+        """A press is under way until the desk it opens is filled; the ledger alone says so after a restart."""
+        if desk.filled:
+            return item if item and item["payload"]["date"] == desk.date else None
+        payload = {"date": previous_month(desk.date)}
+        return item or {"key": "month", "action": "month", "status": "accepted", "payload": payload, "date": desk.date}
+
+    def running(self, interactions: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+        return tuple(i for i in interactions.values() if i["status"] != "failed" and i["action"] != "translation")
 
     def face(self, facts: ActionFacts) -> str:
         if facts.night and not facts.night.closed:
             return "audience"
-        if "month" in facts.interactions:
-            return "month"
-        return "month" if self.month.opened(facts.calendar) else "desk"
+        return "month" if "month" in facts.interactions or not facts.desk.closed else "desk"
 
     def presentation(
         self, facts: ActionFacts | None = None, *,
         resume: Callable[[ActionFacts, tuple[dict[str, Any], ...]], None] | None = None,
     ) -> dict[str, Any]:
         facts = self.actions(full_night=True) if facts is None else facts
-        calendar, latest, interactions, choices, _, failures, reported = facts
-        petitions = self.month.pending(calendar, choices)
-        running = self.running(interactions, waiting=bool(petitions))
+        latest, interactions, failures = facts.night, facts.interactions, facts.failures
+        running = self.running(interactions)
         if resume is not None:
             resume(facts, running)
         if latest is not None and not isinstance(latest, NightView):
@@ -160,47 +176,44 @@ class Game:
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
         state: dict[str, Any] = {
-            "night": night, "date": calendar.data, "petitions": petitions,
+            "night": night, "date": facts.calendar.data,
+            "petitions": [petition_view(p) for p in facts.desk.pending],
+            "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             "running": pending is not None and failure is None,
             "failure": failure, "pending": pending,
         }
         if self.emit is not None:
-            state.update(self.month.presentation(calendar), face=self.face(facts), reported=reported)
+            state.update(face=self.face(facts), reported=facts.reported)
         return state
 
     def reopen(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
         if facts.failures:
             return
         self.resume(facts, running)
-        if facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights():
-            self.start_background()
+        self.start_background()
 
     def resume(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
         if facts.failures or self.busy():
             return
         if running is None:
-            waiting = "month" in facts.interactions and self.month.waiting(facts.calendar, facts.choices)
-            running = self.running(facts.interactions, waiting=waiting)
+            running = self.running(facts.interactions)
         if running:
             # A recovered turn resumes the month after the turn has landed.
             item = min(running, key=lambda i: i["action"] == "month")
             self.active = asyncio.create_task(self.execute(item["action"], item["payload"]))
 
     async def command(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        facts = self.accept_choice(payload, full_night=False) if action == "choose" else self.actions()
-        item = facts.interactions.get("month")
-        petitions = self.month.pending(facts.calendar, facts.choices) if item else []
-        self.reopen(facts, self.running(facts.interactions, waiting=bool(petitions)))
-        if action == "month" and (not item or facts.failures):
-            if self.busy() or self.background:
-                await self.drain()
-                facts = self.actions()
-            self.start(action, payload, retry_same=True, facts=facts)
-        if self.busy() or self.background:
-            await self.drain()
-            facts = self.actions()
-            petitions = self.month.pending(facts.calendar, facts.choices)
-        return {"date": facts.calendar.data, "petitions": petitions, "failure": next(iter(facts.failures), None)}
+        """One action in a process of its own."""
+        self.prepares = False
+        self.resume(self.actions())
+        if action == "choose":
+            self.choose(payload)
+        elif not self.busy():
+            self.start(action, payload, retry_same=True)
+        await self.drain()
+        facts = self.actions()
+        return {"date": facts.calendar.data, "petitions": [petition_view(p) for p in facts.desk.pending],
+                "failure": next(iter(facts.failures), None)}
 
     def busy(self) -> bool:
         return self.active is not None and not self.active.done()
@@ -225,15 +238,14 @@ class Game:
         if facts is None:
             facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
-        waiting = action == "month" and "month" in facts.interactions and not facts.failures
+        if action == "month" and not facts.failures and self.face(facts) == "month":
+            raise InvalidAction("案头的事还没批完，不能过月")
         retry = self.accept(action, payload, facts, retry_same=retry_same)
         action, payload = retry or (action, payload)
         immediate = immediate or action == "translation"
-        fresh = not waiting and retry is None
+        fresh = retry is None
         if facts.night is None and (immediate or (fresh and not blank)):
             facts = facts._replace(night=self.court.latest_night())
-        if waiting:
-            return None, self.presentation(facts) if immediate else None
         if fresh and action == "say":
             if blank or facts.night is None or facts.night.closed:
                 raise InvalidAction("请在召对中说话")
@@ -257,24 +269,16 @@ class Game:
             self.notify("state", state)
         return (None if immediate else task), state
 
-    def accept_choice(self, payload: dict[str, Any], *, full_night: bool) -> ActionFacts:
-        calendar = self.court.read.calendar()
-        payload["date"] = calendar.data
+    def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
-            petition = payload["petition"] = str(UUID(str(payload["petition"])))
-            self.month.validate(payload, calendar)
+            standing = self.month.choose(str(UUID(str(payload["petition"]))), payload["option"])
         except (ValueError, KeyError) as error:
             raise InvalidAction("无效的批红选项", 400) from error
-        facts = self.actions(full_night=full_night, calendar=calendar)
-        self.interaction("choose", "accepted", payload, calendar=calendar)
-        if facts.choices.get(petition) != payload["option"]:
-            self.month.revise()
-        facts.choices[petition] = payload["option"]
-        return facts
-
-    def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
-        state = self.presentation(self.accept_choice(payload, full_night=True), resume=self.resume)
+        if not standing:
+            raise InvalidAction("这一疏已经批下，不能改批")
+        state = self.presentation(resume=self.resume)
         self.notify("state", state)
+        self.start_background()
         return state
 
     def open_night(self, facts: ActionFacts, *, automatic: bool = False) -> tuple[NightHeader | None, bool]:
@@ -375,16 +379,15 @@ class Game:
         while self.active is not None and not self.active.done():
             await asyncio.shield(self.active)
         facts = self.actions()
-        if facts.failures:
+        if facts.failures or not self.prepares:
             return
-        calendar = await self.translate(calendar=facts.calendar, pending=facts.pending_nights)
-        if calendar is None:
+        if await self.translate(calendar=facts.calendar, pending=facts.pending_nights) is None:
             return
         try:
-            await self.month.draft(calendar, speculative=True)
+            await self.month.prepare()
         except Exception:
-            # Night speculation has a documented non-blocking failure contract.
-            self.court.log.exception("night precomputation failed")
+            # Work ahead of the press fails silently and is done again at the press (ADR 0167).
+            self.court.log.exception("preparation failed")
 
     async def execute(
         self, action: str, payload: dict[str, Any], *, starting: bool = False, return_state: bool = False,
@@ -416,12 +419,11 @@ class Game:
                 calendar=calendar,
             )
             output = None
-        if action in {"say", "month"}:
-            self.live.pop("delta" if action == "say" else "gazette", None)
+        if action == "say":
+            self.live.pop("delta", None)
         if self.active is asyncio.current_task():
             self.active = None
-        # Only a turn can unblock another action. Month stops at petitions,
-        # failure or advancement; its caller presents the result once.
+        # Only a turn can unblock another action; the month's caller presents its result once.
         state = None
         if self.emit is not None or (action == "say" and return_state):
             facts = self.actions(full_night=True, calendar=calendar)
@@ -445,10 +447,17 @@ class Game:
         if action == "translation":
             await self.audience.translate_pending()
             return True
-        calendar = await self.translate(starting=starting)
-        if calendar is None:
-            return False
-        await self.month.advance(calendar)
+        async def translated() -> bool:
+            return await self.translate(starting=starting) is not None
+
+        # The night's translation is being waited for from now on, so it may no longer hang.
+        self.audience.watch.arm()
+        try:
+            if not await self.month.advance(translated):
+                return False
+        finally:
+            self.audience.watch = self.month.watch("echo", armed=False)
+        self.start_background()
         return None
 
     async def drain(self) -> None:

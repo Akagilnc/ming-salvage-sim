@@ -25,6 +25,9 @@ from openai.types.responses import (
     ResponseCreatedEvent,
     ResponseFunctionToolCall,
     ResponseOutputItemDoneEvent,
+    ResponseOutputMessage,
+    ResponseOutputText,
+    ResponseTextDeltaEvent,
 )
 from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -36,7 +39,10 @@ from ming.__main__ import main
 from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.middle.opening import opening_template
+from ming.month_steps.bench import Bench
+from ming.month_steps.world import WorldBench
 from ming.web import create_app
+from tests.desk_models import choose_all, matter
 from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
 from tests.test_court import feedback_payload, record_objects, record_results
@@ -47,6 +53,8 @@ PI_MODEL = f"openai-codex/{CODEX_MODEL}"
 REPLIES = RECORDED_REPLIES | {
     "scene": "殿上有人",
     "NightDeclaration": (RECORDED / "night_empty.txt").read_text(),
+    "matters": json.dumps({"matters": [matter("边饷", ["黄立极"])]}),
+    "world": "完", "work": "完",
 }
 USER_FILES = (
     Path.home() / ".codex" / "auth.json",
@@ -112,17 +120,28 @@ def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
     return next(iter(servers.values()))["url"]
 
 
-def recorded_stream(binary: str, name: str) -> bytes:
-    # The frozen zero-fork response is {text} on both native channels.
-    if name == "month_final":
-        name = "simulation"
+def recorded_stream(binary: str, name: str) -> bytes | None:
+    # Free prose about the month came back the same way from the call the rumour replaced.
     format_ = "sse" if binary == "codex" else "jsonl"
-    return stream_bytes(RECORDED / "channels" / binary / f"{name}.{format_}.gz")
+    path = RECORDED / "channels" / binary / f"{'gazette' if name == 'rumour' else name}.{format_}.gz"
+    return stream_bytes(path) if path.exists() else None
+
+
+def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
+    """What a call that works through its tools hands over: every item told, or the month's last one."""
+    if isinstance(deps, WorldBench):
+        return [("waiting", {"line": "无人求见。"})]
+    if not isinstance(deps, Bench):
+        return []
+    decrees = {e.id: e for e in deps.court.read.entities("audit", ids=list(deps.decrees))}
+    return [("report_back", {"item": i, "ask": ""}) if decrees[decree].data["secret"] else
+            ("tell", {"item": i, "line": "照办。", "known": "public", "detail": "详情。"}) for i, decree in enumerate(deps.decrees)]
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
-    if (binary in {"grok", "pi"} and mode == "ok") or (binary == "pi" and mode == "empty"):
-        return [recorded_stream(binary, get_current_run_context().agent.name if mode == "ok" else "empty")]
+    native = {"ok": get_current_run_context().agent.name, "empty": "empty"}.get(mode)
+    if binary in {"grok", "pi"} and native and (stream := recorded_stream(binary, native)):
+        return [stream]
     error = "down" if mode == "error" else None
     events: list[dict[str, object]]
     if binary == "claude":
@@ -133,20 +152,19 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
             }}
             for chunk in chunks
         ]
-        if chunks and get_current_run_context().agent.name == "gazette":
+        if chunks and get_current_run_context().agent.name == "rumour":
             # A completed tool round can stream prose which the final result omits.
             events[:0] = [events[0], {"type": "stream_event", "event": {
                 "type": "message_delta", "delta": {"stop_reason": "tool_use"},
             }}]
         events.append({"type": "result", "is_error": bool(error), "result": error or "".join(chunks)})
     else:
-        # Semantic host errors still await a native recording.
+        # Semantic host errors and the month's own calls still await a native recording.
         events = [
             {"type": "message_end", "message": {
                 "role": "assistant",
-                "content": [{"type": "text", "text": ""}],
-                "stopReason": "error",
-                "errorMessage": error,
+                "content": [{"type": "text", "text": "".join(chunks)}],
+                **({"stopReason": "error", "errorMessage": error} if error else {"stopReason": "stop"}),
             }},
             {"type": "agent_settled", "aborted": False},
         ]
@@ -162,6 +180,8 @@ async def chunks_for(url: str | None) -> list[str]:
                 await client.call_tool("set_hall", {"add": ["王承恩"], "remove": []})
             if "read_records" in names:
                 await client.call_tool("read_records", {})
+            for name, args in tool_calls(get_current_run_context().deps):
+                await client.call_tool(name, args)
     text = REPLIES[get_current_run_context().agent.name]
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
@@ -202,11 +222,33 @@ def install_process(monkeypatch, *, mode: str = "ok"):
 
 def codex_stream(name: str, stream: bool) -> httpx2.Response:
     """A recorded Responses answer; a request that does not stream gets the stream's completed response."""
-    body = recorded_stream("codex", name)
+    body = recorded_stream("codex", name) or codex_events([ResponseOutputMessage(
+        type="message", id="msg_month", role="assistant", status="completed",
+        content=[ResponseOutputText(type="output_text", text=REPLIES[name], annotations=[])],
+    )])
     if not stream:
         _, _, completed = body.partition(b"event: response.completed\ndata: ")
         return httpx2.Response(200, json=json.loads(completed.split(b"\n\n")[0])["response"])
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+
+
+def codex_events(output: list) -> bytes:
+    """An answer the SDK itself spells, for calls no native recording exists of."""
+    response = OpenAIResponse(
+        id="resp_month", created_at=1792748281, model=CODEX_MODEL, object="response", output=output, status="completed",
+        parallel_tool_calls=True, tool_choice="auto", tools=[],
+    )
+    events = [ResponseCreatedEvent(type="response.created", sequence_number=0,
+                                   response=response.model_copy(update={"status": "in_progress", "output": []}))]
+    for index, item in enumerate(output):
+        if isinstance(item, ResponseOutputMessage):
+            events.append(ResponseTextDeltaEvent(
+                type="response.output_text.delta", sequence_number=len(events), item_id=item.id, output_index=index,
+                content_index=0, delta=item.content[0].text, logprobs=[]))
+        events.append(ResponseOutputItemDoneEvent(
+            type="response.output_item.done", sequence_number=len(events), output_index=index, item=item))
+    events.append(ResponseCompletedEvent(type="response.completed", sequence_number=len(events), response=response))
+    return "".join(f"event: {event.type}\ndata: {event.model_dump_json()}\n\n" for event in events).encode()
 
 
 def codex_response(
@@ -232,19 +274,15 @@ def codex_response(
         if read_args is not None and not any(m["role"] == "tool" for m in body["messages"]):
             reply = ModelResponse(parts=[ToolCallPart("read_records", read_args, tool_call_id="call_ledger")])
         return chat_response(body, reply(body["messages"]) if callable(reply) else reply)
-    called = any(
-        isinstance(item, dict) and item.get("type") == "function_call"
-        for item in body.get("input") or []
-    )
-    records = [item for item in body.get("input") or []
-               if isinstance(item, dict) and item.get("type") == "function_call_output" and isinstance(item.get("output"), str)]
+    given = [item for item in body.get("input") or [] if isinstance(item, dict)]
+    called = any(item.get("type") == "function_call" for item in given)
+    records = [item for item in given if item.get("type") == "function_call_output" and isinstance(item.get("output"), str)]
     next_args = read_args if not called else None
-    if exchange is not None and name == "simulation":
+    if exchange is not None and name == "matters":
         assert all(len(item["output"].encode("utf-8")) <= 20_000 for item in records)
         exchange["returned"], objects = record_objects(item["output"] for item in records)
         exchange["returned"] = dict(zip((item["call_id"] for item in records), exchange["returned"], strict=True))
-        exchange["queries"] = {item["call_id"]: json.loads(item["arguments"]) for item in body.get("input") or []
-                               if isinstance(item, dict) and item.get("type") == "function_call"}
+        exchange["queries"] = {item["call_id"]: json.loads(item["arguments"]) for item in given if item.get("type") == "function_call"}
         calls = list(exchange["queries"].values())
         asked = [call.get("scope", {}).get("read") for call in calls]
         references = [value["read"] for value in objects if "read" in value]
@@ -253,28 +291,18 @@ def codex_response(
             next_args = {**calls[-1], "scope": {**calls[-1].get("scope", {}), "after": after}}
         elif reference := next((reference for reference in references if reference not in asked), None):
             next_args = {**read_args, "scope": {"read": reference}}
-    if name == "simulation" and next_args is not None:
+    calls = ([("read_records", next_args)] if name == "matters" and next_args is not None
+             else [] if called else tool_calls(context.deps))
+    if calls:
         # Schema-only boundary input: keep native recordings unchanged and
-        # use SDK events for the keyed query required by #1970.
-        call = ResponseFunctionToolCall(
-            type="function_call", id=f"fc_ledger_{len(records)}", call_id=f"call_ledger_{len(records)}",
-            name="read_records", arguments=json.dumps(next_args), status="completed",
-        )
-        response = OpenAIResponse(
-            id="resp_ledger", created_at=1792748281, model=CODEX_MODEL,
-            object="response", output=[call], status="completed",
-            parallel_tool_calls=True, tool_choice="auto", tools=[],
-        )
-        events = [
-            ResponseCreatedEvent(type="response.created", sequence_number=0, response=response.model_copy(update={"status": "in_progress", "output": []})),
-            ResponseOutputItemDoneEvent(type="response.output_item.done", sequence_number=1, output_index=0, item=call),
-            ResponseCompletedEvent(type="response.completed", sequence_number=2, response=response),
-        ]
-        return httpx2.Response(
-            200, headers={"content-type": "text/event-stream"},
-            content="".join(f"event: {event.type}\ndata: {event.model_dump_json()}\n\n" for event in events),
-        )
-    return codex_stream(({"scene": "scene-tool", "simulation": "read-records"}.get(name) if not called else None) or name,
+        # use SDK events for the calls whose arguments the application decides.
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=codex_events([
+            ResponseFunctionToolCall(
+                type="function_call", id=f"fc_{len(records)}_{index}", call_id=f"call_{len(records)}_{index}",
+                name=tool, arguments=json.dumps(args), status="completed",
+            ) for index, (tool, args) in enumerate(calls)
+        ]))
+    return codex_stream(({"scene": "scene-tool", "rumour": "read-records"}.get(name) if not called else None) or name,
                         body.get("stream"))
 
 
@@ -584,7 +612,7 @@ def test_cli_channel_reaches_its_host(
         assert state["month_error"]["type"] == "ModelRequestRejectedError"
         return
     if "rejected-model" in (month_options or []):
-        assert state["date"]["month"] == 10
+        assert state["date"]["month"] == 11
         assert state["month_error"]["type"] == "ModelAPIError"
         assert set(state["month_error"]) == {"type", "message", "log"}
     else:
@@ -620,34 +648,33 @@ def test_codex_settings_require_a_model(tmp_path: Path) -> None:
 
 
 def play_month(client):
-    game = client.app.state.web.game
     client.post("/actions", json={"action": "month"}).raise_for_status()
-    state = client.get("/state").json()
-    if not state["game"]["petitions"]:
-        return state
-    for petition in state["game"]["petitions"]:
-        client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": 0}).raise_for_status()
-    client.portal.call(game.drain)
+    return rule_all(client)
+
+
+def rule_all(client):
+    choose_all(client)
+    client.portal.call(client.app.state.web.game.drain)
     return client.get("/state").json()
 
 
-# Model calls a month makes, by agent (impeachment asks each of the seven factions); the waiting tip adds none.
-DRAFT_CALLS = Counter({"urgent": 1, "impeachment": 7, "simulation": 1})
-MONTH_CALLS = DRAFT_CALLS + Counter({"Declaration": 1, "gazette": 1})
-NATIVE_MONTH = MONTH_CALLS + Counter({"month_final": 1})
+# Model calls an opening month makes, by agent; ruling its one petition then sets off the work and the next rumour.
+# Every new decree is a call of its own, and last month's then share one.
+FAILED_CALLS = Counter({"rumour": 1, "matters": 1})
+MONTH_CALLS = Counter({"rumour": 2, "matters": 1, "petition": 1, "world": 1, "work": 1})
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
-    (("pi", None), "opening_db", NATIVE_MONTH + Counter({"scene": 1, "NightDeclaration": 1})),
-    (("codex", None), "opening_db", NATIVE_MONTH), (("api", None), "opening_db", NATIVE_MONTH),
+    (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
+    (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
-    (("codex", "after"), "opening_db", NATIVE_MONTH),
+    (("codex", "after"), "opening_db", MONTH_CALLS),
     # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
-    (("codex", "before"), "opening_db", DRAFT_CALLS),
+    (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
-    (("codex", "length"), "opening_db", DRAFT_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "month_final": 1})),
+    (("codex", "length"), "opening_db", FAILED_CALLS),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 3, "secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
@@ -662,7 +689,6 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
             (RECORDED / "night_endorsed.json").read_text()
         )["replies"][0])
-        monkeypatch.setitem(REPLIES, "simulation", (RECORDED / "month_petition.txt").read_text())
     bodies = []
     if backend in {"api", "codex"}:
         home = tmp_path / "codex"
@@ -679,7 +705,9 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
-        open_game(client, {"backend": "claude-cli", "model": "stale-model"}, None if backend == "pi" else game_db)
+        # A night already closed is worked as soon as its game opens, on the channel set by then.
+        open_game(client, settings if backend == "claude-cli" else {"backend": "claude-cli", "model": "stale-model"},
+                  None if backend == "pi" else game_db)
         client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
         if backend == "pi":
             client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -690,7 +718,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
         state = play_month(client)
     failure = state["game"]["failure"]
     assert (failure and (failure["action"], failure["payload"]["type"]), state["game"]["date"]["month"]) == (
-        (None, 11) if drop in {None, "after"} else (("month", "ModelConnectionError"), 10)
+        None if drop in {None, "after"} else ("month", "ModelConnectionError"), 11,
     )
     # A channel saved without an interface gets the official default.
     assert state["settings"]["month_model"] == {"interface": "responses", **settings["month_model"]}
@@ -739,8 +767,7 @@ def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch,
             for action in ({"action": "open"}, {"action": "say", "words": "宣王承恩"}, {"action": "dismiss"}):
                 client.post("/actions", json=action).raise_for_status()
             client.portal.call(app.state.web.game.drain)
-        client.post("/actions", json={"action": "month"}).raise_for_status()
-        assert client.get("/state").json()["game"]["date"]["month"] == 11
+        assert play_month(client)["game"]["date"]["month"] == 11
         assert calls
         for args, _ in calls:
             assert args[0] == "claude"
@@ -800,7 +827,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
         assert (body["reasoning_effort"] if name == "scene" else body["reasoning"]["effort"]) == (
             "high" if name == "scene" else "medium")
         assert request.url.path.endswith("/chat/completions" if name == "scene" else "/responses")
-        if name == "Declaration":
+        if name == "world":
             async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app), base_url="http://test") as http:
                 (await http.post("/actions", json={"action": "menu"})).raise_for_status()
                 assert (await http.get("/state")).json()["game"] is None
@@ -834,7 +861,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
             assert all(update["save"] == other.name and update["game"]["night"] is None
                        and update["game"]["date"]["month"] == 10 for update in updates)
             client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-            state = client.get("/state").json()
+            state = rule_all(client)
         else:
             latest = updates[-1]
             assert (latest["save"], latest["game"]["date"]["month"], latest["game"]["running"]) == (game_db.name, 11, False)
@@ -914,12 +941,12 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
-    # The output contract the host receives accepts an option with a note and refuses one without.
+    # The output contract the host receives accepts a matter with its signers and refuses one without.
     schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
-               for args, info in calls if info["agent"] == "simulation" and "--json-schema" in args]
+               for args, info in calls if info["agent"] == "matters" and "--json-schema" in args]
     assert schemas or backend != "grok"
-    assert [tuple(schema.is_valid({"text": "本月", "petitions": [{"signer": "黄立极", "text": "奏", "options": [option]}]})
-                  for option in ({"title": "准", "note": "照办"}, {"title": "准"})) for schema in schemas] == [(True, False)] * len(schemas)
+    assert [tuple(schema.is_valid({"matters": [case]}) for case in (
+        matter("边饷", ["黄立极"]), {"title": "边饷", "about": []})) for schema in schemas] == [(True, False)] * len(schemas)
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"
@@ -930,7 +957,8 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     failure = state["game"]["failure"]
     assert {"type", "message", "log"} <= failure["payload"].keys()
     assert Path(failure["payload"]["log"]).is_file()
-    assert state["game"]["date"]["month"] == 10
+    # The month opened at the press; what is still to come of it is what failed.
+    assert state["game"]["date"]["month"] == 11
     assert failure["status"] == "failed"
     assert failure["action"] == "month"
     assert failure["payload"]["type"] == (
@@ -960,7 +988,7 @@ def test_codex_credential_failure_stops_month(tmp_path: Path, monkeypatch, probl
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     failure = state["game"]["failure"]
-    assert state["game"]["date"]["month"] == 10
+    assert state["game"]["date"]["month"] == 11
     assert failure["status"] == "failed"
     assert failure["payload"]["type"] == (
         "UserError" if problem == "missing" else "CredentialsRefreshError"

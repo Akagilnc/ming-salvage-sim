@@ -92,13 +92,12 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert expected["山东"]["北直隶 / 京师"] == 900
     dossiers = json.loads((CONTENT / "minister_dossiers.json").read_text())
     assert {e["key"]: e["data"] for e in entities if e["kind"] == "dossier"} == dossiers
-    assert [e["key"] for e in entities if e["kind"] == "gazette"] == ["opening"]
     offices = {e["key"]: e["data"] for e in entities if e["kind"] == "office"}
     assert offices["巡抚"]["multiple"] is False
     assert offices["内阁大学士"]["multiple"] is True
     assert {offices[name]["external"] for name in ("巡抚", "知府", "卫指挥使")} == {True}
     assert {offices[name]["external"] for name in ("户部尚书", "南京户部尚书", "内阁大学士")} == {False}
-    assert {e["kind"] for e in visible} == {"person", "calendar", "gazette", "incumbency"}
+    assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency"}
     shown = {e["key"]: e["data"] for e in visible if e["kind"] == "person"}
     assert shown.keys() == {e["key"] for e in entities if e["kind"] == "person"}
     visible_fields = {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
@@ -144,7 +143,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert shown["卢象升"]["appointments"] == [{"office": "知府", "territory": "北直隶大名府", "holders": ["卢象升"], "acting": [], "role": "holders"}]
     assert not any({"office", "office_type", "office_region", "appointments"} & e["data"].keys() for e in entities if e["kind"] == "person")
     court = Court(path)
-    assert court.read.facts("audit") == ()
+    # What the capital knew when he came to the throne stands as last month's news.
+    assert {(f.kind, f.detail["section"], f.detail["audience"]) for f in court.read.facts("audit")} == {("desk", "world", "public")}
     assert audit(path, replay=True) == audit(path)
     court.close()
     assert_first_night_opens(path)

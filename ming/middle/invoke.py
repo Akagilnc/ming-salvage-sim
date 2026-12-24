@@ -26,6 +26,7 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
 from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
+from ming.middle.watch import touch, watched
 
 TextUpdate = str | dict[str, str]
 T = TypeVar("T")
@@ -108,6 +109,7 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
             log = court.log if court is not None else logging.getLogger(__name__)
             log.warning("Connection failed after provider success: %s", cause.__cause__)
             return  # The provider had already said the answer succeeded; only the tail of the stream was lost.
+        touch()
         if send is None:
             continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
@@ -139,7 +141,8 @@ async def invoke(
 
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
         async with agent.iter(prompt, model=model, **kwargs) as run:
-            stream = on_delta is not None or model.profile.get("openai_responses_requires_streaming", False)
+            # A command-line host reports its raw lines itself; a client's activity shows only when streamed.
+            stream = on_delta is not None or (watched() and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
             async for node in run:
                 if stream and Agent.is_model_request_node(node):
                     async with node.stream(run.ctx) as events:
