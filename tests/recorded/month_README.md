@@ -8,7 +8,7 @@
 - `relief`：`smoke1/tools.json` 第 16 条（夜 2，太仓银改解蓟镇，事务转事务被退）与第 52 条（旨 2，内帑三十万两赈延安、庆阳，赈银无处可收被退）；各收方、用途与封顶的笔数是同形补写。后三个月的「关宁补饷」「续解关宁」并入原 `test_remitted_pay…` 手写的五十万两解运、另案续解：前案逐月给散，续解一笔 `affair` 写前案。
 - `whereabouts`：`run2-medium/tools.json` 第 440 条（杨嗣昌押银赴「蓟州遵化县」，当时查无此大地区被退）与 `smoke1/tools.json` 第 7 条（王之臣回「北直隶 / 京师」，如今退回分写，原样留作错误输入）；其余行程、任命与退回样本（只对上大地区名一部分的「沈阳」「京」、空值）是同形补写。`summon` 是该月之后开夜宣召的人：填所在的召不到，`null` 的召得到。
 
-人的所在改记属地（契约迁移，不是重录）：`month_journey_dates.json`、`month_secret_appointment.json`、`month_provincial_county.txt` 的 `location` 由「北直隶 / 京师」改「京师」，其余文字未动。下文写的徐光启「从南京赴京」，开局所在今为松江府上海县，同属南直隶，里程与到达日不变。
+人的所在改记属地（契约迁移，不是重录）：`month_journey_dates.json`、`month_secret_appointment.json` 的 `location` 由「北直隶 / 京师」改「京师」；`month_provincial_county.txt` 中徐应秋的 `location` 由「北直隶 / 京师」改「保定府新城县」，与其 `text` 离京抵县一致，并补本月 `departure_day` 20（原文只写月底前抵县，日子是补的）。各件 `text` 未动。下文写的徐光启「从南京赴京」，开局所在今为松江府上海县，同属南直隶，里程与到达日不变。
 
 ## #2094 议处人随明旨指定（契约迁移）
 
