@@ -39,31 +39,31 @@ class Voices:
         people = self.court.read.named_entities(("person", signer) for _, signer in missing)
         ids = {name: person for person, (_, name) in people.items()}
         returned = {f.detail["id"]: f.detail for f in self.court.returned_petitions()} if any(m.revises for m, _ in missing) else {}
+        secret = [UUID(m.decree_id) for m, _ in missing if m.secret and m.decree_id]
+        decrees = {str(e.id): e for e in self.court.read.entities("audit", ids=secret)} if secret else {}
 
         async def one(matter: Matter, signer: str) -> None:
-            detail = await self.write(
-                matter, signer, returned.get(matter.revises.get(signer)), desk.date, watch(f"petition:{matter.id}:{signer}"))
+            # Only his own errand's request may speak of a secret.
+            identity = Officials(people=[signer], exclude_secrets=not matter.secret)
+            context: dict[str, Any] = {"title": matter.title}
+            if original := returned.get(matter.revises.get(signer)):
+                context["original"] = [{k: original[k] for k in ("signer", "text", "options")}]
+            if matter.secret:
+                assert matter.decree_id is not None
+                context["errand"] = errand(self.court, decrees[matter.decree_id], identity, desk.date)
+            detail = await self.write(matter, identity, context, desk.date, watch(f"petition:{matter.id}:{signer}"))
             self.court.record(ids[signer], [("petition", detail)])
             written()
 
         await gather_or_raise(*(one(matter, signer) for matter, signer in missing))
 
     async def write(
-        self, matter: Matter, signer: str, original: dict[str, Any] | None, date: dict[str, Any], watch: Watch,
+        self, matter: Matter, identity: Officials, context: dict[str, Any], date: dict[str, Any], watch: Watch,
     ) -> dict[str, Any]:
-        # Only his own errand's request may speak of a secret.
-        identity = Officials(people=[signer], exclude_secrets=not matter.secret)
-        context: dict[str, Any] = {"title": matter.title}
-        if original:
-            context["original"] = [{k: original[k] for k in ("signer", "text", "options")}]
-        if matter.secret:
-            assert matter.decree_id is not None
-            (decree,) = self.court.read.entities("audit", ids=[UUID(matter.decree_id)])
-            context["errand"] = errand(self.court, decree, identity, date)
         inputs = {**prompt(self.court, identity, context, date=date), "today": desk_day(date)}
         petition = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         shelved = DELIBERATION_OPTIONS["held"] if matter.secret else RETURNED
         return {**petition_detail(
             {"id": matter.id, "title": matter.title, "about": matter.about, "secret": matter.secret, "revises": matter.revises},
-            signer, petition.text, [o.model_dump() for o in (*petition.options, shelved)],
+            identity.people[0], petition.text, [o.model_dump() for o in (*petition.options, shelved)],
         ), "date": date}
