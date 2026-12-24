@@ -188,7 +188,7 @@ def prepare(
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(ledger, result, entries, existing, known)
-        journey_distances(ledger, result.facts, existing)
+        regions = journey_distances(ledger, result.facts, existing)
         for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
             association = (
@@ -203,8 +203,9 @@ def prepare(
                 **({"origin_ref": str(decrees[fact.decree][1])} if fact.decree is not None else {}),
             }
             if entity.kind == "person":
-                route = journey_route(existing, entity.data, detail["nominal"])
-                move_person(entity, detail["changes"], check_journey(route, fact, f"facts[{i}]", entity, detail["nominal"]), record, work.date)
+                move_person(entity, detail["changes"], check_journey(
+                    journey_route(existing, regions, entity.data, detail["nominal"]), fact, f"facts[{i}]", entity, detail["nominal"],
+                ), record, work.date)
             association["text"] = fact.text
             appointment = entity.kind == "incumbency" and not detail["changes"].keys().isdisjoint(APPOINTMENT_ROLES)
             if appointment:

@@ -492,5 +492,292 @@
     }
    ]
   }
+ ],
+ "whereabouts": [
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "袁崇焕",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "宁远"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "加急"
+      }
+     ],
+     "text": "袁崇焕起复，自东莞加急赴宁远"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "袁崇焕",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "辽东宁远"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "加急"
+      }
+     ],
+     "text": "袁崇焕起复，自东莞加急赴宁远"
+    },
+    {
+     "entity_type": "person",
+     "entity": "杨嗣昌",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "蓟州遵化县"
+      },
+      {
+       "field": "departure_day",
+       "value": 20
+      },
+      {
+       "field": "travel_speed",
+       "value": "押运"
+      }
+     ],
+     "text": "正月二十日当面接旨，押太仓银三万两自京启程赴遵化，奉命逐营唱名，验实即散。"
+    },
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "遵化县"
+      },
+      {
+       "field": "departure_day",
+       "value": 20
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道同往遵化阅视"
+    },
+    {
+     "entity_type": "person",
+     "entity": "张瑞图",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "朝鲜"
+      },
+      {
+       "field": "departure_day",
+       "value": 1
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "张瑞图奉敕往谕朝鲜"
+    },
+    {
+     "entity_type": "incumbency",
+     "entity": "北直隶巡抚",
+     "create": false,
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "郭允厚"
+       ]
+      }
+     ],
+     "text": "郭允厚出抚北直隶"
+    }
+   ],
+   "summon": {
+    "杨嗣昌": "蓟州遵化县",
+    "孙承宗": "安州高阳县",
+    "卢象升": "北直隶大名府",
+    "张凤翼": "北直隶真定府",
+    "黄立极": null,
+    "吴甡": null
+   }
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "王之臣",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北直隶 / 京师"
+      },
+      {
+       "field": "departure_day",
+       "value": 14
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王之臣与督师当面交割关防文册，缴敕，十四日起程回京"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "王之臣",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "京师"
+      },
+      {
+       "field": "departure_day",
+       "value": 14
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王之臣与督师当面交割关防文册，缴敕，十四日起程回京"
+    },
+    {
+     "entity_type": "person",
+     "entity": "杨嗣昌",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北京"
+      },
+      {
+       "field": "departure_day",
+       "value": 3
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "杨嗣昌散饷毕，自遵化回京复命"
+    },
+    {
+     "entity_type": "person",
+     "entity": "王绍徽",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "北直隶"
+      },
+      {
+       "field": "departure_day",
+       "value": 3
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "王绍徽出京勘问畿辅"
+    }
+   ],
+   "summon": {
+    "王绍徽": "北直隶",
+    "王之臣": "辽东宁远",
+    "杨嗣昌": null
+   }
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西沙河堡"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自遵化赴陕"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "person",
+     "entity": "来宗道",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西西安府"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "来宗道自遵化赴陕"
+    },
+    {
+     "entity_type": "person",
+     "entity": "施凤来",
+     "create": false,
+     "changes": [
+      {
+       "field": "location",
+       "value": "陕西西安府"
+      },
+      {
+       "field": "departure_day",
+       "value": 5
+      },
+      {
+       "field": "travel_speed",
+       "value": "常速"
+      }
+     ],
+     "text": "施凤来自京赴陕"
+    }
+   ]
+  }
  ]
 }

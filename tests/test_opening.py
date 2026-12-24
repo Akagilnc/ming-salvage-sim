@@ -127,7 +127,12 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
             assert former["office"] in offices
             assert not former["territory"] or former["territory"] in territories
     assert all(shown[name]["appointments"] == [] for name in ("黄道周", "练国事", "何腾蛟", "瞿式耜", "钱龙锡", "刘鸿训", "李标"))
-    assert shown["韩爌"]["location"] == "山西"
+    # Whereabouts resolve on the ledger; the great region around the capital is not one.
+    assert {person["location"] for person in people.values()} <= {
+        e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}
+    assert {name: people[name]["location"] for name in ("黄立极", "孙承宗", "张凤翼", "吴甡")} == {
+        "黄立极": "京师", "孙承宗": "安州高阳县", "张凤翼": "北直隶真定府", "吴甡": "",
+    }
     assert shown["来宗道"]["appointments"] == [{"office": "礼部尚书", "territory": "", "holders": ["来宗道"], "acting": [], "role": "holders"}]
     assert [e["data"]["holders"] for e in entities if e["kind"] == "incumbency" and e["data"]["office"] == "礼部尚书"] == [["来宗道"]]
     assert {a["office"] for a in shown["黄立极"]["appointments"]} == {"内阁大学士", "内阁首辅"}
@@ -135,7 +140,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert offices["内阁首辅"]["department"] == "内阁"
     assert all({a["office"] for a in shown[name]["appointments"]} <= {"内阁大学士", "中极殿大学士"} for name in ("施凤来", "张瑞图", "李国普"))
     assert shown["曾樱"]["appointments"] == [{"office": "知府", "territory": "南直隶常州府", "holders": ["曾樱"], "acting": [], "role": "holders"}]
-    assert shown["卢象升"]["location"] == "北直隶 / 京师"
+    assert shown["卢象升"]["location"] == "北直隶大名府"
     assert shown["卢象升"]["appointments"] == [{"office": "知府", "territory": "北直隶大名府", "holders": ["卢象升"], "acting": [], "role": "holders"}]
     assert not any({"office", "office_type", "office_region", "appointments"} & e["data"].keys() for e in entities if e["kind"] == "person")
     court = Court(path)

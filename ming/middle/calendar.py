@@ -8,7 +8,7 @@ from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 
 
-CAPITAL = "北直隶 / 京师"
+CAPITAL = "京师"
 
 
 def calendar_row(ledger: Ledger) -> Item:

@@ -14,7 +14,7 @@ from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.appointments import (
     ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, OFFICE_ROWS, catalogue, incumbency_record, office_pairs, office_resolution,
-    reference_rows,
+    named, reference_rows,
 )
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
@@ -23,6 +23,8 @@ from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 CANDIDATE_LIMIT = 5
+# The great region around the capital is no whereabouts: 京师 and 北直隶 are told apart.
+CAPITAL_REGION, CAPITAL_TERRITORIES = "北直隶 / 京师", ["京师", "北直隶"]
 
 
 def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:
@@ -62,7 +64,8 @@ def name_expected(ledger: Ledger, kind: str, value: str) -> dict[str, Any]:
     if kind not in CATALOGUE_KINDS:
         return owned(kind, {row["key"]: row["aliases"] for row in reference_rows(ledger, kind, value)})
     query = ENTITY_ROWS.with_only_columns(E.kind, E.key, ALIASES).where(E.kind == kind)
-    return catalogue(ledger.read(matching_names(query, [value]))) or {"status": "not_found", "tool": "read_records"}
+    found = named(ledger, kind, value, query=query) or ledger.read(matching_names(query, [value]))
+    return catalogue(found) or {"status": "not_found", "tool": "read_records"}
 
 
 def fail(field: str, value: object, expected: object, how: str) -> Never:
@@ -91,6 +94,15 @@ def require_reference(
     if key is None:
         fail(path, pair[1], name_expected(ledger, *pair), action)
     return key
+
+
+def require_location(ledger: Ledger, value: str, path: str, facts: Sequence[Fact]) -> str:
+    """A person is in a great region or, one level finer, in one of its territories."""
+    region = reference_key(ledger, "region", value, facts)
+    if region == CAPITAL_REGION:
+        fail(path, value, {"territory": CAPITAL_TERRITORIES},
+             "人的所在分写：在京城写京师，在京外写北直隶或其下府州县正名，重交整份。")
+    return region or require_reference(ledger, ("territory", value), path, REFERENCE_ACTION, facts)
 
 
 def check_rules(out: Declaration, ledger: Ledger) -> None:

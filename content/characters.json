@@ -73,14 +73,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "shanxi",
+      "location": "平阳府蒲州",
       "status": "offstage",
       "reason_code": "自请",
       "status_reason": "前内阁首辅，罢居蒲州",
       "historical_office": {"office": "内阁大学士", "territory": ""},
       "appointments": [],
       "identity_description": "前内阁首辅，罢居蒲州",
-      "source": "《明史》卷240·韩爌传：天启中被逐，崇祯元年召还；卷41·地理志山西蒲州。开局居蒲州，不在京师。"
+      "source": "《明史》卷240·韩爌传：天启中被逐，崇祯元年召还；卷41·地理志山西蒲州。开局居蒲州，不在京师。所在：《明史》卷240：蒲州人；罢居原籍按游戏设定。"
     },
     {
       "name": "张瑞图",
@@ -111,7 +111,7 @@
         "crime": "内阁大学士,为魏生祠书匾书额、党附(无血债)",
         "severity": "轻"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "内阁大学士",
@@ -149,7 +149,7 @@
         "crime": "礼部尚书，附魏、为崔呈秀父请恤典(无血债)",
         "severity": "轻"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {"office": "礼部尚书", "territory": ""}
       ],
@@ -185,7 +185,7 @@
         "crime": "内阁次辅,庸附取容、阁中阿附、不能谏阻(无血债)",
         "severity": "轻"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "内阁大学士",
@@ -224,7 +224,7 @@
         "crime": "内阁首辅,魏当国时首揆、票拟多顺魏意、署颂(身为首辅而附逆,但无直接血债故仍列五等)",
         "severity": "中"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "内阁大学士",
@@ -267,7 +267,7 @@
         "crime": "吏部尚书,作《东林点将录》献魏以编排东林、罗织正人之具(构陷正人之罪可坐)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "吏部尚书",
@@ -307,11 +307,11 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "shandong",
+      "location": "济南府淄川县",
       "appointments": [],
       "identity_description": "原任南京户部尚书，告归家居",
       "historical_office": {"office": "南京户部尚书", "territory": ""},
-      "source": "《明史》卷256·毕自严传；天启六年迁南京户部尚书、旋告归。",
+      "source": "《明史》卷256·毕自严传；天启六年迁南京户部尚书、旋告归。所在：《明史》卷256：淄川人；告归家居按游戏设定。",
       "status": "offstage"
     },
     {
@@ -342,7 +342,7 @@
       "identity": 45,
       "intrigue": 68,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "户部尚书",
@@ -386,7 +386,8 @@
       "debut_office": "清涧知县",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "location": "卫辉府新乡县",
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：新乡人，在籍。"
     },
     {
       "name": "杨嗣昌",
@@ -416,7 +417,7 @@
         "crime": "无(『四正六隅十面网』主抚之争议是数年后事,不预判)",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "户部郎中",
@@ -455,7 +456,7 @@
         "crime": "无(品性污点:工心计、枚卜案讦钱谦益以自进、柄国专务逢迎不引正人——《明史》列奸臣传,属品性污点非可坐之现行罪)",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "礼部右侍郎",
@@ -493,14 +494,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "nanzhili",
+      "location": "南直隶松江府",
       "status": "dismissed",
       "reason_code": "获罪削籍",
       "status_reason": "忤魏忠贤削籍，家居松江",
       "historical_office": {"office": "南京吏部右侍郎", "territory": ""},
       "appointments": [],
       "identity_description": "前南京吏部右侍郎，家居松江",
-      "source": "《明史》卷251·钱龙锡传：天启五年改南京吏部右侍郎，忤魏削籍；卷23记天启七年十二月拜礼部尚书兼东阁大学士，明年六月入朝。十月不预记阁职，家居松江为游戏设定。"
+      "source": "《明史》卷251·钱龙锡传：天启五年改南京吏部右侍郎，忤魏削籍；卷23记天启七年十二月拜礼部尚书兼东阁大学士，明年六月入朝。十月不预记阁职，家居松江为游戏设定。所在：《明史》卷251：松江华亭人；家居松江按游戏设定。"
     },
     {
       "name": "刘鸿训",
@@ -530,10 +531,10 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "shandong",
+      "location": "济南府长山县",
       "appointments": [],
       "identity_description": "前少詹事，削籍在乡",
-      "source": "《明史》卷251·刘鸿训传：天启六年冬起少詹事，忤魏斥为民；卷23记天启七年十二月拜大学士，崇祯元年四月还朝。十月不预记阁职，家居山东为游戏设定。",
+      "source": "《明史》卷251·刘鸿训传：天启六年冬起少詹事，忤魏斥为民；卷23记天启七年十二月拜大学士，崇祯元年四月还朝。十月不预记阁职，家居山东为游戏设定。所在：《明史》卷251：长山人；削籍在乡按游戏设定。",
       "historical_office": {"office": "少詹事", "territory": ""},
       "status": "dismissed",
       "reason_code": "获罪削籍",
@@ -567,14 +568,14 @@
         "crime": "枚卜之争/钱柄之议中结党营私、植党排异;科场关节(钱千秋舞弊案)之讦——属轻度污点非血债,此刻无重罪可坐",
         "severity": "轻"
       },
-      "location": "nanzhili",
+      "location": "苏州府常熟县",
       "status": "dismissed",
       "reason_code": "获罪削籍",
       "status_reason": "前礼部右侍郎,罢居常熟",
       "historical_office": {"office": "礼部右侍郎", "territory": ""},
       "appointments": [],
       "identity_description": "前礼部右侍郎,罢居常熟",
-      "source": "游戏设定：开局取失势文臣、罢居常熟，身份、派系、能力沿用本局设定；常熟属南直隶苏州府，见《明史》卷40，所在地不再误写京师。"
+      "source": "游戏设定：开局取失势文臣、罢居常熟，身份、派系、能力沿用本局设定；常熟属南直隶苏州府，见《明史》卷40，所在地不再误写京师。所在：游戏设定：罢居常熟，据本条处境。"
     },
     {
       "name": "李国普",
@@ -593,7 +594,7 @@
       "identity": 65,
       "intrigue": 40,
       "seed_guilt": {"crime": "魏忠贤以同乡援进，然曾保全张国纪、方震孺、唐绍尧；无直接血债", "severity": "轻"},
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [{"office": "中极殿大学士", "territory": ""}],
       "identity_description": "中极殿大学士，兼礼部尚书衔（不掌部），长厚持正",
       "source": "《明史》卷251·李国𣚴附传：天启六年七月以礼部尚书入阁，后以登极恩加中极殿大学士，崇祯元年五月归；卷23及钱龙锡传列为嗣位时四阁臣之一。本局十月取登极恩后阁职，尚书兼衔只入身份与履历、不作掌部任职（#1965 2026-10-24裁定）；此时点及派系、能力、生卒年为游戏设定。"
@@ -626,10 +627,10 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "北直隶赵州高邑县",
       "appointments": [],
       "identity_description": "前礼部右侍郎，引疾家居",
-      "source": "《明史》卷251·李标传：天启中任礼部右侍郎，惧祸引疾归；卷23记天启七年十二月即家拜大学士，崇祯元年三月入朝。十月不预记阁职，家居高邑为游戏设定。",
+      "source": "《明史》卷251·李标传：天启中任礼部右侍郎，惧祸引疾归；卷23记天启七年十二月即家拜大学士，崇祯元年三月入朝。十月不预记阁职，家居高邑为游戏设定。所在：《明史》卷251：高邑人；引疾家居原籍按游戏设定。",
       "historical_office": {"office": "礼部右侍郎", "territory": ""},
       "status": "dismissed",
       "reason_code": "自请",
@@ -665,14 +666,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "安州高阳县",
       "status": "offstage",
       "reason_code": "自请",
       "status_reason": "前蓟辽督师,罢居高阳",
       "historical_office": {"office": "总督", "territory": "蓟辽"},
       "appointments": [],
       "identity_description": "前蓟辽督师,罢居高阳",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：罢居高阳，据本条处境。"
     },
     {
       "name": "崔呈秀",
@@ -704,7 +705,7 @@
         "crime": "兵书兼左都御史、五虎之首,纳贿构陷正人、为魏谋主(贪墨与构陷皆坐实)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "兵部尚书",
@@ -746,7 +747,7 @@
         "crime": "无(主『修筑重关』之议与孙承宗辽东战略分歧属政见之争非罪)",
         "severity": "无"
       },
-      "location": "nanzhili",
+      "location": "南京",
       "appointments": [
         {
           "office": "南京兵部尚书",
@@ -754,7 +755,7 @@
         }
       ],
       "identity_description": "南京兵部尚书",
-      "source": "游戏设定：开局保留南京兵部尚书，所在地随南京署置；非北京兵部。",
+      "source": "游戏设定：开局保留南京兵部尚书，所在地随南京署置；非北京兵部。所在：游戏设定：南京兵部尚书，在南京任所。",
       "status": "active"
     },
     {
@@ -786,14 +787,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "nanzhili",
+      "location": "松江府上海县",
       "status": "offstage",
       "reason_code": "自请",
       "status_reason": "前礼部右侍郎，落职闲住上海",
       "historical_office": {"office": "礼部右侍郎", "territory": ""},
       "appointments": [],
       "identity_description": "前礼部右侍郎，落职闲住上海",
-      "source": "《明史》卷251·徐光启传：天启三年擢礼部右侍郎，五年落职闲住，崇祯元年召还。上海归南直隶盘面。"
+      "source": "《明史》卷251·徐光启传：天启三年擢礼部右侍郎，五年落职闲住，崇祯元年召还。上海归南直隶盘面。所在：《明史》卷251：上海人；落职闲住按游戏设定。"
     },
     {
       "name": "李之藻",
@@ -825,12 +826,12 @@
       "status": "offstage",
       "debut_year": 1629,
       "debut_month": 0,
-      "location": "beizhili",
+      "location": "杭州府仁和县",
       "power_id": "ming",
       "debut_office": "南京太仆寺少卿",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：仁和人，在籍。"
     },
     {
       "name": "徐应秋",
@@ -861,7 +862,7 @@
       "debut_year": 1627,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "礼部仪制清吏司主事",
@@ -901,12 +902,12 @@
       "status": "offstage",
       "debut_year": 1630,
       "debut_month": 0,
-      "location": "beizhili",
+      "location": "陕西西安府",
       "power_id": "ming",
       "debut_office": "历局修历",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：天启末在西安传教。"
     },
     {
       "name": "袁可立",
@@ -935,14 +936,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "henan",
+      "location": "归德府睢州",
       "status": "offstage",
       "reason_code": "自请",
       "status_reason": "前登莱巡抚,罢居睢州",
       "historical_office": {"office": "巡抚", "territory": "登莱"},
       "appointments": [],
       "identity_description": "前登莱巡抚,罢居睢州",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：罢居睢州，据本条处境。"
     },
     {
       "name": "周延儒",
@@ -972,7 +973,7 @@
         "crime": "无(品性污点:投机贪权、与温体仁合谋排钱谦益——《明史》列奸臣传,属品性污点非可坐之现行罪;首辅任内贪纵赐死是后事)",
         "severity": "无"
       },
-      "location": "nanzhili",
+      "location": "南京",
       "appointments": [
         {
           "office": "少詹事",
@@ -984,7 +985,7 @@
         }
       ],
       "identity_description": "少詹事，署南京翰林院",
-      "source": "游戏设定：开局按原有少詹事署南京翰林院落位，不在北京。",
+      "source": "游戏设定：开局按原有少詹事署南京翰林院落位，不在北京。所在：游戏设定：署南京翰林院，在南京任所。",
       "status": "active"
     },
     {
@@ -1015,7 +1016,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "翰林院编修",
@@ -1054,12 +1055,12 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "fujian",
+      "location": "漳州府漳浦县",
       "status": "offstage",
       "appointments": [],
       "identity_description": "原翰林院编修，丁母忧家居漳浦",
       "historical_office": {"office": "翰林院编修", "territory": ""},
-      "source": "《明史》卷255·黄道周传：天启二年授编修，内艰归；崇祯二年起故官。开局不提前复职。"
+      "source": "《明史》卷255·黄道周传：天启二年授编修，内艰归；崇祯二年起故官。开局不提前复职。所在：《明史》卷255：漳浦人；丁忧家居按游戏设定。"
     },
     {
       "name": "曹化淳",
@@ -1090,7 +1091,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [],
       "identity_description": "候补司礼监内官",
       "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
@@ -1123,7 +1124,7 @@
         "crime": "司礼监掌印,名位在魏之上而实附魏、党附中枢(非血手;定案时因回护天启/张皇后获网开、未与魏同诛,减罪)",
         "severity": "中"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "司礼监掌印太监",
@@ -1162,7 +1163,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [],
       "identity_description": "御前近臣",
       "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
@@ -1198,7 +1199,7 @@
         "crime": "乱政矫诏、构陷东林六君子/七君子、专擅东厂缇骑、立生祠秽政(皆史载可坐实,非罗织)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "司礼监秉笔太监",
@@ -1243,7 +1244,7 @@
         "crime": "锦衣卫都督、五彪之首,缇骑酷刑、害六君子/七君子(手上有血)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "锦衣卫都指挥使",
@@ -1281,7 +1282,7 @@
         "crime": "北镇抚司理刑,亲手拷杀杨涟、左光斗等六君子,屈打成招(血债最直)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "锦衣卫北镇抚司镇抚",
@@ -1319,7 +1320,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [
         {
           "office": "锦衣卫千户",
@@ -1357,7 +1358,7 @@
         "crime": "奉圣夫人与魏表里乱宫、秽乱宫闱、害皇嗣妃嫔(史载坐实)",
         "severity": "重"
       },
-      "location": "beizhili",
+      "location": "京师",
       "appointments": [],
       "identity_description": "奉圣夫人（先帝乳母）",
       "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
@@ -1390,14 +1391,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "guangdong",
+      "location": "广州府东莞县",
       "status": "offstage",
       "reason_code": "自请",
       "status_reason": "前辽东巡抚,罢居东莞",
       "historical_office": {"office": "巡抚", "territory": "辽东"},
       "appointments": [],
       "identity_description": "前辽东巡抚,罢居东莞",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：罢居东莞，据本条处境。"
     },
     {
       "name": "曹文诏",
@@ -1427,7 +1428,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "liaodong",
+      "location": "辽东",
       "appointments": [
         {
           "office": "游击将军",
@@ -1435,7 +1436,7 @@
         }
       ],
       "identity_description": "辽东游击",
-      "source": "《明史》卷272·曹文诏传所述辽东从军；开局驻辽东为游戏设定。",
+      "source": "《明史》卷272·曹文诏传所述辽东从军；开局驻辽东为游戏设定。所在：游戏设定：辽东游击，在辽东任所。",
       "status": "active"
     },
     {
@@ -1467,7 +1468,7 @@
         "crime": "无(大凌河诈降、再叛、终降清皆后事,坚决不预坐)",
         "severity": "无"
       },
-      "location": "liaodong",
+      "location": "辽东锦州",
       "appointments": [
         {
           "office": "副总兵",
@@ -1475,7 +1476,7 @@
         }
       ],
       "identity_description": "锦州副总兵",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：锦州副总兵，驻锦州。"
     },
     {
       "name": "满桂",
@@ -1504,14 +1505,14 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "liaodong",
+      "location": "辽东宁远",
       "appointments": [
         {"office": "总兵官", "territory": "辽东宁远"},
         {"office": "左都督", "territory": ""},
         {"office": "太子太师", "territory": ""}
       ],
       "identity_description": "宁远总兵，曾加左都督、太子太师",
-      "source": "《明史》卷271·满桂传：天启六年再进左都督，七年加太子太师，袁崇焕休去后王之臣请仍镇宁远；崇祯元年七月后才代大同总兵。本局十月驻宁远为游戏设定。"
+      "source": "《明史》卷271·满桂传：天启六年再进左都督，七年加太子太师，袁崇焕休去后王之臣请仍镇宁远；崇祯元年七月后才代大同总兵。本局十月驻宁远为游戏设定。所在：游戏设定：宁远总兵，驻宁远。"
     },
     {
       "name": "赵率教",
@@ -1541,7 +1542,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "liaodong",
+      "location": "山海关",
       "appointments": [
         {
           "office": "总兵官",
@@ -1549,7 +1550,7 @@
         }
       ],
       "identity_description": "山海关总兵",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：山海关总兵，驻山海关。"
     },
     {
       "name": "王之臣",
@@ -1579,7 +1580,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "liaodong",
+      "location": "辽东宁远",
       "appointments": [
         {
           "office": "经略",
@@ -1587,7 +1588,7 @@
         }
       ],
       "identity_description": "蓟辽督师",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：蓟辽经略；《明史》卷259载其代袁崇焕“駐甯遠”。"
     },
     {
       "name": "毛文龙",
@@ -1612,7 +1613,7 @@
       "historical_death_year": 0,
       "historical_death_month": 0,
       "power_id": "ming",
-      "location": "dongjiang_area",
+      "location": "东江",
       "identity": 50,
       "intrigue": 30,
       "seed_guilt": {
@@ -1626,7 +1627,7 @@
         }
       ],
       "identity_description": "东江镇总兵",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：东江军将，在东江军中。"
     },
     {
       "name": "阎鸣泰",
@@ -1656,7 +1657,7 @@
         "crime": "蓟辽总督,首倡为魏建生祠、献祠最力者之一(谀颂阿附,无直接血债)",
         "severity": "中"
       },
-      "location": "liaodong",
+      "location": "昌平州密云县",
       "appointments": [
         {
           "office": "总督",
@@ -1664,7 +1665,7 @@
         }
       ],
       "identity_description": "蓟辽总督",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷73：蓟辽总督“開府密雲”。"
     },
     {
       "name": "洪承畴",
@@ -1694,7 +1695,7 @@
         "crime": "无(松锦战败后降清是崇祯十五年后事,铁律不预坐;此刻陕西督粮参政忠勤明臣)",
         "severity": "无"
       },
-      "location": "shaanxi",
+      "location": "陕西西安府",
       "appointments": [
         {
           "office": "布政司右参政",
@@ -1702,7 +1703,7 @@
         }
       ],
       "identity_description": "陕西督粮参政",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：陕西督粮参政驻省城。"
     },
     {
       "name": "孙传庭",
@@ -1732,11 +1733,11 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "shanxi",
+      "location": "太原府代州",
       "appointments": [],
       "identity_description": "原任吏部稽勋郎中，请告家居",
       "historical_office": {"office": "吏部稽勋清吏司郎中", "territory": ""},
-      "source": "《明史》卷262·孙传庭传：天启初擢吏部验封主事，屡迁稽勋郎中，请告归，家居久不出。",
+      "source": "《明史》卷262·孙传庭传：天启初擢吏部验封主事，屡迁稽勋郎中，请告归，家居久不出。所在：《明史》卷262：代州振武卫人；请告家居按游戏设定。",
       "status": "offstage"
     },
     {
@@ -1771,7 +1772,8 @@
       "appointments": [],
       "identity_description": "延绥兵变弹压不力，革职候勘",
       "historical_office": {"office": "巡抚", "territory": "陕西"},
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "location": "陕西西安府",
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：革职候勘，暂留陕西省城。"
     },
     {
       "name": "李从心",
@@ -1804,7 +1806,7 @@
       "identity": 42,
       "intrigue": 78,
       "power_id": "ming",
-      "location": "shaanxi",
+      "location": "兖州府济宁州",
       "appointments": [
         {
           "office": "工部尚书",
@@ -1820,7 +1822,7 @@
         }
       ],
       "identity_description": "工部尚书，总理河道，兼都察院右副都御史",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：总理河道驻济宁。"
     },
     {
       "name": "卢象升",
@@ -1850,7 +1852,7 @@
         "crime": "无",
         "severity": "无"
       },
-      "location": "beizhili",
+      "location": "北直隶大名府",
       "appointments": [
         {
           "office": "知府",
@@ -1858,7 +1860,7 @@
         }
       ],
       "identity_description": "大名知府",
-      "source": "《明史》卷261·卢象升传：稍迁大名知府；任命年份取天启年间为游戏设定。卷40大名府属京师。",
+      "source": "《明史》卷261·卢象升传：稍迁大名知府；任命年份取天启年间为游戏设定。卷40大名府属京师。所在：游戏设定：大名知府驻府城。",
       "status": "active"
     },
     {
@@ -1891,7 +1893,8 @@
       },
       "appointments": [],
       "identity_description": "诸生（应天府学）",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "location": "南直隶应天府",
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：应天府学诸生，在学。"
     },
     {
       "name": "周皇后",
@@ -1920,7 +1923,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 38,
       "appointments": [],
       "identity_description": "中宫皇后",
@@ -1951,7 +1954,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 30,
       "appointments": [],
       "identity_description": "贵人",
@@ -1983,7 +1986,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 42,
       "appointments": [],
       "identity_description": "贵妃",
@@ -2014,7 +2017,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 40,
       "appointments": [],
       "identity_description": "贵妃",
@@ -2045,7 +2048,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 32,
       "appointments": [],
       "identity_description": "妃",
@@ -2449,7 +2452,7 @@
       "debut_year": 1631,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "liaodong",
+      "location": "辽东宁远",
       "identity": 45,
       "intrigue": 62,
       "seed_guilt": {
@@ -2459,7 +2462,7 @@
       "debut_office": "都督指挥",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：辽东将门，居宁远。"
     },
     {
       "name": "左良玉",
@@ -2486,7 +2489,7 @@
       "debut_year": 1630,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "liaodong",
+      "location": "辽东宁远",
       "identity": 50,
       "intrigue": 49,
       "seed_guilt": {
@@ -2496,7 +2499,7 @@
       "debut_office": "辽东车右营都司",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：《明史》卷273：“官遼東車右營都司”，随宁远驻地。"
     },
     {
       "name": "高迎祥",
@@ -2615,7 +2618,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "identity": 40,
       "intrigue": 66,
       "seed_guilt": {},
@@ -2648,7 +2651,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "identity": 82,
       "intrigue": 42,
       "seed_guilt": {
@@ -2688,7 +2691,7 @@
       "debut_year": 1640,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "重庆府长寿县",
       "identity": 55,
       "intrigue": 46,
       "seed_guilt": {
@@ -2698,7 +2701,7 @@
       "debut_office": "兵部尚书",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷257：长寿人；在籍按游戏设定。"
     },
     {
       "name": "傅宗龙",
@@ -2725,7 +2728,7 @@
       "debut_year": 1639,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "云南府昆明县",
       "identity": 70,
       "intrigue": 36,
       "seed_guilt": {
@@ -2735,7 +2738,7 @@
       "debut_office": "四川巡抚",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷262：昆明人；在籍按游戏设定。"
     },
     {
       "name": "丁启睿",
@@ -2760,7 +2763,7 @@
       "debut_year": 1640,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "归德府永城县",
       "identity": 50,
       "intrigue": 34,
       "seed_guilt": {
@@ -2769,7 +2772,7 @@
       },
       "appointments": [],
       "identity_description": "地方监司（候用）",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷260：永城人；候用家居按游戏设定。"
     },
     {
       "name": "朱常洵",
@@ -2796,7 +2799,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "henan",
+      "location": "河南府洛阳县",
       "identity": 85,
       "intrigue": 52,
       "seed_guilt": {
@@ -2805,7 +2808,7 @@
       },
       "appointments": [],
       "identity_description": "福王，就藩洛阳",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：福王就藩洛阳。"
     },
     {
       "name": "朱常瀛",
@@ -2831,7 +2834,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "huguang",
+      "location": "湖广衡州府",
       "identity": 70,
       "intrigue": 44,
       "seed_guilt": {
@@ -2840,7 +2843,7 @@
       },
       "appointments": [],
       "identity_description": "桂王，就藩衡州",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：桂王就藩衡州。"
     },
     {
       "name": "朱由崧",
@@ -2866,7 +2869,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "henan",
+      "location": "河南府洛阳县",
       "identity": 70,
       "intrigue": 46,
       "seed_guilt": {
@@ -2875,7 +2878,7 @@
       },
       "appointments": [],
       "identity_description": "福王世子",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：福王世子，居洛阳王府。"
     },
     {
       "name": "懿安皇后",
@@ -2903,7 +2906,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "identity": 40,
       "intrigue": 48,
       "seed_guilt": {
@@ -2938,7 +2941,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "shandong",
+      "location": "济南府邹平县",
       "identity": 63,
       "intrigue": 52,
       "seed_guilt": {
@@ -2947,7 +2950,7 @@
       },
       "appointments": [],
       "identity_description": "在籍候召",
-      "source": "游戏设定：不提前占用崔呈秀现掌的左都御史席。"
+      "source": "游戏设定：不提前占用崔呈秀现掌的左都御史席。所在：游戏设定：邹平人，在籍。"
     },
     {
       "name": "吴甡",
@@ -3014,7 +3017,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "京师",
       "identity": 35,
       "intrigue": 70,
       "seed_guilt": {},
@@ -3051,7 +3054,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "北直隶真定府",
       "identity": 48,
       "intrigue": 32,
       "seed_guilt": {
@@ -3065,7 +3068,7 @@
         }
       ],
       "identity_description": "保定巡抚",
-      "source": "《明史》卷257·张凤翼传：天启六年秋巡抚保定，七年冬代蓟辽总督；卷73保定巡抚辖六府、驻真定。本局十月取迁任前、驻真定为游戏设定。"
+      "source": "《明史》卷257·张凤翼传：天启六年秋巡抚保定，七年冬代蓟辽总督；卷73保定巡抚辖六府、驻真定。本局十月取迁任前、驻真定为游戏设定。所在：游戏设定：保定巡抚驻真定。"
     },
     {
       "name": "朱燮元",
@@ -3092,7 +3095,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "guizhou",
+      "location": "贵州贵阳军民府",
       "identity": 78,
       "intrigue": 46,
       "seed_guilt": {
@@ -3106,7 +3109,7 @@
         }
       ],
       "identity_description": "总督西南军务",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：总督西南军务，驻贵阳。"
     },
     {
       "name": "邹维琏",
@@ -3132,7 +3135,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "jiangxi",
+      "location": "瑞州府新昌县",
       "identity": 66,
       "intrigue": 22,
       "seed_guilt": {
@@ -3141,7 +3144,7 @@
       },
       "appointments": [],
       "identity_description": "在籍候召",
-      "source": "游戏设定：不提前授崇祯年间的福建巡抚。"
+      "source": "游戏设定：不提前授崇祯年间的福建巡抚。所在：《明史》卷235：江西新昌人；在籍按游戏设定。"
     },
     {
       "name": "练国事",
@@ -3166,7 +3169,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "henan",
+      "location": "归德府永城县",
       "identity": 58,
       "intrigue": 32,
       "seed_guilt": {
@@ -3176,7 +3179,7 @@
       "appointments": [],
       "identity_description": "原御史，削籍家居永城",
       "historical_office": {"office": "监察御史", "territory": ""},
-      "source": "《明史》卷260·练国事传：天启中削籍，崇祯元年复官，擢太仆少卿。开局居永城取游戏设定，不提前授太仆少卿或陕西巡抚。"
+      "source": "《明史》卷260·练国事传：天启中削籍，崇祯元年复官，擢太仆少卿。开局居永城取游戏设定，不提前授太仆少卿或陕西巡抚。所在：《明史》卷260：永城人；削籍家居按游戏设定。"
     },
     {
       "name": "李待问",
@@ -3201,7 +3204,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "nanzhili",
+      "location": "广州府南海县",
       "identity": 56,
       "intrigue": 36,
       "seed_guilt": {
@@ -3210,7 +3213,7 @@
       },
       "appointments": [],
       "identity_description": "在籍候召",
-      "source": "游戏设定：删除无属地的巡抚，不推定在任。"
+      "source": "游戏设定：删除无属地的巡抚，不推定在任。所在：游戏设定：南海人，在籍。"
     },
     {
       "name": "焦源溥",
@@ -3235,7 +3238,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "shaanxi",
+      "location": "西安府三原县",
       "identity": 62,
       "intrigue": 34,
       "seed_guilt": {
@@ -3244,7 +3247,7 @@
       },
       "appointments": [],
       "identity_description": "在籍候召",
-      "source": "游戏设定：不提前授崇祯年间的大同巡抚。"
+      "source": "游戏设定：不提前授崇祯年间的大同巡抚。所在：《明史》卷264：三原人；在籍按游戏设定。"
     },
     {
       "name": "曾樱",
@@ -3270,7 +3273,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "nanzhili",
+      "location": "南直隶常州府",
       "identity": 68,
       "intrigue": 20,
       "seed_guilt": {
@@ -3284,7 +3287,7 @@
         }
       ],
       "identity_description": "常州知府",
-      "source": "《明史》卷276·曾樱传：天启二年迁常州知府，崇祯元年以右参政分守漳南。开局在常州，不提前置于福建。"
+      "source": "《明史》卷276·曾樱传：天启二年迁常州知府，崇祯元年以右参政分守漳南。开局在常州，不提前置于福建。所在：游戏设定：常州知府驻府城。"
     },
     {
       "name": "余大成",
@@ -3309,7 +3312,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "陕西西安府",
       "identity": 55,
       "intrigue": 36,
       "seed_guilt": {
@@ -3323,7 +3326,7 @@
         }
       ],
       "identity_description": "布政使",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：陕西按察司副使驻省城。"
     },
     {
       "name": "王尊德",
@@ -3349,7 +3352,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "guangdong",
+      "location": "广东肇庆府",
       "identity": 60,
       "intrigue": 38,
       "seed_guilt": {
@@ -3363,7 +3366,7 @@
         }
       ],
       "identity_description": "总督两广",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷73：两广总督“駐肇慶”；崇祯初仍驻此按游戏设定。"
     },
     {
       "name": "郑芝龙",
@@ -3426,7 +3429,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "guizhou",
+      "location": "贵州黎平府",
       "identity": 68,
       "intrigue": 26,
       "seed_guilt": {
@@ -3435,7 +3438,7 @@
       },
       "appointments": [],
       "identity_description": "贵州黎平卫举人，在籍候选",
-      "source": "《明史》卷280·何腾蛟传：天启元年举于乡，崇祯中授南阳知县。开局在籍候选、居贵州取游戏设定，不提前任南阳知县。"
+      "source": "《明史》卷280·何腾蛟传：天启元年举于乡，崇祯中授南阳知县。开局在籍候选、居贵州取游戏设定，不提前任南阳知县。所在：游戏设定：黎平卫举人，在籍。"
     },
     {
       "name": "瞿式耜",
@@ -3462,7 +3465,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "nanzhili",
+      "location": "苏州府常熟县",
       "identity": 85,
       "intrigue": 24,
       "seed_guilt": {
@@ -3472,7 +3475,7 @@
       "appointments": [],
       "identity_description": "原江西永丰知县，丁忧家居常熟",
       "historical_office": {"office": "知县", "territory": "吉安府永丰县"},
-      "source": "《明史》卷280·瞿式耜传：天启元年调江陵而永丰民乞留，再任后以忧归；崇祯元年擢户科给事中。开局家居常熟取游戏设定，不提前授给事中。"
+      "source": "《明史》卷280·瞿式耜传：天启元年调江陵而永丰民乞留，再任后以忧归；崇祯元年擢户科给事中。开局家居常熟取游戏设定，不提前授给事中。所在：游戏设定：丁忧家居常熟，据本条身份。"
     },
     {
       "name": "郑成功",
@@ -3499,7 +3502,7 @@
       "debut_year": 1645,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "fujian",
+      "location": "福建泉州府",
       "identity": 40,
       "intrigue": 64,
       "seed_guilt": {
@@ -3508,7 +3511,7 @@
       },
       "appointments": [],
       "identity_description": "泉州童子（郑芝龙子）",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：泉州童子，据本条身份。"
     },
     {
       "name": "李定国",
@@ -3595,7 +3598,7 @@
       "debut_year": 1642,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "zhejiang",
+      "location": "宁波府鄞县",
       "identity": 88,
       "intrigue": 20,
       "seed_guilt": {
@@ -3604,7 +3607,7 @@
       },
       "appointments": [],
       "identity_description": "童生",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：鄞县人，在籍。"
     },
     {
       "name": "孔有德",
@@ -3630,7 +3633,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "dongjiang_area",
+      "location": "东江",
       "identity": 40,
       "intrigue": 54,
       "seed_guilt": {
@@ -3644,7 +3647,7 @@
         }
       ],
       "identity_description": "东江军将",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：东江军将，在东江军中。"
     },
     {
       "name": "耿仲明",
@@ -3670,7 +3673,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "dongjiang_area",
+      "location": "东江",
       "identity": 40,
       "intrigue": 48,
       "seed_guilt": {
@@ -3684,7 +3687,7 @@
         }
       ],
       "identity_description": "东江军将",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：东江军将，在东江军中。"
     },
     {
       "name": "尚可喜",
@@ -3710,7 +3713,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "dongjiang_area",
+      "location": "东江",
       "identity": 42,
       "intrigue": 51,
       "seed_guilt": {
@@ -3724,7 +3727,7 @@
         }
       ],
       "identity_description": "辽东东江明将",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：东江军将，在东江军中。"
     },
     {
       "name": "多铎",
@@ -3898,7 +3901,7 @@
       "debut_year": 1646,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "huguang",
+      "location": "湖广衡州府",
       "identity": 50,
       "intrigue": 40,
       "seed_guilt": {
@@ -3907,7 +3910,7 @@
       },
       "appointments": [],
       "identity_description": "宗室幼藩（桂藩）",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：桂藩宗室，居衡州王府。"
     },
     {
       "name": "许誉卿",
@@ -3935,7 +3938,7 @@
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 22,
       "appointments": [
         {
@@ -3972,12 +3975,12 @@
       "debut_year": 1628,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "同州澄城县",
       "intrigue": 24,
       "debut_office": "户科给事中",
       "appointments": [],
       "identity_description": "在籍",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：《明史》卷258：澄城人；在籍按游戏设定。"
     },
     {
       "name": "朱术桂",
@@ -4002,7 +4005,7 @@
       "debut_year": 1645,
       "debut_month": 0,
       "power_id": "ming",
-      "location": "",
+      "location": "湖广荆州府",
       "identity": 60,
       "intrigue": 36,
       "seed_guilt": {
@@ -4011,7 +4014,7 @@
       },
       "appointments": [],
       "identity_description": "宗室幼藩",
-      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
+      "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。所在：游戏设定：辽藩宗室，居荆州。"
     },
     {
       "name": "乔允升",
@@ -4036,7 +4039,7 @@
       "status": "active",
       "summary": "天启末任刑部尚书，熟谙刑名与狱案覆核。",
       "power_id": "ming",
-      "location": "beizhili",
+      "location": "京师",
       "intrigue": 38,
       "appointments": [
         {

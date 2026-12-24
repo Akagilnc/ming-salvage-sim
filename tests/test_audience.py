@@ -112,7 +112,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     assert attached_records(absent) == {}
     xuguangqi = next(value["entities"][0]["data"] for name, value in returned.values()
                      if name == "read_records" and value.get("entities") and value["entities"][0]["key"] == "徐光启")
-    assert xuguangqi["location"] == "南直隶 / 南京"
+    assert xuguangqi["location"] == "松江府上海县"
     assert xuguangqi["status"] == "offstage"
     assert not {"loyalty", "ability", "integrity", "courage", "intrigue"}.intersection(xuguangqi)
 

@@ -345,7 +345,7 @@ def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db,
             state = client.get("/state").json()["game"]
             assert (state["date"]["month"], state["failure"]) == (month, None)
             assert json.loads(received[-1].parts[0].content)["context"]["arrivals"] == (
-                [] if month == 11 else [{"person": "徐光启", "destination": "北直隶 / 京师",
+                [] if month == 11 else [{"person": "徐光启", "destination": "京师",
                                          "date": {"year": 1627, "month": 11, "day": 16}}]
             )
             ledger = audit(tmp_path / save)
@@ -379,7 +379,7 @@ def test_two_nights_feed_world_and_arrivals_wait_for_audience(tmp_path, game_db,
                     assert person["data"]["departure_date"] is None
                     assert person["data"]["travel_speed"] is None
                 assert person["data"]["location"] == (
-                    "南直隶 / 南京" if person["key"] == "徐光启" and month == 11 else "北直隶 / 京师"
+                    "松江府上海县" if person["key"] == "徐光启" and month == 11 else "京师"
                 )
                 assert person["data"]["waiting_audience"] == (person["key"] == "毕自严" or month == 12)
                 assert person["key"] not in state["night"]["hall"]
@@ -515,7 +515,48 @@ def assert_relief(ledgers):
         ("内库", -300000), ("国库", -2000000), ("国库", -800000)]
 
 
+def assert_whereabouts(ledgers):
+    """A person may be in a prefecture or county; mileage stays between great regions and only 京师 awaits audience."""
+    people = [{e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"} for ledger in ledgers]
+    assert [(month["杨嗣昌"]["location"], month["杨嗣昌"]["waiting_audience"]) for month in people] == [
+        ("蓟州遵化县", False), ("京师", True), ("京师", False)]
+    names = {e["id"]: e["key"] for e in ledgers[-1]["entities"]}
+    assert sorted((names[f["entity_id"]], f["detail"]["destination"], f["detail"]["distance"], tuple(f["detail"]["arrival_date"].values()))
+                  for f in ledgers[-1]["facts"] if f["kind"] == "departed") == sorted([
+        ("袁崇焕", "辽东宁远", 7435, (1627, 12, 29)), ("杨嗣昌", "蓟州遵化县", 0, (1627, 10, 20)),
+        ("来宗道", "蓟州遵化县", 0, (1627, 10, 20)), ("张瑞图", "朝鲜", 3500, (1627, 12, 19)),
+        ("王之臣", "京师", 930, (1627, 12, 5)), ("杨嗣昌", "京师", 0, (1627, 11, 3)), ("王绍徽", "北直隶", 0, (1627, 11, 3)),
+        ("来宗道", "陕西西安府", 2650, (1628, 2, 4)), ("施凤来", "陕西西安府", 2650, (1628, 2, 4)),
+    ])
+    assert [e["data"]["territory"] for e in ledgers[0]["entities"]
+            if e["kind"] == "incumbency" and e["data"]["holders"] == ["郭允厚"] and e["data"]["office"] == "巡抚"] == ["北直隶"]
+
+
+def summon(client, steps, people):
+    """Call everyone to the hall, each with the whereabouts that keep them out, or None when in the capital."""
+    admitted = [name for name, away in people.items() if away is None]
+    received = []
+    steps["scene"] = replaying([
+        ModelResponse(parts=[ToolCallPart("set_hall", {"add": names, "remove": []}, tool_call_id=call)])
+        for call, names in (("all", list(people)), ("present", admitted))
+    ] + ["done"], received)
+    for action in ({"action": "open"}, {"action": "say", "words": "宣诸臣入殿。"}):
+        client.post("/actions", json=action).raise_for_status()
+    results = {p.tool_call_id: p.model_response_object() for m in received for p in m.parts if isinstance(p, ToolReturnPart)}
+    assert {f["name"]: f["location"] for f in results["all"]["failures"]} == {name: away for name, away in people.items() if away}
+    assert results["present"]["ok"] is True
+    assert set(admitted) <= set(client.get("/state").json()["game"]["night"]["hall"])
+    steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()])
+    client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+    client.portal.call(client.app.state.web.game.drain)
+
+
 MONTH_LANDINGS = {
+    "whereabouts": (assert_whereabouts, [
+        ("facts[0].changes[0].value", {"territory": {"临安府宁远州": ["宁远州", "宁远", "云南临安府宁远州"], "辽东宁远": ["宁远"]}}),
+        ("facts[0].changes[0].value", {"territory": ["京师", "北直隶"]}),
+        ("facts[0].changes[0].value", {"status": "not_found", "tool": "read_records"}),
+    ]),
     "relief": (assert_relief, [
         ("facts[2].changes[0].counterpart.entity", {"catalogue": "class"}),
         ("facts[1].changes[0].counterpart", {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"}),
@@ -544,6 +585,8 @@ def test_corrected_month_declarations_land(game_db, steps, audit, case):
             assert client.get("/state").json()["game"]["failure"] is None
             feedback.extend(retried(received))
             ledgers.append(audit(game_db))
+            if "summon" in month:
+                summon(client, steps, month["summon"])
     assert [(f["field"], f["expected"]) for f in feedback] == refusals
     assert all("current" in f and f["action"] for f in feedback)
     assert not [f for f in ledgers[-1]["facts"] if f["kind"] == "unhandled"]

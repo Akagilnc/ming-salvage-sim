@@ -31,7 +31,7 @@ from ming.middle.appointments import (
 )
 from ming.middle.rules import (
     MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
-    require_reference,
+    require_location, require_reference,
 )
 from ming.middle.dispatch import (
     SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
@@ -234,7 +234,9 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             if (fact.entity_type, change.field) == ("decree", "people"):
                 people.append((path, change.value))
             kind = REFERENCES.get((fact.entity_type, change.field))
-            if kind and (change.field == "location" or change.value != ""):
+            if (fact.entity_type, change.field) == ("person", "location"):
+                change.value = require_location(ledger, change.value, path, out.facts)
+            elif kind and change.value != "":
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):
         report.entity = require_reference(
