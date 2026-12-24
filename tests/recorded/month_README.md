@@ -1,5 +1,11 @@
 # 月推进边界录音
 
+## #2102 逐月退回再落账（2026-12-24 真跑声明改编）
+
+`month_landings.json` 供 `test_corrected_month_declarations_land`：每月 `refused` 先交、被退后交 `landed`。取自 `~/WorkSpace/vault/ak-cc-wiki/raw/ming-llm-runner/2026-12-24/proto-month-v10/` 两次真跑的 `tools.json`，删去原型独有的 `decree`、`discovered`，按现行契约改编，不冒充逐字录音。
+
+- `commissioner`：`smoke1/tools.json` 第 7 条（夜 1，「着兵部尚书孙承宗以原官督师蓟辽」，当时因官职表无督师被退）；起复掌部、换人、免去三个月是同形补写。
+
 ## #2094 议处人随明旨指定（契约迁移）
 
 `night_*.json`、`sources_appointment.json`、`sources_vacancy.json` 的明旨转译回复补入结构化输入 `deliberator` 黄立极（`night_new_office`、`night_travel` 的第二道用施凤来）；下节三份有效议处回复退去 `signer`。原录文字和来源不变，不是重录。

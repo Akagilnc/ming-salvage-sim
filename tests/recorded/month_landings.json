@@ -1,0 +1,119 @@
+{
+ "commissioner": [
+  {
+   "refused": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督帅",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗督理蓟辽"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "affair",
+     "entity": "关宁督镇易人",
+     "create": true,
+     "changes": [],
+     "text": "着孙承宗回部掌印，另议督师"
+    },
+    {
+     "entity_type": "incumbency",
+     "entity": "兵部尚书",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗起复，掌兵部印"
+    }
+   ]
+  },
+  {
+   "refused": [
+    {
+     "entity_type": "incumbency",
+     "entity": "督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗以兵部尚书原官督师蓟辽，宁锦诸将悉听节制"
+    }
+   ],
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "孙承宗"
+       ]
+      }
+     ],
+     "text": "孙承宗以兵部尚书原官督师蓟辽，宁锦诸将悉听节制"
+    }
+   ]
+  },
+  {
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": [
+        "袁崇焕"
+       ]
+      }
+     ],
+     "text": "袁崇焕代孙承宗督师蓟辽，孙承宗回部"
+    }
+   ]
+  },
+  {
+   "landed": [
+    {
+     "entity_type": "incumbency",
+     "entity": "蓟辽督师",
+     "create": false,
+     "affair": "关宁督镇易人",
+     "changes": [
+      {
+       "field": "holders",
+       "value": []
+      }
+     ],
+     "text": "袁崇焕罢督师，追还敕书"
+    }
+   ]
+  }
+ ]
+}

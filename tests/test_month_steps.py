@@ -482,6 +482,45 @@ def test_remitted_pay_reduces_army_arrears_only_as_distributed(game_db, steps):
         ]
 
 
+def assert_commissioner(ledgers):
+    """Each month's holders of the four posts: only the commissioner's seat ever changes hands."""
+    posts = [("兵部尚书", ""), ("督师", "蓟辽"), ("经略", "蓟辽"), ("总督", "蓟辽")]
+    seats = [{(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"]
+              for e in ledger["entities"] if e["kind"] == "incumbency"} for ledger in ledgers]
+    assert [[month.get(post) for post in posts] for month in seats] == [
+        [["孙承宗"], commissioner, ["王之臣"], ["阎鸣泰"]] for commissioner in (None, ["孙承宗"], ["袁崇焕"], [])
+    ]
+
+
+MONTH_LANDINGS = {
+    "commissioner": (assert_commissioner, [
+        ("facts[0].entity", {"status": "office_not_found", "territories": [], "pairs": []}),
+        ("facts[0].entity", {"status": "territory_required", "territories": [], "pairs": []}),
+    ]),
+}
+
+
+@pytest.mark.parametrize("game_db", ["opening_db"], indirect=True)
+@pytest.mark.parametrize("case", MONTH_LANDINGS)
+def test_corrected_month_declarations_land(game_db, steps, audit, case):
+    """#2102: each month hands in one refused declaration, reads why, and lands the corrected one."""
+    check, refusals = MONTH_LANDINGS[case]
+    feedback, ledgers = [], []
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        for month in json.loads((RECORDED / "month_landings.json").read_text())[case]:
+            received = []
+            steps["Declaration"] = replaying([json.dumps({"facts": month[key]}) for key in ("refused", "landed") if key in month], received)
+            client.post("/actions", json={"action": "month"}).raise_for_status()
+            assert client.get("/state").json()["game"]["failure"] is None
+            feedback.extend(retried(received))
+            ledgers.append(audit(game_db))
+    assert [(f["field"], f["expected"]) for f in feedback] == refusals
+    assert all(f["current"] and f["action"] for f in feedback)
+    assert not [f for f in ledgers[-1]["facts"] if f["kind"] == "unhandled"]
+    check(ledgers)
+
+
 @pytest.mark.parametrize("case,game_db", [
     pytest.param((case, *FUNDED_AFFAIRS[0][:2]), FUNDED_AFFAIRS[0][2] if case in {"regular", "reduce", "stop", "reorder"} else "opening_db", id=case)
     for case in ("regular", "until", "factor", "defer", "reduce", "stop", "reorder", "shortage", "resume", "invalid_account")
