@@ -88,19 +88,21 @@ python -m ming audience --db saves/<新局文件>.sqlite \
   --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 ```
 
-stdin/stdout 为逐行 JSON。进入时输出夜 id；输入示例：
+stdin/stdout 为逐行 JSON。进入时输出夜 id。案头还有待裁时，进入不会开新夜：新局输出的 `night` 为 `null`，以后各月是上一夜、已散的 id，都不能据此说话。
+
+先看 `state` 的 `desk.closed`：不为 `true`，就从 `petitions` 取奏疏 id 逐疏 `choose`，批完再 `open`，然后才能 `say`；`month` 同理。输入示例：
 
 ```json
+{"action":"state"}
+{"action":"choose","petition":"<奏疏 id>","option":0}
+{"action":"open"}
 {"action":"say","words":"宣杨嗣昌。"}
 {"action":"dismiss"}
-{"action":"open"}
 {"action":"drain"}
-{"action":"state"}
 {"action":"month"}
-{"action":"choose","petition":"<奏疏 id>","option":0}
 ```
 
-`say` 返回原样带标记的戏文及夜状态。`dismiss` 请求收夜；若仍有回话在生成，先完成并落账最后一轮，再记收夜。打字退朝由场景模型调退朝工具走同一路径。收夜后后台转译整夜一次，退朝不等；`open` 续未收夜或开新夜。`drain` 等在飞回话与所有已收夜的转译；EOF 也先排空再关档，不自动收夜。
+`say` 返回原样带标记的戏文及夜状态。`dismiss` 请求收夜；若仍有回话在生成，先完成并落账最后一轮，再记收夜。打字退朝由场景模型调退朝工具走同一路径。收夜后后台转译整夜一次，退朝不等；`open` 续未收夜，或在案头批完后开新夜。`drain` 等在飞回话与所有已收夜的转译；EOF 也先排空再关档，不自动收夜。
 
 夜的 `result` 为 `null`、`translated` 或 `unhandled`，状态只读账本。「接不住」不含字段诊断，调用／传输／代码异常仍抛出。
 
@@ -109,12 +111,12 @@ stdin/stdout 为逐行 JSON。进入时输出夜 id；输入示例：
 单次开发调用也可用：
 
 ```bash
-python -m ming month --db saves/<新局文件>.sqlite \
-  --backend api --model <模型名> --base-url "$OPENAI_BASE_URL" --api-key "$OPENAI_API_KEY" \
-  --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 python -m ming choose --db saves/<新局文件>.sqlite \
   --petition <奏疏id> --option 0 --backend pi --model openai-codex/gpt-6.1-sol \
   --effort medium --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
+python -m ming month --db saves/<新局文件>.sqlite \
+  --backend api --model <模型名> --base-url "$OPENAI_BASE_URL" --api-key "$OPENAI_API_KEY" \
+  --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 ```
 
 错误与模型原文写在存档旁的同名 `.errors.log`（Python 标准日志）。API 的 5xx／超时按 #1846 共三次、间隔五秒，429 不自动重试；夜里预推只试一次，失败由过月补跑。声明校验仍由 Pydantic AI 单层回喂；CLI 的不可分类错误保留原文，不猜 HTTP 状态。
