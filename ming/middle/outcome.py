@@ -29,25 +29,29 @@ def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
             yield {**row, "event": "created"}
             continue
         detail, row["event"] = event.detail, event.kind
+        if (said := figures(event.kind, entity.key, detail)) is None:
+            continue
         if event.kind == "changed":
             if before is None:
                 stored = find_entity(ledger, entity.kind, entity.key)
                 before = dict(stored.data) if stored else {}
             row["before_after"] = {field: [before.get(field), value] for field, value in detail["changes"].items()}
             before.update(detail["changes"])
-            if "taels" in detail["nominal"]:
-                row.update(asked=detail["nominal"]["taels"], paid=detail["actual"]["taels"], limit_reason=detail["limit_reason"])
-        elif event.kind == "received":
-            row.update(received=detail["actual"], **{key: detail[key] for key in RECEIPT})
-        elif event.kind == "monthly_payment" and detail["recipient"] == entity.key:
-            row.update({key: detail[key] for key in PAYMENT})
-        elif event.kind == "departed":
-            row.update({key: detail[key] for key in JOURNEY})
-        elif event.kind in ("appointed", "displaced"):
-            row.update(office=f"{detail['territory']}{detail['office']}", role=detail["role"], now=detail[detail["role"]])
-        elif event.kind not in ("handled", "completed"):
-            continue
-        yield row
+        yield {**row, **said}
+
+
+def figures(kind: str, key: str, detail: Item) -> Item | None:
+    """What an event of this entity says beside the fields it wrote; None for one that is no part of a result."""
+    if kind == "changed":
+        return {"asked": detail["nominal"]["taels"], "paid": detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
+            if "taels" in detail["nominal"] else {}
+    if kind == "received":
+        return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}}
+    if kind in ("appointed", "displaced"):
+        return {"office": f"{detail['territory']}{detail['office']}", "role": detail["role"], "now": detail[detail["role"]]}
+    if kind == "departed" or kind == "monthly_payment" and detail["recipient"] == key:
+        return {field: detail[field] for field in (JOURNEY if kind == "departed" else PAYMENT)}
+    return {} if kind in ("handled", "completed") else None
 
 
 def moved(result: list[Item]) -> bool:

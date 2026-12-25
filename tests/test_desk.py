@@ -198,9 +198,10 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert [given["item"]["text"] for given in answers] == [i["items"][0]["text"] for i in work.inputs[1:]]
     assert tools == [[]] * 3
     came = [[row["landed"] for row in given["month"]] for given in answers]
-    paid = [[row["done"] for row in rows if row["event"] == "received"] for rows in (*came[0], *came[2], answers[2]["item"]["landed"])]
+    paid = [[row["received"] for row in rows if row["event"] == "received"] for rows in (*came[0], *came[2], answers[2]["item"]["landed"])]
     assert "completed" in {row["event"] for row in came[0][1]}
-    assert [row["paid"] for row in came[2][0] if row["event"] == "monthly_payment"] == [0.1]
+    # A new fund's first month is paid as it is set up.
+    assert [(row["paid"], row["unit"]) for row in came[2][0] if row["event"] == "monthly_payment"] == [(1000 / 10000, "万两")]
     assert (paid, came[0][0], came[2][1]) == ([[], [200000], [300000], [], [200000]], [], [])
     assert max(len(json.dumps(given, ensure_ascii=False)) for given in answers) <= 40000 and answers[2]["item"]["omitted"]
     # Nobody has been received; the press finds every answer ready, and the money moved once.
@@ -350,7 +351,7 @@ def test_an_answer_whose_money_went_elsewhere_is_done_again_alone(player, steps,
     assert (paid[-1]["nominal"], paid[-1]["limit_reason"]) == (12000000, "balance")
     # Told again from what was really paid; the other's words stand.
     assert [given["item"]["text"] for given in answers[:3]] == [answers[0]["item"]["text"], answers[1]["item"]["text"], answers[0]["item"]["text"]]
-    assert [[row["done"] for row in given["item"]["landed"] if row["event"] == "received"] for given in answers[:3:2]] == [[12000000], [paid[-1]["actual"]]]
+    assert [[row["received"] for row in given["item"]["landed"] if row["event"] == "received"] for given in answers[:3:2]] == [[12000000], [paid[-1]["actual"]]]
 
 
 def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit):
@@ -461,7 +462,7 @@ def assert_open(answers: list[dict], decrees: set[str]) -> None:
         assert {given["item"]["text"], *(row["text"] for row in given["month"])} == decrees
         assert not [e for row in given["looked_up"] for e in row["found"]["entities"] if e["key"] != "京营" or "status" in e["data"]]
         rows = [*given["linked"], *given["item"]["landed"], *(row for other in given["month"] for row in other["landed"])]
-        assert {row["key"] for row in rows} <= {"京营", "魏忠贤", "魏宅积欠", "内库", "毕自严"}
+        assert {row["key"] for row in rows if row["kind"] != "decree"} <= {"京营", "魏忠贤", "魏宅积欠", "内库", "毕自严"}
         assert not [row for row in given["linked"] if {"status_reason", "payment_order"} & row["data"].keys()
                     or (row["key"], *(row["data"].get(f) for f in ("status", "text"))) not in {
                         ("京营", None, None), ("魏忠贤", "retired", None), ("魏宅积欠", "在办", None), ("内库", None, None), ("毕自严", "offstage", None)}]

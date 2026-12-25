@@ -14,8 +14,8 @@ from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import ask
+from ming.middle.outcome import figures
 from ming.middle.records import Asked, Materials
-from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import Task
 from ming.month_steps.bench import FIGURES, UNDERWAY, Detail, Known, Line
@@ -26,9 +26,6 @@ from ming.month_steps.work import ANSWER, DECREES, material
 
 # Of the forty thousand characters, what the counts of rows left out may take.
 ROOM = MATERIAL - 1_000
-# How the ledger ties a result to its cause; the row already stands under it.
-BOOKKEEPING = {"origin_ref", "date", "discovered", "affair_id", "incumbency_id", "audience", "nominal", "actual", "changes", "month_paid"}
-
 
 class Echo(StrictModel):
     line: Annotated[Line, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -40,7 +37,7 @@ class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(Echo), deps_type=Materials, retries=1,
         instructions=f"""你把这个月已经办完的一件旨意的结果写给皇帝看，只写输入 item 这一件的回音。他批完奏疏那天是 since，今天是 today，他又坐到案头。事已经办完、入账，你只写话，不改结果，也不替人再办什么。
-landed 是一件办下来入账的结果，也就是这一件的声明和回报：done 是落在账上的，asked 是原拟的，limit_reason 是没有办足的缘由；handled 是经办，completed 是办结；一条也没有的，就是没有办成。
+landed 是一件办下来入账的结果，也就是这一件的声明和回报：changes 是账上改成了什么，asked 是原拟付的银，paid、received 是实付、实收，limit_reason 是没有付足的缘由；handled 是经办，completed 是办结；一条也没有的，就是没有办成。
 month 是这个月公开的各道御批、夜旨和仍在办的旧旨，照办的先后，都已经定了、办了。话里提到别件的事，照那一件的 landed 写：已经定下的人、拨出的银，不写成未定、未拨；没有办成的，照没有办成写。
 linked 和 looked_up 是这一件牵涉的人与事此刻在账上的样子。omitted 是没有附上的条数，那几条写了什么你不知道，不拿它们作文章。
 {DECREES}
@@ -58,28 +55,24 @@ linked 和 looked_up 是这一件牵涉的人与事此刻在账上的样子。om
 
 def landed(court: Court, decrees: list[UUID], date: dict[str, Any]) -> dict[UUID, list[dict[str, Any]]]:
     """What the month's work on each decree came to, as the ledger holds it."""
-    came: dict[UUID, list[FactView]] = defaultdict(list)
-    funded: dict[UUID, UUID] = {}
-    for fact in came_of(court, "open", decrees, date, also=("departed", "displaced")):
-        decree = UUID(fact.detail["origin_ref"])
-        came[decree].append(fact)
-        if fact.kind == "changed" and "monthly_funding" in fact.detail["actual"]:
-            funded[fact.entity_id] = decree
-    # A fund is paid for its first month as it is set up; the payment names the fund, not the decree.
-    for fact in court.read.facts("open", entity_id=list(funded), kind="monthly_payment", date=date):
-        came[funded[fact.entity_id]].append(fact)
-    for fact in court.read.facts("open", entity_id=decrees, kind=("handled", "completed"), date=date):
-        came[fact.entity_id].append(fact)
-    names = {e.id: (e.kind, e.key) for e in court.read.entities(
-        "open", ids=list({fact.entity_id for facts in came.values() for fact in facts} - set(decrees)))}
-    return {decree: [result_row(fact, names.get(fact.entity_id, ("decree", ""))) for fact in facts] for decree, facts in came.items()}
-
-
-def result_row(fact: FactView, name: tuple[str, str]) -> dict[str, Any]:
-    detail = fact.detail
-    row = {"kind": name[0], "key": name[1], "event": fact.kind, **{k: v for k, v in detail.items() if k not in BOOKKEEPING},
-           "asked": detail.get("nominal") if detail.get("nominal") != detail.get("actual") else None, "done": detail.get("actual")}
-    return {k: v for k, v in row.items() if v is not None and v != "" and v != {}}
+    facts = [(UUID(fact.detail["origin_ref"]), fact) for fact in came_of(
+        court, "open", decrees, date, also=("departed", "appointed", "displaced", "handled", "completed"))]
+    # A fund set up is paid for its first month in the same landing. The payment names the landing; the month's settlement names nothing.
+    funds: dict[UUID, UUID | None] = {fact.entity_id: None for _, fact in facts if "monthly_funding" in fact.detail.get("changes", ())}
+    for fact in court.read.facts("open", entity_id=list(funds), kind=("changed", "monthly_payment"), date=date):
+        if "monthly_funding" in fact.detail.get("changes", ()):
+            funds[fact.entity_id] = UUID(fact.detail["origin_ref"])
+        elif fact.kind == "monthly_payment" and "origin_ref" in fact.detail and (decree := funds[fact.entity_id]):
+            facts.append((decree, fact))
+    names = {e.id: (e.kind, e.key) for e in court.read.entities("open", ids=list({fact.entity_id for _, fact in facts}))}
+    came: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+    for decree, fact in facts:
+        kind, key = names.get(fact.entity_id, ("", ""))
+        if (said := figures(fact.kind, key, fact.detail)) is not None:
+            row = {"kind": kind, "key": key, "event": fact.kind, "text": fact.detail.get("text"), **said,
+                   "changes": {field: value for field, value in fact.detail.get("changes", {}).items() if field != "taels"}}
+            came[decree].append({name: value for name, value in row.items() if value not in (None, "", {})})
+    return came
 
 
 def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[str, Any]) -> list[dict[str, Any]]:
