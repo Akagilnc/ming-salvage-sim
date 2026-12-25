@@ -214,8 +214,9 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
 @pytest.mark.parametrize("night", ["decree", "scene", "both", "undone", "undone first"])
 def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, audit, sides, night):
     steps["matters"] = matters(matter("起用袁崇焕", ["黄立极"], ("person", "袁崇焕")), matter("内库支应", ["毕自严"], ("account", "内库")), months=1)
-    post = {"facts": [{"entity_type": "incumbency", "entity": "辽东巡抚", "create": False, "text": "",
-                       "changes": [{"field": "holders", "value": ["袁崇焕"]}]}]}
+    # With him given his post, the first minister leaves the cabinet; that he is no longer first in it follows of itself.
+    post = {"facts": [{"entity_type": "incumbency", "entity": office, "create": False, "text": "", "changes": [{"field": "holders", "value": holders}]}
+                      for office, holders in (("辽东巡抚", ["袁崇焕"]), ("内阁大学士", ["施凤来", "张瑞图"]))]}
     dismissal = {"facts": [{"entity_type": "person", "entity": "袁崇焕", "create": False, "text": "罢归。",
                             "changes": [{"field": "status", "value": "罢归"}]}]}
     recall = {"facts": [{**dismissal["facts"][0], "text": "起复。", "changes": [{"field": "status", "value": "起复"}]}]}
@@ -232,6 +233,7 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
     player.answer()
     player.settle()
     assert worked(work) == [("御批", "黄立极"), ("御批", "毕自严")] and len(answers) == 2
+    assert [row["changes"] for row in answers[0]["item"]["landed"] if row["key"] == '["内阁首辅", ""]'] == [{"holders": []}]
     # Decreed for the month to do, done to him in the hall, or both of the same man; or undone by the night's next decree, which names
     # nobody, whichever of the two the court passes first.
     orders = [decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"])] if night != "scene" else []
@@ -270,6 +272,7 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
     assert [e["title"] for e in echoes] == ["起用袁崇焕", "内库支应", *[""] * len(issued)]
     # The office was given once, and he stands as the night left him.
     assert len([f for f in kinds(audit(player.save), "changed") if f["detail"]["changes"].get("holders") == ["袁崇焕"]]) == 1
+    assert [e["data"]["holders"] for e in audit(player.save)["entities"] if e["key"] == '["内阁首辅", ""]'] == [[]]
     assert sides() <= 1
 
 
@@ -400,9 +403,11 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     def rounds(given):
         item = given["items"][0]
         if item["kind"] != "夜旨":
-            return works().rounds(given)
+            first, *rest = works().rounds(given)
+            return [[("read_records", {"kind": "calendar", "key": "world"}), *first], *rest]
         good = works(("着户部拨银", pay(100))).rounds(given)
-        return good if "拨银" in item["text"] else [*thrice, *(good if item["secret"] else [])]
+        # One is put right the second time, and nothing of it is kept.
+        return [thrice[0], *good] if "拨银" in item["text"] else [*thrice, *(good if item["secret"] else [])]
 
     script, news = ToolScript(rounds), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", pay(7)))
     told = news.rounds
@@ -415,14 +420,21 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     assert (state["failure"], [len(desk[section]) for section in ("echoes", "reports", "world", "waiting")]) == (None, [2, 1, 2, 1])
     assert sorted(len(given["item"]["landed"]) for given in answers if given["item"]["kind"] == "夜旨")[0] == 0
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [100, 7]
-    undone = [results for results in (*script.results[:3], *news.results) if "refused" in results[0]]
+    undone = [results for results in (*script.results[:3], *news.results) if all("refused" in result for result in results[:2])]
     assert [["next" in result for result in results[:3]] for results in undone] == [[True, True, False]] * 3
     assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
         "facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
     assert not [e for e in audit(game_db)["entities"] if e["key"] == "三边总制"]
+    # What was last handed in, and why it was turned down, stays in the ledger beside the item, for the audit alone.
+    kept = {f["entity_id"]: f["detail"]["result"] for f in kinds(audit(game_db), "refused")}
+    assert sorted(e["kind"] for e in audit(game_db)["entities"] if e["id"] in kept) == ["calendar", "decree", "decree"]
+    assert [(json.loads(one["model_text"]), json.loads(one["failure_point"])) for one in kept.values()] == [
+        (bad[-1], undone[0][1]["refused"])] * 3
     # Nothing ever came of it: next month that is owed an answer of its own.
     [refused] = [e["decree_id"] for e in desk["echoes"] if e["decree_id"] in {f["entity_id"] for f in kinds(audit(game_db), "unhandled")}]
     assert [e["decree_id"] for e in player.press()["desk"]["echoes"]] == [refused]
+    looked = {fact["kind"] for fact in script.results[-1][0]["facts"]}
+    assert "desk" in looked and "refused" not in looked
 
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])

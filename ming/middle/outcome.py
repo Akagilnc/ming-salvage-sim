@@ -44,8 +44,9 @@ def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
 def figures(kind: str, key: str, detail: Item) -> Item | None:
     """What an event of this entity says beside the fields it wrote; None for one that is no part of a result."""
     if kind == "changed":
+        # A change the engine makes beside a declared one carries only what it wrote.
         return {"asked": detail["nominal"]["taels"], "paid": detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
-            if "taels" in detail["nominal"] else {}
+            if "taels" in detail.get("nominal", ()) else {}
     if kind == "received":
         return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}}
     if kind in ("appointed", "displaced"):

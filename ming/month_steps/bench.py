@@ -1,20 +1,20 @@
 """The tools a month call works with: declare an item, see its result, hand it over, with words where the call writes them."""
 
 import json
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import Field, ValidationError, ValidatorFunctionWrapHandler, WrapValidator
+from pydantic import Field, PlainValidator, ValidationError
 from pydantic_ai import ModelRetry, RunContext
 
 from ming.middle.concepts import (
     ACTING, AUDIENCE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, IMPERIAL_PUSH, INTERIM, SECRET,
 )
 from ming.middle.court import Court
-from ming.middle.declaration import Declaration
+from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.outcome import changed, effect
 from ming.middle.dispatch import Translation
 from ming.middle.records import Asked, Materials
@@ -89,8 +89,10 @@ class Bench(Materials):
     # Turns an item and its words into ledger notes, or explains what is wrong with them.
     note: Callable[[int, dict[str, Any], Declaration], Notes | str]
     deliver: Callable[[int, Entry], None]
-    proposed: dict[int, tuple[Declaration, list[dict[str, Any]]]] = field(default_factory=dict[int, tuple[Declaration, list[dict[str, Any]]]])
-    refusals: Counter[int] = field(default_factory=Counter[int])
+    # Checked and not yet handed over: as the model wrote it, as it was read, and its result.
+    proposed: dict[int, tuple[str, Declaration, list[dict[str, Any]]]] = field(
+        default_factory=dict[int, tuple[str, Declaration, list[dict[str, Any]]]])
+    refusals: defaultdict[int, list[Unhandled]] = field(default_factory=lambda: defaultdict(list))
     done: set[int] = field(default_factory=set[int])
     # Items handed over as soon as they are checked; their words are not this call's to write.
     wordless: Collection[int] = ()
@@ -105,8 +107,13 @@ class Bench(Materials):
             return f"没有这一件，编号只有 0 到 {len(self.decrees) - 1}。"
         return "这一件已经交过了。" if item in self.done else None
 
-    def propose(self, item: int, declaration: Declaration | ModelRetry) -> dict[str, Any]:
-        spent = "这一件已经改交过一次，仍没有办成；照没有办成写话。" if self.refusals[item] > 1 else None
+    def refuse(self, item: int, text: str, refusal: ModelRetry) -> dict[str, Any]:
+        self.refusals[item].append(Unhandled(model_text=text, failure_point=refusal.message))
+        self.proposed.pop(item, None)
+        return {"refused": json.loads(refusal.message)}
+
+    def propose(self, item: int, text: str, declaration: Declaration | ModelRetry) -> dict[str, Any]:
+        spent = "这一件已经改交过一次，仍没有办成；照没有办成写话。" if len(self.refusals[item]) > 1 else None
         if reason := self.closed(item) or spent:
             return {"refused": reason}
         try:
@@ -118,10 +125,8 @@ class Bench(Materials):
                     part.decree = item if part.decree is None else part.decree
             checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
-            self.refusals[item] += 1
-            self.proposed.pop(item, None)
-            refused = {"refused": json.loads(refusal.message)}
-            if self.refusals[item] == 1:
+            refused = self.refuse(item, text, refusal)
+            if len(self.refusals[item]) == 1:
                 return {**refused, "next": "照 action 改过，这一件再交一次。"}
             if item in self.wordless:
                 self.hand_over(item, {})
@@ -129,21 +134,19 @@ class Bench(Materials):
             return {**refused, "next": "已经改交过一次；照没有办成写话。"}
         if item in self.wordless:
             return {**self.land(item, {}, declaration, checked), "result": checked[2]}
-        self.proposed[item] = declaration, checked[2]
+        self.proposed[item] = text, declaration, checked[2]
         return {"would_be": checked[2], "note": "账上这一件只有 would_be 这些改动，话里只写这里有的。"}
 
     def hand_over(self, item: int, words: dict[str, Any]) -> dict[str, Any]:
         if reason := self.closed(item):
             return {"refused": reason}
-        declaration, seen = self.proposed.get(item, (Declaration(facts=[]), []))
+        text, declaration, seen = self.proposed.get(item, ("", Declaration(facts=[]), []))
         try:
             checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
-            self.refusals[item] += 1
-            self.proposed.pop(item)
-            return {"refused": json.loads(refusal.message)}
+            return self.refuse(item, text, refusal)
         if effect(checked[2]) != effect(seen):
-            self.proposed[item] = declaration, checked[2]
+            self.proposed[item] = text, declaration, checked[2]
             return {"refused": "账在核对之后变了，照新的结果重写这段话。", "would_be": checked[2]}
         return self.land(item, words, declaration, checked)
 
@@ -155,6 +158,9 @@ class Bench(Materials):
         notes = self.note(item, words, canonical)
         if isinstance(notes, str):
             return {"refused": notes}
+        if len(self.refusals[item]) > 1:
+            # Nothing came of it: what was last handed in, and why it was turned down, lands with the item (ADR 0165).
+            notes.append((self.decrees[item] if self.decrees else work.owner.id, "refused", {"result": self.refusals[item][-1].model_dump()}))
         self.court.land_item(work, notes)
         self.done.add(item)
         self.proposed.pop(item, None)
@@ -162,12 +168,14 @@ class Bench(Materials):
         return {"recorded": True}
 
 
-def well_formed(value: Any, read: ValidatorFunctionWrapHandler) -> Declaration | ModelRetry:
-    """A malformed declaration comes in as its own refusal, so that whichever host carries the call it counts against its item (ADR 0165)."""
+def handed_in(value: Any) -> tuple[str, Declaration | ModelRetry]:
+    """The declaration beside the text the model wrote; a malformed one comes in as its own refusal, so that whichever host carries the
+    call it counts against its item (ADR 0165)."""
+    text = json.dumps(value, ensure_ascii=False)
     try:
-        return read(value)
+        return text, Declaration.model_validate(value)
     except ValidationError as error:
-        return ModelRetry(json.dumps([{
+        return text, ModelRetry(json.dumps([{
             "field": "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in found["loc"]).lstrip(".") or "declaration",
             "current": None if found["type"] == "missing" else found["input"], "expected": found["msg"],
             "action": "照 expected 改好这一处，重交整份。",
@@ -175,10 +183,11 @@ def well_formed(value: Any, read: ValidatorFunctionWrapHandler) -> Declaration |
 
 
 async def declare(ctx: RunContext[Bench], item: Item, declaration: Annotated[
-    Declaration, WrapValidator(well_formed), Field(description="这一件的全部改动：facts、reports、decree_events 按先后写在一份里。"),
+    tuple[str, Declaration | ModelRetry], PlainValidator(handed_in, json_schema_input_type=Declaration),
+    Field(description="这一件的全部改动：facts、reports、decree_events 按先后写在一份里。"),
 ]) -> dict[str, Any]:
     """把一件事的全部改动写成一份声明交来核对。回报是照此刻的账办下去的结果；带 recorded 的已经入账、这一件交了，带 would_be 的还没有入账，交话或交件时才入账。"""
-    return ctx.deps.propose(item, declaration)
+    return ctx.deps.propose(item, *declaration)
 
 
 async def tell(

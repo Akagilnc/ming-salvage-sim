@@ -471,10 +471,11 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
 
 
 def fact_exposure(identity: Identity) -> ColumnElement[str]:
-    if identity in ("audit", "world"):
+    if identity == "audit":
         return literal("full")
-    if identity == "open":
-        return case((OF_SECRET, None), else_="full")
+    if identity in ("world", "open"):
+        # A declaration turned down for good is kept for the audit alone (ADR 0165).
+        return case((or_(F.kind == "refused", *([OF_SECRET] if identity == "open" else [])), None), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
