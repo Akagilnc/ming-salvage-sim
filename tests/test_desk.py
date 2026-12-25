@@ -149,7 +149,7 @@ def sides(tmp_path, monkeypatch):
     return lambda: len(list(tmp_path.glob("ming-side-*/*.sqlite")))
 
 
-@pytest.mark.parametrize("night", ["decree", "scene"])
+@pytest.mark.parametrize("night", ["decree", "scene", "both"])
 def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, sides, night):
     steps["matters"] = matters(matter("起用袁崇焕", ["黄立极"], ("person", "袁崇焕")), matter("内库支应", ["毕自严"], ("account", "内库")), months=1)
     post = {"facts": [{"entity_type": "incumbency", "entity": "辽东巡抚", "create": False, "text": "",
@@ -160,16 +160,14 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, s
     player.answer()
     player.settle()
     assert worked(work) == [("御批", "黄立极"), ("御批", "毕自严")]
-    if night == "decree":
-        player.night(decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"]))
-    else:
-        # Done to him in the hall, and no decree says so.
-        player.night(facts=[{"entity_type": "person", "entity": "袁崇焕", "create": False, "text": "当场下狱。",
-                             "changes": [{"field": "status", "value": "下狱"}]}])
+    # Decreed for the month to do, done to him in the hall, or both of the same man.
+    orders = [decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"])] if night != "scene" else []
+    player.night(*orders, facts=[{"entity_type": "person", "entity": "袁崇焕", "create": False, "text": "当场下狱。",
+                                  "changes": [{"field": "status", "value": "下狱"}]}] if night != "decree" else [])
     player.settle()
     assert player.desk["echoes"] == []
     # The new decree is worked first, then the answer the night reached; the other stands.
-    issued = [("夜旨", None)] if night == "decree" else []
+    issued = [("夜旨", None)] if orders else []
     assert worked(work)[2:] == [*issued, ("御批", "黄立极")]
     # Of the copies made and left on the way, only the one still in use is on disk.
     assert sides() == 1
@@ -234,13 +232,19 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, 
     assert options == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
     player.answer(list(DELIBERATION_OPTIONS).index(disposition))
     player.settle()
+    steps["matters"], written = matters(matter("边饷", ["毕自严"])), []
+    steps["petition"] = replaying([RECORDED_REPLIES["petition"]], written)
     desk = player.press()["desk"]
+    # Whoever writes next knows how the emperor disposed of it, and what a second review said.
+    assert request(written)["context"]["public_decrees"] == [{
+        "id": refused["id"], "text": refused["data"]["text"], **({"verdict": "驳"} if disposition == "endorsed" else {}),
+        "ruling": DELIBERATION_OPTIONS[disposition].model_dump()}]
     ledger = audit(game_db)
     assert [e["decree_id"] for e in desk["echoes"]] == [refused["id"]]
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)
     assert [f["kind"] for f in kinds(ledger, "interim", "landed")] == (["interim", "landed"] if disposition == "forced" else [])
     # Refused under the emperor's own hand, it is refused for good.
-    assert desk["matters"] == []
+    assert [m["title"] for m in desk["matters"]] == ["边饷"]
 
 
 @pytest.mark.parametrize("verdict", ["准", "驳"])

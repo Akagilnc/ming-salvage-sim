@@ -17,6 +17,9 @@ from ming.month_steps.desk import Desk
 from ming.month_steps.materials import prompt
 
 
+UNHANDLED = "材料里有 unhandled 的，上月没有人经办这道旨，照实报上月没有办成。"
+
+
 def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any]) -> dict[str, Any]:
     """The order, what this month's work on it did, and what its handler knows came of it."""
     return {
@@ -35,7 +38,7 @@ class Secrets:
         output_type=str,
         deps_type=Materials,
         tools=[read_records],
-        instructions="按本月实况与风声，用本旨承办人复命的口吻给皇帝写这一道密令的密报，只报事，不请旨。按 catalogue 用 read_records 查本人所知材料，按本人的立场与利害复命；查得什么、听得什么、尚有何难处，由承办人据其所知复命。输入有 unhandled 的，上月没有人经办这道旨，照实报上月没有办成。人物的打算与文字由你发挥。" + "\n" + "\n".join((SECRET, HANDLER, PEOPLE)),
+        instructions="按本月实况与风声，用本旨承办人复命的口吻给皇帝写这一道密令的密报，只报事，不请旨。按 catalogue 用 read_records 查本人所知材料，按本人的立场与利害复命；查得什么、听得什么、尚有何难处，由承办人据其所知复命。人物的打算与文字由你发挥。" + "\n" + "\n".join((UNHANDLED, SECRET, HANDLER, PEOPLE)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:

@@ -1,7 +1,7 @@
 """Month user: prepare in the background, close the month in code, then fill the next desk (ADR 0167)."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -228,7 +228,7 @@ class Month:
             while True:
                 due = self.review_decrees(desk)
                 nights, unsettled = self.reach(due)
-                self.withdraw(nights)
+                self.withdraw(nights, unsettled.values())
                 ready = {e.decree for e in self.entries if e.decree}
                 if calendar.data != closing:
                     self.court.enforce(closing, due.decrees)
@@ -305,9 +305,10 @@ class Month:
             for night in self.court.read.translations(due.closing)
         ], {decree.id: (set(links[decree.id].values()), position) for decree, position in unsettled}
 
-    def withdraw(self, reaches: list[Reach]) -> None:
-        """Take back the unshown items these overturn; each is worked again after them."""
-        kept = [e for e in self.entries if not any(overturned(e, reach) for reach in reaches)]
+    def withdraw(self, reaches: Iterable[Reach], unsettled: Collection[Reach] = ()) -> None:
+        """Take back the unshown items these overturn; one a decree still to settle may overturn too waits for that decree."""
+        kept = [e for e in self.entries if any(overturned(e, reach) for reach in unsettled)
+                or not any(overturned(e, reach) for reach in reaches)]
         if len(kept) < len(self.entries):
             self.entries = kept
             self.leave_side()

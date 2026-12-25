@@ -6,8 +6,11 @@ import json
 from functools import partial
 from pathlib import Path
 from shutil import copyfile
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 from sqlalchemy import event
@@ -16,11 +19,31 @@ from sqlalchemy.orm import Session
 from ming.web import create_app
 
 from ming.__main__ import main
-from tests.desk_models import matter, matters
+from tests.desk_models import matter, matters, returns, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
 from tests.test_web import committed, state_updates
 
+
+
+def state_before_the_month_ends():
+    """The desk is whole once those waiting are handed over; the state is asked for while that call has yet to end."""
+    script, whole, asked = worlds(), Event(), Event()
+
+    async def lingering(messages, info):
+        if {"recorded": True} in returns(messages):
+            whole.set()
+            await asyncio.to_thread(asked.wait, 10)
+        return script.reply(messages, info)
+
+    def lines():
+        yield '{"action":"month"}\n'
+        whole.wait(10)
+        yield '{"action":"state"}\n'
+        asked.set()
+        yield from ('{"action":"drain"}\n', '{"action":"state"}\n')
+
+    return FunctionModel(lingering), SimpleNamespace(readline=partial(next, lines(), ""))
 
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)
@@ -198,5 +221,8 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         assert row["night"]["closed"] is True
         assert row["month_error"]["type"] == "RuntimeError"
         assert row["date"]["month"] == 11
-    main(["month", "--db", db])
-    assert json.loads(capsys.readouterr().out)["date"]["month"] == 12
+    steps["world"], stdin = state_before_the_month_ends()
+    monkeypatch.setattr("sys.stdin", stdin)
+    main(["audience", "--db", db])
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(row["date"]["month"], row["month_running"]) for row in rows[2:]] == [(12, True), (12, False), (12, False)]

@@ -95,8 +95,9 @@ async def conversation(court: Court, settings: Configuration) -> None:
                     {
                         "scene": scene,
                         "night": state["night"],
+                        # Every other action has been waited for, so with none pending it is the month still finishing.
                         "month_running": state["running"]
-                        and state["pending"]["action"] == "month",
+                        and (state["pending"] is None or state["pending"]["action"] == "month"),
                         "month_error": {
                             key: failure["payload"][key]
                             for key in ("type", "message", "log")
