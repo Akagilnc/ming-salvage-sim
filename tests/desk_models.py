@@ -51,18 +51,21 @@ class ToolScript:
 
 
 def works(*done: tuple[str, dict]) -> ToolScript:
-    """Declare for the items whose text holds the given words, then hand every owed item over."""
+    """Declare for the items whose text holds the given words, then hand every owed item over; words only in a night's call."""
     def rounds(given):
-        declared, told = [], []
+        declared, told, night = [], [], given["items"][0]["kind"] == "夜旨"
         for item in given["items"]:
             declaration = next((d for words, d in done if words in item["text"]), None)
             ask = (declaration or {}).get("ask", "")
             body = {k: v for k, v in (declaration or {}).items() if k != "ask"}
-            if body:
+            if "facts" in body:
+                body["facts"] = [f | {"decree": item["item"]} if "decree" in f else f for f in body["facts"]]
+            if body or item["owed"] and not night and not item["secret"]:
+                body = body or {"facts": []}
                 declared.append(("declare", {"item": item["item"], "declaration": body}))
             if item["secret"]:
                 told.append(("report_back", {"item": item["item"], "ask": ask}))
-            elif item["owed"] or body:
+            elif night and (item["owed"] or body):
                 told.append(("tell", {"item": item["item"], "line": f"回：{item['text'][:12]}", "known": "public", "detail": "详情。"}))
         return [calls for calls in (declared, told) if calls]
     return ToolScript(rounds)

@@ -152,7 +152,8 @@ READERS = ("scene", "matters", "rumour")
 
 @pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
 def test_every_model_call_reads_identity_scoped_records(game_db, steps):
-    received = {name: [] for name in CALLS}
+    # The answers' writer looks nothing up.
+    received = {name: [] for name in CALLS if name != "echo"}
     tools = {name: [] for name in received}
     model_invocations = {name: [] for name in received}
     report = "官报：户部实存银若干。"

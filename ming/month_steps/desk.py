@@ -99,8 +99,12 @@ class Desk:
         )
 
     @property
+    def ruled(self) -> bool:
+        return all(m.ruled for m in self.matters.values())
+
+    @property
     def closed(self) -> bool:
-        return self.filled and all(m.ruled for m in self.matters.values())
+        return self.filled and self.ruled
 
     @property
     def pending(self) -> list[FactView]:

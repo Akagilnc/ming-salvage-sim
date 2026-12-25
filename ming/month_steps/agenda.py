@@ -54,6 +54,11 @@ class Agenda:
         due = sorted((t for t in self.tasks if t.decree.id not in passed), key=lambda t: (t.position, t.kind == "old"))
         return due[:1] + list(takewhile(lambda t: t.kind == "old", due[1:]))
 
+    def worked(self, passed: Collection[UUID]) -> bool:
+        """Every ruling and every old decree has been worked; the nights may still go on."""
+        return not any(decision for _, decision in self.unreviewed) and all(
+            t.decree.id in passed for t in self.tasks if t.kind != "night")
+
 
 class History:
     """One decree's own events, latest of each kind."""

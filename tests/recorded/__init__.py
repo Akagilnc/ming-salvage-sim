@@ -14,6 +14,7 @@ RECORDED_REPLIES = {
     "rumour": "正阳门外茶肆里都在说新君裁省宫中用度。",
     "matters": '{"matters": []}',
     "petition": json.dumps({"text": "臣谨奏。", "options": [{"title": "准行", "note": "照办，由该部支应。"}]}, ensure_ascii=False),
+    "echo": json.dumps({"line": "照办。", "known": "public", "detail": "详情。"}, ensure_ascii=False),
     **{name: (RECORDED / f"{name}.txt").read_text() for name in ("deliberation", "secret_report")},
 }
 

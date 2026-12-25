@@ -23,7 +23,7 @@ from ming.middle.translate import INSTRUCTIONS, declaration_agent
 from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightSetting, NightView
 from ming.middle.opening import CONTENT
-from ming.middle.records import read_records
+from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials
 from ming.middle.watch import Watch
 
@@ -31,6 +31,7 @@ from ming.middle.watch import Watch
 class Audience:
     # Speakers read people and things as they would know them, not the ledger's figures.
     numeric = False
+    query = Materials.query
     translation = declaration_agent(
         "\n".join((INSTRUCTIONS, DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD)),
     )

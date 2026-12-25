@@ -11,7 +11,7 @@ from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.rules import fail, owned
-from ming.middle.view import Identity, Officials, character_input
+from ming.middle.view import FactView, Identity, Officials, character_input
 
 
 PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
@@ -54,26 +54,39 @@ def desk_day(date: dict[str, Any]) -> str:
     return f"{date['year']}年{date['month']}月{DESK_DAY}日"
 
 
+def came_of(court: Court, identity: Identity, decrees: Iterable[UUID], date: dict[str, Any]) -> tuple[FactView, ...]:
+    """What one month's work on these decrees did, as far as this reader knows."""
+    return court.read.facts(
+        identity, kind=("changed", "received", "reported"), date=date, detail={"origin_ref": [str(d) for d in decrees]})
+
+
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
     """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
+    return dict(zip(("state", "names_only"), within(linked_rows(court, ids, date, identity).values(), MATERIAL)))
+
+
+def linked_rows(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity) -> dict[UUID, dict[str, Any]]:
     wanted = list(dict.fromkeys(ids))
     entities, facts = court.read.recent(identity, wanted, (previous_month(previous_month(date)), previous_month(date), date))
+    return {entity.id: {
+        "kind": entity.kind, "key": entity.key,
+        "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},
+        "recent": list(dict.fromkeys(facts.get(entity.id, ()))),
+    } for entity in sorted(entities, key=lambda e: wanted.index(e.id))}
+
+
+def within(rows: Iterable[dict[str, Any]], room: int) -> tuple[list[dict[str, Any]], list[list[Any]]]:
+    """The rows there is room for, whole, and the kind and key of the rest."""
     given: list[dict[str, Any]] = []
-    names: list[list[str]] = []
-    room = MATERIAL
-    for entity in sorted(entities, key=lambda e: wanted.index(e.id)):
-        row: dict[str, Any] = {
-            "kind": entity.kind, "key": entity.key,
-            "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},
-            "recent": list(dict.fromkeys(facts.get(entity.id, ()))),
-        }
-        size = len(json.dumps(row, ensure_ascii=False))
+    names: list[list[Any]] = []
+    for row in rows:
+        size = len(json.dumps(row, ensure_ascii=False)) + len(", ")
         if size > room:
-            names.append([entity.kind, entity.key])
+            names.append([row["kind"], row["key"]])
             continue
         room -= size
         given.append(row)
-    return {"state": given, "names_only": names}
+    return given, names
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:

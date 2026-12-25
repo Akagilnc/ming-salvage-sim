@@ -1,8 +1,8 @@
-"""The tools a month call works with: declare an item, see its result, hand it over with the words."""
+"""The tools a month call works with: declare an item, see its result, hand it over, with words where the call writes them."""
 
 import json
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
@@ -16,37 +16,46 @@ from ming.middle.concepts import (
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
 from ming.middle.outcome import changed, effect, moved
-from ming.middle.records import Materials
+from ming.middle.dispatch import Translation
+from ming.middle.records import Asked, Materials
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
 from ming.month_steps.materials import COST_RULES
 
-# Shared by every call that declares: the ledger's rules and what the words may say.
+FIGURES = "军心民心这类数值化作人情景象。"
+UNDERWAY = "到 today 为止还没到、没查清、没散完的，写成还在途、在办，照行期说几时能有回音。"
+# Shared by every call that writes to the emperor.
+WORDS = """话与账相符：话里写到银两付出收到、官职任免、生死下狱、人在哪里、启程到达有变的，这一件的声明里就有同一笔，数目、日期、官职、所在照回报写；付不足的写实付，没有办成的写没有办成。没有记进声明的变动，话里不写成已经发生。"""
+# Shared by every call that declares.
 DECLARING = "\n".join((
-    """话与账相符：话里写到银两付出收到、官职任免、生死下狱、人在哪里、启程到达有变的，这一件的声明里就有同一笔，数目、日期、官职、所在照回报写；付不足的写实付，没有办成的写没有办成。没有记进声明的变动，话里不写成已经发生。
-声明只用输入规则 allowed_fields 里的字段，嵌套对象照 field_schemas。官职 office、属地 territory、账户 account、财政科目 fiscal、历史剧情事件 historical_event 不许新建。人名、官名、事务名用账本正名；同一桩事沿用已有的事务，不另立一桩。任免、人物状态与启程是各自独立的事实。人事任免、拨款、定罪凭旨意。
-facts 的 text 写何人何日做了什么，四十字内；经手人的为难、争执、请求也是事实，挑要紧的记。军心民心这类数值化作人情景象。
-消息和人走路照行期，用 read_records 查 distance。输入 arrivals 是账本记定的本月到达；到 today 为止还没到、没查清、没散完的，写成还在途、在办，照行期说几时能有回音。""",
+    f"""声明只用输入规则 allowed_fields 里的字段，嵌套对象照 field_schemas。官职 office、属地 territory、账户 account、财政科目 fiscal、历史剧情事件 historical_event 不许新建。人名、官名、事务名用账本正名；同一桩事沿用已有的事务，不另立一桩。任免、人物状态与启程是各自独立的事实。人事任免、拨款、定罪凭旨意。
+facts 的 text 写何人何日做了什么，四十字内；经手人的为难、争执、请求也是事实，挑要紧的记。{FIGURES}
+消息和人走路照行期，用 read_records 查 distance。输入 arrivals 是账本记定的本月到达；{UNDERWAY}""",
     APPOINTMENT_RULES, SECRET, HANDLER, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD, IMPERIAL_PUSH, COST_RULES,
     json.dumps(FIELD_TABLE, ensure_ascii=False),
 ))
 
 Item = Annotated[int, Field(description="件的编号：办旨意时是它在 items 里的下标；写天下事时自己从 0 编起。")]
 Line = Annotated[str, Field(description="一句话说清办到哪一步，四十字内；天下事五十字内。")]
+Detail = Annotated[str, Field(description="详情，一段，一百五十字内；天下事留空。")]
 Known = Annotated[Literal["public", "official"], Field(description="谁能知道：public 外间都知道，official 只在衙门里知道。")]
 Notes = list[tuple[UUID | tuple[str, str], str, dict[str, Any]]]
 
 
 @dataclass
 class Entry:
-    """One worked item with the words told of it, landed as one commit and re-checked wherever it lands."""
+    """One worked item and the words told of it, landed as one commit and re-checked wherever it lands."""
     # As the model handed it in: a checked declaration carries ledger keys the check does not read again.
     declaration: Declaration
     decrees: tuple[UUID, ...]
     result: list[dict[str, Any]]
     notes: Notes
     touched: set[tuple[str, str]]
-    # The decree it answers, and how far the real ledger went when it was worked.
+    # The decree it answers.
     decree: UUID | None = None
+    # Its words are still to be written, by a call of their own, from what was looked up for it.
+    waits: bool = False
+    looked: list[Asked] = field(default_factory=list[Asked])
+    # The last ledger event its words take into account.
     basis: int = 0
 
     @property
@@ -78,6 +87,13 @@ class Bench(Materials):
     proposed: dict[int, tuple[Declaration, list[dict[str, Any]]]] = field(default_factory=dict[int, tuple[Declaration, list[dict[str, Any]]]])
     refusals: Counter[int] = field(default_factory=Counter[int])
     done: set[int] = field(default_factory=set[int])
+    # Items handed over as soon as they are checked; their words are not this call's to write.
+    wordless: Collection[int] = ()
+    looked: list[Asked] = field(default_factory=list[Asked])
+
+    def query(self, asked: Asked) -> dict[str, object]:
+        self.looked.append(asked)
+        return super().query(asked)
 
     def closed(self, item: int) -> str | None:
         if self.decrees and not 0 <= item < len(self.decrees):
@@ -85,53 +101,65 @@ class Bench(Materials):
         return "这一件已经交过了。" if item in self.done else None
 
     def propose(self, item: int, declaration: Declaration) -> dict[str, Any]:
-        if reason := self.closed(item):
+        spent = "这一件已经改交过一次，仍没有办成；照没有办成写话。" if self.refusals[item] > 1 else None
+        if reason := self.closed(item) or spent:
             return {"refused": reason}
-        if self.refusals[item] > 1:
-            return {"refused": "这一件已经改交过一次，仍没有办成；照没有办成写话。"}
         try:
-            _, _, result = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
+            checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
             self.refusals[item] += 1
             self.proposed.pop(item, None)
-            return {"refused": json.loads(refusal.message),
-                    "next": "照 action 改过，这一件再交一次。" if self.refusals[item] == 1 else "已经改交过一次；照没有办成写话。"}
-        self.proposed[item] = declaration, result
-        return {"would_be": result, "note": "账上这一件只有 would_be 这些改动，话里只写这里有的。"}
+            refused = {"refused": json.loads(refusal.message)}
+            if self.refusals[item] == 1:
+                return {**refused, "next": "照 action 改过，这一件再交一次。"}
+            if item in self.wordless:
+                self.hand_over(item, {})
+                return {**refused, "next": "已经改交过一次；这一件记作没有办成，接着办下一件。"}
+            return {**refused, "next": "已经改交过一次；照没有办成写话。"}
+        if item in self.wordless:
+            return {**self.land(item, {}, declaration, checked), "result": checked[2]}
+        self.proposed[item] = declaration, checked[2]
+        return {"would_be": checked[2], "note": "账上这一件只有 would_be 这些改动，话里只写这里有的。"}
 
     def hand_over(self, item: int, words: dict[str, Any]) -> dict[str, Any]:
         if reason := self.closed(item):
             return {"refused": reason}
         declaration, seen = self.proposed.get(item, (Declaration(facts=[]), []))
         try:
-            canonical, work, result = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
+            checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
             self.refusals[item] += 1
             self.proposed.pop(item)
             return {"refused": json.loads(refusal.message)}
-        if effect(result) != effect(seen):
-            self.proposed[item] = declaration, result
-            return {"refused": "账在核对之后变了，照新的结果重写这段话。", "would_be": result}
+        if effect(checked[2]) != effect(seen):
+            self.proposed[item] = declaration, checked[2]
+            return {"refused": "账在核对之后变了，照新的结果重写这段话。", "would_be": checked[2]}
+        return self.land(item, words, declaration, checked)
+
+    def land(
+        self, item: int, words: dict[str, Any], declaration: Declaration,
+        checked: tuple[Declaration, Translation, list[dict[str, Any]]],
+    ) -> dict[str, Any]:
+        canonical, work, result = checked
         notes = self.note(item, words, canonical, moved(result))
         if isinstance(notes, str):
             return {"refused": notes}
         self.court.land_item(work, notes)
         self.done.add(item)
         self.proposed.pop(item, None)
-        self.deliver(item, Entry(declaration, self.decrees, result, notes, changed(canonical)))
+        self.deliver(item, Entry(declaration, self.decrees, result, notes, changed(canonical), looked=self.looked))
         return {"recorded": True}
 
 
 async def declare(ctx: RunContext[Bench], item: Item, declaration: Annotated[
     Declaration, Field(description="这一件的全部改动：facts、reports、decree_events 按先后写在一份里。"),
 ]) -> dict[str, Any]:
-    """把一件事的全部改动写成一份声明交来核对。回报是照此刻的账办下去会是什么结果；此时还没有入账，交话时才入账。"""
+    """把一件事的全部改动写成一份声明交来核对。回报是照此刻的账办下去的结果；带 recorded 的已经入账、这一件交了，带 would_be 的还没有入账，交话或交件时才入账。"""
     return ctx.deps.propose(item, declaration)
 
 
 async def tell(
-    ctx: RunContext[Bench], item: Item, line: Line, known: Known,
-    detail: Annotated[str, Field(description="详情，一段，一百五十字内；天下事留空。")] = "",
+    ctx: RunContext[Bench], item: Item, line: Line, known: Known, detail: Detail = "",
 ) -> dict[str, Any]:
     """交话：这一件核过的改动连同这段话一次入账，呈给皇帝，收不回来。没有改动的件直接交话。"""
     return ctx.deps.hand_over(item, {"line": line.strip(), "detail": detail.strip(), "audience": known})

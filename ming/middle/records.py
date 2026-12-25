@@ -21,12 +21,20 @@ class RecordMonth(BaseModel):
     month: int
 
 
+# One lookup: kind, key, month and scope.
+type Asked = tuple[str | None, str | list[str] | None, dict[str, int] | None, RecordScope]
+
+
 @dataclass
 class Materials:
     court: "Court"
     identity: Identity
     # Speakers read bands; only a call that writes declarations reads the figures.
     numeric: ClassVar[bool] = False
+
+    def query(self, asked: Asked) -> dict[str, object]:
+        kind, key, date, scope = asked
+        return self.court.read.query(self.identity, kind, key, date, options=(scope, self.numeric))
 
 
 @dataclass
@@ -55,7 +63,4 @@ async def read_records(
     appointments 给正任 holders、暂署 acting 及对应历史的 entity_id；批查的 facts 按 entity_id 对应官缺。territory_required 须带属地，territories 给候选属地，pairs 给已解析的官职/属地组合；
     office_not_found 无此官职，names_and_aliases 给相近候选；not_found 未找到，不表示空缺。
     """
-    return ctx.deps.court.read.query(
-        ctx.deps.identity, kind, key, date.model_dump() if date is not None else None,
-        options=(scope or RecordScope(), ctx.deps.numeric),
-    )
+    return ctx.deps.query((kind, key, date.model_dump() if date is not None else None, scope or RecordScope()))

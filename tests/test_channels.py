@@ -127,13 +127,14 @@ def recorded_stream(binary: str, name: str) -> bytes | None:
 
 
 def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
-    """What a call that works through its tools hands over: every item told, or the month's last one."""
+    """What a call that works through its tools hands over: every item, told where the words are its own, or the month's last one."""
     if isinstance(deps, WorldBench):
         return [("waiting", {"line": "无人求见。"})]
     if not isinstance(deps, Bench):
         return []
     decrees = {e.id: e for e in deps.court.read.entities("audit", ids=list(deps.decrees))}
     return [("report_back", {"item": i, "ask": ""}) if decrees[decree].data["secret"] else
+            ("declare", {"item": i, "declaration": {"facts": []}}) if i in deps.wordless else
             ("tell", {"item": i, "line": "照办。", "known": "public", "detail": "详情。"}) for i, decree in enumerate(deps.decrees)]
 
 
@@ -657,9 +658,9 @@ def rule_all(client):
 
 
 # Model calls from the press on, by agent; ruling the month's one petition then sets off the work and the next rumour.
-# Every new decree is a call of its own, and last month's then share one.
+# Every new decree is a call of its own, and last month's then share one; the ruling's answer, and an old one's when owed, is another.
 FAILED_CALLS = Counter({"matters": 1})
-MONTH_CALLS = Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1, "work": 1})
+MONTH_CALLS = Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1, "work": 1, "echo": 1})
 RUMOUR = Counter({"rumour": 1})
 
 
@@ -672,8 +673,8 @@ RUMOUR = Counter({"rumour": 1})
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "echo": 1, "secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2, "echo": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
