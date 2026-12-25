@@ -19,7 +19,7 @@ from ming.middle.view import EntityView, FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, desk_day, known
+from ming.month_steps.materials import PETITION_OFFICES, desk_day, known, linked_state
 from ming.month_steps.petitions import deliberation_options
 
 # Each decree worked this month, with what the ledger ties to it.
@@ -97,13 +97,18 @@ class Matters:
         return list(matters.values())
 
     async def run(self, desk: Desk, worked: Worked, inputs: dict[str, Any], watch: Watch) -> None:
-        """Titles land together, so a reopened month never fixes them twice."""
+        """Titles land together, so a reopened month never fixes them twice.
+
+        A secret decree asks through its own call; this one sees nothing of what it found, or its titles would tell.
+        """
         standing = self.standing(desk, worked)
+        linked = [entity for decree, found in worked if not decree.data["secret"] for entity in found]
         output = await ask(self.agent, {
-            "today": desk_day(desk.date), **inputs, "on_desk": [m["title"] for m in standing if not m["secret"]],
+            "today": desk_day(desk.date), **inputs,
+            "linked": linked_state(self.court, linked, desk.date, "open"), "on_desk": [m["title"] for m in standing if not m["secret"]],
             "fiscal_events": self.court.read.levies_due(desk.date),
-            "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
-        }, Materials(self.court, "world"), self.model(), watch)
+            "catalogue": self.court.read.query("open"), "affairs": self.court.read.query("open", "affair"),
+        }, Materials(self.court, "open"), self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]

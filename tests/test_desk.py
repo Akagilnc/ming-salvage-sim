@@ -3,11 +3,12 @@
 import asyncio
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import TextPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
@@ -15,7 +16,7 @@ from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
-from tests.desk_models import ToolScript, choose_all, decree, matter, matters, request, works, worlds
+from tests.desk_models import ToolScript, choose_all, decree, matter, matters, request, returns, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import reopening, replaying
 
@@ -328,25 +329,44 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])
 def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
-    steps["matters"] = matters(matter("内库支应", ["毕自严"], ("account", "内库")), months=1)
-    work = works(("暗查", {"facts": [], "ask": ask}))
+    def fact(kind, key, text, create=False):
+        return {"entity_type": kind, "entity": key, "create": create, "decree": 0, "changes": [], "text": text}
+    # An errand's finds go on the case it opens and on a man an open decree names the same night.
+    done = works(
+        ("暗查", {"ask": ask, "facts": [fact("affair", "暗查魏宅", "田宅寄名三处。", True), fact("person", "魏忠贤", "产业在侄辈名下。")]}),
+        ("谢恩", {"facts": [fact("person", "魏忠贤", "入宫谢恩。")]}))
+    work = ToolScript(lambda given: (
+        done if given["items"][0]["kind"] == "夜旨" else works(("暗查", {"ask": ask}))).rounds(given))
     steps["work"] = work.model()
-    briefed = []
-    steps["secret_report"] = replaying([RECORDED_REPLIES["secret_report"]] * 2, briefed)
-    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"))
+    chosen, briefed = [], []
+    steps["matters"] = replaying([
+        ModelResponse(parts=[ToolCallPart("read_records", {"kind": kind, "key": key})
+                             for kind, key in (("affair", "暗查魏宅"), ("person", "魏忠贤"))]),
+        json.dumps({"matters": [matter("内库支应", ["毕自严"], ("account", "内库"))]}), '{"matters": []}'], chosen)
+    world = worlds()
+    steps["world"] = world.model()
+    steps["secret_report"] = replaying([RECORDED_REPLIES["secret_report"]] * 4, briefed)
+    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"), decree("着魏忠贤谢恩。", ["魏忠贤"]),
+                 *([] if ask else [decree("再访南城。", handler="李若琏")]))
     desk = player.press()["desk"]
-    secret = next(e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree")
-    assert desk["echoes"] == []
-    asked = [m for m in desk["matters"] if m["secret"]]
+    secrets = [e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["secret"]]
+    assert len(desk["echoes"]) == 1 and desk["echoes"][0]["decree_id"] not in secrets
+    # Titles are chosen without the errand's finds, given or looked up; the world still goes by them.
+    given, looked = request(chosen), returns(chosen)
+    assert [(row["key"], row["recent"]) for row in given["linked"]["state"]] == [("魏忠贤", ["11月：入宫谢恩。"])]
+    assert (given["affairs"]["status"], looked[0]["status"]) == ("not_found", "not_found")
+    assert [f["detail"]["text"] for f in looked[1]["facts"] if f["kind"] == "changed"] == ["入宫谢恩。"]
+    assert {"暗查魏宅", "魏忠贤"} <= {row["key"] for row in world.inputs[0]["linked"]["state"]}
+    asked = [(m["title"], m["signers"]) for m in desk["matters"] if m["secret"]]
     if not ask:
-        assert ([r["decree_id"] for r in desk["reports"]], asked) == ([secret], [])
-        # Nobody took it up; the next report starts from that.
+        assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
+        # Nobody took the idle one up; its next report starts from that.
         player.answer()
         player.press()
-        assert [request([message])["context"].get("unhandled") for message in briefed] == [None, True]
+        assert Counter(request([message])["context"].get("unhandled") for message in briefed) == {None: 3, True: 1}
         return
     # Its petition is the report; it is ruled apart from the open matter beside it.
-    assert (desk["reports"], [(m["title"], m["signers"]) for m in asked]) == ([], [(ask, ["李若琏"])])
+    assert (desk["reports"], asked) == ([], [(ask, ["李若琏"])])
     assert len(desk["matters"]) == 2
     # Neither the request nor who waits outside is anyone else's to know.
     told = player.client.app.state.web.game.court.read.facts(Officials(people=["黄立极"]), kind=("desk", "matter", "worked", "petition"))
@@ -354,7 +374,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     player.answer()
     player.settle()
     ruled = {f["entity_id"]: f["detail"]["secret"] for f in kinds(audit(game_db), "ruled")}
-    assert ruled.pop(secret) is True and list(ruled.values()) == [False]
+    assert [ruled.pop(secret) for secret in secrets] == [True] and list(ruled.values()) == [False]
     player.press()
     assert {i["items"][0]["kind"] for i in work.inputs if i["items"][0]["secret"]} == {"夜旨", "御批"}
 

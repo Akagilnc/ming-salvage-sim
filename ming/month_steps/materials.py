@@ -54,10 +54,10 @@ def desk_day(date: dict[str, Any]) -> str:
     return f"{date['year']}年{date['month']}月{DESK_DAY}日"
 
 
-def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any]) -> dict[str, Any]:
+def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
     """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
     wanted = list(dict.fromkeys(ids))
-    entities, facts = court.read.recent(wanted, (previous_month(previous_month(date)), previous_month(date), date))
+    entities, facts = court.read.recent(identity, wanted, (previous_month(previous_month(date)), previous_month(date), date))
     given: list[dict[str, Any]] = []
     names: list[list[str]] = []
     room = MATERIAL

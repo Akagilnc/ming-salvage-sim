@@ -246,16 +246,18 @@ class Records:
         return tuple(FactView(**row) for row in self._ledger.facts(
             kind=kinds, date=date, query=FACT_ROWS.order_by(None).order_by(F.position)))
 
-    def recent(self, ids: list[UUID], months: Sequence[Item]) -> tuple[tuple[EntityView, ...], dict[UUID, list[str]]]:
+    def recent(
+        self, identity: Identity, ids: list[UUID], months: Sequence[Item],
+    ) -> tuple[tuple[EntityView, ...], dict[UUID, list[str]]]:
         """Entities as they stand, and what their history says of these months."""
         texts: dict[UUID, list[str]] = defaultdict(list)
         if ids:
-            for row in self._ledger.read(FACT_ROWS.where(
+            for fact in project_facts(self._ledger, identity, FACT_ROWS.where(
                 F.entity_id.in_(ids), F.kind.in_(("changed", "reported", "handled", "completed", "arrived", "departed")),
                 F.detail["text"].as_string() != "", or_(*(facts_in_month(month) for month in months)),
             )):
-                texts[row["entity_id"]].append(f"{row['detail']['date']['month']}月：{row['detail']['text']}")
-        return self.entities("world", ids=ids), texts
+                texts[fact.entity_id].append(f"{fact.detail['date']['month']}月：{fact.detail['text']}")
+        return self.entities(identity, ids=ids), texts
 
     def decree_events(self, decrees: list[UUID], kinds: tuple[str, ...]) -> dict[UUID, list[Item]]:
         events: dict[UUID, list[Item]] = defaultdict(list)

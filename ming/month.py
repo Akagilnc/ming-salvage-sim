@@ -193,14 +193,14 @@ class Month:
         """Titles, news and those waiting all start from the same month's work and what it touched."""
         worked = self.court.read.entities("audit", ids=[f.entity_id for f in desk.facts["worked"]]) if desk.facts["worked"] else ()
         links = self.court.read.links(worked)
-        linked = [entity for found in links.values() for entity in found]
-        inputs = {**told(desk), "linked": linked_state(self.court, linked, desk.date)}
         if not desk.facts["matters_set"]:
-            await self.matters.run(desk, [(decree, links[decree.id]) for decree in worked], inputs, self.watch("matters"))
+            await self.matters.run(desk, [(decree, links[decree.id]) for decree in worked], told(desk), self.watch("matters"))
             desk = Desk(self.court, desk.date)
             if desk.matters:
                 self.shown(desk)
         shown = partial(self.shown, date=desk.date)
+        linked = [entity for found in links.values() for entity in found]
+        inputs = {**told(desk), "linked": linked_state(self.court, linked, desk.date)}
         await gather_or_raise(
             self.voices.run(desk, shown, self.watch),
             self.world.run(inputs, shown, self.watch("world")),

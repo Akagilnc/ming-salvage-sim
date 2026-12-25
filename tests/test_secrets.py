@@ -60,7 +60,7 @@ def record_queries(catalogue):
 def assert_model_read_tools(received, tools, model_invocations, court, continuations):
     expected = {
         "scene": Officials(people=["王承恩"]),
-        "NightDeclaration": "world", "work": "world", "matters": "world", "world": "world", "rumour": "public",
+        "NightDeclaration": "world", "work": "world", "matters": "open", "world": "world", "rumour": "public",
         "deliberation": Officials(people=["郭允厚"], exclude_secrets=True),
         "secret_report": Officials(people=["王承恩"]),
     }
@@ -91,7 +91,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                identity == "world" or name == "deliberation"
+                identity in ("world", "open") or name == "deliberation"
             )
         if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}

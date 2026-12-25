@@ -44,7 +44,8 @@ MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
 
-PublicIdentity = Literal["emperor", "audit", "world", "public"]
+# "open" reads the world without what secret decrees brought.
+PublicIdentity = Literal["emperor", "audit", "world", "open", "public"]
 
 
 class Officials(BaseModel):
@@ -217,7 +218,7 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
         data.setdefault("seed_guilt", None)
         data["dossier"] = dossier
         data = character_input(data) if qualitative else data
-    elif identity != "world":
+    elif identity not in ("world", "open"):
         data = {k: v for k, v in data.items() if k in {
             "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
             "departure_date", "arrival_date", "travel_speed",
@@ -302,7 +303,7 @@ def entities(
                 )
             row["data"] = ({destination: travel_days(distance) for destination, distance in row["data"].items()}
                            if row["kind"] == "distance" and identity != "audit" else row["data"])
-            if identity not in ("audit", "world"):
+            if identity not in ("audit", "world", "open"):
                 if row["exposure"] == "account_name" or (row["exposure"] == "faction" and row["key"] not in factions):
                     row["data"] = {"name": row["key"]}
                 elif row["exposure"] == "night":
@@ -327,6 +328,21 @@ DECREE_READERS = select(E.id, case((public_decree(), None), else_=known_people(R
     E.kind == "decree", ~EXCLUDE_SECRETS | E.data["secret"].as_boolean().is_(False),
 )
 SECRET_ORIGIN = (ORIGIN.kind == "decree") & ORIGIN.data["secret"].as_boolean().is_(True) & (ORIGIN.id == SOURCE)
+SECRET_DECREES = select(E.id).where(E.kind == "decree", E.data["secret"].as_boolean().is_(True)).correlate(None)
+FROM_SECRET = SOURCE.in_(SECRET_DECREES)
+TOLD = F.detail["audience"].as_string().in_(("public", "official"))
+OPENLY = or_(TOLD, SOURCE.in_(select(E.id).where(public_decree()).correlate(None)))
+# What a secret decree began stays with it, but for word that goes round and what an open decree does about it.
+SECRET_BORN = FACT_ROWS.with_only_columns(F.entity_id).where(E.source == "").order_by(None).group_by(F.entity_id).having(
+    func.min(F.position) == func.min(case((FROM_SECRET, F.position))),
+).correlate(None)
+UNOPENED = SECRET_BORN.having(func.count(case((OPENLY & FROM_SECRET.is_not(True), 1))) == 0)
+# Nights and the calendar hold the emperor's own words and the month's bookkeeping; only what was told of them is open.
+OF_SECRET = or_(
+    SECRET_MATTER, FROM_SECRET, ENDORSED.in_(SECRET_DECREES), E.id.in_(SECRET_DECREES),
+    or_(E.id.in_(SECRET_BORN), F.affair_id.in_(SECRET_BORN)) & OPENLY.is_not(True),
+    E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
+)
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 # Only the latest change of each role governs the current seat. Select the
@@ -379,8 +395,11 @@ def account_grants(
 def entity_exposure(identity: Identity) -> ColumnElement[str]:
     if identity == "audit":
         return literal("full")
-    if identity == "world":
-        return case((READ_KIND.is_not(None) | ~REFERENCE, "full"))
+    if identity in ("world", "open"):
+        shown = READ_KIND.is_not(None) | ~REFERENCE
+        if identity == "open":
+            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & E.id.not_in(SECRET_DECREES) & E.id.not_in(UNOPENED)
+        return case((shown, "full"))
     rules = [
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
         (E.kind == "person", "person"),
@@ -403,6 +422,8 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
 def fact_exposure(identity: Identity) -> ColumnElement[str]:
     if identity in ("audit", "world"):
         return literal("full")
+    if identity == "open":
+        return case((OF_SECRET, None), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
@@ -531,7 +552,7 @@ def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = Fal
 def project(identity: Identity, item: Item) -> FactView:
     """Project one row, shared by complete reads and demand-driven model pages."""
     detail = item["detail"]
-    if identity not in ("audit", "world"):
+    if identity not in ("audit", "world", "open"):
         if item["exposure"] in ("text", "dated", "personal"):
             detail = {
                 # A choice keeps the chosen option's title as its one line.
@@ -565,7 +586,7 @@ def project_facts(ledger: Ledger, identity: Identity, query: Select[Any]) -> tup
 # Construct permission expressions once. Only parameter values vary at execution;
 # correlated queries evaluate the current ledger, including same-say hall changes.
 IDENTITIES: dict[str, Identity] = {
-    key: cast(Identity, key) for key in ("audit", "world", "emperor", "public")
+    key: cast(Identity, key) for key in ("audit", "world", "open", "emperor", "public")
 }
 IDENTITIES["official"] = Officials(people=[])
 WITNESSED_NIGHT = E.id.in_(witnessed_nights(READ_PEOPLE, select(E.id)).correlate(None))
