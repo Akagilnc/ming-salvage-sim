@@ -21,8 +21,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.night import NightView
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
-from ming.middle.calendar import previous_month
-from ming.middle.fiscal import WAN, expense_rate, monthly_payment
+from ming.middle.fiscal import WAN, expense_rate, monthly_payment, obligation, paid_in
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -415,22 +414,22 @@ def pay_first_month(
     ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
     known: Callable[[str, str], Entity], record: Callable[..., None],
 ) -> None:
-    """A month's items land after its accounts are settled: a fund they start, or start again, is paid here for the month being closed."""
+    """A fund an item starts, or starts again, is paid as it lands, for the month it lands in; the settlement pays the rest."""
     funds = [known("affair", name) for name in changed_entities(facts, "affair", "monthly_funding")]
     if not funds:
         return
-    calendar = existing["calendar", "world"]["data"]
-    closing = {**calendar, **previous_month(calendar)}
-    # A fund stopped or run out has a receipt too, with nothing due on it.
-    owed = {row["entity_id"] for row in ledger.facts(entity_id=[f.id for f in funds], kind="monthly_payment", date=closing)
-            if row["detail"]["due"]}
+    # As the ledger stood before this item: one still running is left to the month's own settlement.
+    before = {row["id"]: row for row in ledger.entities(entity_id=[f.id for f in funds])}
     for affair in funds:
-        if affair.id in owed:
+        pair, stood = ("affair", affair.key), before.get(affair.id)
+        if paid_in(affair.data, existing["calendar", "world"]["data"]) or (
+                stood and "monthly_funding" in stood["data"] and obligation(pair, {**existing, pair: stood})):
             continue
         account = known("account", affair.data["monthly_funding"]["account"])
-        detail, spent, received = monthly_payment(affair, account, affair.key, {**existing, ("calendar", "world"): {"data": closing}})
-        record(account, "monthly_payment", detail, spent)
-        record(affair, "monthly_payment", detail, received)
+        detail, spent, received = monthly_payment(affair, account, affair.key, existing)
+        if detail["due"]:
+            record(account, "monthly_payment", detail, spent)
+            record(affair, "monthly_payment", detail, received)
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:

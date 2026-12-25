@@ -31,7 +31,7 @@ class FiscalEnd(StrictModel):
 class MonthlyFunding(StrictModel):
     amount: float = Field(strict=True, allow_inf_nan=False, description="每月从出款库付出的正数专款，两数；零为停拨。")
     account: str = Field(description="出款账户的账本正名。")
-    until: FiscalEnd | None = Field(default=None, description="止于此月（含）；过期不再应付，无止期一直付。")
+    until: FiscalEnd | None = Field(default=None, description="止于此月（含）；过期不再应付，无止期一直付。旨文写几个月、几批或总数的，从头一笔那个月数起；写明止于某月的，照那个月。")
 
 
 class PaymentPolicy(StrictModel):
