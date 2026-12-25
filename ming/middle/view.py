@@ -323,9 +323,10 @@ def entities(
 # discovery the handler must be the subject, not another reader in the room.
 DISCOVERED = F.detail["discovered"].as_boolean().is_(True)
 ORIGIN = E.id.table.alias("origin").c
-FIRST = F.position.table.alias("first").c
+PAST = F.position.table.alias("past").c
 CASE = E.id.table.alias("case").c
-SOURCE, FIRST_SOURCE = (func.replace(fact.detail["origin_ref"].as_string(), "-", "") for fact in (F, FIRST))
+SOURCE, PAST_SOURCE = (func.replace(fact.detail["origin_ref"].as_string(), "-", "") for fact in (F, PAST))
+ROLE, CHANGED = (func.json_each(fact.detail, "$.changes").table_valued("key") for fact in (F, PAST))
 ENDORSED = func.replace(F.detail["decree_id"].as_string(), "-", "")
 SECRET_MATTER = F.detail["secret"].as_boolean().is_(True)
 APPOINTMENT = F.kind.in_(("appointed", "displaced"))
@@ -342,7 +343,7 @@ OPENLY = or_(TOLD, select(ORIGIN.id).where(public_decree(ORIGIN), ORIGIN.id == S
 
 def secret_born(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) -> ColumnElement[bool]:
     """A secret decree, or what one began: the entity's first fact came of it."""
-    first = select(FIRST_SOURCE).where(FIRST.entity_id == entity.id).order_by(FIRST.position).limit(1).correlate(entity.id.table)
+    first = select(PAST_SOURCE).where(PAST.entity_id == entity.id).order_by(PAST.position).limit(1).correlate(entity.id.table)
     return (entity.source == "") & select(ORIGIN.id).where(
         SECRET_DECREE, ORIGIN.id.in_((entity.id, first.scalar_subquery())),
     ).correlate(entity.id.table).exists()
@@ -350,27 +351,48 @@ def secret_born(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) 
 
 # It stays with the decree, but for word that goes round and what an open decree does about it.
 UNOPENED = secret_born(E) & ~select(F.position).where(F.entity_id == E.id, OPENLY, ~BY_SECRET).correlate(E.id.table).exists()
-# Nights and the calendar hold the emperor's own words and the month's bookkeeping; only what was told of them is open.
-OF_SECRET = or_(
+FROM_SECRET = or_(
     SECRET_MATTER, BY_SECRET,
     select(CASE.id).where(CASE.id.in_((F.entity_id, F.affair_id)), secret_born(CASE)).correlate(F.position.table).exists() & OPENLY.is_not(True),
-    E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
 )
-# An affair as it stands, less the fields last written by what is not open; its dues follow the grant they are owed under.
 FIELD = func.json_each(E.data).table_valued("key", "fullkey")
-WRITTEN = func.json_each(F.detail, "$.changes").table_valued("key")
-WRITTEN_IN_SECRET = select(OF_SECRET).select_from(F.position.table.join(WRITTEN, true())).where(
-    F.entity_id == E.id,
-    WRITTEN.c.key == case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
-).order_by(F.position.desc()).limit(1).correlate(E.id.table, FIELD).scalar_subquery()
-OPEN_DATA = type_coerce(case((E.kind == "affair", select(
-    func.json_group_object(FIELD.c.key, func.json(E.data.op("->")(FIELD.c.fullkey))),
-).where(WRITTEN_IN_SECRET.is_not(True)).correlate(E.id.table).scalar_subquery()), else_=E.data), JSON).label("data")
+PAYEE = func.json_each(E.data, "$.payment_order").table_valued("key", "fullkey")
+
+
+def written_in_secret(affair: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]], field: Any, *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
+    """What last wrote the field, by then, is not open."""
+    secret = select(FROM_SECRET).where(F.position == PAST.position).correlate(PAST.position.table).scalar_subquery()
+    return select(secret).select_from(PAST.position.table.join(CHANGED, true())).where(
+        PAST.entity_id == affair.id, CHANGED.c.key == field, *by_then,
+    ).order_by(PAST.position.desc()).limit(1).correlate(affair.id.table, FIELD, F.position.table).scalar_subquery().is_(True)
+
+
+def granted_in_secret(name: ColumnElement[Any], *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
+    """The affair of this name drew its monthly fund, by then, on a secret grant."""
+    return select(CASE.id).where(
+        CASE.kind == "affair", CASE.key == name, written_in_secret(CASE, "monthly_funding", *by_then),
+    ).correlate(E.id.table, PAYEE, F.position.table).exists()
+
+
+# Nights and the calendar hold the emperor's own words and the month's bookkeeping; only what was told of them is open.
+OF_SECRET = or_(
+    FROM_SECRET, E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
+    F.kind.in_(("monthly_payment", "payment_order")) & granted_in_secret(F.detail["recipient"].as_string(), PAST.position < F.position),
+)
+# An affair as it stands, less what was last written in secret; its dues go with the grant, and so does its place among an account's payees.
+OPEN_DATA = type_coerce(case(
+    (E.kind == "affair", select(func.json_group_object(FIELD.c.key, func.json(E.data.op("->")(FIELD.c.fullkey)))).where(
+        ~written_in_secret(E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key)),
+    ).correlate(E.id.table).scalar_subquery()),
+    (E.kind == "account", func.json_replace(E.data, "$.payment_order", func.json(
+        select(func.json_group_array(func.json(E.data.op("->")(PAYEE.c.fullkey)))).where(
+            ~granted_in_secret(func.json_extract(E.data, PAYEE.c.fullkey + ".entity")),
+        ).correlate(E.id.table).scalar_subquery()))),
+    else_=E.data), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 # Only the latest change of each role governs the current seat. Select the
 # positions before checking secrecy: a later public change supersedes a secret one.
-ROLE = func.json_each(F.detail, "$.changes").table_valued("key")
 LATEST_ROLES = FACT_ROWS.join(ROLE, true()).where(
     E.kind == "incumbency", F.kind == "changed", ROLE.c.key.in_(APPOINTMENT_ROLES),
 ).with_only_columns(func.max(F.position)).group_by(F.entity_id, ROLE.c.key).order_by(None).correlate(None)
