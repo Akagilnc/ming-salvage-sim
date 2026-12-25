@@ -329,11 +329,13 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])
 def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
-    def fact(kind, key, text, create=False):
-        return {"entity_type": kind, "entity": key, "create": create, "decree": 0, "changes": [], "text": text}
-    # An errand's finds go on the case it opens and on a man an open decree names the same night.
+    def fact(kind, key, said, create=False, **changes):
+        return {"entity_type": kind, "entity": key, "create": create, "decree": 0, "text": said,
+                "changes": [{"field": field, "value": value} for field, value in changes.items()]}
+    # An errand's finds go on the case it opens, and on a man and into the account of a case an open decree dealt with.
     done = works(
-        ("暗查", {"ask": ask, "facts": [fact("affair", "暗查魏宅", "田宅寄名三处。", True), fact("person", "魏忠贤", "产业在侄辈名下。")]}),
+        ("暗查", {"ask": ask, "facts": [fact("affair", "暗查魏宅", "田宅寄名三处。", True), fact("person", "魏忠贤", "产业在侄辈名下。"),
+                                  fact("affair", "魏宅积欠", "欠银另有去处。", text="欠银藏在侄辈宅中。")]}),
         ("谢恩", {"facts": [fact("person", "魏忠贤", "入宫谢恩。")]}))
     work = ToolScript(lambda given: (
         done if given["items"][0]["kind"] == "夜旨" else works(("暗查", {"ask": ask}))).rounds(given))
@@ -341,22 +343,26 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     chosen, briefed = [], []
     steps["matters"] = replaying([
         ModelResponse(parts=[ToolCallPart("read_records", {"kind": kind, "key": key})
-                             for kind, key in (("affair", "暗查魏宅"), ("person", "魏忠贤"))]),
+                             for kind, key in (("affair", "暗查魏宅"), ("person", "魏忠贤"), ("affair", "魏宅积欠"))]),
         json.dumps({"matters": [matter("内库支应", ["毕自严"], ("account", "内库"))]}), '{"matters": []}'], chosen)
     world = worlds()
     steps["world"] = world.model()
     steps["secret_report"] = replaying([RECORDED_REPLIES["secret_report"]] * 4, briefed)
-    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"), decree("着魏忠贤谢恩。", ["魏忠贤"]),
-                 *([] if ask else [decree("再访南城。", handler="李若琏")]))
+    player.night(decree("着魏忠贤谢恩。", ["魏忠贤"]), decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"),
+                 *([] if ask else [decree("再访南城。", handler="李若琏")]),
+                 facts=[fact("affair", "魏宅积欠", "户部追欠。", True, text="户部追欠。", status="在办")])
     desk = player.press()["desk"]
     secrets = [e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["secret"]]
     assert len(desk["echoes"]) == 1 and desk["echoes"][0]["decree_id"] not in secrets
     # Titles are chosen without the errand's finds, given or looked up; the world still goes by them.
     given, looked = request(chosen), returns(chosen)
-    assert [(row["key"], row["recent"]) for row in given["linked"]["state"]] == [("魏忠贤", ["11月：入宫谢恩。"])]
-    assert (given["affairs"]["status"], looked[0]["status"]) == ("not_found", "not_found")
+    assert {row["key"]: row["recent"] for row in given["linked"]["state"]} == {
+        "魏忠贤": ["11月：入宫谢恩。"], "魏宅积欠": ["10月：户部追欠。"]}
+    assert ([row["key"] for row in given["affairs"]["catalogue"]], looked[0]["status"]) == (["魏宅积欠"], "not_found")
+    assert [row["data"] for row in (given["linked"]["state"][1], looked[2]["entities"][0])] == [{"status": "在办"}] * 2
     assert [f["detail"]["text"] for f in looked[1]["facts"] if f["kind"] == "changed"] == ["入宫谢恩。"]
-    assert {"暗查魏宅", "魏忠贤"} <= {row["key"] for row in world.inputs[0]["linked"]["state"]}
+    assert {row["key"]: row["data"].get("text") for row in world.inputs[0]["linked"]["state"] if row["kind"] == "affair"} == {
+        "暗查魏宅": None, "魏宅积欠": "欠银藏在侄辈宅中。"}
     asked = [(m["title"], m["signers"]) for m in desk["matters"] if m["secret"]]
     if not ask:
         assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
