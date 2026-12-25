@@ -17,15 +17,16 @@ from ming.middle.invoke import ask
 from ming.middle.outcome import figures
 from ming.middle.records import Asked, Materials
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import Task
+from ming.month_steps.agenda import History, Task
 from ming.month_steps.bench import FIGURES, UNDERWAY, Detail, Known, Line
 from ming.month_steps.desk import Desk
 from ming.month_steps.materials import MATERIAL, came_of, desk_day, linked_rows, within
-from ming.month_steps.work import ANSWER, DECREES, material
+from ming.month_steps.work import ANSWER, DECREES, KINDS, material
 
 
 # Of the forty thousand characters, what the counts of rows left out may take.
 ROOM = MATERIAL - 1_000
+
 
 class Echo(StrictModel):
     line: Annotated[Line, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -37,7 +38,7 @@ class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(Echo), deps_type=Materials, retries=1,
         instructions=f"""你把这个月已经办完的一件旨意的结果写给皇帝看，只写输入 item 这一件的回音。他批完奏疏那天是 since，今天是 today，他又坐到案头。事已经办完、入账，你只写话，不改结果，也不替人再办什么。
-landed 是一件办下来入账的结果，也就是这一件的声明和回报：changes 是账上改成了什么，asked 是原拟付的银，paid、received 是实付、实收，limit_reason 是没有付足的缘由；handled 是经办，completed 是办结；一条也没有的，就是没有办成。
+landed 是一件办下来入账的结果，也就是这一件的声明和回报：changes 是账上改成了什么，asked 是原拟付的银，paid、received 是实付、实收，limit_reason 是没有付足的缘由；handled 是经办，completed 是办结。御批、夜旨一条也没有的，就是没有办成；旧旨一条也没有的，是这个月没有新的动静，此前办到哪一步，不由此推断；item 带 unhandled 而一条也没有的，仍是没有办成。
 month 是这个月公开的各道御批、夜旨和仍在办的旧旨，照办的先后，都已经定了、办了。话里提到别件的事，照那一件的 landed 写：已经定下的人、拨出的银，不写成未定、未拨；没有办成的，照没有办成写。
 linked 和 looked_up 是这一件牵涉的人与事此刻在账上的样子。omitted 是没有附上的条数，那几条写了什么你不知道，不拿它们作文章。
 {DECREES}
@@ -78,7 +79,9 @@ def landed(court: Court, decrees: list[UUID], date: dict[str, Any]) -> dict[UUID
 def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[str, Any]) -> list[dict[str, Any]]:
     """What each of these answers is written from, read once for them all and as one who knows of no secret decree."""
     worked = [f.entity_id for f in Desk(court, date).facts["worked"] if not f.detail["secret"]]
-    texts = {e.id: e.data["text"] for e in court.read.entities("open", ids=worked)}
+    events = court.read.decree_events(worked, ("ruled", "decreed"))
+    month = {e.id: {"kind": KINDS[History(events[e.id]).kind(previous_month(date))], "text": e.data["text"]}
+             for e in court.read.entities("open", ids=worked)}
     came = landed(court, worked, date)
     links = court.read.links([task.decree for task, _ in wanted])
     about = {pair: i for i, pair in court.read.named_entities(
@@ -95,7 +98,7 @@ def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[s
         own = task.decree.id
         inputs: dict[str, Any] = {
             "today": desk_day(date), "since": desk_day(previous_month(date)), "item": material(task),
-            "month": [{"text": texts[decree]} for decree in worked if decree != own],
+            "month": [{**month[decree]} for decree in worked if decree != own],
         }
         # Its own results first, then the month's others, then what it is about as that now stands, then what was looked up for it.
         fill(inputs["item"], "landed", came.get(own, []), inputs)

@@ -469,7 +469,7 @@ def assert_open(answers: list[dict], decrees: set[str]) -> None:
 
 
 def test_old_decrees_go_in_one_call_and_wait_for_the_matter_they_touch(player, steps, game_db, audit):
-    handled = {"facts": [], "decree_events": [{"decree": 0, "kind": "handled", "text": "照办。"}]}
+    handled = {"facts": [], "decree_events": [{"kind": "handled", "text": "照办。"}]}
     began = pay(100, decree=5)
     work = works(("道旨", handled))
     one = work.rounds
@@ -490,6 +490,10 @@ def test_old_decrees_go_in_one_call_and_wait_for_the_matter_they_touch(player, s
     assert [[i["kind"] for i in given["items"]] for given in work.inputs[16:]] == [["旧旨"] * 15, ["御批", "旧旨"]]
     # Each of the four is written of from all seventeen, the quiet ones among them.
     assert [(given["item"]["kind"], len(given["month"])) for given in answers] == [("旧旨", 16), ("旧旨", 16), ("御批", 16), ("旧旨", 16)]
+    # An old decree nothing happened to is told from a ruling that came to nothing.
+    ruling = answers[2]["month"]
+    assert ({row["kind"] for row in ruling}, sum(not row["landed"] for row in ruling)) == ({"旧旨"}, 13)
+    assert [row["kind"] for row in answers[0]["month"] if row["kind"] != "旧旨"] == ["御批"]
     # The quiet ones say nothing, and the page hears nothing of them; those something was done about, and the ruling, do.
     with events(player) as seen:
         echoes = player.press()["desk"]["echoes"]

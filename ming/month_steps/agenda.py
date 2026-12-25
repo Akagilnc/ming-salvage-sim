@@ -16,10 +16,13 @@ from ming.month_steps.desk import Desk, Matter
 EVENTS = ("decreed", "deliberation", "ruled", "endorsed", "worked", "handled", "unhandled")
 
 
+type Kind = Literal["ruling", "night", "old"]
+
+
 @dataclass
 class Task:
     decree: EntityView
-    kind: Literal["ruling", "night", "old"]
+    kind: Kind
     # The ledger event that made it due; tasks are worked in this order.
     position: int
     # Whatever happens to it, the emperor is told.
@@ -69,6 +72,10 @@ class History:
     def latest(self, kind: str, date: dict[str, Any]) -> dict[str, Any] | None:
         return next((e for e in reversed(self.events) if e["kind"] == kind and in_month(e["detail"], date)), None)
 
+    def kind(self, date: dict[str, Any]) -> Kind:
+        """Ruled on the desk that month, issued at night in it, or older than either."""
+        return "ruling" if self.latest("ruled", date) else "night" if self.latest("decreed", date) else "old"
+
 
 def agenda(court: Court, desk: Desk) -> Agenda:
     """Rulings and night decrees of the desk's month, and every older decree still open."""
@@ -80,9 +87,9 @@ def agenda(court: Court, desk: Desk) -> Agenda:
         history = History(events[decree.id])
         if history.latest("worked", next_month(desk.date)):
             continue
-        ruled, issued = (history.latest(kind, desk.date) for kind in ("ruled", "decreed"))
+        kind, ruled = history.kind(desk.date), history.latest("ruled", desk.date)
         verdict, backing = (history.latest(kind, desk.date) for kind in ("deliberation", "endorsed"))
-        if ruled is None and issued is None:
+        if kind == "old":
             old.append((decree, history))
             continue
         decision = backing["detail"]["decision_key"] if backing else None
@@ -91,10 +98,10 @@ def agenda(court: Court, desk: Desk) -> Agenda:
         if needs_review and not reviewed:
             result.unreviewed.append((decree, decision))
             continue
-        start = verdict if needs_review else ruled or issued
+        start = verdict if needs_review else ruled or history.latest("decreed", desk.date)
         assert start is not None
         result.tasks.append(Task(
-            decree, "ruling" if ruled else "night", start["position"], True,
+            decree, kind, start["position"], True,
             desk.matters[ruled["detail"]["matter_id"]] if ruled else None,
             verdict["detail"] if verdict and needs_review else None, [],
         ))
