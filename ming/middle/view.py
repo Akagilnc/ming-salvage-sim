@@ -327,19 +327,20 @@ APPOINTMENT = F.kind.in_(("appointed", "displaced"))
 DECREE_READERS = select(E.id, case((public_decree(), None), else_=known_people(READ_PEOPLE)).label("people")).where(
     E.kind == "decree", ~EXCLUDE_SECRETS | E.data["secret"].as_boolean().is_(False),
 )
-SECRET_ORIGIN = (ORIGIN.kind == "decree") & ORIGIN.data["secret"].as_boolean().is_(True) & (ORIGIN.id == SOURCE)
-SECRET_DECREES = select(E.id).where(E.kind == "decree", E.data["secret"].as_boolean().is_(True)).correlate(None)
-FROM_SECRET = SOURCE.in_(SECRET_DECREES)
+SECRET_DECREE = (ORIGIN.kind == "decree") & ORIGIN.data["secret"].as_boolean().is_(True)
+SECRET_ORIGIN = SECRET_DECREE & (ORIGIN.id == SOURCE)
+# A secret decree's own record, what names it, and what came of it.
+BY_SECRET = select(ORIGIN.id).where(SECRET_DECREE, ORIGIN.id.in_((F.entity_id, ENDORSED, SOURCE))).correlate(F.position.table).exists()
 TOLD = F.detail["audience"].as_string().in_(("public", "official"))
 OPENLY = or_(TOLD, SOURCE.in_(select(E.id).where(public_decree()).correlate(None)))
 # What a secret decree began stays with it, but for word that goes round and what an open decree does about it.
 SECRET_BORN = FACT_ROWS.with_only_columns(F.entity_id).where(E.source == "").order_by(None).group_by(F.entity_id).having(
-    func.min(F.position) == func.min(case((FROM_SECRET, F.position))),
+    func.min(F.position) == func.min(case((BY_SECRET, F.position))),
 ).correlate(None)
-UNOPENED = SECRET_BORN.having(func.count(case((OPENLY & FROM_SECRET.is_not(True), 1))) == 0)
+UNOPENED = SECRET_BORN.having(func.count(case((OPENLY & ~BY_SECRET, 1))) == 0)
 # Nights and the calendar hold the emperor's own words and the month's bookkeeping; only what was told of them is open.
 OF_SECRET = or_(
-    SECRET_MATTER, FROM_SECRET, ENDORSED.in_(SECRET_DECREES), E.id.in_(SECRET_DECREES),
+    SECRET_MATTER, BY_SECRET,
     or_(E.id.in_(SECRET_BORN), F.affair_id.in_(SECRET_BORN)) & OPENLY.is_not(True),
     E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
 )
@@ -398,7 +399,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
     if identity in ("world", "open"):
         shown = READ_KIND.is_not(None) | ~REFERENCE
         if identity == "open":
-            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & E.id.not_in(SECRET_DECREES) & E.id.not_in(UNOPENED)
+            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & E.id.not_in(UNOPENED)
         return case((shown, "full"))
     rules = [
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
@@ -440,11 +441,6 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
             (PERSONAL, case((HANDLER == E.key, "personal"), else_="hidden")),
             else_="dated",
         )
-    audiences = (
-        ("public", "official")
-        if isinstance(identity, Officials)
-        else ("public",)
-    )
     # A case link does not change the visibility of physical consequences.
     # Person-side decree links surface through the decree entity instead.
     rules: list[tuple[ColumnElement[bool], str]] = (
@@ -462,7 +458,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     )
     if identity == "emperor":
         rules.append((F.kind == "desk", "full"))
-    told = F.detail["audience"].as_string().in_(audiences)
+    told = TOLD if isinstance(identity, Officials) else F.detail["audience"].as_string().in_(("public",))
     rules.extend((((F.kind == "desk") & told, "dated"), (told, "text")))
     rules.extend(
         [
