@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
@@ -42,25 +42,6 @@ def known(court: Court, refs: dict[str, str]) -> None:
                 field, name, owned("person", {row["key"]: row["aliases"] for row in rows if name in row["matches"]}),
                 "参照 expected 的正名清单或用 read_records 查 person 核对人名，重交整份。确无此人不得换成另一人。",
             )
-
-
-class PetitionOption(StrictModel):
-    title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话；用人的写明是谁，拨银的写明哪个库、多少两。")
-    note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
-
-    @field_validator("title", "note")
-    @classmethod
-    def visible(cls, text: str) -> str:
-        if not text.strip():
-            raise ValueError("must carry visible text, not only whitespace")
-        return text
-
-
-class Petition(StrictModel):
-    text: str = Field(description="奏疏正文，二百字内，先说主张，再说缘由。")
-    options: list[PetitionOption] = Field(
-        min_length=1, max_length=3, description="你请皇帝批的处置，一到三个，都是真正可行的办法；不附发回改票。",
-    )
 
 
 class Deliberation(StrictModel):

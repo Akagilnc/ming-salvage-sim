@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import Field
 from pydantic_ai import Agent, PromptedOutput, RunContext
@@ -11,6 +11,7 @@ from pydantic_ai.models import Model
 from ming.middle.court import Court
 from ming.middle.declaration import EntityRef, StrictModel
 from ming.middle.invoke import ask
+from ming.middle.petitions import new_matter, petition_detail
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
@@ -58,7 +59,7 @@ class Matters:
                 continue
             links = links or self.court.read.links(list(decrees.values()))
             found.append({
-                **blank("外廷封驳：" + decrees[decree].data["text"][:16], [verdict["detail"]["signer"]], "deliberation"),
+                **new_matter("外廷封驳：" + decrees[decree].data["text"][:16], [verdict["detail"]["signer"]], "deliberation"),
                 "about": [list(pair) for pair in links[decree].values()], "decree_id": str(decree),
                 "petition": (decree, verdict["detail"]["text"], [
                     o.model_dump() for o in deliberation_options(decrees[decree], verdict["detail"]["verdict"])]),
@@ -70,7 +71,7 @@ class Matters:
         decrees = {e.id: e for e in self.court.read.entities("audit", ids=[f.entity_id for f in errands])}
         links = self.court.read.links(list(decrees.values()))
         return [{
-            **blank(f.detail["ask"], [decrees[f.entity_id].data["handler"]], "secret"), "secret": True,
+            **new_matter(f.detail["ask"], [decrees[f.entity_id].data["handler"]], "secret"), "secret": True,
             "about": [list(pair) for pair in links[f.entity_id].values()], "decree_id": str(f.entity_id),
         } for f in errands]
 
@@ -88,7 +89,7 @@ class Matters:
             if signer is None:
                 continue  # Nobody can redraft it yet; it stays returned.
             matter = matters.setdefault(petition.detail["matter_id"], {
-                **blank(petition.detail["title"], [], "returned"), "about": petition.detail["about"]})
+                **new_matter(petition.detail["title"], [], "returned"), "about": petition.detail["about"]})
             if signer not in matter["signers"]:
                 matter["signers"].append(signer)
                 matter["revises"][signer] = petition.detail["id"]
@@ -104,7 +105,7 @@ class Matters:
             "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
         }, Materials(self.court, "world"), self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *({
-            **blank(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
+            **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]
         related: list[tuple[FactView, None]] = []
         for matter in matters:
@@ -115,19 +116,6 @@ class Matters:
         self.court.record(calendar.id, [
             *(("matter", {**matter, "date": calendar.data}) for matter in matters), ("matters_set", {"date": calendar.data}),
         ], related=related)
-
-
-def blank(title: str, signers: list[str], source: str) -> dict[str, Any]:
-    return {"id": str(uuid4()), "title": title, "signers": list(dict.fromkeys(signers)), "about": [], "source": source,
-            "secret": False, "decree_id": None, "revises": {}}
-
-
-def petition_detail(matter: dict[str, Any], signer: str, text: str, options: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        "id": str(uuid4()), "matter_id": matter["id"], "title": matter["title"], "about": matter["about"],
-        "secret": matter["secret"], "signer": signer, "text": text, "options": options,
-        "revision_of": matter["revises"].get(signer),
-    }
 
 
 @Matters.agent.output_validator

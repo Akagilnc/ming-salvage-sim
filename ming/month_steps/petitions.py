@@ -4,9 +4,9 @@ from typing import Any
 from uuid import UUID
 
 from ming.middle.court import Court, Entity
+from ming.middle.petitions import RETURNED, PetitionOption
 from ming.middle.view import EntityView, FactView
 from ming.month_steps.desk import Matter
-from ming.month_steps.materials import PetitionOption
 
 
 DELIBERATION_OPTIONS = {
@@ -15,7 +15,6 @@ DELIBERATION_OPTIONS = {
     "held": PetitionOption(title="留中", note="压下不颁，也不发回；此事就此答过，不自动再议，大臣日后可自行再上疏。"),
     "endorsed": PetitionOption(title="御笔强推", note="皇帝亲署御笔手敕担名，发外廷复议，下月见分晓：准则办理，驳则抗旨不颁，不再呈请。"),
 }
-RETURNED = PetitionOption(title="发回改票", note="发回原案，由在职者改票；改好的奏疏下月再呈。")
 
 
 def deliberation_options(decree: EntityView, verdict: str) -> list[PetitionOption]:

@@ -38,7 +38,6 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
-from ming.middle.opening import opening_template
 from ming.month_steps.bench import Bench
 from ming.month_steps.world import WorldBench
 from ming.web import create_app
@@ -373,10 +372,9 @@ def chat_response(body, reply):
     return httpx2.Response(200, json=completion)
 
 
-def open_game(client: TestClient, settings: dict[str, object], game_db: Path | None) -> None:
+def open_game(client: TestClient, settings: dict[str, object], game_db: Path) -> None:
     client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
-    client.post("/actions", json={"action": "load", "save": game_db.name}
-                if game_db else {"action": "new"}).raise_for_status()
+    client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
 
 
 def assert_scene(state: dict[str, object], events: asyncio.Queue) -> None:
@@ -452,7 +450,7 @@ def test_process_subscription_scene_lands_and_streams(
     args, scene_info = next(call for call in calls if call[1]["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
     if mode in {"exit", "error"}:
-        assert len(calls) == 1
+        assert [info["agent"] for _, info in calls].count("scene") == 1
         assert "--session-id" not in args
         assert state["game"]["night"]["turns"] == []
         assert state["game"]["failure"]["status"] == "failed"
@@ -620,16 +618,16 @@ def test_cli_channel_reaches_its_host(
         assert state["month_error"] is None
     for args, info in calls:
         if info["agent"] not in {"scene", "NightDeclaration"}:
-            assert args[0] == "pi"
-            assert args[args.index("--thinking") + 1] == (
-                "high" if "--month-effort" in month_options else "medium"
+            assert args[0] == backend
+            assert args[args.index("--reasoning-effort" if backend == "grok" else "--thinking") + 1] == (
+                "high" if "--month-effort" in (month_options or []) else "medium"
             )
     if backend == "codex":
         assert json.loads(bodies[0].content)["model"] == CODEX_MODEL
         assert all(json.loads(request.content)["reasoning"]["effort"] == "medium" for request in bodies)
         assert not [args for args, _kwargs in calls if args and args[0] == "codex"]
         return
-    model_calls = [args for args, _kwargs in calls if args[0] == backend]
+    model_calls = [args for args, info in calls if args[0] == backend and info["agent"] == "scene"]
     assert model_calls
     if name:
         assert model_calls[0][model_calls[0].index("--model") + 1] == name
@@ -658,10 +656,11 @@ def rule_all(client):
     return client.get("/state").json()
 
 
-# Model calls an opening month makes, by agent; ruling its one petition then sets off the work and the next rumour.
+# Model calls from the press on, by agent; ruling the month's one petition then sets off the work and the next rumour.
 # Every new decree is a call of its own, and last month's then share one.
-FAILED_CALLS = Counter({"rumour": 1, "matters": 1})
-MONTH_CALLS = Counter({"rumour": 2, "matters": 1, "petition": 1, "world": 1, "work": 1})
+FAILED_CALLS = Counter({"matters": 1})
+MONTH_CALLS = Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1, "work": 1})
+RUMOUR = Counter({"rumour": 1})
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
@@ -673,17 +672,14 @@ MONTH_CALLS = Counter({"rumour": 2, "matters": 1, "petition": 1, "world": 1, "wo
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 3, "secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
     tmp_path = game_db.parent
-    template = opening_template()
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    opening_template().parent.mkdir(parents=True, exist_ok=True)
-    copyfile(template, opening_template())
     calls = install_process(monkeypatch)
     if expected_calls["deliberation"]:
         monkeypatch.setitem(REPLIES, "NightDeclaration", json.loads(
@@ -705,9 +701,12 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
-        # A night already closed is worked as soon as its game opens, on the channel set by then.
-        open_game(client, settings if backend == "claude-cli" else {"backend": "claude-cli", "model": "stale-model"},
-                  None if backend == "pi" else game_db)
+        # What a closed desk or night is owed is worked as soon as its game opens, on the channel set by then.
+        open_game(client, settings if backend == "claude-cli" else {"backend": "claude-cli", "model": "stale-model"}, game_db)
+        if backend != "claude-cli":
+            client.portal.call(app.state.web.game.drain)
+            assert [info["agent"] for _, info in calls] == ["rumour"]
+            calls.clear()
         client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
         if backend == "pi":
             client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -914,8 +913,7 @@ def test_pi_empty_assistant_is_not_a_transport_failure(
         client.post("/actions", json={"action": "open"}).raise_for_status()
         client.post("/actions", json={"action": "say", "words": "无"}).raise_for_status()
         state = client.get("/state").json()
-    model_calls = [args for args, _kwargs in calls if args[0] == "pi"]
-    assert len(model_calls) == 2
+    assert [info["agent"] for _, info in calls].count("scene") == 2
     assert state["game"]["night"]["turns"] == []
     assert state["game"]["failure"]["status"] == "failed"
 

@@ -95,7 +95,7 @@ class Month:
     async def prepare(self) -> None:
         """Everything the next month can have ready; the ledger the emperor sees does not move for it."""
         desk = Desk.current(self.court)
-        if not desk.filled or not (desk.opened or self.court.latest_night()):
+        if not desk.filled:
             return
         talk = self.talk
         if desk.closed and talk is None:

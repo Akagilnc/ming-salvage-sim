@@ -286,7 +286,7 @@ class Game:
         if (automatic and facts.failures) or self.face(facts) == "month":
             if automatic:
                 return latest, False
-            raise InvalidAction("核账期间不能新开召对")
+            raise InvalidAction("核账期间不能新开召对" if "month" in facts.interactions else "案头的事还没批完，不能召对")
         night = self.court.create_night(facts.calendar.data) if latest is None or latest.closed else latest
         self.audience.open(night, facts.calendar)
         return night, night is not latest

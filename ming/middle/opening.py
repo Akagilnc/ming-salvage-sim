@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 
 from ming.ledger import Entity, Item, Ledger
 from ming.middle.appointments import incumbency_record
+from ming.middle.declaration import StrictModel
+from ming.middle.petitions import Petition, new_matter, written
 
 CONTENT = Path(__file__).resolve().parents[2] / "content"
 
@@ -121,14 +123,44 @@ def import_opening(ledger: Ledger, content: Path) -> None:
     except (OSError, ValueError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
     entities.extend(Entity("dossier", name, path.name, data) for name, data in dossiers.items())
-    record_news(content, next(entity for entity in entities if entity.kind == "calendar"))
+    calendar = next(entity for entity in entities if entity.kind == "calendar")
+    record_news(content, calendar)
+    record_matters(content, calendar, {(entity.kind, entity.key): entity for entity in entities})
     ledger.commit(entities)
 
 
 def record_news(content: Path, calendar: Entity) -> None:
-    """The opening month has no desk of its own making; its news comes with the world."""
+    """No press opened the first month; its news comes with the world."""
     _, *news = (content / "opening_gazette.md").read_text().strip().split("\n\n")
     for text in news:
         calendar.record("desk", "", {
             "section": "world", "line": text, "detail": "", "text": text, "audience": "public", "date": calendar.data,
         })
+
+
+class AuthoredPetition(Petition):
+    signer: str
+
+
+class AuthoredMatter(StrictModel):
+    title: str
+    # Where the matter comes from in the histories, or that it is the game's own; the ledger has no use for it.
+    source: str
+    about: list[tuple[str, str]]
+    petitions: list[AuthoredPetition]
+
+
+def record_matters(content: Path, calendar: Entity, entities: dict[tuple[str, str], Entity]) -> None:
+    """The three things the opening news leaves to the emperor lie on his first desk."""
+    path = content / "opening.json"
+    for record in json.loads(path.read_text())["matters"]:
+        authored = AuthoredMatter.model_validate(record)
+        named = [*authored.about, *(("person", petition.signer) for petition in authored.petitions)]
+        if missing := [pair for pair in named if pair not in entities]:
+            raise ValueError(f"{path}/matters/{authored.title}: not in the opening ledger: {missing}")
+        matter = {**new_matter(authored.title, [p.signer for p in authored.petitions], "opening"),
+                  "about": [list(pair) for pair in authored.about]}
+        calendar.record("matter", "", {**matter, "date": calendar.data})
+        for petition in authored.petitions:
+            entities["person", petition.signer].record(
+                "petition", "", {**written(matter, petition.signer, petition), "date": calendar.data})

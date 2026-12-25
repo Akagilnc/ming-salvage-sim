@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle.court import Court
 from ming.web import create_app
+from tests.desk_models import choose_all
 from tests.test_court import configured_directory
 from tests.test_read_budget import measure_reads
 
@@ -21,6 +22,7 @@ CONTENT = Path(__file__).parents[1] / "content"
 def assert_first_night_opens(path: Path) -> None:
     with TestClient(create_app(configured_directory(path.parent))) as client:
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
+        choose_all(client)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         assert client.get("/state").json()["game"]["night"]["closed"] is False
 
@@ -144,7 +146,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert not any({"office", "office_type", "office_region", "appointments"} & e["data"].keys() for e in entities if e["kind"] == "person")
     court = Court(path)
     # What the capital knew when he came to the throne stands as last month's news.
-    assert {(f.kind, f.detail["section"], f.detail["audience"]) for f in court.read.facts("audit")} == {("desk", "world", "public")}
+    assert {(f.detail["section"], f.detail["audience"]) for f in court.read.facts("audit", kind="desk")} == {("world", "public")}
+    assert {f.kind for f in court.read.facts("audit")} == {"desk", "matter", "petition"}
     assert audit(path, replay=True) == audit(path)
     court.close()
     assert_first_night_opens(path)
@@ -168,6 +171,10 @@ def test_cli_new_games_never_overwrite_and_missing_game_is_not_created(
     assert after["entities"] == saved["entities"]
     assert after["facts"] == saved["facts"]
     assert len(after["entities"]) > len(first["entities"])
+    for petition in (f for f in after["facts"] if f["kind"] == "petition"):
+        main(["choose", "--db", first["db"], "--backend", "claude-cli",
+              "--petition", petition["detail"]["id"], "--option", "0"])
+    capsys.readouterr()
     main(
         ["month", "--db", first["db"], "--backend", "claude-cli"]
     )
@@ -258,7 +265,8 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
             ) == 1627
 
 
-@pytest.mark.parametrize("broken", ["json", "identity", "missing"])
+@pytest.mark.usefixtures("steps")
+@pytest.mark.parametrize("broken", ["json", "identity", "missing", "signer", "account"])
 def test_bad_opening_data_leaves_no_partial_world(
     tmp_path: Path, broken: str, monkeypatch, opening_template_db: Path, audit,
 ) -> None:
@@ -282,6 +290,14 @@ def test_bad_opening_data_leaves_no_partial_world(
         shutil.copyfile(file, content / file.name)
     if broken == "json":
         (content / "armies.json").write_text("{")
+    elif broken in ("signer", "account"):
+        path = content / "opening.json"
+        data = json.loads(path.read_text())
+        if broken == "signer":
+            data["matters"][0]["petitions"][0]["signer"] = "无此人"
+        else:
+            data["matters"][0]["about"].append(["account", "无此库"])
+        path.write_text(json.dumps(data))
     else:
         path = content / "characters.json"
         data = json.loads(path.read_text())

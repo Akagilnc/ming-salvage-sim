@@ -99,34 +99,41 @@ def opening_template_db(tmp_path_factory):
 
 
 def opening_node(tmp_path_factory, variant=None):
+    """A world with nothing on its first desk, for whatever is not about the opening's own matters."""
     directory = tmp_path_factory.mktemp("opening")
-    if variant is not None:
-        content = copytree(CONTENT, directory / "content")
-        opening = json.loads((content / "opening.json").read_text())
-        if variant == "shortage":
-            for account in opening["accounts"]:
-                account["taels"] = 0
-            config = json.loads((content / "fiscal_config.json").read_text())
-            for item in config["items"]:
-                if item["key"] in {"官俸_base", "宫廷_base"}:
-                    item["value"] = {"官俸_base": 2000, "宫廷_base": 1000}[item["key"]]
-            (content / "fiscal_config.json").write_text(json.dumps(config))
-        elif variant == "prestige":
-            opening["world"][0]["imperial_prestige"] = 100
-        else:
-            # The month before, so the levies due in the variant's first month reach its desk.
-            opening["calendar"][0].update(year=variant - 1, month=12)
-        (content / "opening.json").write_text(json.dumps(opening))
-        if variant == 1640:
-            events = json.loads((content / "events.json").read_text())
-            next(e for e in events if e["id"] == "jiao_levy_start_1637")[
-                "terminal_reason"
-            ] = "已准"
-            (content / "events.json").write_text(json.dumps(events))
-        template = build_opening(content, content / "opening.sqlite")
-        court = Court.new_game(directory, template)
-        court.close()
-        return court.db_path
+    content = copytree(CONTENT, directory / "content")
+    opening = json.loads((content / "opening.json").read_text())
+    opening["matters"] = []
+    if variant == "shortage":
+        for account in opening["accounts"]:
+            account["taels"] = 0
+        config = json.loads((content / "fiscal_config.json").read_text())
+        for item in config["items"]:
+            if item["key"] in {"官俸_base", "宫廷_base"}:
+                item["value"] = {"官俸_base": 2000, "宫廷_base": 1000}[item["key"]]
+        (content / "fiscal_config.json").write_text(json.dumps(config))
+    elif variant == "prestige":
+        opening["world"][0]["imperial_prestige"] = 100
+    elif variant is not None:
+        # The month before, so the levies due in the variant's first month reach its desk.
+        opening["calendar"][0].update(year=variant - 1, month=12)
+    (content / "opening.json").write_text(json.dumps(opening))
+    if variant == 1640:
+        events = json.loads((content / "events.json").read_text())
+        next(e for e in events if e["id"] == "jiao_levy_start_1637")[
+            "terminal_reason"
+        ] = "已准"
+        (content / "events.json").write_text(json.dumps(events))
+    template = build_opening(content, content / "opening.sqlite")
+    court = Court.new_game(directory, template)
+    court.close()
+    return court.db_path
+
+
+@pytest.fixture(scope="session")
+def opening_desk(tmp_path_factory, opening_template_db):
+    """The game as a player finds it, its own three matters waiting."""
+    directory = tmp_path_factory.mktemp("opening")
     with TestClient(create_app(configured_directory(directory))) as client:
         save = client.post("/actions", json={"action": "new"}).json()["save"]
         fresh = client.get("/state").json()["game"]

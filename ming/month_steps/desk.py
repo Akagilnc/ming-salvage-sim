@@ -70,7 +70,7 @@ class Desk:
             self.matters[petition.detail["matter_id"]].petitions.append(petition)
         for choice in self.facts["choice"]:
             self.matters[choice.detail["matter_id"]].answers[choice.detail["petition_id"]] = choice.detail
-        # Only a month opened by a press has a desk to fill; the opening month starts closed.
+        # Only a month opened by a press has a desk to fill; the opening month comes with its own.
         self.opened = court.read.has_facts(None, "advanced", date=previous_month(date))
 
     @classmethod

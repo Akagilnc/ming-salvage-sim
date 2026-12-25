@@ -10,13 +10,13 @@ from pydantic_ai.models import Model
 from ming.middle.concepts import ACTING, HANDLER, SECRET
 from ming.middle.court import Court
 from ming.middle.invoke import ask, gather_or_raise
+from ming.middle.petitions import RETURNED, Petition, written
 from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk, Matter
-from ming.month_steps.materials import Petition, desk_day, prompt
-from ming.month_steps.matters import petition_detail
-from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
+from ming.month_steps.materials import desk_day, prompt
+from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.month_steps.secrets import errand
 
 
@@ -62,8 +62,7 @@ class Voices:
     ) -> dict[str, Any]:
         inputs = {**prompt(self.court, identity, context, date=date), "today": desk_day(date)}
         petition = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
-        shelved = DELIBERATION_OPTIONS["held"] if matter.secret else RETURNED
-        return {**petition_detail(
+        return {**written(
             {"id": matter.id, "title": matter.title, "about": matter.about, "secret": matter.secret, "revises": matter.revises},
-            identity.people[0], petition.text, [o.model_dump() for o in (*petition.options, shelved)],
+            identity.people[0], petition, DELIBERATION_OPTIONS["held"] if matter.secret else RETURNED,
         ), "date": date}
