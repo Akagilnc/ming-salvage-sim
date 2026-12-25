@@ -110,7 +110,10 @@ export function App() {
   const onHall = (hall: string[]) => setSnapshot(value => value?.game?.night ? {
     ...value, game: { ...value.game, night: { ...value.game.night, hall } },
   } : value);
-  const onDesk = (desk: Desk) => setSnapshot(value => value?.game ? { ...value, game: { ...value.game, desk } } : value);
+  // A pushed desk brings papers only; whether an audience or a press is open comes with the state.
+  const onDesk = (desk: Desk) => setSnapshot(value => value?.game ? {
+    ...value, game: { ...value.game, desk: { ...desk, closed: value.game.desk.closed } },
+  } : value);
 
   async function action(value: Action) {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
