@@ -58,8 +58,7 @@ class StepOverrides(UserDict):
         return configured_model(Settings(interface="chat", model=CHAT_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
-        for agent in (CALLS[name], *((Works.night,) if name == "work" else ())):
-            self.stack.enter_context(agent.override(model=model))
+        self.stack.enter_context(CALLS[name].override(model=model))
         super().__setitem__(name, model)
 
 

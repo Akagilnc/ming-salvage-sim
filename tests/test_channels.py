@@ -127,15 +127,14 @@ def recorded_stream(binary: str, name: str) -> bytes | None:
 
 
 def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
-    """What a call that works through its tools hands over: every item, told where the words are its own, or the month's last one."""
+    """What a call that works through its tools hands over: every item, or the month's last one."""
     if isinstance(deps, WorldBench):
         return [("waiting", {"line": "无人求见。"})]
     if not isinstance(deps, Bench):
         return []
     decrees = {e.id: e for e in deps.court.read.entities("audit", ids=list(deps.decrees))}
     return [("report_back", {"item": i, "ask": ""}) if decrees[decree].data["secret"] else
-            ("declare", {"item": i, "declaration": {"facts": []}}) if i in deps.wordless else
-            ("tell", {"item": i, "line": "照办。", "known": "public", "detail": "详情。"}) for i, decree in enumerate(deps.decrees)]
+            ("declare", {"item": i, "declaration": {"facts": []}}) for i, decree in enumerate(deps.decrees)]
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
@@ -673,8 +672,8 @@ RUMOUR = Counter({"rumour": 1})
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "echo": 1, "secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2, "echo": 1})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "echo": 2, "secret_report": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2, "echo": 2})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel

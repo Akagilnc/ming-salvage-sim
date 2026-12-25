@@ -202,7 +202,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
                          facts=declaration["facts"] if given_out else ())
             state = player.press()
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
-            assert [r["date"]["month"] for results in work.results for result in results for r in result.get("would_be", ())
+            assert [r["date"]["month"] for results in work.results for result in results for r in result.get("result", ())
                     if r["event"] == "monthly_payment"] == [month for month, _ in expected[index][index > 0:]]
         if case == "resume" and index == 0:
             assert state["failure"] is not None and state["date"]["month"] == 11

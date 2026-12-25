@@ -6,6 +6,7 @@ from uuid import UUID
 from ming.middle.court import Court, Entity
 from ming.middle.petitions import RETURNED, PetitionOption
 from ming.middle.view import EntityView, FactView
+from ming.month_steps.agenda import History
 from ming.month_steps.desk import Matter
 
 
@@ -22,6 +23,12 @@ def deliberation_options(decree: EntityView, verdict: str) -> list[PetitionOptio
     if verdict == "驳" and not decree.data.get("endorsements"):
         dispositions.append("endorsed")
     return [DELIBERATION_OPTIONS[disposition] for disposition in dispositions]
+
+
+def ruling(history: History, date: dict[str, Any]) -> dict[str, Any] | None:
+    """How the emperor disposed that month of a decree the court had turned back; its own text says how a petition was answered."""
+    ruled = history.latest("ruled", date)
+    return None if ruled is None or history.latest("decreed", date) else DELIBERATION_OPTIONS[ruled["detail"]["disposition"]].model_dump()
 
 
 def disposition(matter: Matter, option: dict[str, Any]) -> str | None:

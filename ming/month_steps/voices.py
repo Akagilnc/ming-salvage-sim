@@ -18,7 +18,7 @@ from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk, Matter
 from ming.month_steps.materials import desk_day, prompt
-from ming.month_steps.petitions import DELIBERATION_OPTIONS
+from ming.month_steps.petitions import DELIBERATION_OPTIONS, ruling
 from ming.month_steps.secrets import UNHANDLED, errand
 
 
@@ -69,14 +69,15 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         found: list[dict[str, Any]] = []
         for decree in decrees:
             history = History(events[decree.id])
-            issued, verdict, ruled = (history.latest(kind, closing) for kind in ("decreed", "deliberation", "ruled"))
-            if not issued and not ruled:
+            issued, verdict = (history.latest(kind, closing) for kind in ("decreed", "deliberation"))
+            disposed = ruling(history, closing)
+            if not issued and not disposed:
                 continue
             entry: dict[str, Any] = {"id": str(decree.id), "text": decree.data["text"]}
             if decree.data["deliberator"] and (issued or verdict):
                 entry["verdict"] = verdict["detail"]["verdict"] if verdict else ""
-            if ruled and not issued:
-                entry["ruling"] = DELIBERATION_OPTIONS[ruled["detail"]["disposition"]].model_dump()
+            if disposed:
+                entry["ruling"] = disposed
             found.append(entry)
         return found
 

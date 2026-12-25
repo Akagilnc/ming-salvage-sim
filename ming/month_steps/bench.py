@@ -19,6 +19,7 @@ from ming.middle.outcome import changed, effect, moved
 from ming.middle.dispatch import Translation
 from ming.middle.records import Asked, Materials
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
+from ming.month_steps.agenda import Task
 from ming.month_steps.materials import COST_RULES
 
 FIGURES = "军心民心这类数值化作人情景象。"
@@ -50,13 +51,17 @@ class Entry:
     result: list[dict[str, Any]]
     notes: Notes
     touched: set[tuple[str, str]]
-    # The decree it answers.
-    decree: UUID | None = None
+    # The decree it answers, as it stood when it was worked.
+    task: Task | None = None
     # Its words are still to be written, by a call of their own, from what was looked up for it.
     waits: bool = False
     looked: list[Asked] = field(default_factory=list[Asked])
     # The last ledger event its words take into account.
     basis: int = 0
+
+    @property
+    def decree(self) -> UUID | None:
+        return self.task.decree.id if self.task else None
 
     @property
     def told(self) -> bool:

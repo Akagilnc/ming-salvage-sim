@@ -23,14 +23,14 @@ from ming.month_steps.agenda import Agenda, Task, agenda
 from ming.month_steps.bench import Entry, enter
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
-from ming.month_steps.echoes import Echoes, materials
+from ming.month_steps.echoes import Echoes, echo, materials
 from ming.month_steps.materials import DESK_DAY, desk_day, linked_state
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
 from ming.month_steps.rumour import Rumour
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.voices import Voices
-from ming.month_steps.work import Works, echo
+from ming.month_steps.work import Works
 from ming.month_steps.world import World
 
 
@@ -241,7 +241,7 @@ class Month:
                 tasks = due.ready(worked)
                 if tasks and (first := unsettled.get(tasks[0].decree.id)):
                     self.withdraw([first])
-                if desk.ruled and due.worked(worked) and not self.write(due, reach, calendar):
+                if desk.ruled and due.worked(worked) and not self.write(closing, reach, calendar):
                     continue
                 if tasks:
                     await self.do(tasks, due, calendar)
@@ -272,23 +272,22 @@ class Month:
         """Work one call's items on the side copy."""
         side = self.side_court(calendar, due.closing)
         date = next_month(due.closing)
-        doing = {t.decree.id: t for t in tasks}
 
         def deliver(entries: list[Entry]) -> None:
             for entry in entries:
-                assert entry.decree is not None
-                if doing[entry.decree].kind == "night":
-                    self.withdraw([(entry.touched, doing[entry.decree].position)])
+                assert entry.task is not None
+                if entry.task.kind == "night":
+                    self.withdraw([(entry.touched, entry.task.position)])
             self.entries.extend(replace(entry, basis=side.position) for entry in entries)
             self.land_ready(due.closing)
 
         await Works(side.court, calendar.id, date, lambda: self.model).run(tasks, {
             "since": desk_day(due.closing),
             "tonight": [{"text": t.decree.data["text"], "secret": t.secret} for t in due.tasks
-                        if t.kind == "night" and not t.refused and t.decree.id not in doing],
+                        if t.kind == "night" and not t.refused and t not in tasks],
         }, deliver, self.watch(f"echo:{tasks[0].decree.id}"))
 
-    def write(self, due: Agenda, reach: tuple[list[Reach], dict[UUID, Reach]], calendar: EntityView) -> bool:
+    def write(self, closing: dict[str, Any], reach: tuple[list[Reach], dict[UUID, Reach]], calendar: EntityView) -> bool:
         """Start every answer still to be written, all at once; say whether every item worked still stood.
 
         One a decree still to settle may overturn waits for that decree.
@@ -299,16 +298,15 @@ class Month:
         if not wanted:
             return True
         standing = len(self.entries)
-        side = self.side_court(calendar, due.closing)
+        side = self.side_court(calendar, closing)
         if len(self.entries) < standing:
             return False
-        tasks = {t.decree.id: t for t in due.tasks}
-        given = materials(side.court, [(tasks[e.decree], e.looked) for e in wanted if e.decree], next_month(due.closing))
+        given = materials(side.court, [(e.task, e.looked) for e in wanted if e.task], next_month(closing))
         for entry, inputs in zip(wanted, given):
-            assert entry.decree is not None
+            assert entry.task is not None
             # It takes in what every night so far has done, and nothing of decrees still to be worked.
             entry.basis = max((position for _, position in nights if position), default=0)
-            self.writing[entry.decree] = asyncio.create_task(self.answer(entry, tasks[entry.decree], inputs, due.closing))
+            self.writing[entry.task.decree.id] = asyncio.create_task(self.answer(entry, entry.task, inputs, closing))
         return True
 
     async def answer(self, entry: Entry, task: Task, inputs: dict[str, Any], closing: dict[str, Any]) -> None:
@@ -318,8 +316,8 @@ class Month:
         self.land_ready(closing)
 
     def land_ready(self, closing: dict[str, Any]) -> None:
-        """What came ready while other calls go on lands at once when the press has come."""
-        if (now := self.court.read.calendar()).data != closing:
+        """What came ready while other calls go on lands at once when the press has come, unless the first still wants its words."""
+        if self.entries and not self.entries[0].waits and (now := self.court.read.calendar()).data != closing:
             self.land(self.reach(agenda(self.court, Desk(self.court, closing))), now)
 
     def reach(self, due: Agenda) -> tuple[list[Reach], dict[UUID, Reach]]:
