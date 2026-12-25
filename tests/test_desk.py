@@ -331,7 +331,7 @@ def test_old_decrees_go_in_one_call_and_wait_for_the_matter_they_touch(player, s
         [("tell", {"item": 5, "line": "银已兑付。", "known": "public", "detail": ""}),
          ("tell", {"item": 7, "line": "点名过半。", "known": "public", "detail": ""})]]
     steps["work"] = work.model()
-    steps["matters"] = matters(matter("孙承宗去留", ["黄立极"], ("person", "孙承宗")))
+    steps["matters"] = matters(matter("孙承宗去留", ["黄立极"], ("person", "孙承宗")), months=1)
     player.night(*(decree(f"第{n}道旨。", ["孙承宗"] if n == 3 else []) for n in range(16)))
     # Carried on, not closed: every one of them is an old decree from the next month on.
     assert len(player.press()["desk"]["echoes"]) == 16
@@ -436,7 +436,7 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
 
 
 def test_work_ahead_of_the_press_may_fail_or_be_lost_unseen(player, steps, game_db, audit, monkeypatch):
-    steps["matters"] = matters(matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
+    steps["matters"] = matters(matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")), months=1)
     player.press()
     asked = []
 

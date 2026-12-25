@@ -185,6 +185,9 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             "changes": [{"field": "payment_order", "value": [*reversed(GUOKU_ORDER), {"entity_type": "affair", "entity": name}]}], "text": "改序"})
     if case == "resume":
         steps["matters"] = replaying([TimeoutError(), *[RECORDED_REPLIES["matters"]] * 3])
+    # What each month pays; the month a lapsed fund starts again, the settlement first finds nothing due.
+    expected = {"factor": [[25], [25], [50]], "defer": [[25], [25], [50]], "reduce": [[50], [50], [20]],
+                "until": [[50], [50], [0, 50]], "stop": [[50], [50], [0, 50]]}.get(case, [[50]] * 3)
     for index in range(2 if name != "陕西专款" else 3):
         # Session nodes run the first month from the opening through HTTP;
         # every branch asserts that same immutable result.
@@ -196,8 +199,8 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
                          facts=declaration["facts"] if given_out else ())
             state = player.press()
-            # A fund just set up is paid at once, and those who write of it are told so; one already paid is not paid again.
-            assert [r["event"] for results in work.results for result in results for r in result.get("would_be", ())].count("monthly_payment") == (index == 0)
+            # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
+            assert [r["event"] for results in work.results for result in results for r in result.get("would_be", ())].count("monthly_payment") == (index == 0) + len(expected[index]) - 1
         if case == "resume" and index == 0:
             assert state["failure"] is not None and state["date"]["month"] == 11
             player.reopen()
@@ -209,14 +212,13 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             e["id"] for e in ledger["entities"] if e["kind"] == "fiscal" and e["data"].get("direction") == "expense"
         }
         payments = [f["detail"] for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == name and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["kind"] == "affair")]
-        expected = {"factor": [25, 25, 50], "defer": [25, 25, 50], "until": [50, 50, 0], "stop": [50, 50, 0], "reduce": [50, 50, 20]}.get(case, [50, 50, 50])
-        assert len(payments) == index + 1
+        assert len(payments) == sum(map(len, expected[:index + 1]))
         if case == "shortage":
             assert payments[-1]["paid"] < payments[-1]["due"]
             assert rows[("account", "国库")]["taels"] == 0
             assert all(f["detail"]["unpaid"] == 0 for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["account"] == "国库" and f["detail"]["recipient"] != name)
         else:
-            assert [p["paid"] for p in payments] == expected[:index + 1]
+            assert [p["paid"] for p in payments] == sum(expected[:index + 1], [])
             assert rows[("affair", name)]["arrears"] == (25 * min(index + 1, 2) if case == "defer" else 0)
             # Only the two prior 25万 payments are available, not arrears or this month's settlement.
             assert [(f["detail"]["actual"], rows["army", "关宁军 / 宁锦防线"]["arrears"])
@@ -241,6 +243,11 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
                 "entity_type": "affair", "entity": name, "create": False,
                 "changes": [{"field": "monthly_funding", "value": {**funding, "account": account, "amount": 0 if case == "stop" else 200000 if case == "reduce" else funding["amount"]}}],
                 "text": "改拨",
+            })
+        if index == 1 and case in {"stop", "until"}:
+            declaration["facts"].append({
+                "entity_type": "affair", "entity": name, "create": False,
+                "changes": [{"field": "monthly_funding", "value": {"amount": 500000, "account": account}}], "text": "复拨",
             })
         if index == 0 and case == "reorder":
             declaration["facts"].append({

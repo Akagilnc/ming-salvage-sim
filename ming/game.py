@@ -212,11 +212,12 @@ class Game:
     async def command(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """One action in a process of its own."""
         self.prepares = False
-        self.resume(self.actions())
+        facts = self.actions()
+        self.resume(facts)
         if action == "choose":
-            self.choose(payload)
+            self.choose(payload, facts)
         elif not self.busy():
-            self.start(action, payload, retry_same=True)
+            self.start(action, payload, retry_same=True, facts=facts)
         await self.drain()
         facts = self.actions()
         return {"date": facts.calendar.data, "petitions": [petition_view(p) for p in facts.desk.pending],
@@ -231,6 +232,7 @@ class Game:
         payload: dict[str, Any] | None = None,
         *,
         retry_same: bool = False,
+        facts: ActionFacts | None = None,
         return_state: bool = False,
     ) -> tuple[asyncio.Task[Any] | None, dict[str, Any] | None]:
         payload = dict(payload or {})
@@ -241,7 +243,8 @@ class Game:
         if self.busy():
             raise InvalidAction("这一步还在进行")
         blank = action == "say" and not payload.get("words", "").strip()
-        facts = self.actions(screen=None if blank else action)
+        if facts is None:
+            facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
         if action == "month" and not facts.failures and self.face(facts) == "month":
             raise InvalidAction("案头的事还没批完，不能过月")
@@ -274,10 +277,11 @@ class Game:
             self.notify("state", state)
         return (None if immediate else task), state
 
-    def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
-        calendar = self.court.read.calendar()
+    def choose(self, payload: dict[str, Any], facts: ActionFacts | None = None) -> dict[str, Any]:
+        calendar = facts.calendar if facts else self.court.read.calendar()
+        desk = facts.desk if facts else Desk(self.court, calendar.data)
         try:
-            standing = self.month.choose(calendar.data, str(UUID(str(payload["petition"]))), payload["option"])
+            standing = self.month.choose(desk, str(UUID(str(payload["petition"]))), payload["option"])
         except (ValueError, KeyError) as error:
             raise InvalidAction("无效的批红选项", 400) from error
         if not standing:

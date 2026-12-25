@@ -220,7 +220,7 @@ def prepare(
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         if owner.kind == "calendar":
-            pay_first_month(result.facts, existing, known, record)
+            pay_first_month(ledger, result.facts, existing, known, record)
         for event in result.decree_events:
             entity = known("decree", *(decrees[cast(int, event.decree)][field] for field in ("key", "id")))
             fact_origin = {"origin_ref": str(entity.id)}
@@ -412,17 +412,23 @@ def register_funding(
 
 
 def pay_first_month(
-    facts: list[Fact], existing: dict[tuple[str, str], Item], known: Callable[[str, str], Entity], record: Callable[..., None],
+    ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
+    known: Callable[[str, str], Entity], record: Callable[..., None],
 ) -> None:
-    """A month's items land after its accounts are settled: a fund they set up is paid here for the month being closed."""
+    """A month's items land after its accounts are settled: a fund they start, or start again, is paid here for the month being closed."""
+    funds = [known("affair", name) for name in changed_entities(facts, "affair", "monthly_funding")]
+    if not funds:
+        return
     calendar = existing["calendar", "world"]["data"]
     closing = {**calendar, **previous_month(calendar)}
-    for name in changed_entities(facts, "affair", "monthly_funding"):
-        affair = known("affair", name)
-        if affair.data.get("month_paid", {}).get("date") == closing:
+    # A fund stopped or run out has a receipt too, with nothing due on it.
+    owed = {row["entity_id"] for row in ledger.facts(entity_id=[f.id for f in funds], kind="monthly_payment", date=closing)
+            if row["detail"]["due"]}
+    for affair in funds:
+        if affair.id in owed:
             continue
         account = known("account", affair.data["monthly_funding"]["account"])
-        detail, spent, received = monthly_payment(affair, account, name, {**existing, ("calendar", "world"): {"data": closing}})
+        detail, spent, received = monthly_payment(affair, account, affair.key, {**existing, ("calendar", "world"): {"data": closing}})
         record(account, "monthly_payment", detail, spent)
         record(affair, "monthly_payment", detail, received)
 

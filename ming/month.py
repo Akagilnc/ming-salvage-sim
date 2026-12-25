@@ -90,9 +90,9 @@ class Month:
             "filled": desk.filled and not pressed, "closed": desk.closed and not pressed,
         }
 
-    def choose(self, date: dict[str, Any], petition_id: str, option: int) -> bool:
+    def choose(self, desk: Desk, petition_id: str, option: int) -> bool:
         """Rule on one petition; an answer once given stands, and no other is taken."""
-        found = Desk(self.court, date).find(petition_id)
+        found = desk.find(petition_id)
         if found is None or not 0 <= option < len(found[1].detail["options"]):
             raise ValueError("not a petition option")
         matter, petition = found
@@ -198,7 +198,8 @@ class Month:
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, [(decree, links[decree.id]) for decree in worked], inputs, self.watch("matters"))
             desk = Desk(self.court, desk.date)
-            self.shown(desk)
+            if desk.matters:
+                self.shown(desk)
         shown = partial(self.shown, date=desk.date)
         await gather_or_raise(
             self.voices.run(desk, shown, self.watch),
