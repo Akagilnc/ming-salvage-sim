@@ -5,9 +5,9 @@ from dataclasses import dataclass, field
 from typing import Any, Self
 from uuid import UUID
 
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.view import FactView
-from ming.month_steps.materials import previous_month
 
 
 KINDS = ("desk", "matter", "matters_set", "petition", "choice", "worked", "secret_report", "reported", "decrees_reviewed")

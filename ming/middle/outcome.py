@@ -12,6 +12,7 @@ PROSE = {"text", "status_reason", "identity_description"}
 # A decree overturns an unshown item through these (ADR 0167).
 TOUCHED = ("person", "army", "affair", "incumbency")
 RECEIPT = ("purpose", "source", "limit_reason")
+PAYMENT = ("account", "date", "due", "paid", "unpaid", "unit")
 JOURNEY = ("destination", "distance", "departure_date", "arrival_date", "travel_speed")
 
 
@@ -38,6 +39,8 @@ def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
                 row.update(asked=detail["nominal"]["taels"], paid=detail["actual"]["taels"], limit_reason=detail["limit_reason"])
         elif event.kind == "received":
             row.update(received=detail["actual"], **{key: detail[key] for key in RECEIPT})
+        elif event.kind == "monthly_payment" and detail["recipient"] == entity.key:
+            row.update({key: detail[key] for key in PAYMENT})
         elif event.kind == "departed":
             row.update({key: detail[key] for key in JOURNEY})
         elif event.kind in ("appointed", "displaced"):
@@ -48,9 +51,9 @@ def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
 
 
 def moved(result: list[Item]) -> bool:
-    """An old decree is told only when its ledger moved, or its errand closed."""
+    """An old decree is told only when someone handled or closed it, or its ledger moved."""
     return any(
-        row["event"] == "completed" or "paid" in row or row["event"] not in ("created", "handled", "changed")
+        "paid" in row or row["event"] not in ("created", "changed")
         or any(old != new for field, (old, new) in row.get("before_after", {}).items() if field not in PROSE)
         for row in result
     )

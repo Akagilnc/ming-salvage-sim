@@ -21,7 +21,8 @@ from ming.middle.declaration import (
 )
 from ming.middle.night import NightView
 from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
-from ming.middle.fiscal import WAN, expense_rate
+from ming.middle.calendar import previous_month
+from ming.middle.fiscal import WAN, expense_rate, monthly_payment
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -59,7 +60,7 @@ def check_decree_links(out: Declaration, count: int) -> None:
             ref = item.decree
             path = f"{label}[{i}].decree"
             if (ref is None and (isinstance(item, DecreeEvent) or item.discovered)) or (ref is not None and not 0 <= ref < count):
-                fail(path, ref, "decrees 的零基下标", "使用所属旨意在 decrees 中的下标，重交整份。")
+                fail(path, ref, f"0 到 {count - 1} 的旨意编号" if count else "没有旨意可归", "填所属旨意的编号：办旨意时是它在输入 items 里的 item，转译整夜时是它在本份 decrees 里的下标；重交整份。")
 
 
 def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView) -> str:
@@ -218,6 +219,8 @@ def prepare(
                 change_seat(row, {"multiple": detail["changes"]["multiple"]}, association)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
+        if owner.kind == "calendar":
+            pay_first_month(result.facts, existing, known, record)
         for event in result.decree_events:
             entity = known("decree", *(decrees[cast(int, event.decree)][field] for field in ("key", "id")))
             fact_origin = {"origin_ref": str(entity.id)}
@@ -406,6 +409,22 @@ def register_funding(
             else:
                 continue
             record(account, "payment_order", {"recipient": name}, {"payment_order": updated})
+
+
+def pay_first_month(
+    facts: list[Fact], existing: dict[tuple[str, str], Item], known: Callable[[str, str], Entity], record: Callable[..., None],
+) -> None:
+    """A month's items land after its accounts are settled: a fund they set up is paid here for the month being closed."""
+    calendar = existing["calendar", "world"]["data"]
+    closing = {**calendar, **previous_month(calendar)}
+    for name in changed_entities(facts, "affair", "monthly_funding"):
+        affair = known("affair", name)
+        if affair.data.get("month_paid", {}).get("date") == closing:
+            continue
+        account = known("account", affair.data["monthly_funding"]["account"])
+        detail, spent, received = monthly_payment(affair, account, name, {**existing, ("calendar", "world"): {"data": closing}})
+        record(account, "monthly_payment", detail, spent)
+        record(affair, "monthly_payment", detail, received)
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:

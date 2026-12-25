@@ -8,17 +8,21 @@ from pydantic import Field
 from pydantic_ai import Agent, PromptedOutput, RunContext
 from pydantic_ai.models import Model
 
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import EntityRef, StrictModel
 from ming.middle.invoke import ask
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
-from ming.middle.view import FactView
+from ming.middle.view import EntityView, FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
 from ming.month_steps.materials import PETITION_OFFICES, desk_day, known
 from ming.month_steps.petitions import deliberation_options
+
+# Each decree worked this month, with what the ledger ties to it.
+type Worked = list[tuple[EntityView, dict[UUID, tuple[str, str]]]]
 
 
 class NewMatter(StrictModel):
@@ -42,16 +46,15 @@ class Matters:
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
 
-    def standing(self, closing: dict[str, Any]) -> list[dict[str, Any]]:
+    def standing(self, desk: Desk, worked: Worked) -> list[dict[str, Any]]:
         """Matters the ledger itself raises: refused decrees, secret requests, returned petitions."""
-        return [*self.refused(closing), *self.asked(), *self.returned()]
+        return [*self.refused(previous_month(desk.date)), *self.asked(desk, worked), *self.returned()]
 
     def refused(self, closing: dict[str, Any]) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
-        rows = {row["id"]: row for row in self.court.read.month_decrees(closing)}
-        decrees = {e.id: e for e in self.court.read.entities("audit", ids=list(rows))}
+        decrees = {decree.id: decree for decree in self.court.read.month_decrees(closing)}
         links: dict[UUID, dict[UUID, tuple[str, str]]] = {}
-        for decree, events in self.court.read.decree_events(list(rows), ("deliberation",)).items():
+        for decree, events in self.court.read.decree_events(list(decrees), ("deliberation",)).items():
             verdict = History(events).latest("deliberation", closing)
             # A decree sent back under the emperor's own hand is refused for good.
             if verdict is None or verdict["detail"]["verdict"] == "准" or verdict["detail"]["decision_key"] is not None:
@@ -65,14 +68,12 @@ class Matters:
             })
         return found
 
-    def asked(self) -> list[dict[str, Any]]:
-        errands = [f for f in Desk.current(self.court).facts["worked"] if f.detail["ask"]]
-        decrees = {e.id: e for e in self.court.read.entities("audit", ids=[f.entity_id for f in errands])}
-        links = self.court.read.links(list(decrees.values()))
+    def asked(self, desk: Desk, worked: Worked) -> list[dict[str, Any]]:
+        asks = {f.entity_id: f.detail["ask"] for f in desk.facts["worked"] if f.detail["ask"]}
         return [{
-            **blank(f.detail["ask"], [decrees[f.entity_id].data["handler"]], "secret"), "secret": True,
-            "about": [list(pair) for pair in links[f.entity_id].values()], "decree_id": str(f.entity_id),
-        } for f in errands]
+            **blank(asks[decree.id], [decree.data["handler"]], "secret"), "secret": True,
+            "about": [list(pair) for pair in links.values()], "decree_id": str(decree.id),
+        } for decree, links in worked if decree.id in asks]
 
     def returned(self) -> list[dict[str, Any]]:
         """One matter per original, redrafted by its signer or by whoever holds the drafting offices."""
@@ -94,13 +95,12 @@ class Matters:
                 matter["revises"][signer] = petition.detail["id"]
         return list(matters.values())
 
-    async def run(self, closing: dict[str, Any], inputs: dict[str, Any], watch: Watch) -> None:
+    async def run(self, desk: Desk, worked: Worked, inputs: dict[str, Any], watch: Watch) -> None:
         """Titles land together, so a reopened month never fixes them twice."""
-        calendar = self.court.read.calendar()
-        standing = self.standing(closing)
+        standing = self.standing(desk, worked)
         output = await ask(self.agent, {
-            "today": desk_day(calendar.data), **inputs, "on_desk": [m["title"] for m in standing if not m["secret"]],
-            "fiscal_events": self.court.read.levies_due(calendar.data),
+            "today": desk_day(desk.date), **inputs, "on_desk": [m["title"] for m in standing if not m["secret"]],
+            "fiscal_events": self.court.read.levies_due(desk.date),
             "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
         }, Materials(self.court, "world"), self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *({
@@ -111,9 +111,9 @@ class Matters:
             if opened := matter.pop("petition", None):
                 entity, text, options = opened
                 related.append((FactView(entity_id=entity, kind="petition", emperor_words="", detail=petition_detail(
-                    matter, matter["signers"][0], text, options) | {"date": calendar.data}), None))
-        self.court.record(calendar.id, [
-            *(("matter", {**matter, "date": calendar.data}) for matter in matters), ("matters_set", {"date": calendar.data}),
+                    matter, matter["signers"][0], text, options) | {"date": desk.date}), None))
+        self.court.record(("calendar", "world"), [
+            *(("matter", {**matter, "date": desk.date}) for matter in matters), ("matters_set", {"date": desk.date}),
         ], related=related)
 
 

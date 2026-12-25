@@ -6,11 +6,11 @@ from itertools import takewhile
 from typing import Any, Literal
 from uuid import UUID
 
+from ming.middle.calendar import next_month, previous_month
 from ming.middle.court import Court
 from ming.middle.reading import in_month
 from ming.middle.view import EntityView
 from ming.month_steps.desk import Desk, Matter
-from ming.month_steps.materials import next_month, previous_month
 
 
 EVENTS = ("decreed", "deliberation", "ruled", "endorsed", "worked", "handled", "unhandled")
@@ -27,6 +27,8 @@ class Task:
     matter: Matter | None
     verdict: dict[str, Any] | None
     recent: list[str]
+    # Last month came and went without anyone taking it up.
+    unhandled: bool = False
 
     @property
     def secret(self) -> bool:
@@ -40,6 +42,9 @@ class Task:
 
 @dataclass
 class Agenda:
+    closing: dict[str, Any]
+    # All it was drawn up from: the month's decrees and every older one still open.
+    decrees: list[EntityView]
     tasks: list[Task]
     # Decrees the outer court has still to review, with the autograph that sends one back.
     unreviewed: list[tuple[EntityView, dict[str, Any] | None]]
@@ -62,8 +67,8 @@ class History:
 
 def agenda(court: Court, desk: Desk) -> Agenda:
     """Rulings and night decrees of the desk's month, and every older decree still open."""
-    result = Agenda([], [])
-    decrees = [EntityView.model_validate(row) for row in court.read.month_decrees(desk.date)]
+    decrees = court.read.month_decrees(desk.date)
+    result = Agenda(desk.date, decrees, [], [])
     events = court.read.decree_events([d.id for d in decrees], EVENTS)
     old: list[tuple[EntityView, History]] = []
     for decree in decrees:
@@ -111,10 +116,10 @@ def old_tasks(
         related = [m for m in desk.matters.values() if m.decree_id == str(decree.id) or about[m.id] & linked]
         if any(m.id not in ruled for m in related):
             continue
+        unhandled = history.latest("unhandled", desk.date) is not None
         tasks.append(Task(
-            decree, "old", max([start, *(ruled[m.id] for m in related)]),
-            decree.data["secret"] or history.latest("unhandled", desk.date) is not None, None, None,
+            decree, "old", max([start, *(ruled[m.id] for m in related)]), decree.data["secret"] or unhandled, None, None,
             [e["detail"]["text"] for e in history.events
-             if e["kind"] == "handled" and any(in_month(e["detail"], month) for month in months)],
+             if e["kind"] == "handled" and any(in_month(e["detail"], month) for month in months)], unhandled,
         ))
     return tasks

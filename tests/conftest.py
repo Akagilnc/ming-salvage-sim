@@ -26,7 +26,7 @@ from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
-from tests.desk_models import matter, matters, works, worlds
+from tests.desk_models import decree, matter, matters, ordered, works, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
@@ -310,10 +310,11 @@ def funded_month(opening_db, tmp_path_factory, name, account):
         "text": "每月拨五十万两",
     }]}
     with recorded_steps() as replies, TestClient(create_app(configured_directory(path.parent))) as client:
-        replies["NightDeclaration"] = TestModel(call_tools=[], custom_output_text=json.dumps({**declaration, "decrees": []}))
+        replies["NightDeclaration"] = TestModel(call_tools=[], custom_output_text=json.dumps({"facts": [], "decrees": [decree("每月拨五十万两。")]}))
+        replies["work"] = ordered(declaration).model()
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
-        for action in ("open", "dismiss", "month"):
-            client.post("/actions", json={"action": action}).raise_for_status()
+        for action in ("open", "say", "dismiss", "month"):
+            client.post("/actions", json={"action": action, "words": "就这样颁。"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["failure"]) == (11, None)

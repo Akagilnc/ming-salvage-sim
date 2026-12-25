@@ -6,6 +6,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
+from tests.desk_models import decree, ordered
 from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying, retried
 from tests.test_desk import player
@@ -188,8 +189,15 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         # Session nodes run the first month from the opening through HTTP;
         # every branch asserts that same immutable result.
         if index != 0 or not shared:
-            player.night(facts=declaration["facts"])
+            # The money the fund has given out is scene news; whatever is ordered of the fund is done by those who work the decree.
+            given_out = index == 2 and case == "defer"
+            work = ordered({"facts": [] if given_out else declaration["facts"]})
+            steps["work"] = work.model()
+            player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
+                         facts=declaration["facts"] if given_out else ())
             state = player.press()
+            # A fund just set up is paid at once, and those who write of it are told so; one already paid is not paid again.
+            assert [r["event"] for results in work.results for result in results for r in result.get("would_be", ())].count("monthly_payment") == (index == 0)
         if case == "resume" and index == 0:
             assert state["failure"] is not None and state["date"]["month"] == 11
             player.reopen()
@@ -201,7 +209,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             e["id"] for e in ledger["entities"] if e["kind"] == "fiscal" and e["data"].get("direction") == "expense"
         }
         payments = [f["detail"] for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == name and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["kind"] == "affair")]
-        expected = {"factor": [25, 25, 50], "defer": [25, 25, 50], "until": [50, 50, 0], "stop": [50, 0, 0], "reduce": [50, 20, 20]}.get(case, [50, 50, 50])
+        expected = {"factor": [25, 25, 50], "defer": [25, 25, 50], "until": [50, 50, 0], "stop": [50, 50, 0], "reduce": [50, 50, 20]}.get(case, [50, 50, 50])
         assert len(payments) == index + 1
         if case == "shortage":
             assert payments[-1]["paid"] < payments[-1]["due"]

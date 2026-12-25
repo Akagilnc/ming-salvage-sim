@@ -24,3 +24,11 @@ def journeys_due(date: Item) -> Select[Any]:
         E.data["arrival_date"]["month"].as_integer() == date["month"],
         E.data["arrival_date"]["day"].as_integer() <= date.get("day", 30),
     )
+
+
+def next_month(date: Item) -> Item:
+    return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
+
+
+def previous_month(date: Item) -> Item:
+    return {"year": date["year"] - (date["month"] == 1), "month": (date["month"] - 2) % 12 + 1}

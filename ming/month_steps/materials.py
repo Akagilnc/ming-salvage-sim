@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.rules import fail, owned
@@ -66,14 +67,6 @@ class Petition(StrictModel):
 class Deliberation(StrictModel):
     text: str = Field(description="外廷议处原文。")
     verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
-
-
-def next_month(date: dict[str, Any]) -> dict[str, Any]:
-    return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
-
-
-def previous_month(date: dict[str, Any]) -> dict[str, Any]:
-    return {"year": date["year"] - (date["month"] == 1), "month": (date["month"] - 2) % 12 + 1}
 
 
 def desk_day(date: dict[str, Any]) -> str:

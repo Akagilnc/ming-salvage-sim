@@ -163,16 +163,16 @@ class Court:
 
     def settle(self, calendar: EntityView, following: Item) -> None:
         """Close a month in code: decrees in force, accounts, arrivals, then the next month's date."""
-        self.enforce(calendar.data)
+        self.enforce(calendar.data, self.read.month_decrees(calendar.data))
         self.settle_accounts(calendar)
         self.settle_journeys(calendar.data)
         self.record(calendar.id, [("advanced", {"date": calendar.data})], following)
 
-    def enforce(self, date: Item) -> None:
-        """Mark the decrees this month's reviews and rulings put in force."""
+    def enforce(self, date: Item, decrees: Sequence[EntityView]) -> None:
+        """Mark which of the month's decrees its reviews and rulings put in force."""
         marked: list[Entity] = []
-        for row, mode, attempt in self.read.in_force(date):
-            decree = self._ledger.get(row["id"])
+        for row, mode, attempt in self.read.in_force(date, decrees):
+            decree = self._ledger.get(row.id)
             if attempt:
                 decree.record("interim", "", {"text": decree.data["text"], "date": date})
             decree.record(mode, "", {"date": date})
@@ -237,13 +237,15 @@ class Court:
             result.owner.record(kind, result.words, detail, changes)
         self._ledger.commit(list(result.targets.values()))
 
-    def propose(self, declaration: Declaration, decrees: Sequence[UUID]) -> tuple[Declaration, Translation, list[Item]]:
+    def propose(
+        self, declaration: Declaration, decrees: Sequence[UUID], calendar: UUID,
+    ) -> tuple[Declaration, Translation, list[Item]]:
         """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
         declaration = declaration.model_copy(deep=True)
         rows = {row["id"]: row for row in self._ledger.entities(entity_id=list(decrees))} if decrees else {}
         numbered = [rows[decree] for decree in decrees]
         check(self._ledger, declaration, numbered)
-        work = prepare(self._ledger, declaration, self.read.calendar().id, numbered)
+        work = prepare(self._ledger, declaration, calendar, numbered)
         return declaration, work, outcome(self._ledger, work)
 
     def land_item(self, work: Translation, notes: Sequence[tuple[UUID | tuple[str, str], str, Item]]) -> None:

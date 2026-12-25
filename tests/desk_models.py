@@ -68,12 +68,23 @@ def works(*done: tuple[str, dict]) -> ToolScript:
     return ToolScript(rounds)
 
 
+def ordered(declaration: dict) -> ToolScript:
+    """What the night's own decrees come to; in later months nothing more is done about them."""
+    done = works(("", declaration))
+    return ToolScript(lambda given: (done if given["items"][0]["kind"] == "夜旨" else works()).rounds(given))
+
+
 def worlds(*news: tuple[str, dict]) -> ToolScript:
     def rounds(given):
         declared = [("declare", {"item": i, "declaration": d}) for i, (_, d) in enumerate(news) if d]
         told = [("tell", {"item": i, "line": line, "known": "public"}) for i, (line, _) in enumerate(news)]
         return [calls for calls in (declared, [*told, ("waiting", {"line": "今夜无人求见。"})]) if calls]
     return ToolScript(rounds)
+
+
+def decree(text: str, people=(), handler: str | None = None, **data) -> dict:
+    return {"text": text, "origin": "emperor", "secret": handler is not None, "handler": handler, "turn": 1,
+            "deliberator": None if handler else "黄立极", "people": list(people), **data}
 
 
 def matter(title: str, signers: list[str], *about: tuple[str, str]) -> dict:

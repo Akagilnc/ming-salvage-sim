@@ -49,11 +49,16 @@ class Entry:
     decree: UUID | None = None
     basis: int = 0
 
+    @property
+    def told(self) -> bool:
+        """It carries words for the emperor."""
+        return any(kind == "desk" for _, kind, _ in self.notes)
 
-def enter(court: Court, entry: Entry) -> bool:
+
+def enter(court: Court, entry: Entry, calendar: UUID) -> bool:
     """Land the entry if it still does what its words say."""
     try:
-        _, work, result = court.propose(entry.declaration, entry.decrees)
+        _, work, result = court.propose(entry.declaration, entry.decrees, calendar)
     except ModelRetry:
         return False
     if effect(result) != effect(entry.result):
@@ -85,7 +90,7 @@ class Bench(Materials):
         if self.refusals[item] > 1:
             return {"refused": "这一件已经改交过一次，仍没有办成；照没有办成写话。"}
         try:
-            _, _, result = self.court.propose(declaration, self.decrees)
+            _, _, result = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
             self.refusals[item] += 1
             self.proposed.pop(item, None)
@@ -99,7 +104,7 @@ class Bench(Materials):
             return {"refused": reason}
         declaration, seen = self.proposed.get(item, (Declaration(facts=[]), []))
         try:
-            canonical, work, result = self.court.propose(declaration, self.decrees)
+            canonical, work, result = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
             self.refusals[item] += 1
             self.proposed.pop(item)

@@ -213,30 +213,34 @@ class Records:
                    for subject, required in row["data"]["trigger_gate"].items())
         ]
 
-    def in_force(self, date: Item) -> list[tuple[Item, LandingMode, bool]]:
-        """Decrees this month's review or ruling puts in force, or whose direct edict was attempted.
+    def in_force(self, date: Item, decrees: Iterable[EntityView]) -> list[tuple[EntityView, LandingMode, bool]]:
+        """Of the month's decrees, those its review or ruling puts in force, or whose direct edict was attempted.
 
         The flag says this is the direct edict's first attempt. A decree already marked is not marked again.
         """
-        decrees = {row["id"]: row for row in self.month_decrees(date)}
+        found = {decree.id: decree for decree in decrees}
         history: dict[UUID, dict[str, Item]] = defaultdict(dict)
-        for event in self._ledger.facts(entity_id=list(decrees), kind=("deliberation", "ruled", "interim", "landed", "attempted")):
+        for event in self._ledger.facts(entity_id=list(found), kind=("deliberation", "ruled", "interim", "landed", "attempted")):
             if event["kind"] not in ("deliberation", "ruled") or in_month(event["detail"], date):
                 history[event["entity_id"]][event["kind"]] = event["detail"]
-        marks: list[tuple[Item, LandingMode, bool]] = []
+        marks: list[tuple[EntityView, LandingMode, bool]] = []
         for decree, events in history.items():
             verdict = events.get("deliberation")
             forced = "ruled" in events and events["ruled"]["disposition"] == "forced"
-            interim = bool(decrees[decree]["data"].get("interim"))
+            interim = bool(found[decree].data.get("interim"))
             mode: LandingMode | None = (
                 "landed" if forced or (verdict and verdict["verdict"] == "准") else "attempted" if verdict and interim else None
             )
             if mode is not None and mode not in events:
-                marks.append((decrees[decree], mode, (interim or forced) and "interim" not in events))
+                marks.append((found[decree], mode, (interim or forced) and "interim" not in events))
         return marks
 
-    def month_decrees(self, date: Item) -> tuple[Item, ...]:
-        return self._ledger.read(queries.month_decrees(date))
+    def month_decrees(self, date: Item) -> list[EntityView]:
+        return [EntityView.model_validate(row) for row in self._ledger.read(queries.month_decrees(date))]
+
+    def translations(self, date: Item) -> tuple[Item, ...]:
+        """What each of the month's nights was recorded as having done, with its place in the ledger."""
+        return self._ledger.facts(kind="translated", date=date)
 
     def month_facts(self, date: Item, kinds: tuple[str, ...]) -> tuple[FactView, ...]:
         """The month's own events in the order they were recorded."""

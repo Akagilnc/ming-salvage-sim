@@ -1,9 +1,9 @@
 """What the emperor has not touched, reported by whoever is in charge, then who asks to be received."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
-from uuid import UUID
 
 from pydantic import Field
 from pydantic_ai import Agent, RunContext
@@ -22,6 +22,8 @@ from ming.month_steps.materials import desk_day
 @dataclass(kw_only=True)
 class WorldBench(Bench):
     announce: Callable[[], None]
+    # The call itself, over as soon as its last word is in.
+    writing: asyncio.Timeout
 
 
 async def waiting(
@@ -30,13 +32,15 @@ async def waiting(
 ) -> dict[str, Any]:
     """候见：整个月的最后一件，交了就写完了。"""
     court = ctx.deps.court
-    if Desk.current(court).section("waiting"):
-        return {"refused": "候见已经交过了。"}
     calendar = court.read.calendar()
+    if Desk(court, calendar.data).section("waiting"):
+        return {"refused": "候见已经交过了。"}
     court.record(calendar.id, [("desk", {
         "section": "waiting", "line": line, "detail": "", "text": line, "date": calendar.data,
     })])
     ctx.deps.announce()
+    if not ctx.deps.proposed:
+        ctx.deps.writing.reschedule(0)
     return {"recorded": True}
 
 
@@ -54,36 +58,46 @@ class World:
         self.court, self.model = court, model
 
     async def run(self, inputs: dict[str, Any], announce: Callable[[], None], watch: Watch) -> None:
+        await watch.run(lambda: self.write(inputs, announce))
+
+    async def write(self, inputs: dict[str, Any], announce: Callable[[], None]) -> None:
+        """An inattentive call is asked once more for what it left out."""
         for _ in range(2):
-            await watch.run(lambda: self.call(inputs, announce))
-            if Desk.current(self.court).section("waiting"):
+            desk = Desk.current(self.court)
+            if desk.section("waiting"):
                 return
-        raise RuntimeError("模型没有交候见")
+            await self.call(desk, inputs, announce)
+        if not Desk.current(self.court).section("waiting"):
+            raise RuntimeError("模型没有交候见")
 
-    async def call(self, inputs: dict[str, Any], announce: Callable[[], None]) -> None:
-        calendar = self.court.read.calendar()
-        desk = Desk.current(self.court)
-        if desk.section("waiting"):
-            return
-        result = await invoke(
-            self.agent, {
-                "today": desk_day(calendar.data), **inputs,
-                "on_desk": [m.title for m in desk.matters.values() if not m.secret],
-                "already": [f.detail["line"] for f in desk.section("world")],
-                "arrivals": self.court.read.journeys_due(calendar.data),
-                "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
-            },
-            deps=WorldBench(
-                self.court, "world", (), lambda item, words, declaration, _: notes(calendar.id, words, declaration),
-                lambda item, entry: announce(), announce=announce,
-            ), model=self.model(),
-        )
-        self.court.log.info("model output: %s", result.output)
+    async def call(self, desk: Desk, inputs: dict[str, Any], announce: Callable[[], None]) -> None:
+        """Nobody waits for the model to say it is done: the call ends with whoever asks to be received."""
+        writing = asyncio.timeout(None)
+        try:
+            async with writing:
+                result = await invoke(
+                    self.agent, {
+                        "today": desk_day(desk.date), **inputs,
+                        "on_desk": [m.title for m in desk.matters.values() if not m.secret],
+                        "already": [f.detail["line"] for f in desk.section("world")],
+                        "arrivals": self.court.read.journeys_due(desk.date),
+                        "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
+                    },
+                    deps=WorldBench(
+                        self.court, "world", (), lambda item, words, declaration, _: notes(words, declaration),
+                        lambda item, entry: announce(), announce=announce, writing=writing,
+                    ), model=self.model(),
+                )
+        except TimeoutError:
+            if not writing.expired():
+                raise
+        else:
+            self.court.log.info("model output: %s", result.output)
 
 
-def notes(calendar: UUID, words: dict[str, Any], declaration: Declaration) -> Notes | str:
+def notes(words: dict[str, Any], declaration: Declaration) -> Notes | str:
     """A line hangs on the first thing it changed, or on the calendar when it changed none."""
     if "ask" in words or not words["line"]:
         return "天下事用 tell 交一句话。"
-    first = next(((f.entity_type, f.entity) for f in declaration.facts), None)
-    return [(first or calendar, "desk", {"section": "world", **words, "text": words["line"] + words["detail"]})]
+    first = next(((f.entity_type, f.entity) for f in declaration.facts), ("calendar", "world"))
+    return [(first, "desk", {"section": "world", **words, "text": words["line"] + words["detail"]})]

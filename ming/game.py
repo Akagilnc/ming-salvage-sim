@@ -10,13 +10,13 @@ from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import Audience
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
 from ming.middle.view import EntityView
 from ming.middle.night import NightHeader, NightView
 from ming.month import Month
 from ming.month_steps.desk import Desk, petition_view
-from ming.month_steps.materials import previous_month
 
 
 def same_call(item: dict[str, Any], action: str, payload: dict[str, Any]) -> bool:
@@ -93,9 +93,15 @@ class Game:
         self.month.close()
         self.court.close()
 
-    def show_desk(self) -> None:
-        if self.emit is not None:
-            self.notify("desk", self.month.presentation(Desk.current(self.court), pressed=True))
+    def show_desk(self, desk: Desk | None = None, *, date: dict[str, Any] | None = None, delay: bool = False) -> None:
+        """Push the month /state would show; that a call is late is told only to a player waiting for it."""
+        if self.emit is None:
+            return
+        desk = desk or (Desk(self.court, date) if date else Desk.current(self.court))
+        items = self.court.interactions(desk.date) if desk.filled else {}
+        pressed = self.month_item(items.get("month"), desk) is not None
+        if pressed or not delay:
+            self.notify("desk", self.month.presentation(desk, pressed=pressed))
 
     def notify(self, event: str, data: Any) -> None:
         if event == "delta":
@@ -179,7 +185,8 @@ class Game:
             "night": night, "date": facts.calendar.data,
             "petitions": [petition_view(p) for p in facts.desk.pending],
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
-            "running": pending is not None and failure is None,
+            # The same answer an action gets: a step still finishing takes no other.
+            "running": failure is None and (pending is not None or self.busy()),
             "failure": failure, "pending": pending,
         }
         if self.emit is not None:
@@ -270,13 +277,14 @@ class Game:
         return (None if immediate else task), state
 
     def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
+        calendar = self.court.read.calendar()
         try:
-            standing = self.month.choose(str(UUID(str(payload["petition"]))), payload["option"])
+            standing = self.month.choose(calendar.data, str(UUID(str(payload["petition"]))), payload["option"])
         except (ValueError, KeyError) as error:
             raise InvalidAction("无效的批红选项", 400) from error
         if not standing:
             raise InvalidAction("这一疏已经批下，不能改批")
-        state = self.presentation(resume=self.resume)
+        state = self.presentation(self.actions(full_night=True, calendar=calendar), resume=self.resume)
         self.notify("state", state)
         self.start_background()
         return state
@@ -379,15 +387,19 @@ class Game:
         while True:
             while self.active is not None and not self.active.done():
                 await asyncio.shield(self.active)
-            facts = self.actions()
-            if facts.failures or not self.prepares:
+            if not self.prepares:
                 return
-            if await self.translate(calendar=facts.calendar, pending=facts.pending_nights) is None:
+            facts = self.actions()
+            if facts.failures:
+                return
+            calendar = await self.translate(calendar=facts.calendar, pending=facts.pending_nights)
+            if calendar is None:
                 return
             if not self.busy():  # Otherwise a press came meanwhile, and the month is its own to work.
                 break
         try:
-            await self.month.prepare()
+            # The same calendar back means nothing had to be waited for, so the desk is as it was read.
+            await self.month.prepare(calendar, facts.desk if calendar is facts.calendar else None)
         except Exception:
             # Work ahead of the press fails silently and is done again at the press (ADR 0167).
             self.court.log.exception("preparation failed")
@@ -450,13 +462,10 @@ class Game:
         if action == "translation":
             await self.audience.translate_pending()
             return True
-        async def translated() -> bool:
-            return await self.translate(starting=starting) is not None
-
         # The night's translation is being waited for from now on, so it may no longer hang.
         self.audience.watch.arm()
         try:
-            if not await self.month.advance(translated):
+            if not await self.month.advance(partial(self.translate, starting=starting)):
                 return False
         finally:
             self.audience.watch = self.month.watch("echo:night", armed=False)
