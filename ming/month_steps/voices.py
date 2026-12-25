@@ -18,7 +18,7 @@ from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk, Matter
 from ming.month_steps.materials import desk_day, prompt
-from ming.month_steps.petitions import DELIBERATION_OPTIONS, ruling
+from ming.month_steps.petitions import DELIBERATION_OPTIONS, stood
 from ming.month_steps.secrets import UNHANDLED, errand
 
 
@@ -66,20 +66,8 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         """Every open decree issued or ruled on in the month and how it stands, whoever was in the hall (ADR 0163)."""
         decrees = [decree for decree in self.court.read.month_decrees(closing) if not decree.data["secret"]]
         events = self.court.read.decree_events([decree.id for decree in decrees], ("decreed", "deliberation", "ruled"))
-        found: list[dict[str, Any]] = []
-        for decree in decrees:
-            history = History(events[decree.id])
-            issued, verdict = (history.latest(kind, closing) for kind in ("decreed", "deliberation"))
-            disposed = ruling(history, closing)
-            if not issued and not disposed:
-                continue
-            entry: dict[str, Any] = {"id": str(decree.id), "text": decree.data["text"]}
-            if decree.data["deliberator"] and (issued or verdict):
-                entry["verdict"] = verdict["detail"]["verdict"] if verdict else ""
-            if disposed:
-                entry["ruling"] = disposed
-            found.append(entry)
-        return found
+        return [{"id": str(decree.id), **stood(decree, history, closing)} for decree in decrees
+                if (history := History(events[decree.id])).kind(closing) != "old"]
 
     async def write(
         self, matter: Matter, identity: Officials, context: dict[str, Any], date: dict[str, Any], watch: Watch,

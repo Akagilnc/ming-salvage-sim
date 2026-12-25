@@ -17,13 +17,12 @@ from ming.middle.invoke import ask
 from ming.middle.outcome import figures
 from ming.middle.record_pages import RecordScope
 from ming.middle.records import Asked, Materials
-from ming.middle.view import EntityView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History, Task
 from ming.month_steps.bench import FIGURES, UNDERWAY, WORDS, Detail, Known, Line
 from ming.month_steps.desk import Desk
 from ming.month_steps.materials import MATERIAL, came_of, desk_day, linked_rows, within
-from ming.month_steps.petitions import ruling
+from ming.month_steps.petitions import stood
 from ming.month_steps.work import DECREES, KINDS, material
 
 
@@ -41,8 +40,8 @@ class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(Echo), deps_type=Materials, retries=1,
         instructions=f"""你把这个月已经办完的一件旨意的结果写给皇帝看，只写输入 item 这一件的回音。他批完奏疏那天是 since，今天是 today，他又坐到案头。事已经办完、入账，你只写话，不改结果，也不替人再办什么。
-landed 是一件办下来入账的结果，也就是这一件的声明和回报：changes 是账上改成了什么，asked 是原拟付的银，paid、received 是实付、实收，limit_reason 是没有付足的缘由；handled 是经办，completed 是办结。御批、夜旨一条也没有的，就是没有办成；带 ruling 的看 ruling；旧旨一条也没有的，是这个月没有新的动静，此前办到哪一步，不由此推断；item 带 unhandled 而一条也没有的，仍是没有办成。
-month 是这个月公开的各道御批、夜旨和仍在办的旧旨，照办的先后，都已经定了、办了。话里提到别件的事，照那一件的 landed 写：已经定下的人、拨出的银，不写成未定、未拨；没有办成的，照没有办成写。带 ruling 的，是外廷封驳之后皇帝再批的处置：收回、留中的没有颁行，本来就不办。
+landed 是一件办下来入账的结果，也就是这一件的声明和回报：changes 是账上改成了什么，asked 是原拟付的银，paid、received 是实付、实收，limit_reason 是没有付足的缘由；handled 是经办，completed 是办结。御批、夜旨一条也没有的，就是没有办成；带 verdict、ruling 的先看这两样；旧旨一条也没有的，是这个月没有新的动静，此前办到哪一步，不由此推断；item 带 unhandled 而一条也没有的，仍是没有办成。
+month 是这个月公开的各道御批、夜旨和仍在办的旧旨，照办的先后，都已经定了、办了。话里提到别件的事，照那一件的 landed 写：已经定下的人、拨出的银，不写成未定、未拨；没有办成的，照没有办成写。带 ruling 的，是外廷封驳之后皇帝再批的处置：收回、留中的没有颁行，本来就不办；御笔强推的交外廷复议，准驳看同一条的 verdict。
 linked 和 looked_up 是这一件牵涉的人与事此刻在账上的样子。omitted 是没有附上的条数，那几条写了什么你不知道，不拿它们作文章。
 {DECREES}
 一定要有一句话给皇帝：没有新的变动，也照实说办到哪一步。
@@ -84,9 +83,11 @@ def landed(court: Court, decrees: list[UUID], date: dict[str, Any]) -> dict[UUID
 
 def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[str, Any]) -> list[dict[str, Any]]:
     """What each of these answers is written from, read once for them all and as one who knows of no secret decree."""
+    since = previous_month(date)
     worked = [f.entity_id for f in Desk(court, date).facts["worked"] if not f.detail["secret"]]
-    events = court.read.decree_events(worked, ("ruled", "decreed"))
-    month = {e.id: decreed(e, History(events[e.id]), previous_month(date)) for e in court.read.entities("open", ids=worked)}
+    events = court.read.decree_events(worked, ("ruled", "decreed", "deliberation"))
+    month = {e.id: {"kind": KINDS[(history := History(events[e.id])).kind(since)], **stood(e, history, since)}
+             for e in court.read.entities("open", ids=worked)}
     came = landed(court, worked, date)
     links = court.read.links([task.decree for task, _ in wanted])
     about = {pair: i for i, pair in court.read.named_entities(
@@ -99,7 +100,7 @@ def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[s
     for task, looked in wanted:
         own = task.decree.id
         inputs: dict[str, Any] = {
-            "today": desk_day(date), "since": desk_day(previous_month(date)), "item": material(task),
+            "today": desk_day(date), "since": desk_day(since), "item": material(task),
             "month": [{**month[decree]} for decree in worked if decree != own],
         }
         # Its own results first, then the month's others, then what it is about as that now stands, then what was looked up for it.
@@ -110,11 +111,6 @@ def materials(court: Court, wanted: list[tuple[Task, list[Asked]]], date: dict[s
         fill(inputs, "looked_up", [looked_up[name] for name in dict.fromkeys(str(one) for asked in looked for one in each(asked)) if name in looked_up], inputs)
         given.append(inputs)
     return given
-
-
-def decreed(decree: EntityView, history: History, date: dict[str, Any]) -> dict[str, Any]:
-    disposed = ruling(history, date)
-    return {"kind": KINDS[history.kind(date)], "text": decree.data["text"], **({"ruling": disposed} if disposed else {})}
 
 
 def each(asked: Asked) -> list[Asked]:

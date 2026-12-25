@@ -255,8 +255,8 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
     last = {given["item"]["text"]: given for given in answers}
     again = last[answers[0]["item"]["text"]]
     # Each decree of the night is written of too, by what it and the other came to, whichever was done first.
-    assert [[bool(row["landed"]) for row in last[order["text"]]["month"] if row["kind"] == "夜旨"] for order in orders] == [
-        [True] * (len(orders) - 1)] * len(orders)
+    assert [[(row["verdict"], bool(row["landed"])) for row in last[order["text"]]["month"] if row["kind"] == "夜旨"] for order in orders] == [
+        [("准", True)] * (len(orders) - 1)] * len(orders)
     # What was looked up to work it is given again, as far as there is room beside those it is about.
     assert again["looked_up"] and again["omitted"]
     assert [next(row["data"].get("status") for row in given["linked"] if row["key"] == "袁崇焕") for given in (answers[0], again)] == [
@@ -338,7 +338,8 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, 
         "id": refused["id"], "text": refused["data"]["text"], **({"verdict": "驳"} if disposition == "endorsed" else {}),
         "ruling": disposed}]
     # So does whoever writes the month's other answer.
-    assert [row.get("ruling") for given in answers if "边饷" in given["item"]["text"] for row in given["month"]] == [disposed]
+    assert [(row.get("ruling"), row.get("verdict")) for given in answers if "边饷" in given["item"]["text"] for row in given["month"]] == [
+        (disposed, "驳" if disposition == "endorsed" else None)]
     ledger = audit(game_db)
     assert [e["decree_id"] == refused["id"] for e in desk["echoes"]].count(True) == 1
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)

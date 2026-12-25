@@ -25,10 +25,16 @@ def deliberation_options(decree: EntityView, verdict: str) -> list[PetitionOptio
     return [DELIBERATION_OPTIONS[disposition] for disposition in dispositions]
 
 
-def ruling(history: History, date: dict[str, Any]) -> dict[str, Any] | None:
-    """How the emperor disposed that month of a decree the court had turned back; its own text says how a petition was answered."""
-    ruled = history.latest("ruled", date)
-    return None if ruled is None or history.latest("decreed", date) else DELIBERATION_OPTIONS[ruled["detail"]["disposition"]].model_dump()
+def stood(decree: EntityView, history: History, date: dict[str, Any]) -> dict[str, Any]:
+    """An open decree as that month left it: what the outer court said of it, and how the emperor disposed of one it had turned back.
+    How a petition was answered is in the decree's own text."""
+    issued, verdict, ruled = (history.latest(kind, date) for kind in ("decreed", "deliberation", "ruled"))
+    found: dict[str, Any] = {"text": decree.data["text"]}
+    if decree.data["deliberator"] and (issued or verdict):
+        found["verdict"] = verdict["detail"]["verdict"] if verdict else ""
+    if ruled and not issued:
+        found["ruling"] = DELIBERATION_OPTIONS[ruled["detail"]["disposition"]].model_dump()
+    return found
 
 
 def disposition(matter: Matter, option: dict[str, Any]) -> str | None:
