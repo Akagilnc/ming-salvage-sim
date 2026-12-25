@@ -41,7 +41,7 @@ class Audience:
         self.on_hall = on_hall
         self.model: Model
         # Set by the game: a translation may take its time until the month waits for it.
-        self.watch = Watch(armed=False)
+        self.watch: Watch
         self._night_id: UUID | None = None
         self._system: ModelRequest | None = None
         self._turn: asyncio.Task[str] | None = None

@@ -23,9 +23,7 @@ def watched() -> bool:
 class Watch:
     """One call at a time. An unarmed watch waits for ever until the player presses."""
 
-    def __init__(
-        self, stalled: Callable[[], None] = lambda: None, *, ended: Callable[[], None] = lambda: None, armed: bool = True,
-    ) -> None:
+    def __init__(self, stalled: Callable[[], None], *, ended: Callable[[], None], armed: bool) -> None:
         self.stalled, self.ended = stalled, ended
         self.armed = armed
         self.timer: asyncio.Timeout | None = None

@@ -51,7 +51,7 @@ class Side:
 
 
 class Month:
-    def __init__(self, court: Court, shown: Callable[..., None] = lambda: None) -> None:
+    def __init__(self, court: Court, shown: Callable[..., None]) -> None:
         self.court, self.shown = court, shown
         self.model: Model
         model = lambda: self.model

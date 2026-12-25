@@ -104,8 +104,6 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("month", None, 11)
     desk = opened["desk"]
     assert desk["rumour"] and [len(desk[k]) for k in ("echoes", "world", "waiting", "matters")] == [0, 1, 1, 1]
-    # Nobody waits for the model to say that it is done.
-    assert world.results == []
     # Each petitioner speaks for himself alone.
     assert {given["speakers"][0]["key"] for given in voices} == {"毕自严", "崔呈秀"}
     assert all(len(given["speakers"]) == 1 for given in voices)

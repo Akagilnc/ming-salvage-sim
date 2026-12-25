@@ -1,6 +1,5 @@
 """What the emperor has not touched, reported by whoever is in charge, then who asks to be received."""
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
@@ -22,8 +21,6 @@ from ming.month_steps.materials import desk_day
 @dataclass(kw_only=True)
 class WorldBench(Bench):
     announce: Callable[[], None]
-    # The call itself, over as soon as its last word is in.
-    writing: asyncio.Timeout
 
 
 async def waiting(
@@ -39,8 +36,6 @@ async def waiting(
         "section": "waiting", "line": line, "detail": "", "text": line, "date": calendar.data,
     })])
     ctx.deps.announce()
-    if not ctx.deps.proposed:
-        ctx.deps.writing.reschedule(0)
     return {"recorded": True}
 
 
@@ -66,33 +61,22 @@ class World:
             desk = Desk.current(self.court)
             if desk.section("waiting"):
                 return
-            await self.call(desk, inputs, announce)
+            result = await invoke(
+                self.agent, {
+                    "today": desk_day(desk.date), **inputs,
+                    "on_desk": [m.title for m in desk.matters.values() if not m.secret],
+                    "already": [f.detail["line"] for f in desk.section("world")],
+                    "arrivals": self.court.read.journeys_due(desk.date),
+                    "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
+                },
+                deps=WorldBench(
+                    self.court, "world", (), lambda item, words, declaration, _: notes(words, declaration),
+                    lambda item, entry: announce(), announce=announce,
+                ), model=self.model(),
+            )
+            self.court.log.info("model output: %s", result.output)
         if not Desk.current(self.court).section("waiting"):
             raise RuntimeError("模型没有交候见")
-
-    async def call(self, desk: Desk, inputs: dict[str, Any], announce: Callable[[], None]) -> None:
-        """Nobody waits for the model to say it is done: the call ends with whoever asks to be received."""
-        writing = asyncio.timeout(None)
-        try:
-            async with writing:
-                result = await invoke(
-                    self.agent, {
-                        "today": desk_day(desk.date), **inputs,
-                        "on_desk": [m.title for m in desk.matters.values() if not m.secret],
-                        "already": [f.detail["line"] for f in desk.section("world")],
-                        "arrivals": self.court.read.journeys_due(desk.date),
-                        "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
-                    },
-                    deps=WorldBench(
-                        self.court, "world", (), lambda item, words, declaration, _: notes(words, declaration),
-                        lambda item, entry: announce(), announce=announce, writing=writing,
-                    ), model=self.model(),
-                )
-        except TimeoutError:
-            if not writing.expired():
-                raise
-        else:
-            self.court.log.info("model output: %s", result.output)
 
 
 def notes(words: dict[str, Any], declaration: Declaration) -> Notes | str:
