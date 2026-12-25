@@ -58,8 +58,6 @@ def works(*done: tuple[str, dict]) -> ToolScript:
             declaration = next((d for words, d in done if words in item["text"]), None)
             ask = (declaration or {}).get("ask", "")
             body = {k: v for k, v in (declaration or {}).items() if k != "ask"}
-            if "facts" in body:
-                body["facts"] = [f | {"decree": item["item"]} if "decree" in f else f for f in body["facts"]]
             if body or item["owed"] and not night and not item["secret"]:
                 body = body or {"facts": []}
                 declared.append(("declare", {"item": item["item"], "declaration": body}))

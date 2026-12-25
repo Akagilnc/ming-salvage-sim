@@ -54,10 +54,12 @@ def desk_day(date: dict[str, Any]) -> str:
     return f"{date['year']}年{date['month']}月{DESK_DAY}日"
 
 
-def came_of(court: Court, identity: Identity, decrees: Iterable[UUID], date: dict[str, Any]) -> tuple[FactView, ...]:
+def came_of(
+    court: Court, identity: Identity, decrees: Iterable[UUID], date: dict[str, Any], *, also: tuple[str, ...] = (),
+) -> tuple[FactView, ...]:
     """What one month's work on these decrees did, as far as this reader knows."""
     return court.read.facts(
-        identity, kind=("changed", "received", "reported"), date=date, detail={"origin_ref": [str(d) for d in decrees]})
+        identity, kind=("changed", "received", "reported", *also), date=date, detail={"origin_ref": [str(d) for d in decrees]})
 
 
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:

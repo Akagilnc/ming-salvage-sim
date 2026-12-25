@@ -104,6 +104,10 @@ class Bench(Materials):
         spent = "这一件已经改交过一次，仍没有办成；照没有办成写话。" if self.refusals[item] > 1 else None
         if reason := self.closed(item) or spent:
             return {"refused": reason}
+        if self.decrees:
+            # Whatever is handed in for an item came of that item's decree, numbered or not.
+            for part in (*declaration.facts, *declaration.decree_events):
+                part.decree = item if part.decree is None else part.decree
         try:
             checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:

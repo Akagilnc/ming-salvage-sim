@@ -42,7 +42,7 @@ class Works:
     agent = Agent(
         name="work", deps_type=Bench, output_type=str, retries=1,
         tools=[read_records, declare, report_back],
-        instructions=handling("""核过就入账，这一件就算交了，收不回来；没有变动的，也交一份空的。声明被拒，照原因改交一次；再被拒，就记作没有办成，接着办下一件。你只办事，不写回话，回话另有人写。""") + DECLARING,
+        instructions=handling("""核过就入账，这一件就算交了，收不回来；无事可办的，也用 decree_events 记一条办结交来。声明被拒，照原因改交一次；再被拒，就记作没有办成，接着办下一件。你只办事，不写回话，回话另有人写。""") + DECLARING,
     )
     night = Agent(
         name="work", deps_type=Bench, output_type=str, retries=1,
