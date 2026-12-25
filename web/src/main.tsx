@@ -167,7 +167,8 @@ export function App() {
     && game.night?.closed === true && game.night.id === lingering.night;
   const onScroll = audience || closedScroll;
   const month = game.face === 'month';
-  const deskActionDisabled = acting || month;
+  const deskClosed = game.desk.closed;
+  const deskActionDisabled = acting || !deskClosed;
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
@@ -195,7 +196,7 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const furniture = <DeskFurniture
     year={game.date.year} month={game.date.month}
-    settling={month} affairs={affairs} nightUnhandled={night?.result === 'unhandled'}
+    settling={month} deskClosed={deskClosed} affairs={affairs} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
     onToggleMenu={toggle('menu')} onOpenAudience={() => void action({ action: 'open' })} onToggleRoster={toggle('roster')}

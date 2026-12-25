@@ -106,7 +106,7 @@ class Month:
     async def prepare(self, calendar: EntityView, desk: Desk | None) -> None:
         """Everything the next month can have ready; the ledger the emperor sees does not move for it."""
         desk = desk or Desk(self.court, calendar.data)
-        if not desk.filled or not (desk.opened or self.court.latest_night()):
+        if not desk.filled:
             return
         talk = self.talk
         if desk.closed and talk is None:

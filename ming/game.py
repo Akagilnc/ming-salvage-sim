@@ -162,10 +162,17 @@ class Game:
     def running(self, interactions: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         return tuple(i for i in interactions.values() if i["status"] != "failed" and i["action"] != "translation")
 
+    @staticmethod
+    def blocked(facts: ActionFacts) -> bool:
+        """No audience and no press until the month has come in and its every matter is ruled."""
+        return "month" in facts.interactions or not facts.desk.closed
+
     def face(self, facts: ActionFacts) -> str:
         if facts.night and not facts.night.closed:
             return "audience"
-        return "month" if "month" in facts.interactions or not facts.desk.closed else "desk"
+        # A month settles only from a press on (ADR 0167); the opening desk waits for its rulings unpressed.
+        pressed = "month" in facts.interactions or facts.desk.opened
+        return "month" if pressed and self.blocked(facts) else "desk"
 
     def presentation(
         self, facts: ActionFacts | None = None, *,
@@ -246,7 +253,7 @@ class Game:
         if facts is None:
             facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
-        if action == "month" and not facts.failures and self.face(facts) == "month":
+        if action == "month" and not facts.failures and self.blocked(facts):
             raise InvalidAction("案头的事还没批完，不能过月")
         retry = self.accept(action, payload, facts, retry_same=retry_same)
         action, payload = retry or (action, payload)
@@ -293,10 +300,10 @@ class Game:
 
     def open_night(self, facts: ActionFacts, *, automatic: bool = False) -> tuple[NightHeader | None, bool]:
         latest = facts.night
-        if (automatic and facts.failures) or self.face(facts) == "month":
+        if (automatic and facts.failures) or self.blocked(facts):
             if automatic:
                 return latest, False
-            raise InvalidAction("核账期间不能新开召对")
+            raise InvalidAction("核账期间不能新开召对" if "month" in facts.interactions else "案头的事还没批完，不能召对")
         night = self.court.create_night(facts.calendar.data) if latest is None or latest.closed else latest
         self.audience.open(night, facts.calendar)
         return night, night is not latest

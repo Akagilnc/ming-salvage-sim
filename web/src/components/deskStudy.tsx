@@ -13,6 +13,7 @@ export function DeskFurniture(props: {
   year: number;
   month: number;
   settling: boolean;
+  deskClosed: boolean;
   affairs: { id: string; name: string }[];
   nightUnhandled: boolean;
   audienceDisabled: boolean;
@@ -32,11 +33,11 @@ export function DeskFurniture(props: {
     <SituationScroll affairs={props.affairs} nightUnhandled={props.nightUnhandled} />
     <DatePlaque year={props.year} month={props.month} yearTag={props.settling} />
     <MenuButton onClick={props.onToggleMenu} />
-    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.settling} onClick={props.onOpenAudience} />
+    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
     <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.settling} onClick={props.onMonth} />
+    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
   </>;
 }
 

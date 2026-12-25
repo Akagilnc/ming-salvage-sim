@@ -11,6 +11,7 @@ from pydantic_ai.messages import TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
+from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
@@ -147,6 +148,41 @@ def sides(tmp_path, monkeypatch):
     """Where the copies the month is worked on are kept."""
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     return lambda: len(list(tmp_path.glob("ming-side-*/*.sqlite")))
+
+
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game_db, audit):
+    authored = json.loads((CONTENT / "opening.json").read_text())["matters"]
+    work = works((authored[0]["title"], pay(300000)))
+    steps["work"] = work.model()
+    desk = player.desk
+    assert [{"title": m["title"], "petitions": [
+        {"signer": p["signer"], "text": p["text"], "options": p["options"]} for p in m["petitions"]]} for m in desk["matters"]] == [
+        {"title": m["title"], "petitions": [
+            {**p, "options": [*p["options"], RETURNED.model_dump()]} for p in m["petitions"]]} for m in authored]
+    before = audit(game_db)
+    assert [player.act("open"), player.act("month")] == [409, 409]
+    assert audit(game_db) == before
+    # Nothing was pressed, so the month is not settling, though the desk is still to be ruled.
+    assert (player.state["face"], desk["closed"]) == ("desk", False)
+    # The first matter ruled is worked at once, though he has yet to hold an audience.
+    for petition in desk["matters"][0]["petitions"]:
+        assert player.act("choose", petition=petition["id"], option=0) == 204
+    player.settle()
+    (given,) = work.inputs
+    assert [[(p["signer"], p["text"], p["answer"]) for p in i["petitions"]] for i in given["items"]] == [
+        [(p["signer"], p["text"], p["options"][0]) for p in authored[0]["petitions"]]]
+    half = player.desk
+    reopened = player.reopen()
+    assert (reopened["face"], reopened["desk"]) == ("desk", half)
+    assert [m["ruled"] for m in half["matters"]] == [True, False, False]
+    player.answer()
+    assert player.settle()["face"] == "desk"
+    # Nobody has been received; the press finds every answer ready, and the money moved once.
+    pressed = player.press()
+    assert (pressed["night"], pressed["failure"]) == (None, None)
+    assert [e["title"] for e in pressed["desk"]["echoes"]] == [m["title"] for m in authored]
+    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000]
 
 
 @pytest.mark.parametrize("night", ["decree", "scene", "both"])

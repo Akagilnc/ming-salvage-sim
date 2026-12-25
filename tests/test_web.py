@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration
 from ming.web import create_app
-from tests.desk_models import matter, matters
+from tests.desk_models import choose_all, matter, matters
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, reopening, replaying
 
@@ -40,7 +40,7 @@ def state_updates(events: asyncio.Queue) -> list[dict]:
 
 
 def test_menu_creates_distinct_games_and_opens_only_existing_saves(
-    tmp_path: Path,
+    tmp_path: Path, steps,
 ) -> None:
     app = create_app(tmp_path)
     events = asyncio.Queue()
@@ -64,6 +64,9 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         assert state_updates(events) == []
         first = client.post("/actions", json={"action": "new"}).json()["save"]
         assert [state["save"] for state in state_updates(events)] == [first]
+        choose_all(client)
+        client.portal.call(client.app.state.web.game.drain)
+        state_updates(events)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         assert [state["game"]["face"] for state in state_updates(events)] == ["audience"]
         client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -110,6 +113,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
             "calendar",
             "incumbency",
             "night",
+            "decree",
         }
         assert all(
             set(e["data"]) <= {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
@@ -477,7 +481,8 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
 
 @pytest.mark.parametrize("case", [
     (500, 1, 1, "matters"), (500, 3, 2, "matters"), (429, 1, 0, "matters"),
-    (500, 3, 2, "rumour"), (500, 3, 2, "petition"),
+    # The rumour is first tried ahead of the press, unseen; the press then asks for it again.
+    (500, 6, 4, "rumour"), (500, 3, 2, "petition"),
     ("structure", 2, 0, "matters"), ("name", 2, 0, "matters"), ("nobody", 2, 0, "matters"),
     ("blank", 2, 0, "petition"), ("unnoted", 2, 0, "petition"),
 ])
