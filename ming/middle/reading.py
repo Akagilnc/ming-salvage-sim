@@ -237,9 +237,22 @@ class Records:
     def month_decrees(self, date: Item) -> list[EntityView]:
         return [EntityView.model_validate(row) for row in self._ledger.read(queries.month_decrees(date))]
 
-    def translations(self, date: Item) -> tuple[Item, ...]:
-        """What each of the month's nights was recorded as having done, with its place in the ledger."""
-        return self._ledger.facts(kind="translated", date=date)
+    def night_moves(self, date: Item, decrees: Iterable[EntityView], kinds: tuple[str, ...]) -> dict[int, list[tuple[str, str, str, Item]]]:
+        """What each of the month's nights did there and then, by its place in the ledger.
+
+        A night's facts name it, or the decree of that night they came of.
+        """
+        nights = {str(row["night"]): row["position"] for row in self._ledger.facts(
+            kind="translated", date=date, query=FACT_ROWS.with_only_columns(F.entity_id.label("night"), F.position))}
+        moves: dict[int, list[tuple[str, str, str, Item]]] = {position: [] for position in nights.values()}
+        if nights:
+            origins = nights | {str(d.id): nights[d.data["night_id"]] for d in decrees if d.data["night_id"] in nights}
+            origin = F.detail["origin_ref"].as_string()
+            for row in self._ledger.facts(kind=kinds, date=date, query=FACT_ROWS.with_only_columns(
+                E.kind.label("entity"), E.key, F.kind, F.detail, origin.label("origin"),
+            ).where(origin.in_(origins))):
+                moves[origins[row["origin"]]].append((row["entity"], row["key"], row["kind"], row["detail"]))
+        return moves
 
     def month_facts(self, date: Item, kinds: tuple[str, ...]) -> tuple[FactView, ...]:
         """The month's own events in the order they were recorded."""

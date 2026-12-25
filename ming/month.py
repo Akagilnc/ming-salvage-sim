@@ -13,9 +13,8 @@ from pydantic_ai.models import Model
 
 from ming.middle.calendar import next_month, previous_month
 from ming.middle.court import Court
-from ming.middle.declaration import NightDeclaration
 from ming.middle.invoke import gather_or_raise
-from ming.middle.outcome import changed
+from ming.middle.outcome import MOVES, touched
 from ming.middle.rules import CAPITAL_REGION
 from ming.middle.view import EntityView, FactView
 from ming.middle.watch import Watch
@@ -329,8 +328,8 @@ class Month:
             (t.decree, t.position) for t in due.tasks if t.kind == "night" and not t.refused and t.decree.id not in ready]
         links = self.court.read.links([decree for decree, _ in unsettled])
         return [
-            (changed(NightDeclaration.model_validate(night["detail"]["result"])), night["position"])
-            for night in self.court.read.translations(due.closing)
+            (touched(moves), position)
+            for position, moves in self.court.read.night_moves(due.closing, due.decrees, MOVES).items()
         ], {decree.id: (set(links[decree.id].values()), position) for decree, position in unsettled}
 
     def withdraw(self, reaches: Collection[Reach]) -> None:

@@ -334,6 +334,12 @@ REFORMS = {
 }
 
 
+def fact(kind: str, key: str, said: str = "", create: bool = False, **changes) -> dict:
+    """What a model declares of one entity."""
+    return {"entity_type": kind, "entity": key, "create": create, "text": said,
+            "changes": [{"field": field, "value": value} for field, value in changes.items()]}
+
+
 def declaration_replies(case, numeric_cases):
     if case in REFORMS:
         capital = ("office", "户部右侍郎", "multiple", True)
@@ -360,19 +366,12 @@ def declaration_replies(case, numeric_cases):
             first = [("office", "游击将军", "multiple", False)]
             facts = [("incumbency", "辽东游击将军", "multiple", True), ("incumbency", "陕西游击将军", "multiple", True),
                      *first, ("incumbency", "东江游击将军", "multiple", True)]
-        return [json.dumps({"decrees": [], "facts": [
-            {"entity_type": kind, "entity": title, "create": False, "text": "", "changes": [{"field": field, "value": value}]}
-            for kind, title, field, value in items
-        ]}, ensure_ascii=False) for items in (first, facts)]
+        return [json.dumps({"decrees": [], "facts": [fact(kind, title, **{field: value}) for kind, title, field, value in items]}, ensure_ascii=False) for items in (first, facts)]
     reply = (json.dumps({"facts": [f for f in json.loads(json.loads((RECORDED / "range_v9.json").read_text())["reply"])["facts"]
                                   if f["entity_type"] != "person"]}) if case != "purpose_region" else
              json.dumps(json.loads((RECORDED / "declarations_v9.json").read_text())["cases"]["purpose_region"], ensure_ascii=False))
     if case in numeric_cases.keys() - {"scale_recorded", "fiscal_recorded"}:
-        reply = json.dumps({"facts": [
-            {"entity_type": kind, "entity": name, "create": False, "text": "",
-             "changes": [{"field": field, "value": value}]}
-            for kind, name, field, value, _ in numeric_cases[case]
-        ]})
+        reply = json.dumps({"facts": [fact(kind, name, **{field: value}) for kind, name, field, value, _ in numeric_cases[case]]})
     recording = {
         "scale_recorded": "month_scale_1982.json",
         "fiscal_recorded": "month_fiscal_values_1982.txt",

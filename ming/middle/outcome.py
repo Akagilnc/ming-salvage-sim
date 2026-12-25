@@ -1,19 +1,21 @@
 """What a prepared declaration does to the ledger, read off its pending events."""
 
-from collections.abc import Iterator
-from typing import cast
+from collections.abc import Iterable, Iterator
 
 from ming.ledger import Entity, Item, Ledger
-from ming.middle.declaration import Declaration
 from ming.middle.dispatch import Translation, find_entity
 
 # Prose on a person or thing is not a movement of the ledger.
 PROSE = {"text", "status_reason", "identity_description"}
 # A decree overturns an unshown item through these (ADR 0167).
 TOUCHED = ("person", "army", "affair", "incumbency")
+MOVES = ("changed", "received", "monthly_payment", "appointed", "displaced", "departed")
 RECEIPT = ("purpose", "source", "limit_reason")
 PAYMENT = ("account", "date", "due", "paid", "unpaid", "unit")
 JOURNEY = ("destination", "distance", "departure_date", "arrival_date", "travel_speed")
+
+# One ledger event: the entity's kind and key, what happened, and its detail.
+type LedgerEvent = tuple[str, str, str, Item]
 
 
 def outcome(ledger: Ledger, work: Translation) -> list[Item]:
@@ -76,16 +78,14 @@ def effect(result: list[Item]) -> list[Item]:
     } for row in result]
 
 
-def changed(declaration: Declaration) -> set[tuple[str, str]]:
-    """People, armies, affairs and offices whose fields this declaration changes."""
-    touched: set[tuple[str, str]] = set()
-    for fact in declaration.facts:
-        for change in fact.changes:
-            if change.field in PROSE:
-                continue
-            touched.add((fact.entity_type, fact.entity))
-            if change.counterpart is not None:
-                touched.add((change.counterpart.entity_type, change.counterpart.entity))
-            if change.field in ("holders", "acting"):
-                touched.update(("person", person) for person in cast(list[str], change.value))
-    return {pair for pair in touched if pair[0] in TOUCHED}
+def touched(events: Iterable[LedgerEvent]) -> set[tuple[str, str]]:
+    """People, armies, affairs and offices these ledger events moved, whether a declaration named them or the engine did."""
+    return {(kind, key) for kind, key, event, detail in events if kind in TOUCHED and event in MOVES and (
+        # What the engine makes good beside a declared change of a person is no change of his: he goes by what was declared.
+        event != "changed" or detail.get("nominal", detail["changes"]).keys() - PROSE)}
+
+
+def pending(work: Translation) -> Iterator[LedgerEvent]:
+    """The events a prepared declaration is about to land."""
+    return ((entity.kind, entity.key, event.kind, event.detail) for entity in work.targets.values()
+            for event in entity.pending_events if isinstance(event, Entity.Recorded))

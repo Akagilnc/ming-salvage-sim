@@ -18,7 +18,7 @@ from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
 from tests.desk_models import ToolScript, choose_all, decree, matter, matters, request, returns, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES
-from tests.test_court import reopening, replaying
+from tests.test_court import fact, reopening, replaying
 
 ACCEPTED = (RECORDED / "deliberation.txt").read_text()
 REJECTED = (RECORDED / "deliberation_rejected.txt").read_text()
@@ -211,16 +211,17 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000, 200000]
 
 
-@pytest.mark.parametrize("night", ["decree", "scene", "both", "undone", "undone first"])
+@pytest.mark.parametrize("night", ["decree", "scene", "both", "undone", "undone first", "jailed after", "jailed before"])
 def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, audit, sides, night):
     steps["matters"] = matters(matter("起用袁崇焕", ["黄立极"], ("person", "袁崇焕")), matter("内库支应", ["毕自严"], ("account", "内库")), months=1)
     # With him given his post, the first minister leaves the cabinet; that he is no longer first in it follows of itself.
-    post = {"facts": [{"entity_type": "incumbency", "entity": office, "create": False, "text": "", "changes": [{"field": "holders", "value": holders}]}
-                      for office, holders in (("辽东巡抚", ["袁崇焕"]), ("内阁大学士", ["施凤来", "张瑞图"]))]}
-    dismissal = {"facts": [{"entity_type": "person", "entity": "袁崇焕", "create": False, "text": "罢归。",
-                            "changes": [{"field": "status", "value": "罢归"}]}]}
-    recall = {"facts": [{**dismissal["facts"][0], "text": "起复。", "changes": [{"field": "status", "value": "起复"}]}]}
-    work, answers = works(("起用袁崇焕", post), ("内库支应", pay(100)), ("着即罢归", dismissal), ("前旨", recall)), []
+    post, cabinet = (fact("incumbency", office, holders=holders) for office, holders in (
+        ("辽东巡抚", ["袁崇焕"]), ("内阁大学士", ["施凤来", "张瑞图"])))
+    # Or it is the first minister who is jailed in the hall after he lost his seat, or loses it there after he was jailed.
+    man = "黄立极" if "jailed" in night else "袁崇焕"
+    jail, dismissal, recall = (fact("person", man, f"{status}。", status=status) for status in ("下狱", "罢归", "起复"))
+    work, answers = works(("起用袁崇焕", {"facts": [post, jail if night == "jailed before" else cabinet]}), ("内库支应", pay(100)),
+                          ("着即罢归", {"facts": [dismissal]}), ("前旨", {"facts": [recall]})), []
     # Large to small, so that what is looked up fills whatever room it is given.
     looks, once = [("read_records", {"kind": kind, "key": keys}) for kind, keys in (
         ("account", ["国库", "内库"]), ("region", ["陕西", "山西", "河南", "山东", "北直隶"]),
@@ -233,10 +234,10 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
     player.answer()
     player.settle()
     assert worked(work) == [("御批", "黄立极"), ("御批", "毕自严")] and len(answers) == 2
-    assert [row["changes"] for row in answers[0]["item"]["landed"] if row["key"] == '["内阁首辅", ""]'] == [{"holders": []}]
+    assert [row["changes"] for row in answers[0]["item"]["landed"] if row["key"] == '["内阁首辅", ""]'] == [{"holders": []}] * (night != "jailed before")
     # Decreed for the month to do, done to him in the hall, or both of the same man; or undone by the night's next decree, which names
     # nobody, whichever of the two the court passes first.
-    orders = [decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"])] if night != "scene" else []
+    orders = [decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"])] if night in ("decree", "both", "undone", "undone first") else []
     if night in ("undone", "undone first"):
         orders.append(decree("前旨不行。"))
 
@@ -247,13 +248,11 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
             return ACCEPTED
 
         steps["deliberation"] = replaying(passed)
-    player.night(*orders, facts=[{"entity_type": "person", "entity": "袁崇焕", "create": False, "text": "当场下狱。",
-                                  "changes": [{"field": "status", "value": "下狱"}]}] if night != "decree" else [])
+    player.night(*orders, facts=[] if night == "decree" else [cabinet if night == "jailed before" else jail])
     player.settle()
     assert player.desk["echoes"] == []
     # Only the new decrees are worked; the answer the night reached is written again, from the ledger as the night left him.
-    issued = [("夜旨", None)] * len(orders)
-    assert worked(work)[2:] == issued
+    assert worked(work)[2:] == [("夜旨", None)] * len(orders)
     last = {given["item"]["text"]: given for given in answers}
     again = last[answers[0]["item"]["text"]]
     # Each decree of the night is written of too, by what it and the other came to, whichever was done first.
@@ -261,15 +260,16 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
         [("准", True)] * (len(orders) - 1)] * len(orders)
     # What was looked up to work it is given again, as far as there is room beside those it is about.
     assert again["looked_up"] and again["omitted"]
-    assert [next(row["data"].get("status") for row in given["linked"] if row["key"] == "袁崇焕") for given in (answers[0], again)] == [
-        "offstage", {"scene": "下狱", "undone": "起复"}.get(night, "罢归")]
+    assert [next(row["data"].get("status") for row in given["linked"] if row["key"] == man) for given in (answers[0], again)] == [
+        {"jailed after": None, "jailed before": "下狱"}.get(night, "offstage"),
+        {"decree": "罢归", "both": "罢归", "undone first": "罢归", "undone": "起复"}.get(night, "下狱")]
     # Of the copies made and left on the way, only the one still in use is on disk.
     assert sides() == 1
     echoes = player.press()["desk"]["echoes"]
-    assert len(worked(work)) == 2 + len(issued)
+    assert len(worked(work)) == 2 + len(orders)
     written = Counter(given["item"]["text"] for given in answers if given["item"]["kind"] == "御批")
     assert written[answers[1]["item"]["text"]] == 1 and (len(orders) > 1 or written[answers[0]["item"]["text"]] == 2)
-    assert [e["title"] for e in echoes] == ["起用袁崇焕", "内库支应", *[""] * len(issued)]
+    assert [e["title"] for e in echoes] == ["起用袁崇焕", "内库支应", *[""] * len(orders)]
     # The office was given once, and he stands as the night left him.
     assert len([f for f in kinds(audit(player.save), "changed") if f["detail"]["changes"].get("holders") == ["袁崇焕"]]) == 1
     assert [e["data"]["holders"] for e in audit(player.save)["entities"] if e["key"] == '["内阁首辅", ""]'] == [[]]
@@ -278,10 +278,6 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
 
 @pytest.mark.parametrize("dead", [False, True])
 def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(player, steps, game_db, audit, dead):
-    def seat(office, *holders):
-        return {"entity_type": "incumbency", "entity": office, "create": False, "text": "",
-                "changes": [{"field": "holders", "value": list(holders)}]}
-
     steps["matters"] = matters(matter("边饷", ["黄立极"]), months=1)
     written = []
     steps["petition"] = replaying([RECORDED_REPLIES["petition"]] * 2, written)
@@ -296,11 +292,10 @@ def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(
     player.settle()
     if dead:
         # Nobody can draft it while both offices stand empty; it waits for whoever takes one.
-        player.night(facts=[seat("内阁首辅"), seat("司礼监掌印太监"), {
-            "entity_type": "person", "entity": "黄立极", "create": False, "text": "",
-            "changes": [{"field": "status", "value": "身故"}]}])
+        player.night(facts=[fact("incumbency", "内阁首辅", holders=[]), fact("incumbency", "司礼监掌印太监", holders=[]),
+                            fact("person", "黄立极", status="身故")])
         assert player.press()["petitions"] == []
-        player.night(facts=[seat("司礼监掌印太监", "曹化淳")])
+        player.night(facts=[fact("incumbency", "司礼监掌印太监", holders=["曹化淳"])])
     player.press()
     (revised,) = player.state["petitions"]
     assert (revised["title"], revised["signer"]) == (original["title"], "曹化淳" if dead else "黄立极")
@@ -439,9 +434,6 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])
 def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
-    def fact(kind, key, said, create=False, **changes):
-        return {"entity_type": kind, "entity": key, "create": create, "text": said,
-                "changes": [{"field": field, "value": value} for field, value in changes.items()]}
     def standing(rows):
         return {row["key"]: {f: row["data"][f] for f in ("text", "status", "status_reason", "morale", "payment_order") if f in row["data"]}
                 for row in rows}

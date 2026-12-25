@@ -15,7 +15,7 @@ from ming.middle.concepts import (
 )
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration, Unhandled
-from ming.middle.outcome import changed, effect
+from ming.middle.outcome import effect, pending, touched
 from ming.middle.dispatch import Translation
 from ming.middle.records import Asked, Materials
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
@@ -161,10 +161,11 @@ class Bench(Materials):
         if len(self.refusals[item]) > 1:
             # Nothing came of it: what was last handed in, and why it was turned down, lands with the item (ADR 0165).
             notes.append((self.decrees[item] if self.decrees else work.owner.id, "refused", {"result": self.refusals[item][-1].model_dump()}))
+        moved = touched(pending(work))
         self.court.land_item(work, notes)
         self.done.add(item)
         self.proposed.pop(item, None)
-        self.deliver(item, Entry(declaration, self.decrees, result, notes, changed(canonical), looked=self.looked))
+        self.deliver(item, Entry(declaration, self.decrees, result, notes, moved, looked=self.looked))
         return {"recorded": True}
 
 
