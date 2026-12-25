@@ -332,19 +332,25 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     def fact(kind, key, said, create=False, **changes):
         return {"entity_type": kind, "entity": key, "create": create, "decree": 0, "text": said,
                 "changes": [{"field": field, "value": value} for field, value in changes.items()]}
-    # An errand's finds go on the case it opens and pays for, and on a man and a case known from open dealings.
+    def standing(rows):
+        return {row["key"]: {f: row["data"][f] for f in ("text", "status", "status_reason", "morale", "payment_order") if f in row["data"]}
+                for row in rows}
+    paid = ["宫廷_base", "内廷俸_base", "妃嫔_base", {"entity_type": "affair", "entity": "暗查魏宅"}]
+    # An errand's finds go on the case it opens and pays for, and on what open decrees deal with too.
     done = works(
         ("暗查", {"ask": ask, "facts": [fact("affair", "暗查魏宅", "田宅寄名三处。", True, monthly_funding={"amount": 1, "account": "内库"}),
-                                  fact("person", "魏忠贤", "产业在侄辈名下。"),
+                                  fact("person", "魏忠贤", "产业在侄辈名下。", status="retired", status_reason="产业寄名侄辈"),
+                                  fact("army", "京营", "京营有人代管田宅。", status="将官代管魏宅"),
                                   fact("affair", "魏宅积欠", "欠银另有去处。", text="欠银藏在侄辈宅中。")]}),
-        ("谢恩", {"facts": [fact("person", "魏忠贤", "入宫谢恩。")]}))
+        ("谢恩", {"facts": [fact("person", "魏忠贤", "入宫谢恩。"), fact("army", "京营", "京营陈列迎驾。", morale=50),
+                          fact("account", "内库", "先付宫廷。", payment_order=paid)]}))
     work = ToolScript(lambda given: (
         done if given["items"][0]["kind"] == "夜旨" else works(("暗查", {"ask": ask}))).rounds(given))
     steps["work"] = work.model()
     chosen, briefed = [], []
     steps["matters"] = replaying([
         ModelResponse(parts=[ToolCallPart("read_records", {"kind": kind, "key": key})
-                             for kind, key in (("affair", "暗查魏宅"), ("person", "魏忠贤"), ("affair", "魏宅积欠"), ("account", "内库"))]),
+                             for kind, key in (("affair", "暗查魏宅"), ("person", "魏忠贤"), ("affair", "魏宅积欠"), ("account", "内库"), ("army", "京营"))]),
         json.dumps({"matters": [matter("内库支应", ["毕自严"], ("account", "内库"))]}), '{"matters": []}'], chosen)
     world = worlds()
     steps["world"] = world.model()
@@ -355,19 +361,20 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     desk = player.press()["desk"]
     secrets = [e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["secret"]]
     assert len(desk["echoes"]) == 1 and desk["echoes"][0]["decree_id"] not in secrets
-    # Titles are chosen without the errand's finds, given or looked up; the world still goes by them.
+    # Titles are chosen without the errand's finds, given or looked up, but for what anyone sees of a man; the world still goes by them.
     given, looked = request(chosen), returns(chosen)
     assert {row["key"]: row["recent"] for row in given["linked"]["state"]} == {
-        "魏忠贤": ["11月：入宫谢恩。"], "魏宅积欠": ["10月：户部追欠。"]}
+        "魏忠贤": ["11月：入宫谢恩。"], "魏宅积欠": ["10月：户部追欠。"], "京营": ["11月：京营陈列迎驾。"], "内库": []}
     assert ([row["key"] for row in given["affairs"]["catalogue"]], looked[0]["status"]) == (["魏宅积欠"], "not_found")
-    assert [row["data"] for row in (given["linked"]["state"][1], looked[2]["entities"][0])] == [{"status": "在办"}] * 2
-    payees = [[item for item in row["entities"][0]["data"]["payment_order"] if isinstance(item, dict)] for row in (
-        looked[3], player.client.app.state.web.game.court.read.query("world", "account", "内库"))]
-    assert (payees, [f for f in looked[3]["facts"] if f["detail"].get("recipient") == "暗查魏宅"]) == (
-        [[], [{"entity_type": "affair", "entity": "暗查魏宅"}]], [])
+    assert standing(given["linked"]["state"]) == standing(row for found in looked[1:] for row in found["entities"]) == {
+        "魏忠贤": {"status": "retired"}, "魏宅积欠": {"status": "在办"}, "京营": {"morale": 50}, "内库": {}}
     assert [f["detail"]["text"] for f in looked[1]["facts"] if f["kind"] == "changed"] == ["入宫谢恩。"]
-    assert {row["key"]: row["data"].get("text") for row in world.inputs[0]["linked"]["state"] if row["kind"] == "affair"} == {
-        "暗查魏宅": None, "魏宅积欠": "欠银藏在侄辈宅中。"}
+    # Nor does the account say, by its paying order or its payments, what the errand draws on it.
+    assert not [f for f in looked[3]["facts"] if f["kind"] in ("changed", "payment_order") or f["detail"].get("recipient") == "暗查魏宅"]
+    assert standing(world.inputs[0]["linked"]["state"]) == {
+        "魏忠贤": {"status": "retired", "status_reason": "产业寄名侄辈"}, "暗查魏宅": {}, "魏宅积欠": {"text": "欠银藏在侄辈宅中。", "status": "在办"},
+        "京营": {"status": "将官代管魏宅", "morale": 50}, "内库": {}, "李若琏": {}}
+    assert standing(player.client.app.state.web.game.court.read.query("world", "account", "内库")["entities"]) == {"内库": {"payment_order": paid}}
     asked = [(m["title"], m["signers"]) for m in desk["matters"] if m["secret"]]
     if not ask:
         assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])

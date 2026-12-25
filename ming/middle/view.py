@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import JSON, Select, bindparam, case, func, literal, or_, select, true, type_coerce
+from sqlalchemy import JSON, Select, bindparam, case, func, literal, null, or_, select, true, type_coerce
 from sqlalchemy.sql.base import ReadOnlyColumnCollection
 from sqlalchemy.sql.elements import BindParameter, ColumnElement, KeyedColumnElement
 
@@ -210,6 +210,13 @@ def visible_appointments(ledger: Ledger, identity: Identity, rows: Sequence[Item
     return [r for r in rows if r["id"] not in parameters["hidden_seats"]]
 
 
+# What anyone can see of a person.
+PERSON_IN_SIGHT = (
+    "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
+    "departure_date", "arrival_date", "travel_speed",
+)
+
+
 def person_projection(dossier: Item, row: Item, identity: Identity, appointments: Iterable[Item], *, qualitative: bool = True) -> Item:
     """One current-office and character-material projection for UI and every model."""
     data = dict(row["data"])
@@ -220,10 +227,7 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
         data["dossier"] = dossier
         data = character_input(data) if qualitative else data
     elif identity not in ("world", "open"):
-        data = {k: v for k, v in data.items() if k in {
-            "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
-            "departure_date", "arrival_date", "travel_speed",
-        }}
+        data = {k: v for k, v in data.items() if k in PERSON_IN_SIGHT}
     if identity == "emperor":
         if data.get("status") in ("active", "offstage"):
             data.pop("status")
@@ -236,6 +240,11 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     if data["appointments"]:
         data.pop("identity_description", None)
     return data
+
+
+def standing(identity: Identity) -> ColumnElement[Any]:
+    """The data column every reading of an entity as it stands goes by."""
+    return OPEN_DATA if identity == "open" else E.data
 
 
 def entities(
@@ -269,8 +278,7 @@ def entities(
     parameters = view_parameters(ledger, identity, selection.get("kind"), targets=query)
     parameters["read_kind"] = selection.get("kind") or ("office" if prepare is not None else None)
     query = with_exposure(query, ENTITY_EXPOSURE[identity_key(identity)])
-    if identity == "open":
-        query = query.with_only_columns(*(OPEN_DATA if c.key == "data" else c for c in query.selected_columns))
+    query = query.with_only_columns(*(standing(identity) if c.key == "data" else c for c in query.selected_columns))
     if prepare is None:
         rows = ledger.read(query, parameters)
     else:
@@ -279,7 +287,7 @@ def entities(
         ), view_parameters(ledger, identity)) if selection.get("kind") in (None, "person", "faction", "night") else ()
     people = [row["key"] for row in rows if row["kind"] == "person" and identity != "audit"]
     appointments = visible_appointments(ledger, identity, ledger.entities(
-        kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, E.data).where(HELD_BY),
+        kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.id, standing(identity)).where(HELD_BY),
         parameters={"appointed_people": people},
     )) if people else ()
     own: set[str] = set(identity.people) if isinstance(identity, Officials) else set()
@@ -355,40 +363,38 @@ FROM_SECRET = or_(
     SECRET_MATTER, BY_SECRET,
     select(CASE.id).where(CASE.id.in_((F.entity_id, F.affair_id)), secret_born(CASE)).correlate(F.position.table).exists() & OPENLY.is_not(True),
 )
-FIELD = func.json_each(E.data).table_valued("key", "fullkey")
-PAYEE = func.json_each(E.data, "$.payment_order").table_valued("key", "fullkey")
+FIELD = func.json_each(E.data).table_valued("key")
 
 
-def written_in_secret(affair: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]], field: Any, *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
+def written_in_secret(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]], field: Any, *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
     """What last wrote the field, by then, is not open."""
     secret = select(FROM_SECRET).where(F.position == PAST.position).correlate(PAST.position.table).scalar_subquery()
     return select(secret).select_from(PAST.position.table.join(CHANGED, true())).where(
-        PAST.entity_id == affair.id, CHANGED.c.key == field, *by_then,
-    ).order_by(PAST.position.desc()).limit(1).correlate(affair.id.table, FIELD, F.position.table).scalar_subquery().is_(True)
+        PAST.entity_id == entity.id, CHANGED.c.key == field, *by_then,
+    ).order_by(PAST.position.desc()).limit(1).correlate(entity.id.table, FIELD, F.position.table).scalar_subquery().is_(True)
 
 
-def granted_in_secret(name: ColumnElement[Any], *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
-    """The affair of this name drew its monthly fund, by then, on a secret grant."""
-    return select(CASE.id).where(
-        CASE.kind == "affair", CASE.key == name, written_in_secret(CASE, "monthly_funding", *by_then),
-    ).correlate(E.id.table, PAYEE, F.position.table).exists()
-
-
+# An account's paying orders list everything it pays for, secret cases too; they are bookkeeping, and not open.
+PAYING_ORDERS = ("payment_order", "army_order")
 # Nights and the calendar hold the emperor's own words and the month's bookkeeping; only what was told of them is open.
 OF_SECRET = or_(
     FROM_SECRET, E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
-    F.kind.in_(("monthly_payment", "payment_order")) & granted_in_secret(F.detail["recipient"].as_string(), PAST.position < F.position),
+    F.kind == "payment_order", *(func.json_type(F.detail, f"$.changes.{order}").is_not(None) for order in PAYING_ORDERS),
+    # Paid, by then, on a secret grant.
+    (F.kind == "monthly_payment") & select(CASE.id).where(
+        CASE.kind == "affair", CASE.key == F.detail["recipient"].as_string(),
+        written_in_secret(CASE, "monthly_funding", PAST.position < F.position),
+    ).correlate(F.position.table).exists(),
 )
-# An affair as it stands, less what was last written in secret; its dues go with the grant, and so does its place among an account's payees.
-OPEN_DATA = type_coerce(case(
-    (E.kind == "affair", select(func.json_group_object(FIELD.c.key, func.json(E.data.op("->")(FIELD.c.fullkey)))).where(
-        ~written_in_secret(E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key)),
-    ).correlate(E.id.table).scalar_subquery()),
-    (E.kind == "account", func.json_replace(E.data, "$.payment_order", func.json(
-        select(func.json_group_array(func.json(E.data.op("->")(PAYEE.c.fullkey)))).where(
-            ~granted_in_secret(func.json_extract(E.data, PAYEE.c.fullkey + ".entity")),
-        ).correlate(E.id.table).scalar_subquery()))),
-    else_=E.data), JSON).label("data")
+# Anything as it stands, less what was last written in secret; an affair's dues go with its grant.
+# What anyone can see of a person stays, as do an account's balance and who holds a seat, which has its own rule.
+OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FIELD.c.key, null())).where(
+    FIELD.c.key.in_(PAYING_ORDERS) | written_in_secret(
+        E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
+    ) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
+        ("person", PERSON_IN_SIGHT), ("account", ("taels",)), ("incumbency", APPOINTMENT_ROLES),
+    ))),
+).correlate(E.id.table).scalar_subquery()), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 # Only the latest change of each role governs the current seat. Select the

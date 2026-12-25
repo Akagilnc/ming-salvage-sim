@@ -24,7 +24,7 @@ from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
-    entities, fact_sources, identity_key, project_facts, visible_appointments,
+    entities, fact_sources, identity_key, project_facts, standing, visible_appointments,
     view_parameters,
 )
 
@@ -110,7 +110,7 @@ class Records:
                 yield office_feedback(self._ledger, matches, visible_seats)
                 continue
             record_key, data = incumbency_record(pair, [])
-            rows = self._ledger.entities(kind="incumbency", key=record_key, query=SEAT_ROWS)
+            rows = self._ledger.entities(kind="incumbency", key=record_key, query=SEAT_ROWS.with_only_columns(E.id, E.key, standing(identity)))
             visible = visible_seats(rows)
             if rows and not visible:
                 yield {"status": "not_found", "message": "未找到"}
