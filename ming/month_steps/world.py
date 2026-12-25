@@ -70,7 +70,7 @@ class World:
                     "catalogue": self.court.read.query("world"), "affairs": self.court.read.query("world", "affair"),
                 },
                 deps=WorldBench(
-                    self.court, "world", (), lambda item, words, declaration, _: notes(words, declaration),
+                    self.court, "world", (), lambda item, words, declaration: notes(words, declaration),
                     lambda item, entry: announce(), announce=announce,
                 ), model=self.model(),
             )

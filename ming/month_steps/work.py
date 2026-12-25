@@ -85,7 +85,7 @@ class Works:
 
         bench = Bench(
             self.court, "world", tuple(t.decree.id for t in tasks),
-            lambda item, words, _, __: notes(tasks[item], words), handed, wordless=wordless,
+            lambda item, words, _: notes(tasks[item], words), handed, wordless=wordless,
         )
         result = await invoke(
             self.agent, {

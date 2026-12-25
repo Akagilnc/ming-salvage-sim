@@ -15,7 +15,7 @@ from ming.middle.concepts import (
 )
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
-from ming.middle.outcome import changed, effect, moved
+from ming.middle.outcome import changed, effect
 from ming.middle.dispatch import Translation
 from ming.middle.records import Asked, Materials
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
@@ -87,7 +87,7 @@ class Bench(Materials):
     numeric: ClassVar[bool] = True
     decrees: tuple[UUID, ...]
     # Turns an item and its words into ledger notes, or explains what is wrong with them.
-    note: Callable[[int, dict[str, Any], Declaration, bool], Notes | str]
+    note: Callable[[int, dict[str, Any], Declaration], Notes | str]
     deliver: Callable[[int, Entry], None]
     proposed: dict[int, tuple[Declaration, list[dict[str, Any]]]] = field(default_factory=dict[int, tuple[Declaration, list[dict[str, Any]]]])
     refusals: Counter[int] = field(default_factory=Counter[int])
@@ -150,7 +150,7 @@ class Bench(Materials):
         checked: tuple[Declaration, Translation, list[dict[str, Any]]],
     ) -> dict[str, Any]:
         canonical, work, result = checked
-        notes = self.note(item, words, canonical, moved(result))
+        notes = self.note(item, words, canonical)
         if isinstance(notes, str):
             return {"refused": notes}
         self.court.land_item(work, notes)

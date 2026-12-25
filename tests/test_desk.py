@@ -453,10 +453,12 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
         assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
         # Nobody took the idle one up; its next report starts from that.
         player.answer()
+        player.settle()
+        player.night(decree("着魏忠贤守陵。", ["魏忠贤"]))
         player.press()
         assert Counter(request([message])["context"].get("unhandled") for message in briefed) == {None: 3, True: 1}
-        assert_open(answers, {"着魏忠贤谢恩。"}, {"御批《内库支应》：毕自严疏，准行"})
-        assert [given["item"]["kind"] for given in answers if not given["looked_up"]] == ["旧旨"]
+        assert_open(answers, "着魏忠贤谢恩。", "御批《内库支应》：毕自严疏，准行", "着魏忠贤守陵。")
+        assert [given["item"]["kind"] for given in answers if not given["looked_up"]] == ["旧旨"] * 2
         return
     # Its petition is the report; it is ruled apart from the open matter beside it.
     assert (desk["reports"], asked) == ([], [(ask, ["李若琏"])])
@@ -470,17 +472,15 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     assert [ruled.pop(secret) for secret in secrets] == [True] and list(ruled.values()) == [False]
     player.press()
     assert {i["items"][0]["kind"] for i in work.inputs if i["items"][0]["secret"]} == {"夜旨", "御批"}
-    assert_open(answers, {"着魏忠贤谢恩。"}, {"御批《内库支应》：毕自严疏，准行"})
+    assert_open(answers, "着魏忠贤谢恩。", "御批《内库支应》：毕自严疏，准行")
 
 
-def assert_open(answers: list[dict], night: set[str], ruled: set[str]) -> None:
-    """Each open answer, of the night and of the month after, is written with the open decrees beside it, and without the errand, its finds
-    or what it looked up."""
-    assert {given["item"]["text"] for given in answers if given["item"]["kind"] == "夜旨"} == night
-    assert {given["item"]["text"] for given in answers if given["item"]["kind"] != "夜旨"} == night | ruled
+def assert_open(answers: list[dict], *decrees: str) -> None:
+    """Each open answer is written with the open decrees worked by then beside it, and without the errand, its finds or what it looked up."""
+    assert {given["item"]["text"] for given in answers} == set(decrees)
+    known = dict.fromkeys(frozenset({given["item"]["text"], *(row["text"] for row in given["month"])}) for given in answers)
+    assert list(known) == [frozenset(decrees[:n + 1]) for n in range(len(decrees))]
     for given in answers:
-        assert {given["item"]["text"], *(row["text"] for row in given["month"])} == (
-            night if given["item"]["kind"] == "夜旨" else night | ruled)
         assert [(row["key"], e["key"], e["data"].get("text")) for row in given["looked_up"] for e in row["found"]["entities"]] in (
             [], [("魏宅积欠", "魏宅积欠", None)])
         rows = [*given["linked"], *given["item"]["landed"], *(row for other in given["month"] for row in other["landed"])]
