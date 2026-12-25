@@ -23,21 +23,22 @@ def outcome(ledger: Ledger, work: Translation) -> list[Item]:
 
 def entity_rows(ledger: Ledger, entity: Entity) -> Iterator[Item]:
     before: Item | None = None
+    written: Item = {}
     for event in entity.pending_events:
         row: Item = {"entity": [entity.kind, entity.key]}
         if not isinstance(event, Entity.Recorded):
             yield {**row, "event": "created"}
             continue
         detail, row["event"] = event.detail, event.kind
-        if (said := figures(event.kind, entity.key, detail)) is None:
-            continue
         if event.kind == "changed":
             if before is None:
                 stored = find_entity(ledger, entity.kind, entity.key)
-                before = dict(stored.data) if stored else {}
-            row["before_after"] = {field: [before.get(field), value] for field, value in detail["changes"].items()}
-            before.update(detail["changes"])
-        yield {**row, **said}
+                before = stored.data if stored else {}
+            row["before_after"] = {field: [written.get(field, before.get(field)), value] for field, value in detail["changes"].items()}
+        # Whatever wrote a field, the next to change it starts from there.
+        written.update(event.changes or {})
+        if (said := figures(event.kind, entity.key, detail)) is not None:
+            yield {**row, **said}
 
 
 def figures(kind: str, key: str, detail: Item) -> Item | None:

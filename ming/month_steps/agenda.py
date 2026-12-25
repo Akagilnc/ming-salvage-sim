@@ -3,6 +3,7 @@
 from collections.abc import Collection
 from dataclasses import dataclass
 from itertools import takewhile
+from math import inf
 from typing import Any, Literal
 from uuid import UUID
 
@@ -51,16 +52,18 @@ class Agenda:
     tasks: list[Task]
     # Decrees the outer court has still to review, with the autograph that sends one back.
     unreviewed: list[tuple[EntityView, dict[str, Any] | None]]
+    # Where the first ruling the court is still reviewing stands; no later one, nor an old decree touching it, goes ahead of it.
+    held: float = inf
 
     def ready(self, passed: Collection[UUID]) -> list[Task]:
         """The next call: one ruling or night decree with the old ones that follow it, or the old ones due before any."""
         due = sorted((t for t in self.tasks if t.decree.id not in passed), key=lambda t: (t.position, t.kind == "old"))
+        due = list(takewhile(lambda t: t.kind == "night" or t.position < self.held, due))
         return due[:1] + list(takewhile(lambda t: t.kind == "old", due[1:]))
 
     def worked(self, passed: Collection[UUID]) -> bool:
         """Every ruling and every old decree has been worked; the nights may still go on."""
-        return not any(decision for _, decision in self.unreviewed) and all(
-            t.decree.id in passed for t in self.tasks if t.kind != "night")
+        return self.held == inf and all(t.decree.id in passed for t in self.tasks if t.kind != "night")
 
 
 class History:
@@ -97,8 +100,10 @@ def agenda(court: Court, desk: Desk) -> Agenda:
         needs_review = decision is not None if ruled else not decree.data["secret"]
         if needs_review and not reviewed:
             result.unreviewed.append((decree, decision))
+            if ruled:
+                result.held = min(result.held, ruled["position"])
             continue
-        start = verdict if needs_review else ruled or history.latest("decreed", desk.date)
+        start = ruled or (verdict if needs_review else history.latest("decreed", desk.date))
         assert start is not None
         result.tasks.append(Task(
             decree, kind, start["position"], True,

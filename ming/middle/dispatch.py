@@ -414,8 +414,12 @@ def pay_first_month(
     ledger: Ledger, facts: list[Fact], existing: dict[tuple[str, str], Item],
     known: Callable[[str, str], Entity], record: Callable[..., None],
 ) -> None:
-    """A fund an item starts, or starts again, is paid as it lands, for the month it lands in; the settlement pays the rest."""
-    funds = [known("affair", name) for name in changed_entities(facts, "affair", "monthly_funding")]
+    """A fund an item starts, or starts again, is paid as it lands, for the month it lands in; the settlement pays the rest.
+    Several are paid in the order their account now pays in."""
+    funds = sorted(
+        (known("affair", name) for name in changed_entities(facts, "affair", "monthly_funding")),
+        key=lambda f: known("account", f.data["monthly_funding"]["account"]).data["payment_order"].index(funding_recipient(f.key)),
+    )
     if not funds:
         return
     # As the ledger stood before this item: one still running is left to the month's own settlement.

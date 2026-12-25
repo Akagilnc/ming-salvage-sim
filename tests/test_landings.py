@@ -179,10 +179,13 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
     if case in {"factor", "defer"}:
         declaration["facts"][0]["changes"].append({"field": "payment_policy", "value": {case: 0.5, "until": {"year": 1627, "month": 11}}})
     if case == "shortage":
-        declaration["facts"].append({"entity_type": "account", "entity": "国库", "create": False, "changes": [{"field": "taels", "value": -3100000, "counterpart": {"entity_type": "account", "entity": "内库"}}], "text": "移库"})
         funding["amount"] = 100000000
-        declaration["facts"].append({"entity_type": "account", "entity": "国库", "create": False,
-            "changes": [{"field": "payment_order", "value": [*reversed(GUOKU_ORDER), {"entity_type": "affair", "entity": name}]}], "text": "改序"})
+        # Set up after the one that takes all there is, and put before it in the order.
+        declaration["facts"].append({"entity_type": "affair", "entity": "先付专款", "create": True, "changes": [{"field": "monthly_funding", "value": {"amount": 10000, "account": "国库"}}], "text": "每月拨一万两"})
+        declaration["facts"].extend({"entity_type": "account", "entity": source, "create": False, "changes": [{"field": "taels", "value": -taels, "counterpart": {"entity_type": "account", "entity": into}}], "text": "移库"}
+                                    for source, taels, into in (("国库", 3100000, "内库"), ("内库", 30, "国库")))
+        declaration["facts"].append({"entity_type": "account", "entity": "国库", "create": False, "changes": [{"field": "payment_order", "value": [
+            *reversed(GUOKU_ORDER), *({"entity_type": "affair", "entity": fund} for fund in ("先付专款", name))]}], "text": "改序"})
     if case == "resume":
         steps["matters"] = replaying([TimeoutError(), *[RECORDED_REPLIES["matters"]] * 3])
     # What each press pays, and for which month: the first as it lands, so the next press, closing that month, pays nothing.
@@ -200,12 +203,15 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             steps["work"] = work.model()
             player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
                          facts=declaration["facts"] if given_out else ())
-            state = player.press()
+            player.press()
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
-            assert [r["date"]["month"] for results in work.results for result in results for r in result.get("result", ())
-                    if r["event"] == "monthly_payment"] == [month for month, _ in expected[index][index > 0:]]
+            reported = [r for results in work.results for result in results for r in result.get("result", ())]
+            assert [r["date"]["month"] for r in reported if r["event"] == "monthly_payment" and r["entity"][1] == name] == [month for month, _ in expected[index][index > 0:]]
+            # What an account had before it paid counts what the same declaration brought in.
+            assert [round(old - new) for r in reported if r["entity"] == ["account", "内库"] and "taels" in r.get("before_after", ())
+                    for old, new in [r["before_after"]["taels"]]] == ([30] if case == "shortage" and index == 0 else [])
         if case == "resume" and index == 0:
-            assert state["failure"] is not None and state["date"]["month"] == 11
+            assert player.state["failure"] is not None and player.state["date"]["month"] == 11
             player.reopen()
             player.act("retry")
         assert player.settle()["failure"] is None
@@ -214,7 +220,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         assert {f["entity_id"] for f in ledger["facts"] if f["kind"] == "monthly_payment"} >= {
             e["id"] for e in ledger["entities"] if e["kind"] == "fiscal" and e["data"].get("direction") == "expense"
         }
-        payments = [f["detail"] for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == name and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["kind"] == "affair")]
+        payments = [f["detail"] for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == name and f["entity_id"] == next(e["id"] for e in ledger["entities"] if (e["kind"], e["key"]) == ("affair", name))]
         assert [p["date"]["month"] for p in payments] == [month for month, _ in sum(expected[:index + 1], [])]
         if case == "shortage":
             assert payments[-1]["paid"] < payments[-1]["due"]
@@ -232,7 +238,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]
         assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
         recipient = {"entity_type": "affair", "entity": name}
-        original = list(reversed(GUOKU_ORDER)) if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
+        original = [*reversed(GUOKU_ORDER), {**recipient, "entity": "先付专款"}] if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
         assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])
         assert account != "内库" or rows[("account", "国库")]["payment_order"] == GUOKU_ORDER
         declaration = {"facts": [{

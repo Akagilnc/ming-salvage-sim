@@ -310,25 +310,37 @@ def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(
 
 @pytest.mark.parametrize("disposition", ["forced", "withdrawn", "held", "endorsed"])
 def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, disposition):
-    steps["deliberation"] = replaying([REJECTED, REJECTED])
+    ruled = asyncio.Event()
+    ruled.set()
+
+    async def review(_):
+        await ruled.wait()
+        return REJECTED
+
+    steps["deliberation"] = replaying(review)
     order = decree("着户部拨银，黄立极议处。", ["黄立极"])
     work = works(("着户部拨银", pay(200)))
     steps["work"], steps["echo"], steps["matters"] = work.model(), answering(answers := []), matters(matter("边饷", ["毕自严"]))
-    player.night(order)
+    player.night(order, decree("暗查黄立极。", ["黄立极"], handler="李若琏"))
     player.settle()
     desk = player.press()["desk"]
     # It is told as refused, is not in force, and stands as something to rule on.
     refused = next(e for e in audit(game_db)["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in desk["echoes"]] == [refused["id"]]
-    assert work.inputs[0]["items"][0]["verdict"]["verdict"] == "驳"
+    assert work.inputs[1]["items"][0]["verdict"]["verdict"] == "驳"
     assert not kinds(audit(game_db), "landed", "interim")
     standing, other = sorted(desk["matters"], key=lambda m: m["title"] == "边饷")
     assert standing["signers"] == ["黄立极"]
     options = standing["petitions"][0]["options"]
     assert options == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
+    # However long the court takes over what is sent back to it, all is worked as it was ruled, the errand it touches after it.
+    ruled.clear()
     for asked, option in ((standing, list(DELIBERATION_OPTIONS).index(disposition)), (other, 0)):
         assert player.act("choose", petition=asked["petitions"][0]["id"], option=option) == 204
+    player.client.portal.call(ruled.set)
     player.settle()
+    assert [[(i["kind"], "边饷" in i["text"]) for i in given["items"]] for given in work.inputs[2:]] == [
+        [("御批", False), ("旧旨", False)], [("御批", True)]]
     written = []
     steps["petition"] = replaying([RECORDED_REPLIES["petition"]], written)
     desk = player.press()["desk"]
@@ -341,7 +353,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, 
     assert [(row.get("ruling"), row.get("verdict")) for given in answers if "边饷" in given["item"]["text"] for row in given["month"]] == [
         (disposed, "驳" if disposition == "endorsed" else None)]
     ledger = audit(game_db)
-    assert [e["decree_id"] == refused["id"] for e in desk["echoes"]].count(True) == 1
+    assert [e["decree_id"] == refused["id"] for e in desk["echoes"]] == [True, False]
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)
     assert [f["kind"] for f in kinds(ledger, "interim", "landed") if f["entity_id"] == refused["id"]] == (["interim", "landed"] if disposition == "forced" else [])
     # Refused under the emperor's own hand, it is refused for good.
@@ -718,12 +730,11 @@ def pushed(seen: list[dict]) -> list[dict]:
 
 
 async def silence(monkeypatch) -> None:
-    """The clock runs out again and again on a call that says nothing."""
-    for _ in range(20):
-        with monkeypatch.context() as clock:
-            clock.setattr("ming.middle.watch.SILENCE", 0)
-            touch()
-        await asyncio.sleep(0.001)
+    """The clock has run out on a call that says nothing: only being cut ends it."""
+    with monkeypatch.context() as clock:
+        clock.setattr("ming.middle.watch.SILENCE", 0)
+        touch()
+    await asyncio.Event().wait()
 
 
 @pytest.mark.parametrize("silences", [1, 4])
@@ -788,18 +799,26 @@ def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, s
 
 @pytest.mark.parametrize("pressed", [False, True])
 def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps, monkeypatch, pressed):
-    calls = []
+    calls, silent, over = [], asyncio.Event(), asyncio.Event()
 
     async def reply(_):
         calls.append(asyncio.current_task())
         if len(calls) == 1:
-            await silence(monkeypatch)
+            # From here on no silence at all is allowed to a call the month waits for.
+            with monkeypatch.context() as clock:
+                clock.setattr("ming.middle.watch.SILENCE", 0)
+                touch()
+                silent.set()
+                await over.wait()
         return '{"facts": [], "decrees": []}'
 
     steps["NightDeclaration"] = replaying(reply)
     player.act("open")
     player.act("dismiss")
+    player.client.portal.call(silent.wait)
     if pressed:
         assert player.press()["failure"] is None
+    else:
+        player.client.portal.call(over.set)
     player.settle()
     assert len(calls) == (2 if pressed else 1)
