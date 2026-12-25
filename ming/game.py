@@ -93,9 +93,15 @@ class Game:
         self.month.close()
         self.court.close()
 
-    def show_desk(self) -> None:
-        if self.emit is not None:
-            self.notify("desk", self.month.presentation(Desk.current(self.court), pressed=True))
+    def show_desk(self, desk: Desk | None = None, *, date: dict[str, Any] | None = None, delay: bool = False) -> None:
+        """Push the month /state would show; that a call is late is told only to a player waiting for it."""
+        if self.emit is None:
+            return
+        desk = desk or (Desk(self.court, date) if date else Desk.current(self.court))
+        items = self.court.interactions(desk.date) if desk.filled else {}
+        pressed = self.month_item(items.get("month"), desk) is not None
+        if pressed or not delay:
+            self.notify("desk", self.month.presentation(desk, pressed=pressed))
 
     def notify(self, event: str, data: Any) -> None:
         if event == "delta":
