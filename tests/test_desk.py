@@ -219,8 +219,10 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
                             "changes": [{"field": "status", "value": "罢归"}]}]}
     work, answers = works(("起用袁崇焕", post), ("内库支应", pay(100)), ("着即罢归", dismissal)), []
     named = ["毕自严", "郭允厚", "杨嗣昌", "洪承畴", "王之臣", "孙承宗", "黄立极", "来宗道"]
-    looks, once = [("read_records", args) for args in (
-        *({"kind": "person", "key": named[n:] + named[:n]} for n in range(5)), {"kind": "army"}, {"kind": "territory"}, {"kind": "account"},
+    # Large to small, so that what is looked up fills whatever room it is given.
+    looks, once = [("read_records", {"kind": kind, "key": key}) for kind, key in (
+        *(("person", named[n:] + named[:n]) for n in range(5)), *(("person", name) for name in named),
+        *(("territory", name) for name in ("陕西", "山西", "河南", "山东")),
     )], work.rounds
     work.rounds = lambda given: [looks + once(given)[0], *once(given)[1:]]
     steps["work"], steps["echo"] = work.model(), answering(answers)
