@@ -161,23 +161,22 @@ class Records:
         }
 
     def facts(
-        self, identity: Identity, *, detail: Item | None = None, exclude: Item | None = None,
-        **selection: Unpack[FactSelection],
+        self, identity: Identity, *, detail: Item | None = None, **selection: Unpack[FactSelection],
     ) -> tuple[FactView, ...]:
         if selection.get("entity_id") == [] or any(value == [] for value in (detail or {}).values()):
             return ()
         query, _ = self._sources(identity, **selection)
-        query = query.where(*queries.matching_details(F.detail, detail or {}, exclude))
+        query = query.where(*queries.matching_details(F.detail, detail or {}))
         return project_facts(self._ledger, identity, query)
 
     def has_facts(
         self, entity_id: UUID | None, kind: str | tuple[str, ...], *, date: Item | None,
-        detail: Item | None = None, exclude: Item | None = None,
+        detail: Item | None = None,
     ) -> bool:
         return bool(self._ledger.facts(
             entity_id=entity_id, kind=kind, date=date,
             query=FACT_ROWS.with_only_columns(F.position).where(
-                *queries.matching_details(F.detail, detail or {}, exclude),
+                *queries.matching_details(F.detail, detail or {}),
             ).order_by(None).limit(1),
         ))
 
@@ -301,12 +300,8 @@ class Records:
         query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
         return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
 
-    def office_holders(self, offices: tuple[str, ...] | None = None) -> tuple[Item, ...]:
-        query = ENTITY_ROWS.with_only_columns(E.key).where(E.kind == "person")
-        if offices is not None:
-            query = query.where(queries.CURRENT_APPOINTMENT.where(
-                queries.APPOINTMENT.data["office"].as_string().in_(offices),
-            ).exists())
-        else:
-            query = query.add_columns(E.data["faction"].as_string().label("faction")).where(queries.IN_OFFICE)
-        return self._ledger.read(query)
+    def office_holders(self, offices: tuple[str, ...]) -> tuple[Item, ...]:
+        return self._ledger.read(ENTITY_ROWS.with_only_columns(E.key).where(
+            E.kind == "person",
+            queries.CURRENT_APPOINTMENT.where(queries.APPOINTMENT.data["office"].as_string().in_(offices)).exists(),
+        ))

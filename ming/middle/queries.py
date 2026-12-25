@@ -37,13 +37,11 @@ CURRENT_APPOINTMENT = select(APPOINTMENT.id).where(
           for role in APPOINTMENT_ROLES
           for members in [func.json_each(APPOINTMENT.data[role]).table_valued("value")])),
 ).correlate(E.id.table)
-IN_OFFICE = CURRENT_APPOINTMENT.exists()
 
 
-def matching_details(column: ColumnElement[Any], detail: Item, exclude: Item | None = None) -> tuple[ColumnElement[bool], ...]:
-    matches = tuple(column[field].as_string().in_(values if isinstance(values, list) else [values])
-                    for field, values in detail.items())
-    return (*matches, ~and_(*matching_details(column, exclude))) if exclude else matches
+def matching_details(column: ColumnElement[Any], detail: Item) -> tuple[ColumnElement[bool], ...]:
+    return tuple(column[field].as_string().in_(values if isinstance(values, list) else [values])
+                 for field, values in detail.items())
 
 
 def returned_petitions() -> Select[Any]:

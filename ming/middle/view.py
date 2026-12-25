@@ -501,7 +501,7 @@ def with_exposure(query: Select[Any], exposure: ColumnElement[str], *, visible_o
     return query.where(decision.c.value.is_not(None)) if visible_only else query
 
 
-def fact_sources(identity: Identity, *, cutoff: int | None = None) -> Select[Any]:
+def fact_sources(identity: Identity, *, cutoff: int | None) -> Select[Any]:
     """One query for live controls and immutable facts at the opening cutoff."""
     query = FACT_ROWS
     if identity == "emperor" and cutoff is not None:

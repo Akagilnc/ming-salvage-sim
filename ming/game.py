@@ -231,7 +231,6 @@ class Game:
         payload: dict[str, Any] | None = None,
         *,
         retry_same: bool = False,
-        facts: ActionFacts | None = None,
         return_state: bool = False,
     ) -> tuple[asyncio.Task[Any] | None, dict[str, Any] | None]:
         payload = dict(payload or {})
@@ -242,8 +241,7 @@ class Game:
         if self.busy():
             raise InvalidAction("这一步还在进行")
         blank = action == "say" and not payload.get("words", "").strip()
-        if facts is None:
-            facts = self.actions(screen=None if blank else action)
+        facts = self.actions(screen=None if blank else action)
         immediate = return_state and action == "month"
         if action == "month" and not facts.failures and self.face(facts) == "month":
             raise InvalidAction("案头的事还没批完，不能过月")
