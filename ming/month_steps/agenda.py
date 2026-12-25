@@ -52,13 +52,13 @@ class Agenda:
     tasks: list[Task]
     # Decrees the outer court has still to review, with the autograph that sends one back.
     unreviewed: list[tuple[EntityView, dict[str, Any] | None]]
-    # Where the first ruling the court is still reviewing stands; no later one, nor an old decree touching it, goes ahead of it.
+    # Where the first ruling the court is still reviewing stands; nothing due after it, nor an old decree touching it, goes ahead of it.
     held: float = inf
 
     def ready(self, passed: Collection[UUID]) -> list[Task]:
         """The next call: one ruling or night decree with the old ones that follow it, or the old ones due before any."""
-        due = sorted((t for t in self.tasks if t.decree.id not in passed), key=lambda t: (t.position, t.kind == "old"))
-        due = list(takewhile(lambda t: t.kind == "night" or t.position < self.held, due))
+        due = sorted((t for t in self.tasks if t.position < self.held and t.decree.id not in passed),
+                     key=lambda t: (t.position, t.kind == "old"))
         return due[:1] + list(takewhile(lambda t: t.kind == "old", due[1:]))
 
     def worked(self, passed: Collection[UUID]) -> bool:
