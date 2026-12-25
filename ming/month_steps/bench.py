@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, ValidationError, ValidatorFunctionWrapHandler, WrapValidator
 from pydantic_ai import ModelRetry, RunContext
 
 from ming.middle.concepts import (
@@ -105,15 +105,17 @@ class Bench(Materials):
             return f"没有这一件，编号只有 0 到 {len(self.decrees) - 1}。"
         return "这一件已经交过了。" if item in self.done else None
 
-    def propose(self, item: int, declaration: Declaration) -> dict[str, Any]:
+    def propose(self, item: int, declaration: Declaration | ModelRetry) -> dict[str, Any]:
         spent = "这一件已经改交过一次，仍没有办成；照没有办成写话。" if self.refusals[item] > 1 else None
         if reason := self.closed(item) or spent:
             return {"refused": reason}
-        if self.decrees:
-            # Whatever is handed in for an item came of that item's decree, numbered or not.
-            for part in (*declaration.facts, *declaration.decree_events):
-                part.decree = item if part.decree is None else part.decree
         try:
+            if isinstance(declaration, ModelRetry):
+                raise declaration
+            if self.decrees:
+                # Whatever is handed in for an item came of that item's decree, numbered or not.
+                for part in (*declaration.facts, *declaration.decree_events):
+                    part.decree = item if part.decree is None else part.decree
             checked = self.court.propose(declaration, self.decrees, self.court.read.calendar().id)
         except ModelRetry as refusal:
             self.refusals[item] += 1
@@ -160,8 +162,20 @@ class Bench(Materials):
         return {"recorded": True}
 
 
+def well_formed(value: Any, read: ValidatorFunctionWrapHandler) -> Declaration | ModelRetry:
+    """A malformed declaration comes in as its own refusal, so that whichever host carries the call it counts against its item (ADR 0165)."""
+    try:
+        return read(value)
+    except ValidationError as error:
+        return ModelRetry(json.dumps([{
+            "field": "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in found["loc"]).lstrip(".") or "declaration",
+            "current": None if found["type"] == "missing" else found["input"], "expected": found["msg"],
+            "action": "照 expected 改好这一处，重交整份。",
+        } for found in error.errors(include_url=False, include_context=False)], ensure_ascii=False))
+
+
 async def declare(ctx: RunContext[Bench], item: Item, declaration: Annotated[
-    Declaration, Field(description="这一件的全部改动：facts、reports、decree_events 按先后写在一份里。"),
+    Declaration, WrapValidator(well_formed), Field(description="这一件的全部改动：facts、reports、decree_events 按先后写在一份里。"),
 ]) -> dict[str, Any]:
     """把一件事的全部改动写成一份声明交来核对。回报是照此刻的账办下去的结果；带 recorded 的已经入账、这一件交了，带 would_be 的还没有入账，交话或交件时才入账。"""
     return ctx.deps.propose(item, declaration)

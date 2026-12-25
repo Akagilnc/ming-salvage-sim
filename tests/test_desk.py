@@ -376,20 +376,41 @@ def test_an_answer_whose_money_went_elsewhere_is_done_again_alone(player, steps,
     assert [[row["received"] for row in given["item"]["landed"] if row["event"] == "received"] for given in answers[:3:2]] == [[12000000], [paid[-1]["actual"]]]
 
 
-def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit):
-    bad = {"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}
-    script = ToolScript(lambda given: [
-        [("declare", {"item": 0, "declaration": bad})]] * 3 if given["items"][0]["kind"] == "夜旨" else works().rounds(given))
-    steps["work"], steps["echo"] = script.model(), answering(answers := [])
-    player.night(decree("着设三边总制。"))
-    desk = player.press()["desk"]
-    assert (len(desk["echoes"]), [given["item"]["landed"] for given in answers if given["item"]["kind"] == "夜旨"]) == (1, [[]])
-    assert ["field" in r.get("refused", ()) for r in script.results[0]] == [True, True, False]
+NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}
+MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create": False, "text": "奉旨。"}]}
+
+
+@pytest.mark.parametrize("bad", [(NOT_ALLOWED, NOT_ALLOWED), (MALFORMED, MALFORMED), (MALFORMED, NOT_ALLOWED)],
+                         ids=["not allowed", "malformed", "one of each"])
+def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, bad):
+    thrice = [[("declare", {"item": 0, "declaration": declaration})] for declaration in (*bad, bad[-1])]
+
+    def rounds(given):
+        item = given["items"][0]
+        if item["kind"] != "夜旨":
+            return works().rounds(given)
+        good = works(("着户部拨银", pay(100))).rounds(given)
+        return good if "拨银" in item["text"] else [*thrice, *(good if item["secret"] else [])]
+
+    script, news = ToolScript(rounds), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", pay(7)))
+    told = news.rounds
+    news.rounds = lambda given: [*thrice, *told(given)]
+    steps["work"], steps["world"], steps["echo"] = script.model(), news.model(), answering(answers := [])
+    player.night(decree("着设三边总制。"), decree("暗查三边。", handler="李若琏"), decree("着户部拨银。"))
+    state = player.press()
+    desk = state["desk"]
+    # It is told as undone, by the emperor's answer, the errand's report or the news; everything beside it goes on.
+    assert (state["failure"], [len(desk[section]) for section in ("echoes", "reports", "world", "waiting")]) == (None, [2, 1, 2, 1])
+    assert sorted(len(given["item"]["landed"]) for given in answers if given["item"]["kind"] == "夜旨")[0] == 0
+    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [100, 7]
+    undone = [results for results in (*script.results[:3], *news.results) if "refused" in results[0]]
+    assert [["next" in result for result in results[:3]] for results in undone] == [[True, True, False]] * 3
+    assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
+        "facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
     assert not [e for e in audit(game_db)["entities"] if e["key"] == "三边总制"]
     # Nothing ever came of it: next month that is owed an answer of its own.
-    assert len(kinds(audit(game_db), "unhandled")) == 1
-    assert [e["decree_id"] for e in player.press()["desk"]["echoes"]] == [desk["echoes"][0]["decree_id"]]
-    assert [given["items"][0].get("unhandled") for given in script.inputs[:2]] == [None, True]
+    [refused] = [e["decree_id"] for e in desk["echoes"] if e["decree_id"] in {f["entity_id"] for f in kinds(audit(game_db), "unhandled")}]
+    assert [e["decree_id"] for e in player.press()["desk"]["echoes"]] == [refused]
 
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])

@@ -133,8 +133,10 @@ def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
     if not isinstance(deps, Bench):
         return []
     decrees = {e.id: e for e in deps.court.read.entities("audit", ids=list(deps.decrees))}
+    # A night's own decree is handed in without its facts, and once more so.
     return [("report_back", {"item": i, "ask": ""}) if decrees[decree].data["secret"] else
-            ("declare", {"item": i, "declaration": {"facts": []}}) for i, decree in enumerate(deps.decrees)]
+            ("declare", {"item": i, "declaration": {"facts": []} if decrees[decree].data["night_id"] is None else {}})
+            for i, decree in enumerate(deps.decrees) for _ in range(2)]
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
