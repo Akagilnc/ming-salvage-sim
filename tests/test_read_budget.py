@@ -8,9 +8,7 @@ Month opening (which legitimately reads all emperor material) is outside the
 measurement; the measured month request resumes an already open month.
 """
 
-import json
 from contextlib import contextmanager
-from pathlib import Path
 from shutil import copyfile
 
 import pytest
@@ -18,7 +16,6 @@ from sqlalchemy import Engine, event
 from starlette.testclient import TestClient
 
 from ming.web import create_app
-from tests.recorded import RECORDED
 from tests.test_court import configured_directory
 
 
@@ -62,16 +59,15 @@ def measure_reads():
     ],
     indirect=True,
 )
-@pytest.mark.parametrize("action", ["state", "month", "choose"])
+@pytest.mark.parametrize("action", ["state", "choose"])
 def test_http_read_work_ignores_unrelated_history(
     tmp_path, steps, action, pending_histories, audit
 ):
     budgets = []
     for size in (1, 2, 4):
-        petitions = (RECORDED / "month_multiple_petitions.txt").read_text()
         source = pending_histories[size]
         ledger = audit(source)
-        calendar = next(e["id"] for e in ledger["entities"] if e["kind"] == "calendar")
+        signer = next(e["id"] for e in ledger["entities"] if (e["kind"], e["key"]) == ("person", "崔呈秀"))
         directory = tmp_path / str(size)
         directory.mkdir()
         save = copyfile(source, directory / source.name).name
@@ -80,8 +76,10 @@ def test_http_read_work_ignores_unrelated_history(
             client.post("/actions", json={"action": "load", "save": save})
             client.portal.call(app.state.web.game.drain)
             payload = {"action": action, "words": "召见。"}
+            pending = client.get("/state").json()["game"]["petitions"]
             if action == "choose":
-                petition = client.get("/state").json()["game"]["petitions"][0]
+                # Another petition of the same matter stays open, so nothing is worked in the background yet.
+                petition = next(p for p in pending if p["signer"] == "崔呈秀")
                 payload.update(petition=petition["id"], option=0)
 
             with measure_reads() as reads:
@@ -94,16 +92,9 @@ def test_http_read_work_ignores_unrelated_history(
             assert response.status_code == (200 if action == "state" else 204)
             state = (response if action == "state" else client.get("/state")).json()["game"]
             assert state["failure"] is None
-            if action == "choose":
-                assert (
-                    len(state["petitions"])
-                    == len(json.loads(petitions)["petitions"]) - 1
-                )
-            # Read-only opening no longer accidentally warms the calendar by
-            # writing redundant action states. A first write must reconstruct
-            # this aggregate's Created event plus its own recorded facts.
-            # A second month click while awaiting choices is also read-only.
-            expected = 1 + sum(f["entity_id"] == calendar for f in ledger["facts"]) if action == "choose" else 0
+            assert len(state["petitions"]) == len(pending) - (action == "choose")
+            # The one aggregate written is rebuilt from its Created event and its own recorded facts.
+            expected = 1 + sum(f["entity_id"] == signer for f in ledger["facts"]) if action == "choose" else 0
             assert reads["event_rows"] == expected
             budgets.append((reads["budget"][0], reads["budget"][1] - expected))
 

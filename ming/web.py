@@ -96,7 +96,7 @@ class Web:
             save = game.court.db_path.name
             if self.departed.get(save) is game:
                 del self.departed[save]
-                game.court.close()
+                game.close()
 
     async def close(self) -> None:
         self.emit({"event": "close", "data": None})

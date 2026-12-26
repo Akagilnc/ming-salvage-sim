@@ -1,8 +1,9 @@
 """Events and derived rows commit atomically; explicit replay shares the row writer."""
 
 from collections.abc import Generator, Iterable, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
+from sqlite3 import Connection, connect
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -45,6 +46,15 @@ class Ledger:
     def close(self) -> None:
         self.events.close()
         cast(Engine, self.sql.datastore.engine).dispose()
+
+    def backup(self, path: Path) -> None:
+        """Copy the committed ledger with SQLite's online backup, safe beside this open connection."""
+        with closing(connect(path)) as target:
+            source = cast(Engine, self.sql.datastore.engine).raw_connection()
+            try:
+                cast(Connection, source.driver_connection).backup(target)
+            finally:
+                source.close()
 
     def write_rows(
         self, session: Session, entities: Iterable[Entity], recordings: Iterable[Recording[UUID]],

@@ -95,8 +95,9 @@ async def conversation(court: Court, settings: Configuration) -> None:
                     {
                         "scene": scene,
                         "night": state["night"],
+                        # Every other action has been waited for, so with none pending it is the month still finishing.
                         "month_running": state["running"]
-                        and state["pending"]["action"] == "month",
+                        and (state["pending"] is None or state["pending"]["action"] == "month"),
                         "month_error": {
                             key: failure["payload"][key]
                             for key in ("type", "message", "log")
@@ -104,6 +105,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                         if failure
                         else None,
                         "petitions": state["petitions"],
+                        "desk": state["desk"],
                         "date": state["date"],
                     },
                     ensure_ascii=False,
@@ -112,16 +114,20 @@ async def conversation(court: Court, settings: Configuration) -> None:
             )
     finally:
         await game.drain()
+        game.month.close()
 
 
 async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model)
-    state = await game.command(
-        args.command,
-        {"petition": str(args.petition), "option": args.option}
-        if args.command == "choose"
-        else {},
-    )
+    try:
+        state = await game.command(
+            args.command,
+            {"petition": str(args.petition), "option": args.option}
+            if args.command == "choose"
+            else {},
+        )
+    finally:
+        game.month.close()
     print(
         json.dumps(
             {"date": state["date"], "petitions": state["petitions"]}, ensure_ascii=False

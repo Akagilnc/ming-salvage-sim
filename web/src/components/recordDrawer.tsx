@@ -67,14 +67,7 @@ function DecreeList(props: { book: Records }) {
   </div>)}</>;
 }
 
-function HistoryList(props: {
-  book: Records;
-  gazettes: string[];
-  month: boolean;
-  navigation: number;
-  setReading: (reading: { navigation: number; page: number | 'latest' } | null) => void;
-  setPanel: (panel: Panel) => void;
-}) {
+function HistoryList(props: { book: Records }) {
   return <>
     {props.book.entities.filter(entity => entity.kind === 'night').map(entity => {
       const record = entity.data as unknown as Night;
@@ -86,10 +79,6 @@ function HistoryList(props: {
         {record.result === 'unhandled' && <p className="right-drawer-row-sub">接不住</p>}
       </details>;
     })}
-    <div className="right-drawer-section-title">历期邸报</div>
-    {props.gazettes.map((_text, index) => <button type="button" key={index} className="right-drawer-row" disabled={props.month} onClick={() => { props.setReading({ navigation: props.navigation, page: index }); props.setPanel(null); }}>
-      <span className="right-drawer-row-name">第 {index + 1} 期</span>
-    </button>)}
   </>;
 }
 
@@ -101,11 +90,7 @@ export function RecordDrawer(props: {
   people: Entity[];
   audience: boolean;
   busy: boolean;
-  navigation: number;
-  month: boolean;
-  gazettes: string[];
   setPanel: (panel: Panel) => void;
-  setReading: (reading: { navigation: number; page: number | 'latest' } | null) => void;
   onAction: (action: Action) => void;
 }) {
   const title = panelTitle(props.panel);
@@ -123,7 +108,7 @@ export function RecordDrawer(props: {
           <div className="right-drawer-list">
             {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :
               props.panel === 'orders' ? <DecreeList book={props.book} /> :
-                <HistoryList book={props.book} gazettes={props.gazettes} month={props.month} navigation={props.navigation} setReading={props.setReading} setPanel={props.setPanel} />}
+                <HistoryList book={props.book} />}
           </div>
         </>}
       </div>

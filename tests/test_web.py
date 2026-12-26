@@ -12,11 +12,9 @@ import pytest
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import (
     ModelResponse,
-    TextPart,
     ToolCallPart,
 )
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.wrapper import WrapperModel
 from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
@@ -26,6 +24,7 @@ from sqlalchemy.orm import Session
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration
 from ming.web import create_app
+from tests.desk_models import choose_all, matter, matters
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, reopening, replaying
 
@@ -41,7 +40,7 @@ def state_updates(events: asyncio.Queue) -> list[dict]:
 
 
 def test_menu_creates_distinct_games_and_opens_only_existing_saves(
-    tmp_path: Path,
+    tmp_path: Path, steps,
 ) -> None:
     app = create_app(tmp_path)
     events = asyncio.Queue()
@@ -65,6 +64,9 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         assert state_updates(events) == []
         first = client.post("/actions", json={"action": "new"}).json()["save"]
         assert [state["save"] for state in state_updates(events)] == [first]
+        choose_all(client)
+        client.portal.call(client.app.state.web.game.drain)
+        state_updates(events)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         assert [state["game"]["face"] for state in state_updates(events)] == ["audience"]
         client.post("/actions", json={"action": "open"}).raise_for_status()
@@ -109,9 +111,9 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         assert {e["kind"] for e in records["entities"]} == {
             "person",
             "calendar",
-            "gazette",
             "incumbency",
             "night",
+            "decree",
         }
         assert all(
             set(e["data"]) <= {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
@@ -140,249 +142,78 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
 
 
 @pytest.mark.parametrize("steps", ["approved"], indirect=True)
-@pytest.mark.parametrize(
-    ("path", "game_db"),
-    [
-        (
-            path,
-            "opening_db"
-            if path in {"multiple-petitions", "choice-error"}
-            else "approved_night" if path == "decree" else "first_night",
-        )
-        for path in (
-            "multiple-petitions",
-            "choice-error",
-            "decree",
-            "precompute-error",
-            "precompute-structure",
-            "translation-error",
-        )
-    ],
-    indirect=["game_db"],
-)
-def test_http_month_dispatches_choices_and_retries_missing_step(
-    game_db: Path, path: str, steps, audit, clock
-) -> None:
-    finals: list = []
-    if path in {"multiple-petitions", "choice-error"}:
-        steps["simulation"] = replaying([(RECORDED / "month_multiple_petitions.txt").read_text()])
-        steps["month_final"] = replaying(
-            ([RuntimeError("final unavailable")] if path == "choice-error" else []) + [RECORDED_REPLIES["month_final"]], finals
-        )
-    else:
-        steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
+@pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
+def test_a_failed_translation_is_made_up_beside_the_next_night(game_db: Path, steps, audit) -> None:
     received: dict = {}
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         save = client.post(
             "/actions", json={"action": "load", "save": game_db.name}
         ).json()["save"]
-        db = game_db
-        if path in {
-            "precompute-error",
-            "precompute-structure",
-            "translation-error",
-        }:
-            case = json.loads((RECORDED / "night_approved.json").read_text())
-            steps["NightDeclaration"] = (
-                replaying([ModelHTTPError(429, "recording"), *case["replies"]])
-                if path == "translation-error"
-                else steps["NightDeclaration"]
-            )
-            if path == "precompute-error":
-                steps["deliberation"] = steps.http("deliberation", [500] * 3 + [RECORDED_REPLIES["deliberation"]])
-            elif path == "precompute-structure":
-                steps["deliberation"] = replaying([(RECORDED / "deliberation_invalid.txt").read_text()] * 4 + [RECORDED_REPLIES["deliberation"]])
-            for words in case["words"]:
-                assert (
-                    client.post(
-                        "/actions", json={"action": "say", "words": words}
-                    ).status_code
-                    == 204
-                )
-            client.post("/actions", json={"action": "load", "save": save})
-            if path == "translation-error":
-                assert (
-                    client.get("/state").json()["game"]["failure"]["action"]
-                    == "translation"
-                )
-                received["retry"] = []
-
-                async def retry_translation(messages, info):
-                    async with AsyncClient(transport=ASGITransport(app), base_url="http://game") as http:
-                        state = (await http.get("/state")).json()["game"]
-                        opened = await http.post("/actions", json={"action": "open"})
-                        received["retry"].append((state["running"], state["pending"], opened.status_code))
-                        # Preserve the accepted old-night work, with the new
-                        # night already open, at the external model boundary.
-                        (game_db.parent / "recovery").mkdir()
-                        with closing(sqlite3.connect(game_db)) as source, closing(
-                            sqlite3.connect(game_db.parent / "recovery" / game_db.name)
-                        ) as target:
-                            source.backup(target)
-                    return ModelResponse(parts=[TextPart(case["replies"][0])])
-
-                steps["NightDeclaration"] = FunctionModel(retry_translation)
-                assert (
-                    client.post("/actions", json={"action": "retry"}).status_code == 204
-                )
-                assert client.portal is not None
-                client.portal.call(app.state.web.game.drain)
-                assert received.pop("retry") == [(False, None, 204)]
-                # The other HTTP chain opened this night while translation awaited.
-                assert client.get("/state").json()["game"]["night"]["closed"] is False
-                steps["NightDeclaration"] = replaying(case["replies"])
-                with TestClient(create_app(configured_directory(game_db.parent / "recovery"))) as restored:
-                    events = asyncio.Queue()
-                    restored.app.state.web.listeners.add(events)
-                    restored.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-                    restored.portal.call(restored.app.state.web.game.drain)
-                    game = restored.get("/state").json()["game"]
-                    assert game["night"]["closed"] is False
-                    # Opening and finishing recovery each refresh once;
-                    # completion refreshes /records even with the same night.
-                    assert [
-                        (state["game"]["night"]["id"], state["game"]["running"], state["game"]["failure"])
-                        for state in state_updates(events)
-                    ] == [(game["night"]["id"], False, None)] * 2
-                    assert [
-                        entity["data"]["result"]
-                        for entity in restored.get("/records").json()["entities"]
-                        if entity["kind"] == "night" and entity["data"]["closed"]
-                    ] == ["translated"]
-                steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()])
-                client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-                client.portal.call(app.state.web.game.drain)
-            game = client.get("/state").json()["game"]
-            assert (game["failure"], game["date"]["month"]) == (None, 10)
-            ledger = audit(db)
-            decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
-            products = [
-                f["kind"] for f in ledger["facts"] if f["entity_id"] == decree["id"]
-            ]
-            assert products.count("deliberation") == int(
-                path not in {"precompute-error", "precompute-structure"}
-            )
-            assert "declaration" not in products
-            assert {
-                f["entity_id"] for f in ledger["facts"] if f["kind"] == "simulation"
-            } == set()
-            assert len(clock) == (2 if path == "precompute-error" else 0)
-            assert {
-                f["detail"]["action"]
-                for f in ledger["facts"]
-                if f["kind"] == "interaction" and f["detail"]["status"] == "failed"
-            } == ({"translation"} if path == "translation-error" else set())
-        events = asyncio.Queue()
-        app.state.web.listeners.add(events)
-        assert client.post("/actions", json={"action": "month"}).status_code == 204
-        game = client.get("/state").json()["game"]
-        # One acceptance and one completion, regardless of monthly writes.
-        assert [
-            (state["game"]["running"], state["game"]["date"]["month"],
-             state["game"]["failure"] and state["game"]["failure"]["action"])
-            for state in state_updates(events)
-        ] == [
-            (True, 10, None),
-            (False, game["date"]["month"],
-             "month" if path == "precompute-structure" else None),
-        ]
-        if path == "precompute-structure":
-            assert game["date"]["month"] == 10
-            assert game["failure"]["payload"]["type"] == "OutputRetriesExceeded"
-            assert not [f for f in audit(db)["facts"] if f["kind"] == "unhandled"]
-            client.post("/actions", json={"action": "retry"})
-            game = client.get("/state").json()["game"]
-            assert [
-                (state["game"]["running"], state["game"]["failure"])
-                for state in state_updates(events)
-            ] == [(True, None), (False, None)]
-        if path in {"multiple-petitions", "choice-error"}:
-            client.portal.call(app.state.web.game.drain)
-            assert (game["date"]["month"], game["face"], game["running"]) == (
-                10,
-                "month",
-                False,
-            )
-            before = audit(db)
-            client.get("/state")
-            assert not [f for f in client.get("/records").json()["facts"] if f["kind"] in {"month_draft", "month_final", "forecast"}]
-            assert not [f for f in before["facts"] if f["kind"] in {"month_final", "forecast"}]
-            assert audit(db) == before
-            shown = sorted((p["id"], p["options"][0]["title"], p["options"][0]["note"]) for p in game["petitions"])
-            remaining = {p["id"] for p in game["petitions"]}
-            for petition in game["petitions"]:
-                choice = {"action": "choose", "petition": petition["id"], "option": 0}
-                assert client.post("/actions", json=choice).status_code == 204
-                remaining.remove(petition["id"])
-                assert not remaining or not any(f["kind"] == "month_final" for f in audit(db)["facts"])
-                client.portal.call(app.state.web.game.drain)
-                game = client.get("/state").json()["game"]
-                assert {p["id"] for p in game["petitions"]} == remaining
-                # The last choice completes and starts the month in ONE frame;
-                # monthly commits add none.
-                assert [
-                    (state["game"]["running"],
-                     state["game"]["pending"] and state["game"]["pending"]["action"],
-                     state["game"]["date"]["month"],
-                     {p["id"] for p in state["game"]["petitions"]})
-                    for state in state_updates(events)
-                ] == [
-                    (not remaining, "month" if not remaining else None, 10, remaining),
-                    *([(False, None, 10 if path == "choice-error" else 11, set())]
-                      if not remaining else []),
-                ]
-            if path == "choice-error":
-                assert game["failure"]["action"] == "month"
-                assert game["date"]["month"] == 10
-                before = audit(db)
-                assert not [f for f in before["facts"] if f["kind"] == "month_final"]
-                client.post("/actions", json={"action": "load", "save": save}).raise_for_status()
-                assert state_updates(events) == []  # Selecting the current save is a no-op.
-                client.post("/actions", json={"action": "retry"}).raise_for_status()
-                assert [
-                    (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"])
-                    for state in state_updates(events)
-                ] == [(True, None, 10), (False, None, 11)]
-                game = client.get("/state").json()["game"]
-            # A month with several petitions finals on every chosen item whole, once each, as the emperor saw it.
-            assert sorted((c["petition_id"], c["title"], c["note"])
-                          for c in json.loads(finals[-1].parts[0].content)["context"]["choices"]) == shown
+        case = json.loads((RECORDED / "night_approved.json").read_text())
+        steps["NightDeclaration"] = replaying([ModelHTTPError(429, "recording"), *case["replies"]])
+        for words in case["words"]:
+            assert client.post("/actions", json={"action": "say", "words": words}).status_code == 204
+        client.post("/actions", json={"action": "load", "save": save})
         assert (
-            game["date"]["month"],
-            game["face"],
-            game["running"],
-            game["failure"],
-            game["petitions"],
-        ) == (11, "desk", False, None, [])
-        ledger = audit(db)
-        assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "month_draft"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "month_final"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "declaration"]) == 1
-        assert [
-            f["detail"]["date"]
-            for f in client.get("/records").json()["facts"]
-            if f["kind"] == "gazette"
-        ] == [{"id": "world", "year": 1627, "month": 10}]
-        if path == "decree":
-            assert client.post("/actions", json={"action": "retry"}).status_code == 409
-            decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
-            assert {
-                f["kind"] for f in ledger["facts"] if f["entity_id"] == decree["id"]
-            } >= {
-                "deliberation",
-                "landed",
-            }
+            client.get("/state").json()["game"]["failure"]["action"]
+            == "translation"
+        )
+        received["retry"] = []
+
+        async def retry_translation(messages):
+            async with AsyncClient(transport=ASGITransport(app), base_url="http://game") as http:
+                state = (await http.get("/state")).json()["game"]
+                opened = await http.post("/actions", json={"action": "open"})
+                received["retry"].append((state["running"], state["pending"], opened.status_code))
+                # Preserve the accepted old-night work, with the new
+                # night already open, at the external model boundary.
+                (game_db.parent / "recovery").mkdir()
+                with closing(sqlite3.connect(game_db)) as source, closing(
+                    sqlite3.connect(game_db.parent / "recovery" / game_db.name)
+                ) as target:
+                    source.backup(target)
+            return case["replies"][0]
+
+        steps["NightDeclaration"] = replaying(retry_translation)
+        assert (
+            client.post("/actions", json={"action": "retry"}).status_code == 204
+        )
+        assert client.portal is not None
+        client.portal.call(app.state.web.game.drain)
+        assert received.pop("retry") == [(False, None, 204)]
+        # The other HTTP chain opened this night while translation awaited.
+        assert client.get("/state").json()["game"]["night"]["closed"] is False
+        steps["NightDeclaration"] = replaying(case["replies"])
+        with TestClient(create_app(configured_directory(game_db.parent / "recovery"))) as restored:
+            events = asyncio.Queue()
+            restored.app.state.web.listeners.add(events)
+            restored.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+            restored.portal.call(restored.app.state.web.game.drain)
+            game = restored.get("/state").json()["game"]
+            assert game["night"]["closed"] is False
+            # Opening and finishing recovery each refresh once;
+            # completion refreshes /records even with the same night.
             assert [
-                f
-                for f in ledger["facts"]
-                if f["kind"] == "changed" and f["detail"].get("origin_ref") == decree["id"] and "taels" in f["detail"]["actual"]
-            ]
-        client.get("/state")
-        client.get("/records")
-        assert audit(db) == ledger
-        assert state_updates(events) == []
+                (state["game"]["night"]["id"], state["game"]["running"], state["game"]["failure"])
+                for state in state_updates(events)
+            ] == [(game["night"]["id"], False, None)] * 2
+            assert [
+                entity["data"]["result"]
+                for entity in restored.get("/records").json()["entities"]
+                if entity["kind"] == "night" and entity["data"]["closed"]
+            ] == ["translated"]
+        steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()])
+        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+        client.portal.call(app.state.web.game.drain)
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        game = client.get("/state").json()["game"]
+        assert (game["failure"], game["date"]["month"], game["face"]) == (None, 11, "desk")
+        ledger = audit(game_db)
+        decree = next(e["id"] for e in ledger["entities"] if e["kind"] == "decree")
+        assert {"deliberation", "landed", "worked"} <= {f["kind"] for f in ledger["facts"] if f["entity_id"] == decree}
+        assert {f["detail"]["action"] for f in ledger["facts"]
+                if f["kind"] == "interaction" and f["detail"]["status"] == "failed"} == {"translation"}
 
 
 @pytest.mark.parametrize(
@@ -420,7 +251,7 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
         if step == "say"
         else "NightDeclaration"
         if "translation" in step
-        else "simulation"
+        else "matters"
     )
     working = steps[name]
     setting = {"time_of_day": "子时", "location": "文华殿"}
@@ -465,11 +296,10 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
             if step == "month-translation":
                 client.post("/actions", json={"action": "month"})
         game = client.get("/state").json()["game"]
-        assert [
-            (state["game"]["running"],
-             state["game"]["failure"] and state["game"]["failure"]["action"])
-            for state in state_updates(events)
-        ] == [
+        seen = [(state["game"]["running"], state["game"]["failure"] and state["game"]["failure"]["action"])
+                for state in state_updates(events)]
+        # A month shows whatever is ready as it goes; it still starts and ends once.
+        assert (seen[:1] + seen[-1:] if step == "month" else seen) == [
             (step in {"say", "month"}, None),
             (False, "translation" if "translation" in step else step),
             *([(True, None), (False, "translation")] if step == "month-translation" else []),
@@ -482,12 +312,10 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
             assert state["failure"] is None
             assert state["date"]["month"] == 11
             assert state["running"] is False
-            assert [
-                (update["game"]["running"], update["game"]["failure"],
-                 update["game"]["date"]["month"], update["game"]["night"]["result"])
-                for update in state_updates(events)
-            ] == [(True, None, 10, None), (True, None, 10, "unhandled"),
-                  (False, None, 11, "unhandled")]
+            seen = [(update["game"]["running"], update["game"]["failure"],
+                     update["game"]["date"]["month"], update["game"]["night"]["result"])
+                    for update in state_updates(events)]
+            assert (seen[0], seen[-1]) == ((True, None, 10, None), (False, None, 11, "unhandled"))
             return
         assert game["failure"]["action"] == (
             "translation" if step.endswith("translation") else step
@@ -498,7 +326,7 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
             for f in client.get("/records").json()["facts"]
             if f["kind"] == "unhandled"
         ]
-        assert game["date"]["month"] == 10
+        assert game["date"]["month"] == (11 if step == "month" else 10)
         if step == "say":
             assert game["night"]["turns"] == []
             assert game["night"]["setting"] is None
@@ -518,15 +346,14 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
             client.portal.call(client.app.state.web.game.drain)
         game = client.get("/state").json()["game"]
         assert game["failure"] is None
-        assert [
-            (state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"],
-             state["game"]["night"] and state["game"]["night"]["result"])
-            for state in state_updates(events)
-        ] == [
-            (step != "translation", None, 10, None),
-            *([(True, None, 10, "unhandled")] if step == "month-translation" else []),
+        seen = [(state["game"]["running"], state["game"]["failure"], state["game"]["date"]["month"],
+                 state["game"]["night"] and state["game"]["night"]["result"])
+                for state in state_updates(events)]
+        assert (seen[0], seen[-1]) == (
+            (step != "translation", None, 11 if step == "month" else 10, None),
             (False, None, game["date"]["month"], game["night"] and game["night"]["result"]),
-        ]
+        )
+        assert "month" in step or len(seen) == 2
         if step == "say":
             assert len(game["night"]["turns"]) == 1
             assert game["night"]["setting"] == setting
@@ -581,8 +408,6 @@ def committed(db, product, action, snapshots, session):
 def freeze_action(game_db, case, steps):
     """Freeze real commits, not a normally drained save or hand-written events."""
     action, product, dismiss = case
-    if product == "month_draft":
-        steps["simulation"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_petition.txt").read_text())
     setting = {"time_of_day": "子时", "location": "文华殿"}
     if action == "say":
         # Two declares across a transient failure: books keep the successful run's setting.
@@ -606,45 +431,13 @@ def freeze_action(game_db, case, steps):
         request = {"action": "dismiss" if action == "translation" else action}
         if action == "say":
             request["words"] = INVALID_RECORDING["emperor_words"]
-        if action == "choose":
-            request.update(petition=client.get("/state").json()["game"]["petitions"][0]["id"],
-                           option=3 if product == "advanced" else 0)
-        if product == "choice":
-            # Re-enter through HTTP at the model boundaries, without timers.
-            attempts, cancelled, closed = [], [], []
-
-            async def write(messages):
-                attempts.append(json.loads(messages[0].parts[0].content)["context"]["choices"][0]["option"])
-                if len(attempts) == 1:
-                    event.listen(Session, "after_commit", capture)
-                    try:
-                        async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as http:
-                            (await http.post("/actions", json=request)).raise_for_status()
-                        async with asyncio.timeout(1):
-                            await asyncio.Event().wait()
-                    except asyncio.CancelledError:
-                        cancelled.append(attempts[0])
-                        raise
-                return RECORDED_REPLIES["month_final"]
-
-            async def translate(messages):
-                async with AsyncClient(transport=ASGITransport(client.app), base_url="http://game") as http:
-                    closed.append((await http.post("/actions", json={**request, "option": 1})).status_code)
-                return RECORDED_REPLIES["Declaration"]
-
-            steps["month_final"] = replaying(write)
-            steps["Declaration"] = replaying(translate)
-        else:
-            event.listen(Session, "after_commit", capture)
+        event.listen(Session, "after_commit", capture)
         try:
-            client.post("/actions", json={**request, "option": 3} if product == "choice" else request).raise_for_status()
+            client.post("/actions", json=request).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
         finally:
             event.remove(Session, "after_commit", capture)
         assert client.get("/state").json()["game"]["failure"] is None
-        if product == "choice":
-            assert (attempts, cancelled, closed) == ([3, 0], [3], [400])
-            steps["Declaration"] = replaying([RECORDED_REPLIES["Declaration"]] * 4)
     return snapshots, request, setting
 
 
@@ -652,17 +445,12 @@ def freeze_action(game_db, case, steps):
     (("say", "turn", False), "first_night"),
     (("say", "turn", True), "first_night"),
     (("translation", "unhandled", False), "spoken_night"),
-    (("month", "advanced", False), "opening_db"),
-    (("choose", "choice", False), "rejected_month"),
-    (("month", "month_draft", False), "opening_db"),
-    (("choose", "advanced", False), "rejected_month"),
+    (("month", "month_accounts", False), "opening_db"),
 ], indirect=["game_db"])
 @pytest.mark.usefixtures("clock")
 def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
     action, product, dismiss = case
     snapshots, request, setting = freeze_action(game_db, case, steps)
-    resumed = []
-    steps["month_final"] = replaying([RECORDED_REPLIES["month_final"]], resumed)
     model_invocations = counted(steps)
     for stage, path in snapshots.items():
         before = audit(path)
@@ -673,7 +461,7 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
             client.portal.call(client.app.state.web.game.drain)
             state = client.get("/state").json()["game"]
             assert (state["failure"], state["running"]) == (None, False)
-            assert state["date"]["month"] == (11 if action in {"month", "choose"} and product != "month_draft" else 10)
+            assert state["date"]["month"] == (11 if action == "month" else 10)
             if action == "say":
                 assert len(state["night"]["turns"]) == 1
                 assert state["night"]["setting"] == setting
@@ -685,91 +473,34 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
                 assert (state["night"]["closed"], state["reported"]) == (True, None)
                 assert state["night"]["result"] == "unhandled"
                 assert stage != "product" or not model_invocations["scene"]
-            elif stage == "product" and action != "choose" and product != "month_draft":
-                assert not model_invocations
+            elif stage == "product" and action != "month":
+                # Only the next month's rumour is written ahead, off the ledger.
+                assert set(model_invocations) <= {"rumour"}
                 assert after == before
-            if action == "choose":
-                assert [f["detail"]["option"] for f in after["facts"] if f["kind"] == "choice"] == [request["option"]]
-            if product == "choice":
-                assert [json.loads(m.parts[0].content)["context"]["choices"][0]["option"] for m in resumed] == [0]
-                assert not any(f["kind"] == "endorsed" for f in after["facts"])
-                decree = next(e["id"] for e in after["entities"] if e["kind"] == "decree")
-                assert any(f["kind"] == "landed" and f["entity_id"] == decree for f in after["facts"])
-                client.post("/actions", json={"action": "month"}).raise_for_status()
-                assert client.get("/state").json()["game"]["date"]["month"] == 12
-                assert not model_invocations["deliberation"]
-        if product == "month_draft":
-            assert state["petitions"] and not model_invocations["month_final"]
-            assert not any(f["kind"] == "forecast" for f in after["facts"])
-            model_invocations.clear()
-            with TestClient(create_app(path.parent)) as client:
-                client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
-                client.portal.call(client.app.state.web.game.drain)
-            assert not model_invocations
-            assert audit(path) == after
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        (500, 1, 1, "simulation"),
-        (500, 3, 2, "simulation"),
-        (429, 1, 0, "simulation"),
-        (500, 3, 2, "gazette"),
-        ("structure", 2, 0, "simulation"),
-        ("sentence", 2, 0, "urgent"),
-        ("blank", 2, 0, "urgent"),
-        ("unnoted", 2, 0, "urgent"),
-        *[
-            (status, attempts, waits, name)
-            for name in ("urgent", "impeachment")
-            for status, attempts, waits in (
-                (500, 3, 2),
-                ("structure", 2, 0),
-                ("name", 2, 0),
-            )
-        ],
-    ],
-)
-def test_month_transport_retry_is_bounded_and_persistent(
-    game_db: Path, case, steps, clock, audit
-) -> None:
+@pytest.mark.parametrize("case", [
+    (500, 1, 1, "matters"), (500, 3, 2, "matters"), (429, 1, 0, "matters"),
+    # The rumour is first tried ahead of the press, unseen; the press then asks for it again.
+    (500, 6, 4, "rumour"), (500, 3, 2, "petition"),
+    ("structure", 2, 0, "matters"), ("name", 2, 0, "matters"), ("nobody", 2, 0, "matters"),
+    ("blank", 2, 0, "petition"), ("unnoted", 2, 0, "petition"),
+])
+def test_month_transport_retry_is_bounded_and_persistent(game_db: Path, case, steps, clock, audit) -> None:
     status, failures, waits, name = case
-    source = name in {"urgent", "impeachment"}
-    good = (RECORDED / f"sources_{name}.txt").read_text() if source else RECORDED_REPLIES[name]
-    if status == "blank":  # The recorded reply with one option's note, then its title, left as whitespace only.
-        bad = []
-        for field in ("note", "title"):
-            broken = json.loads(good)
-            broken["petitions"][0]["options"][0][field] = "　 "
-            bad.append(json.dumps(broken, ensure_ascii=False))
-    elif status == "unnoted":  # The recorded reply with one option's note key left out, on both attempts.
-        broken = json.loads(good)
-        del broken["petitions"][0]["options"][0]["note"]
-        bad = [json.dumps(broken, ensure_ascii=False)] * failures
-    elif source and isinstance(status, str):
-        bad = json.loads((RECORDED / f"sources_{name}-{status}.json").read_text())
-    else:
-        bad = [
-            (RECORDED / "simulation_invalid.txt").read_text()
-            if status == "structure"
-            else status
-            for _ in range(failures)
-        ]
-    # Synthetic input: the recorded urgent name replies with their signer set to a ledger person outside this month's urgent roster.
-    bad = [json.dumps({"petitions": [{**p, "signer": "郭允厚"} for p in json.loads(text)["petitions"]]},
-                      ensure_ascii=False) for text in bad] if (name, status) == ("urgent", "name") else bad
-    replies = iter([*bad, good])
-
-    def reply(prompt):
-        if name == "impeachment" and json.loads(prompt)["context"]["faction"] != "阉党":
-            return RECORDED_REPLIES[name]
-        return next(replies)
-
-    steps[name] = (
-        steps.http(name, lambda messages: reply(next(m["content"] for m in messages if m["role"] == "user")))
-        if isinstance(status, int) else replaying(lambda messages: reply(messages[0].parts[0].content))
-    )
+    asked = matter("边饷", ["黄立极"])
+    petition = json.loads(RECORDED_REPLIES["petition"])
+    good = {"matters": json.dumps({"matters": [asked]}), "petition": json.dumps(petition), "rumour": RECORDED_REPLIES["rumour"]}
+    steps["matters"] = matters(asked, months=1)
+    bad = {
+        "structure": {"matters": [{"title": "边饷"}]},
+        "name": {"matters": [{**asked, "signers": ["不存在的人"]}]},
+        "nobody": {"matters": [{**asked, "signers": []}]},
+        "blank": {**petition, "options": [{**petition["options"][0], "note": "　 "}]},
+        "unnoted": {**petition, "options": [{"title": "准行"}]},
+    }.get(status, status)
+    replies = [bad if isinstance(bad, int) else json.dumps(bad)] * failures + [good[name]]
+    steps[name] = steps.http(name, replies) if isinstance(status, int) else replaying(replies)
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -777,59 +508,28 @@ def test_month_transport_retry_is_bounded_and_persistent(
         state = client.get("/state").json()["game"]
         assert len(clock) == waits
         assert all(2.5 <= delay <= 5 for delay in clock)  # No Retry-After on these responses.
-        before = None
-        if failures == 3 or status == 429 or isinstance(status, str):
-            before = audit(game_db)
+        assert state["date"]["month"] == 11
+        before = audit(game_db)
+        if failures > 1 or status == 429:
             assert state["failure"]["payload"]["type"] == (
                 "OutputRetriesExceeded"
                 if isinstance(status, str)
                 else "ModelRateLimitError" if status == 429 else "ModelServerError"
             )
             assert not [f for f in before["facts"] if f["kind"] == "unhandled"]
-            if source:
-                assert not state["petitions"]
-                assert not any(f["kind"] in {"gazette", "month_final", "petition"} for f in before["facts"])
-                assert len(
-                    [f for f in before["facts"] if f["kind"] == "impeachment"]
-                ) == sum(e["kind"] == "faction" for e in before["entities"]) - (name == "impeachment")
-            assert state["date"]["month"] == 10
-            if name == "gazette":
-                assert (
-                    len([f for f in before["facts"] if f["kind"] == "month_accounts"])
-                    == 1
-                )
-                balances = {
-                    e["key"]: e["data"]["taels"]
-                    for e in before["entities"]
-                    if e["kind"] == "account"
-                }
-                client = reopen()
-                client.post("/actions", json={"action": "load", "save": game_db.name})
-            client.post("/actions", json={"action": "continue"})
+            assert len(state["petitions"]) == (name == "rumour")
+            client = reopen()
+            client.post("/actions", json={"action": "load", "save": game_db.name})
             assert client.get("/state").json()["game"]["failure"] == state["failure"]
             client.post("/actions", json={"action": "retry"})
             state = client.get("/state").json()["game"]
-        petitions = state["petitions"]
-        assert {p["source"] for p in petitions} == ({name} if source else set())
-        for p in petitions:
-            client.post("/actions", json={"action": "choose", "petition": p["id"], "option": 0}).raise_for_status()
-        if petitions:
-            client.portal.call(client.app.state.web.game.drain)
-            state = client.get("/state").json()["game"]
-        assert state["date"]["month"] == 11
-        assert state["failure"] is None
+        assert (state["failure"], state["date"]["month"], len(state["petitions"])) == (None, 11, 1)
         ledger = audit(game_db)
-        assert len([f for f in ledger["facts"] if f["kind"] == "landed"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "gazette"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "urgent"]) == 1
-        assert len([f for f in ledger["facts"] if f["kind"] == "impeachment"]) == len(
-            [e for e in ledger["entities"] if e["kind"] == "faction"]
-        )
-        assert before is None or all(f in ledger["facts"] for f in before["facts"] if f["kind"] != "interaction")
-        assert len([f for f in ledger["facts"] if f["kind"] == "month_accounts"]) == 1
-        if name == "gazette":
-            assert {
-                e["key"]: e["data"]["taels"]
-                for e in ledger["entities"]
-                if e["kind"] == "account"
-            } == balances
+        # Whatever was there when it broke still is, and nothing is paid, asked or written twice.
+        assert all(f in ledger["facts"] for f in before["facts"] if f["kind"] != "interaction")
+        counted_facts = [(f["kind"], f["detail"].get("section")) for f in ledger["facts"]]
+        assert [counted_facts.count(kind) for kind in (
+            ("month_accounts", None), ("matters_set", None), ("petition", None), ("reported", "rumour"), ("desk", "waiting"),
+        )] == [1] * 5
+        assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == {
+            e["key"]: e["data"]["taels"] for e in before["entities"] if e["kind"] == "account"}

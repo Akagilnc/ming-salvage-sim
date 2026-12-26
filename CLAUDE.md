@@ -40,7 +40,7 @@
 - **P11 模型的输入输出必须亲眼看（owner 2026-11-06 拍）**：「为什么不看？一个llm模型游戏，你给我不看输入输出？」「写进CLAUDE.md」。凡改到模型调用的票（提示、材料、工具、交付方式、后端），验收必须附真实调用抓下来的输入与输出原文——参数、系统提示、逐轮消息、工具往返、回复——并逐项对照 ADR 所定；北极星闸先核输入，再核戏文与账本。只看账本结果、只看代码怎么组装，都不算看过。抓取用只记不改的转发记录：起游戏前在 PATH 最前面放一个同名的 pi（或 claude、grok）脚本，把参数、标准输入、标准输出各存一份（grok 经 `--prompt-file` 传输入，连那个文件一起拷下），再原样转给真程序（现成脚本 `~/WorkSpace/vault/ak-cc-wiki/raw/ming-llm-runner/2026-11-06/yang-retest/pi-capture-wrapper.zsh`）；不改游戏代码。前车：对话被压成 JSON、材料每轮重发、查档结果被截断等问题累积多轮无人发现，2026-11-06 第一次抓调用才全部露出（`yang-retest/INPUT-AUDIT.md`、#2009）。
 
 ## 关键技术事实
-- **领域素材在 `content/`**：新包按 `ming/middle/opening.py` 导入开局数据；尚未使用的数据保留，按需另票导入。`content/prompts/scene_agent.md`、`month_translate.md` 是在用提示词素材，其他提示在 `ming/` 内声明。
+- **领域素材在 `content/`**：新包按 `ming/middle/opening.py` 导入开局数据；尚未使用的数据保留，按需另票导入。`content/prompts/scene_agent.md` 是在用提示词素材，其他提示在 `ming/` 内声明。
 
 ## LLM 后端（换模型时查，非每回合）
 - **工程坑（换 codex/claude 前必改）**：codex 必须 `--skip-git-repo-check` + 并发 `--ephemeral`，干净输出在 stdout（日志在 stderr）；claude 用 `MAX_THINKING_TOKENS`（~10k≈medium）代 gpt 的 reasoning_effort，`claude -p` 默认重思考会拖慢。

@@ -161,7 +161,7 @@ class RecordQuery:
     def visible_names(self, kind: str | None, targets: Select[Any], page: TextPage) -> tuple[Item, ...]:
         """Names need seat and decree permissions, but never account balances."""
         parameters = view_parameters(self.ledger, self.identity, kind)
-        if kind in (None, "decree") and parameters["identity"] in ("public", "official"):
+        if kind in (None, "decree") and parameters["identity"] in ("open", "public", "official"):
             seats = targets.where(E.kind == "incumbency").with_only_columns(E.id).order_by(None)
             appointment_access(
                 self.ledger, parameters, [E.id.in_(seats)] if kind is None else [],

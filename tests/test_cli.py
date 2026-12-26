@@ -6,8 +6,11 @@ import json
 from functools import partial
 from pathlib import Path
 from shutil import copyfile
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 from sqlalchemy import event
@@ -16,23 +19,43 @@ from sqlalchemy.orm import Session
 from ming.web import create_app
 
 from ming.__main__ import main
+from tests.desk_models import matter, matters, returns, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
-from tests.test_web import committed, counted, state_updates
+from tests.test_web import committed, state_updates
 
+
+
+def state_before_the_month_ends():
+    """The desk is whole once those waiting are handed over; the state is asked for while that call has yet to end."""
+    script, whole, asked = worlds(), Event(), Event()
+
+    async def lingering(messages, info):
+        if {"recorded": True} in returns(messages):
+            whole.set()
+            await asyncio.to_thread(asked.wait, 10)
+        return script.reply(messages, info)
+
+    def lines():
+        yield '{"action":"month"}\n'
+        whole.wait(10)
+        yield '{"action":"state"}\n'
+        asked.set()
+        yield from ('{"action":"drain"}\n', '{"action":"state"}\n')
+
+    return FunctionModel(lingering), SimpleNamespace(readline=partial(next, lines(), ""))
 
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)
 def test_cli_preserves_jsonl_and_resumes_failed_month(
     game_db: Path, steps, monkeypatch, capsys: pytest.CaptureFixture[str], opening_db
 ) -> None:
-    steps["Declaration"] = TestModel(call_tools=[], custom_output_text=(RECORDED / "month_decree_money.txt").read_text())
-    steps["simulation"] = replaying([(RECORDED / "month_petition.txt").read_text()])
+    steps["matters"] = matters(matter("边饷", ["黄立极"]))
     db = str(game_db)
     main(["month", "--db", db, "--backend", "claude-cli"])
     pending = json.loads(capsys.readouterr().out)
     assert set(pending) == {"date", "petitions"}
-    assert pending["date"]["month"] == 10
+    assert pending["date"]["month"] == 11
     assert len(pending["petitions"]) == 1
     petition = pending["petitions"][0]
     main(["read", "--db", db, "--identity", "audit"])
@@ -44,9 +67,8 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         *(json.dumps({"action": "choose", "petition": petition["id"], "option": option})
           for option in (-1, len(petition["options"]), "0", 0.5, True)),
         '{"action":"choose","petition":"00000000-0000-0000-0000-000000000000","option":0}',
-        '{"action":"say","words":"退朝后说话"}', '{"action":"open"}',
+        '{"action":"say","words":"退朝后说话"}', '{"action":"open"}', '{"action":"month"}',
     ]
-    invocations = counted(steps)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
@@ -65,9 +87,8 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     assert rows[-1]["petitions"] == pending["petitions"]
     main(["read", "--db", db, "--identity", "audit"])
     ledger.append(json.loads(capsys.readouterr().out))
-    assert statuses == [([400] * 14 + [409, 409], None)] * 2
+    assert statuses == [([400] * 14 + [409] * 3, None)] * 2
     assert ledger == [before] * 2
-    assert not invocations
     alternate = str(copyfile(game_db, game_db.with_name("choose.sqlite")))
     monkeypatch.setattr("sys.stdin", io.StringIO(
         json.dumps({"action": "choose", "petition": petition["id"], "option": 0})
@@ -83,12 +104,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     main(["read", "--db", db, "--identity", "audit"])
     ledger = json.loads(capsys.readouterr().out)
     assert not [f for f in ledger["facts"] if f["kind"] == "interaction" and f["detail"]["status"] == "done"]
-    steps["Declaration"] = TestModel(
-        call_tools=[], custom_output_text=RECORDED_REPLIES["Declaration"]
-    )
-    steps["simulation"] = replaying(
-        [RuntimeError("backend unavailable"), RECORDED_REPLIES["simulation"]]
-    )
+    steps["matters"] = replaying([RuntimeError("backend unavailable"), RECORDED_REPLIES["matters"]])
     monkeypatch.setattr(
         "sys.stdin",
         io.StringIO(
@@ -104,21 +120,18 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert set(rows[0]) == {"night"}
-    assert all(set(row) == {"scene", "night", "month_running", "month_error", "petitions", "date"} for row in rows[1:])
+    assert all(set(row) == {"scene", "night", "month_running", "month_error", "petitions", "desk", "date"} for row in rows[1:])
     assert (rows[5]["month_error"], rows[5]["month_running"], rows[5]["petitions"]) == (None, False, [])
     assert rows[5]["night"]["closed"] is True
     assert [turn["emperor_words"] for turn in rows[5]["night"]["turns"]] == [INVALID_RECORDING["emperor_words"]]
     assert rows[8]["month_error"]["type"] == "RuntimeError"
     assert set(rows[8]["month_error"]) == {"type", "message", "log"}
     assert rows[-1]["month_error"] is None
-    assert rows[-1]["date"]["month"] == rows[8]["date"]["month"] % 12 + 1
-    assert rows[-1]["date"]["year"] == rows[8]["date"]["year"] + (
-        rows[8]["date"]["month"] == 12
-    )
+    # The month opened at the press; going on with it does not open another.
+    assert rows[-1]["date"] == rows[8]["date"]
+    assert rows[8]["date"]["month"] == rows[5]["date"]["month"] + 1
     for entry in ("month", "audience"):
-        steps["simulation"] = replaying(
-            [RuntimeError("backend unavailable"), RECORDED_REPLIES["simulation"]]
-        )
+        steps["matters"] = replaying([RuntimeError("backend unavailable"), RECORDED_REPLIES["matters"]])
         with pytest.raises(SystemExit) as stopped:
             main(["month", "--db", db, "--backend", "claude-cli"])
         assert stopped.value.code == 1
@@ -133,8 +146,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
             monkeypatch.setattr("sys.stdin", io.StringIO('{"action":"month"}\n{"action":"drain"}\n{"action":"state"}\n'))
         main([entry, "--db", db, "--backend", "claude-cli"])
         resumed = json.loads(capsys.readouterr().out.splitlines()[-1])
-        assert resumed["date"]["month"] == pending["date"]["month"] % 12 + 1
-        assert resumed["date"]["year"] == pending["date"]["year"] + (pending["date"]["month"] == 12)
+        assert resumed["date"] == pending["date"]
         assert resumed["petitions"] == []
     main(["read", "--db", db, "--identity", "audit"])
     ledger = json.loads(capsys.readouterr().out)
@@ -144,12 +156,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         and f["detail"]["status"] == "accepted"))
     # A world-only month can also be continued through JSONL before any audience exists.
     db = str(copyfile(opening_db, game_db.with_name("world.sqlite")))
-    steps["simulation"] = replaying(
-        [
-            (RECORDED / "month_petition.txt").read_text(),
-            RECORDED_REPLIES["simulation"],
-        ]
-    )
+    steps["matters"] = matters(matter("边饷", ["黄立极"]))
     main(["month", "--db", db, "--backend", "claude-cli"])
     petition = json.loads(capsys.readouterr().out)["petitions"][0]
     steps["scene"] = replaying([RuntimeError("scene unavailable")])
@@ -214,5 +221,8 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         assert row["night"]["closed"] is True
         assert row["month_error"]["type"] == "RuntimeError"
         assert row["date"]["month"] == 11
-    main(["month", "--db", db])
-    assert json.loads(capsys.readouterr().out)["date"]["month"] == 12
+    steps["world"], stdin = state_before_the_month_ends()
+    monkeypatch.setattr("sys.stdin", stdin)
+    main(["audience", "--db", db])
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(row["date"]["month"], row["month_running"]) for row in rows[2:]] == [(12, True), (12, False), (12, False)]

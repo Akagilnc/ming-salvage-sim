@@ -1,19 +1,5 @@
-/* 月末批红：一疏一页，页面本身滚动，不以居中的浮窗承载。 */
-.decision-page {
-  position: fixed;
-  inset: 0;
-  z-index: 9200;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: #261a0d;
-  /* 1440×900 首屏须见确认键：收紧竖向 chrome，不改文书顺序/一疏一页隐喻 */
-  padding: clamp(12px, 2.2vw, 24px) clamp(12px, 5vw, 86px);
-  box-sizing: border-box;
-}
-
 .decision-document {
   width: min(880px, 100%);
-  min-height: calc(100vh - clamp(24px, 5vw, 56px));
   margin: 0 auto;
   padding: clamp(16px, 2.8vw, 32px) clamp(24px, 5vw, 72px);
   box-sizing: border-box;

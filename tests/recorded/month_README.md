@@ -1,5 +1,11 @@
 # 月推进边界录音
 
+## #2093 案头重排，录件退役（2026-12-25）
+
+月草稿、急务、弹劾、定稿、整月落账与邸报这几次模型调用不再存在，只供它们的录件一并删去：`simulation*`、`sources_*`、`month_petition.txt`、`month_multiple_petitions.txt`、`month_empty.txt`、`month_decree_money.txt`、`month_interim_*`、`month_money_once_{300000,3200000}.json`、`gazette.txt`、`deliberation_{invalid,vital}.txt`、`night_{interim,travel}.json`、`travel_admission.json`。下文各节提到它们处只作历史来源。留下的 `month_*` 声明原样充作夜旨转译或办旨时交的声明，不冒充新调用的录音；新的办旨、天下事两次调用按输入写脚本（`tests/desk_models.py`），真模型的输入输出见本票 P11 抓取。
+
+`month_landings.json` 的 `whereabouts` 第二个月，王之臣十二月初五到京、皇帝二十日坐案头，`summon` 一栏由「辽东宁远」改 `null`（召得到）。
+
 ## #2102 逐月退回再落账（2026-12-24 真跑声明改编）
 
 `month_landings.json` 供 `test_corrected_month_declarations_land`：每月 `refused` 先交、被退后交 `landed`。取自 `~/WorkSpace/vault/ak-cc-wiki/raw/ming-llm-runner/2026-12-24/proto-month-v10/` 两次真跑的 `tools.json`，删去原型独有的 `decree`、`discovered`，按现行契约改编，不冒充逐字录音。

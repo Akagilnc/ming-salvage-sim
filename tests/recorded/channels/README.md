@@ -50,6 +50,10 @@
 
 Grok 未迁移，月相关录件退役：本机 grok 2.0.13 以 cursor.com 登录，对 `--json-schema` 报「does not apply to Cursor-managed inference」退出 1（`grok-231624/`；逐次旗 `grok-4.7` 同样退出 1，`grok-233436/`；陛下 2026-12-10 新加 x.ai 登录后重试仍同，`grok-234713/`；`grok models` 见 `grok-models.txt`）。旧形状的 `grok/urgent`、`grok/impeachment` 已不合当前契约，又不得手改，经陛下准许删去（源卷 `a45c2e6b-8c9a-4f56-85fb-73324ee40299`，user `c4145386-e12e-420b-8d15-9993cf52470f`，陛下选「准许删除」，该项原文：「准许本票删除用例和无消费者录件，接受暂时没有整月回放覆盖。」）；唯一读它们的 `test_subscription_month_completes[grok]` 一并删去，此后 `grok/simulation`、`grok/Declaration`、`grok/gazette` 再无消费者，同删。上表 #1964 与 #1980 的 Grok 月份录件只留作历史来源。Grok 现存 `scene`、`NightDeclaration` 仍供召对通道用例。Grok 过月通道回放待宿主能结构化调用时整月真调重录补回。
 
+## #2093 月录件退役（2026-12-25）
+
+月草稿、急务、弹劾、整月声明这几次调用不再存在，Codex、Pi 的 `simulation`、`Declaration`、`urgent`、`impeachment` 随之删去，上文各表只作历史来源。`gazette` 与 `read-records` 仍在用：京中见闻同是从公开材料写一段散文，回放它们验证通道。定题目、写疏、天下事、办旨四次调用尚无原生录件，测试按各宿主的事件形状在边界造回复，不冒充原生回放。
+
 ## 尚未覆盖
 
 Grok 成功退出时带 stderr 警告尚无原生样本；测试在进程边界注入警告，与原生 stdout 回放共同验证 failure 为 None，不冒充原生警告录件。

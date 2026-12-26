@@ -67,9 +67,12 @@ def active_policy(data: Item, date: Item) -> PaymentPolicy:
     return policy
 
 
+def paid_in(data: Item, date: Item) -> bool:
+    return data.get("month_paid", {}).get("date") == date
+
+
 def current_paid(data: Item, date: Item) -> float:
-    payment = data.get("month_paid", {})
-    return payment.get("amount", 0) if payment.get("date") == date else 0
+    return data["month_paid"]["amount"] if paid_in(data, date) else 0
 
 
 def expense_rate(key: str) -> str:
@@ -292,37 +295,40 @@ class Accounts:
                     category = item
                     targets = [self.config[category]]
                 for target in targets:
-                    self.pay(target, account, category)
+                    # A fund that started this month was paid, or put in arrears, as it landed.
+                    if target.kind != "affair" or not paid_in(target.data, self.date):
+                        self.pay(target, account, category)
 
     def pay(self, target: EntityView, account: EntityView, category: str) -> None:
-        due = obligation((target.kind, target.key), self.existing)
-        prior = current_paid(target.data, self.date)
-        remaining = max(0, due - prior)
-        policy = active_policy(target.data, self.date)
-        paid = min(
-            max(0, due * (1 - policy.defer) - prior), account.data["taels"] / WAN
-        )
-        detail: Item = {
-            "date": self.date,
-            "category": category,
-            "recipient": target.key,
-            "account": account.key,
-            "due": due,
-            "prior_paid": prior,
-            "paid": paid,
-            "unpaid": remaining - paid,
-            "unit": "万两",
-        }
-        self.record(
-            account, "monthly_payment",
-            detail,
-            {"taels": max(0, account.data["taels"] - paid * WAN)},
-        )
-        self.record(
-            target, "monthly_payment",
-            detail,
-            {
-                "arrears": target.data.get("arrears", 0) + (remaining - paid),
-                "month_paid": {"date": self.date, "amount": prior + paid},
-            },
-        )
+        detail, spent, received = monthly_payment(target, account, category, self.existing)
+        self.record(account, "monthly_payment", detail, spent)
+        self.record(target, "monthly_payment", detail, received)
+
+
+def monthly_payment(
+    target: Entity | EntityView, account: Entity | EntityView, category: str, existing: dict[tuple[str, str], Item],
+) -> tuple[Item, Item, Item]:
+    """What is due for the calendar row's month, as far as the account goes: the receipt, and what it changes on either side."""
+    date = existing["calendar", "world"]["data"]
+    due = obligation((target.kind, target.key), existing)
+    prior = current_paid(target.data, date)
+    remaining = max(0, due - prior)
+    policy = active_policy(target.data, date)
+    paid = min(
+        max(0, due * (1 - policy.defer) - prior), account.data["taels"] / WAN
+    )
+    detail: Item = {
+        "date": date,
+        "category": category,
+        "recipient": target.key,
+        "account": account.key,
+        "due": due,
+        "prior_paid": prior,
+        "paid": paid,
+        "unpaid": remaining - paid,
+        "unit": "万两",
+    }
+    return detail, {"taels": max(0, account.data["taels"] - paid * WAN)}, {
+        "arrears": target.data.get("arrears", 0) + (remaining - paid),
+        "month_paid": {"date": date, "amount": prior + paid},
+    }

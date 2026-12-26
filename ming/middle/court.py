@@ -12,36 +12,37 @@ from pydantic_ai.models import Model
 
 from ming.ledger import (
     ENTITY_COLUMNS as E,
-    FACT_COLUMNS as F,
     ENTITY_ROWS,
-    FACT_ROWS,
     Entity, Item, Ledger,
 )
 from ming.middle import queries
 from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, journeys_due
-from ming.middle.declaration import Declaration, LandingMode, Unhandled
+from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.records import TranslationMaterials
-from ming.middle.reading import LandingSource, Records
+from ming.middle.outcome import outcome
+from ming.middle.reading import Records
 from ming.middle.opening import opening_template
 from ming.middle.night import INITIAL_HALL, NightHeader, NightView, change_hall, read_nights
 from ming.middle.scene import HallResult
 from ming.middle.travel import CLEARED_JOURNEY
-from ming.middle.translate import translate
+from ming.middle.translate import check, translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, log: logging.Logger | None = None) -> None:
         if not db_path.is_file():
             raise FileNotFoundError(db_path)
         self.db_path = db_path
         self.error_path = db_path.with_suffix(".errors.log")
-        self.log = logging.getLogger(f"ming.{db_path.stem}")
-        self._log_handler = logging.FileHandler(self.error_path, encoding="utf-8")
-        self.log.addHandler(self._log_handler)
-        self.log.setLevel(logging.INFO)
-        self.log.propagate = False
+        self.log = log or logging.getLogger(f"ming.{db_path.stem}")
+        # A side copy writes to its own game's log.
+        self._log_handler = None if log else logging.FileHandler(self.error_path, encoding="utf-8")
+        if self._log_handler:
+            self.log.addHandler(self._log_handler)
+            self.log.setLevel(logging.INFO)
+            self.log.propagate = False
         self._ledger = Ledger(db_path)
         self.read = Records(self._ledger)
 
@@ -149,20 +150,34 @@ class Court:
         )
 
     def scene_material(self, calendar: EntityView | None = None) -> dict[str, object]:
+        """What everyone in the hall may already know: the public lines last told, or the opening's."""
         calendar = self.read.calendar() if calendar is None else calendar
-        latest = self._ledger.facts(
-            entity_id=calendar.id,
-            kind="gazette",
-            query=FACT_ROWS.order_by(None).order_by(F.position.desc()).limit(1),
-        )
-        gazette = latest[0]["detail"]["text"] if latest else self.read.entities("audit", kind="gazette")[0].data["text"]
+        told = self.read.facts("public", kind="desk", date=calendar.data)
         return {
             "date": calendar.data,
             "imperial_prestige": character_input(
                 self.read.entities("audit", kind="world")[0].data
             )["imperial_prestige"],
-            "gazette": gazette,
+            "news": [fact.detail["text"] for fact in told],
         }
+
+    def settle(self, calendar: EntityView, following: Item) -> None:
+        """Close a month in code: decrees in force, accounts, arrivals, then the next month's date."""
+        self.enforce(calendar.data, self.read.month_decrees(calendar.data))
+        self.settle_accounts(calendar)
+        self.settle_journeys(calendar.data)
+        self.record(calendar.id, [("advanced", {"date": calendar.data})], following)
+
+    def enforce(self, date: Item, decrees: Sequence[EntityView]) -> None:
+        """Mark which of the month's decrees its reviews and rulings put in force."""
+        marked: list[Entity] = []
+        for row, mode, attempt in self.read.in_force(date, decrees):
+            decree = self._ledger.get(row.id)
+            if attempt:
+                decree.record("interim", "", {"text": decree.data["text"], "date": date})
+            decree.record(mode, "", {"date": date})
+            marked.append(decree)
+        self._ledger.commit(marked)
 
     def settle_accounts(self, calendar: EntityView) -> None:
         if self.read.has_facts(calendar.id, "month_accounts", date=calendar.data):
@@ -202,38 +217,59 @@ class Court:
         return target
 
     async def translate(
-        self, agent: Agent[TranslationMaterials, Translation], prompt: str, source: UUID | NightView,
-        *, model: Model, sources: Sequence[LandingSource] = (),
+        self, agent: Agent[TranslationMaterials, Translation], prompt: str, night: NightView, *, model: Model,
     ) -> Translation:
-        result = await translate(agent, prompt, TranslationMaterials(self, "world", source, self._ledger, sources), model)
+        result = await translate(agent, prompt, TranslationMaterials(self, "world", night, self._ledger), model)
         if isinstance(result, Unhandled):
-            result = self.restore_declaration(result, source, sources)
+            result = prepare(self._ledger, result, night)
         self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
         return result
 
-    def restore_declaration(
-        self, declaration: Declaration | Unhandled, source: UUID | NightView, sources: Sequence[LandingSource],
-        *, archived: Item | None = None,
-    ) -> Translation:
-        """Recalculate an archived, already normalized declaration without model validation."""
-        return prepare(self._ledger, declaration, source, sources, archived=archived)
+    def land(self, result: Translation) -> None:
+        result.owner.record(
+            "unhandled" if result.unhandled else "translated", result.words,
+            {"origin_ref": str(result.owner.id), "date": result.date, "result": result.snapshot},
+        )
+        self._commit(result)
 
-    def land(self, result: Translation, *, monthly: LandingMode | None = None) -> None:
+    def _commit(self, result: Translation) -> None:
         for kind, detail, changes in result.owner_events:
             result.owner.record(kind, result.words, detail, changes)
-        result.owner.record(
-            "unhandled" if result.unhandled else (monthly or "translated"),
-            result.words,
-            {"origin_ref": str(result.owner.id), "date": result.date,
-             "result": result.snapshot, "monthly": monthly},
-        )
         self._ledger.commit(list(result.targets.values()))
 
-    def returned_petitions(self, *, visible_on: Item | None = None) -> tuple[FactView, ...]:
-        return tuple(
-            FactView(**f)
-            for f in self._ledger.read(queries.returned_petitions(visible_on))
-        )
+    def propose(
+        self, declaration: Declaration, decrees: Sequence[UUID], calendar: UUID,
+    ) -> tuple[Declaration, Translation, list[Item]]:
+        """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
+        declaration = declaration.model_copy(deep=True)
+        rows = {row["id"]: row for row in self._ledger.entities(entity_id=list(decrees))} if decrees else {}
+        numbered = [rows[decree] for decree in decrees]
+        check(self._ledger, declaration, numbered)
+        work = prepare(self._ledger, declaration, calendar, numbered)
+        return declaration, work, outcome(self._ledger, work)
+
+    def land_item(self, work: Translation, notes: Sequence[tuple[UUID | tuple[str, str], str, Item]]) -> None:
+        """Land a proposal together with the words told of it, as one commit."""
+        targets = {entity.id: entity for entity in work.targets.values()}
+        for target, kind, detail in notes:
+            entity = targets.get(target) or self._ledger.get(target) if isinstance(target, UUID) else (
+                work.targets.get(target) or find_entity(self._ledger, *target))
+            assert entity is not None
+            targets[entity.id] = work.targets[entity.kind, entity.key] = entity
+            if entity is work.owner:
+                work.owner_events.append((kind, {**detail, "date": work.date}, None))
+            else:
+                entity.record(kind, "", {**detail, "date": work.date})
+        self._commit(work)
+
+    def side(self, directory: Path) -> "Court":
+        """Another ledger file with everything recorded so far, for work not yet shown (ADR 0167)."""
+        path = directory / f"{uuid4()}.sqlite"
+        self._ledger.backup(path)
+        return Court(path, log=self.log)
+
+    def returned_petitions(self) -> tuple[FactView, ...]:
+        return tuple(FactView(**f) for f in self._ledger.read(queries.returned_petitions()))
 
     def interactions(self, date: Item) -> dict[str, Item]:
         return {
@@ -243,5 +279,6 @@ class Court:
 
     def close(self) -> None:
         self._ledger.close()
-        self.log.removeHandler(self._log_handler)
-        self._log_handler.close()
+        if self._log_handler:
+            self.log.removeHandler(self._log_handler)
+            self._log_handler.close()

@@ -20,17 +20,19 @@ from pydantic_ai.messages import (
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, INTERIM, PEOPLE, SECRET
 from ming.middle.translate import INSTRUCTIONS, declaration_agent
-from ming.middle.declaration import NightDeclaration
 from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightSetting, NightView
 from ming.middle.opening import CONTENT
-from ming.middle.records import read_records
+from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials
+from ming.middle.watch import Watch
 
 
 class Audience:
+    # Speakers read people and things as they would know them, not the ledger's figures.
+    numeric = False
+    query = Materials.query
     translation = declaration_agent(
-        NightDeclaration,
         "\n".join((INSTRUCTIONS, DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD)),
     )
 
@@ -39,6 +41,8 @@ class Audience:
         self.on_dismiss = on_dismiss
         self.on_hall = on_hall
         self.model: Model
+        # Set by the game: a translation may take its time until the month waits for it.
+        self.watch: Watch
         self._night_id: UUID | None = None
         self._system: ModelRequest | None = None
         self._turn: asyncio.Task[str] | None = None
@@ -103,10 +107,10 @@ class Audience:
     async def translate_pending(self) -> None:
         for night_id in self.court.pending_nights():
             night = self.court.night(night_id)
-            result = await self.court.translate(
+            result = await self.watch.run(lambda: self.court.translate(
                 self.translation, night.model_dump_json(), night,
                 model=self.model,
-            )
+            ))
             self.court.land(result)
 
     async def say(

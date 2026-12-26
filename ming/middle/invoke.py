@@ -26,6 +26,7 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
 from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
+from ming.middle.watch import Watch, touch, watched
 
 TextUpdate = str | dict[str, str]
 T = TypeVar("T")
@@ -90,6 +91,11 @@ def configured_model(settings: Settings) -> Model:
     return model
 
 
+def log_of(deps: Any) -> logging.Logger:
+    court = getattr(deps, "court", None)
+    return court.log if court is not None else logging.getLogger(__name__)
+
+
 async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, events: AgentStream[Any, Any]) -> None:
     started: set[int] = set()
     source = aiter(events)
@@ -104,10 +110,9 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
                     and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
                     and events.response.finish_reason in ("stop", "tool_call")):
                 raise
-            court = getattr(deps, "court", None)
-            log = court.log if court is not None else logging.getLogger(__name__)
-            log.warning("Connection failed after provider success: %s", cause.__cause__)
+            log_of(deps).warning("Connection failed after provider success: %s", cause.__cause__)
             return  # The provider had already said the answer succeeded; only the tail of the stream was lost.
+        touch()
         if send is None:
             continue
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
@@ -139,7 +144,8 @@ async def invoke(
 
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
         async with agent.iter(prompt, model=model, **kwargs) as run:
-            stream = on_delta is not None or model.profile.get("openai_responses_requires_streaming", False)
+            # A command-line host reports its raw lines itself; a client's activity shows only when streamed.
+            stream = on_delta is not None or (watched() and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
             async for node in run:
                 if stream and Agent.is_model_request_node(node):
                     async with node.stream(run.ctx) as events:
@@ -147,6 +153,13 @@ async def invoke(
         result = run.result
         assert result is not None
         return result
+
+
+async def ask(agent: Agent[D, T], prompt: dict[str, Any], deps: D, model: Model, watch: Watch) -> T:
+    """One month call that hands over its answer whole, started again when it goes silent."""
+    result = await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))
+    log_of(deps).info("model output: %s", result.output)
+    return result.output
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:

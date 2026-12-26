@@ -1,13 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Petition } from '../types';
-import { PetitionChoiceList, PetitionDocument, petitionKicker } from './petitionDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
 
 const CMD = {
   奏疏: { image: '奏疏', box: { left: '8.0%', top: '74.0%', width: '14%', height: '20%' }, text: { left: '15.0%', top: '94.6%' } },
-  邸报: { image: '邸报', box: { left: '26.2%', top: '74.5%', width: '14%', height: '20%' }, text: { left: '33.2%', top: '94.6%' } },
   史册: { image: '史册', box: { left: '57.5%', top: '74.5%', width: '14%', height: '20%' }, text: { left: '64.5%', top: '94.6%' } },
   过月: { image: '拟诏', box: { left: '76.5%', top: '76.5%', width: '11.5%', height: '18%' }, text: { left: '85.0%', top: '94.6%' } },
 } as const;
@@ -15,45 +12,32 @@ const CMD = {
 export function DeskFurniture(props: {
   year: number;
   month: number;
-  yearTag: boolean;
-  rescriptsPresent: boolean;
+  settling: boolean;
+  deskClosed: boolean;
   affairs: { id: string; name: string }[];
-  unhandledMonthly: { entity_id: string }[];
   nightUnhandled: boolean;
   audienceDisabled: boolean;
   rosterOpen: boolean;
   petitionCount: number;
-  gazetteDisabled: boolean;
   monthDisabled: boolean;
-  closed: boolean;
   onToggleMenu: () => void;
   onOpenAudience: () => void;
   onToggleRoster: () => void;
   onTogglePetitions: () => void;
-  onOpenGazette: () => void;
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
-    <SituationScroll affairs={props.affairs} monthly={props.unhandledMonthly} nightUnhandled={props.nightUnhandled} />
-    <DatePlaque year={props.year} month={props.month} yearTag={props.yearTag} />
-    {props.rescriptsPresent ? null : <MenuButton onClick={props.onToggleMenu} />}
-    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={props.closed} onClick={props.onOpenAudience} />
+    <SituationScroll affairs={props.affairs} nightUnhandled={props.nightUnhandled} />
+    <DatePlaque year={props.year} month={props.month} yearTag={props.settling} />
+    <MenuButton onClick={props.onToggleMenu} />
+    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
     <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
-    <DeskCommand spec={CMD.邸报} caption="邸报" sub="上月抄报" disabled={props.gazetteDisabled} onClick={props.onOpenGazette} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={props.closed} onClick={props.onMonth} />
-  </>;
-}
-
-export function ReadingFurniture(props: { year: number; month: number; onToggleMenu: () => void }) {
-  return <>
-    <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
-    <DatePlaque year={props.year} month={props.month} />
-    <MenuButton onClick={props.onToggleMenu} />
+    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
   </>;
 }
 
@@ -71,26 +55,7 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-export function DecisionPage(props: {
-  year: number;
-  month: number;
-  petitions: Petition[];
-  choosing: Set<string>;
-  notice: ReactNode;
-  onChoose: (petition: string, option: number) => void;
-  onToggleMenu: () => void;
-}) {
-  const kicker = petitionKicker(props.year, props.month, true);
-  // The page is the scroller. Keyed on the petition, the next one opens at its head.
-  return <section key={props.petitions[0].id} className="decision-page" role="dialog" aria-modal="true" aria-label="奏疏批红">
-    <MenuButton onClick={props.onToggleMenu} />
-    {props.notice}
-    {/* One petition at a time, as the mock and the old page show; a landed choice leaves the list and the next one follows. */}
-    <PetitionChoiceList kicker={kicker} petitions={props.petitions.slice(0, 1)} choosing={props.choosing} onChoose={props.onChoose} />
-  </section>;
-}
-
-function DatePlaque(props: { year: number; month: number; yearTag?: boolean }) {
+function DatePlaque(props: { year: number; month: number; yearTag: boolean }) {
   return <div className="hud2-slot hud2-year" style={{ left: '25.0%', top: '8.1%' }}>
     <span className="hud2-block">
       <span className="hud2-lab">大明{props.yearTag ? <span className="p-year-tag">核账</span> : null}</span>
@@ -152,15 +117,14 @@ function TerrainFrame() {
   </>;
 }
 
-// ADR 0158 2026-12-09: affair names in birth order, no value bars; this month's unhandled rows follow.
-function SituationScroll(props: { affairs: { id: string; name: string }[]; monthly: { entity_id: string }[]; nightUnhandled: boolean }) {
+// ADR 0158 2026-12-09: affair names in birth order, no value bars.
+function SituationScroll(props: { affairs: { id: string; name: string }[]; nightUnhandled: boolean }) {
   return <div className="hud2-issue-quad" style={SCROLL_FRAME}>
     <aside className="situation-panel" aria-label="近期局势">
       <div className="situation-group">
         <div className="situation-group-title">近期局势</div>
         <div className="situation-list">
           {props.affairs.map(affair => <SituationRow key={affair.id} name={affair.name} />)}
-          {props.monthly.map(item => <SituationRow key={item.entity_id} name="本月接不住" status />)}
           {props.nightUnhandled && <SituationRow name="接不住" />}
         </div>
       </div>
@@ -168,8 +132,8 @@ function SituationScroll(props: { affairs: { id: string; name: string }[]; month
   </div>;
 }
 
-function SituationRow(props: { name: string; status?: boolean }) {
-  return <div className="situation-row" role={props.status ? 'status' : undefined}>
+function SituationRow(props: { name: string }) {
+  return <div className="situation-row">
     <div className="situation-row-head"><span className="situation-name">{props.name}</span></div>
   </div>;
 }
@@ -194,43 +158,6 @@ export function DeskMenu(props: {
         <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onMainMenu}>回主菜单</button></div>
         {props.onOrders && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onOrders}>案头</button></div>}
       </div>
-    </div>
-  </section>;
-}
-
-export function PetitionsModal(props: {
-  year: number;
-  month: number;
-  count: number;
-  petitions: Petition[];
-  returned: { petition: Petition; awaiting_drafter: boolean }[];
-  choosing: Set<string>;
-  notice: ReactNode;
-  onChoose: (petition: string, option: number) => void;
-  onClose: () => void;
-}) {
-  const kicker = petitionKicker(props.year, props.month, false);
-  return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="奏疏">
-    <div className="fullscreen-scrim" onClick={props.onClose} />
-    <div className="fullscreen-modal modal-bg-state">
-      <header className="modal-header">
-        <div className="modal-title">
-          <div>
-            <h1>奏疏</h1>
-            <span>{props.count} 件待览 · {props.year} 年 {props.month} 月</span>
-          </div>
-        </div>
-        <div className="modal-header-actions">
-          <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}>✕</button>
-        </div>
-      </header>
-      <article className="state-document modal-scroll" aria-label="奏疏列表">
-        {props.notice}
-        <PetitionChoiceList kicker={kicker} petitions={props.petitions} choosing={props.choosing} onChoose={props.onChoose} />
-        {props.returned.map(({ petition, awaiting_drafter }) => <PetitionDocument
-          key={petition.id} kicker={kicker} title="待改票" petition={petition} returned
-          status={awaiting_drafter ? '无人改票，待补任后再呈' : '已发回，待改票再呈'} />)}
-      </article>
     </div>
   </section>;
 }

@@ -51,15 +51,17 @@ python -m ming.desktop
 
 启动先到主菜单：新开一局、继续（最新存档）、读取存档、设置。每局一个 SQLite 文件，每次落账自动保存，没有存档位或另存。默认存档与模型设置在 `~/.ming/saves/`。
 
-主菜单设置分「主模型」和「过月模型」两套通道，各自可填后端、模型、档位；后端选 OpenAI 兼容 API 时另填接口（OpenAI 官方 Responses，默认；或其他兼容服务的 Chat Completions）、API 地址和 Key。召对及夜里转译走主模型；过月使用者（含廷议票拟、推演、月末转译、急务、弹劾、邸报和密令）整段走过月模型。过月栏没填全就整组沿用主模型，不逐项借值：必须选后端，API 必填模型和地址，Codex 必填模型；API Key 可空。档位留空用宿主默认档，填写则原样透传，不在游戏里校验词。保存设置会重开当前局，新设置立即生效。原生开关及已知缺口见 [事实单](docs/1968-native-effort.md)。网页／桌面设置不从 `.env` 读取；`.env.example` 仅说明命令行开发入口的可选环境变量。订阅通道用本机已有登录，不替用户登录。工具经该通道自己的原生工具或本地 MCP 交付，戏文按该通道的流式输出增量送到界面。进程自然结束，不强杀。关窗正常退出会先等在飞工作，浏览器断线不打断已接受的说话动作。
+主菜单设置分「主模型」和「过月模型」两套通道，各自可填后端、模型、档位；后端选 OpenAI 兼容 API 时另填接口（OpenAI 官方 Responses，默认；或其他兼容服务的 Chat Completions）、API 地址和 Key。召对及夜里转译走主模型；过月使用者（含外廷议处、办旨、定题、上疏、天下事、京中见闻和密报）整段走过月模型。过月栏没填全就整组沿用主模型，不逐项借值：必须选后端，API 必填模型和地址，Codex 必填模型；API Key 可空。档位留空用宿主默认档，填写则原样透传，不在游戏里校验词。保存设置会重开当前局，新设置立即生效。原生开关及已知缺口见 [事实单](docs/1968-native-effort.md)。网页／桌面设置不从 `.env` 读取；`.env.example` 仅说明命令行开发入口的可选环境变量。订阅通道用本机已有登录，不替用户登录。工具经该通道自己的原生工具或本地 MCP 交付，戏文按该通道的流式输出增量送到界面。进程自然结束，不强杀。关窗正常退出会先等在飞工作，浏览器断线不打断已接受的说话动作。
 
 不改宿主配置，只有两处例外：Codex 刷新令牌时写回 Codex CLI 自己的 `~/.codex/auth.json`（不写 `config.toml`），刷新后 Codex CLI 仍读同一条链；Grok 在载入游戏的项目 MCP 配置时，按其原生 `--trust` 处理项目信任。Grok 仍会读到 `~/.grok` 里用户自己登记的 MCP，以及被关闭兼容扫描后仍列在 `~/.claude.json` 里的服务（那些服务处于关闭状态）。Pi 没有只关掉 `~/.pi/agent/mcp.json` 的开关，本局用 `--tools mcp__court__*` 把声明给模型的工具收窄到这一局的服务；Pi 对超过约 20KB 的 MCP 文本会截断并留下全文临时文件，没有关闭该截断的开关。
 
 ## 怎么玩
 
+新开一局，奏疏里先摆着开局三件待裁（局势介绍末尾那三事），批完才能召对、过月。
+
 从御案进入召对，直接说话、宣人、追问或下旨。皇帝吩咐的事由领旨人拟成正式圣旨念出，认可才成旨，没表态即默拒。
 
-退朝后后台转译整夜，已经发生的实况落账，旨意留待过月处理。过月有待批项时在奏折匣中批红；结果由邸报呈上。错误提示附本局 `.errors.log` 路径，待重试的动作从原处继续。
+退朝后后台转译整夜，已经发生的实况落账，旨意随即在后台议处、推演，按下过月才落账。按下过月，奏疏一匣依次呈上京中见闻、旨意回音、有司请旨、天下事和候见，写成一件呈一件；请旨的疏到一件批一件，批下即定，全部批完才能再召对或过月。错误提示附本局 `.errors.log` 路径，待重试的动作从原处继续。
 
 重开未收夜的存档会续到最后一轮；已收夜缺转译结果的夜补转，已落不重落。
 
@@ -86,19 +88,21 @@ python -m ming audience --db saves/<新局文件>.sqlite \
   --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 ```
 
-stdin/stdout 为逐行 JSON。进入时输出夜 id；输入示例：
+stdin/stdout 为逐行 JSON。进入时输出夜 id。案头还有待裁时，进入不会开新夜：新局输出的 `night` 为 `null`，以后各月是上一夜、已散的 id，都不能据此说话。
+
+先看 `state` 的 `desk.closed`：不为 `true`，就从 `petitions` 取奏疏 id 逐疏 `choose`，批完再 `open`，然后才能 `say`；`month` 同理。输入示例：
 
 ```json
+{"action":"state"}
+{"action":"choose","petition":"<奏疏 id>","option":0}
+{"action":"open"}
 {"action":"say","words":"宣杨嗣昌。"}
 {"action":"dismiss"}
-{"action":"open"}
 {"action":"drain"}
-{"action":"state"}
 {"action":"month"}
-{"action":"choose","petition":"<奏疏 id>","option":0}
 ```
 
-`say` 返回原样带标记的戏文及夜状态。`dismiss` 请求收夜；若仍有回话在生成，先完成并落账最后一轮，再记收夜。打字退朝由场景模型调退朝工具走同一路径。收夜后后台转译整夜一次，退朝不等；`open` 续未收夜或开新夜。`drain` 等在飞回话与所有已收夜的转译；EOF 也先排空再关档，不自动收夜。
+`say` 返回原样带标记的戏文及夜状态。`dismiss` 请求收夜；若仍有回话在生成，先完成并落账最后一轮，再记收夜。打字退朝由场景模型调退朝工具走同一路径。收夜后后台转译整夜一次，退朝不等；`open` 续未收夜，或在案头批完后开新夜。`drain` 等在飞回话与所有已收夜的转译；EOF 也先排空再关档，不自动收夜。
 
 夜的 `result` 为 `null`、`translated` 或 `unhandled`，状态只读账本。「接不住」不含字段诊断，调用／传输／代码异常仍抛出。
 
@@ -107,12 +111,12 @@ stdin/stdout 为逐行 JSON。进入时输出夜 id；输入示例：
 单次开发调用也可用：
 
 ```bash
-python -m ming month --db saves/<新局文件>.sqlite \
-  --backend api --model <模型名> --base-url "$OPENAI_BASE_URL" --api-key "$OPENAI_API_KEY" \
-  --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 python -m ming choose --db saves/<新局文件>.sqlite \
   --petition <奏疏id> --option 0 --backend pi --model openai-codex/gpt-6.1-sol \
   --effort medium --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
+python -m ming month --db saves/<新局文件>.sqlite \
+  --backend api --model <模型名> --base-url "$OPENAI_BASE_URL" --api-key "$OPENAI_API_KEY" \
+  --month-backend pi --month-model openai-codex/gpt-6.1-sol --month-effort high
 ```
 
 错误与模型原文写在存档旁的同名 `.errors.log`（Python 标准日志）。API 的 5xx／超时按 #1846 共三次、间隔五秒，429 不自动重试；夜里预推只试一次，失败由过月补跑。声明校验仍由 Pydantic AI 单层回喂；CLI 的不可分类错误保留原文，不猜 HTTP 状态。
