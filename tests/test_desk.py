@@ -151,17 +151,18 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     # What is ready before the press is nowhere in the emperor's ledger.
     assert stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
     answered = player.press()
-    ruling = kinds(audit(game_db), "ruled")[0]["entity_id"]
+    ledger = audit(game_db)
+    ruling = kinds(ledger, "ruled")[0]["entity_id"]
     assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [ruling]
     assert answered["desk"]["echoes"][0]["title"] == "关宁欠饷"
     assert worked(work) == [("御批", "毕自严")]
-    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000]
+    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000]
     # The news starts from how the month's work left whatever it touched.
     assert {"国库", "内库"} <= {row["key"] for row in world.inputs[-1]["linked"]["state"]}
     # The returned one is redrafted by the same man, told which paper of his came back.
     assert [(m["title"], m["signers"], [p["revision_of"] for p in m["petitions"]]) for m in answered["desk"]["matters"]] == [
         ("关宁欠饷", [second["signer"]], [second["id"]])]
-    assert audit(game_db, replay=True) == audit(game_db)
+    assert audit(game_db, replay=True) == ledger
 
 
 @pytest.fixture
@@ -309,14 +310,14 @@ def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, a
         {"decree": "罢归", "both": "罢归", "undone first": "罢归", "undone": "起复"}.get(night, "下狱")]
     # Of the copies made and left on the way, only the one still in use is on disk.
     assert sides() == 1
-    echoes = player.press()["desk"]["echoes"]
+    assert [e["title"] for e in player.press()["desk"]["echoes"]] == ["起用袁崇焕", "内库支应", *[""] * len(orders)]
     assert len(worked(work)) == 2 + len(orders)
     written = Counter(given["item"]["text"] for given in answers if given["item"]["kind"] == "御批")
     assert written[answers[1]["item"]["text"]] == 1 and (night in ("undone", "undone first") or written[answers[0]["item"]["text"]] == 2)
-    assert [e["title"] for e in echoes] == ["起用袁崇焕", "内库支应", *[""] * len(orders)]
     # The office was given once, and he stands as the night left him.
-    assert len([f for f in kinds(audit(player.save), "changed") if f["detail"]["changes"].get("holders") == ["袁崇焕"]]) == 1
-    assert [e["data"]["holders"] for e in audit(player.save)["entities"] if e["key"] == '["内阁首辅", ""]'] == [[]]
+    ledger = audit(player.save)
+    assert len([f for f in kinds(ledger, "changed") if f["detail"]["changes"].get("holders") == ["袁崇焕"]]) == 1
+    assert [e["data"]["holders"] for e in ledger["entities"] if e["key"] == '["内阁首辅", ""]'] == [[]]
     assert sides() <= 1
 
 
@@ -367,10 +368,11 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, 
     player.settle()
     desk = player.press()["desk"]
     # It is told as refused, is not in force, and stands as something to rule on.
-    refused = next(e for e in audit(game_db)["entities"] if e["kind"] == "decree")
+    ledger = audit(game_db)
+    refused = next(e for e in ledger["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in desk["echoes"]] == [refused["id"]]
     assert work.inputs[1]["items"][0]["verdict"]["verdict"] == "驳"
-    assert not kinds(audit(game_db), "landed", "interim")
+    assert not kinds(ledger, "landed", "interim")
     standing, other = sorted(desk["matters"], key=lambda m: m["title"] == "边饷")
     assert standing["signers"] == ["黄立极"]
     options = standing["petitions"][0]["options"]
@@ -482,19 +484,21 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     # It is told as undone, by the emperor's answer, the errand's report or the news; everything beside it goes on.
     assert (state["failure"], [len(desk[section]) for section in ("echoes", "reports", "world", "waiting")]) == (None, [2, 1, 2, 1])
     assert sorted(len(given["item"]["landed"]) for given in answers if given["item"]["kind"] == "夜旨")[0] == 0
-    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [100, 7]
+    ledger = audit(game_db)
+    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [100, 7]
     undone = [results for results in (*script.results[:3], *news.results) if all("refused" in result for result in results[:2])]
     assert [["next" in result for result in results[:3]] for results in undone] == [[True, True, False]] * 3
     assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
         "facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
-    assert not [e for e in audit(game_db)["entities"] if e["key"] == "三边总制"]
+    assert not [e for e in ledger["entities"] if e["key"] == "三边总制"]
     # What was last handed in, and why it was turned down, stays in the ledger beside the item, for the audit alone.
-    kept = {f["entity_id"]: f["detail"]["result"] for f in kinds(audit(game_db), "refused")}
-    assert sorted(e["kind"] for e in audit(game_db)["entities"] if e["id"] in kept) == ["calendar", "decree", "decree"]
+    kept = {f["entity_id"]: f["detail"]["result"] for f in kinds(ledger, "refused")}
+    assert sorted(e["kind"] for e in ledger["entities"] if e["id"] in kept) == ["calendar", "decree", "decree"]
     assert [(json.loads(one["model_text"]), json.loads(one["failure_point"])) for one in kept.values()] == [
         (bad[-1], undone[0][1]["refused"])] * 3
     # Nothing ever came of it: next month that is owed an answer of its own.
-    [refused] = [e["decree_id"] for e in desk["echoes"] if e["decree_id"] in {f["entity_id"] for f in kinds(audit(game_db), "unhandled")}]
+    unhandled = {f["entity_id"] for f in kinds(ledger, "unhandled")}
+    [refused] = [e["decree_id"] for e in desk["echoes"] if e["decree_id"] in unhandled]
     assert [e["decree_id"] for e in player.press()["desk"]["echoes"]] == [refused]
     looked = {fact["kind"] for fact in script.results[-1][0]["facts"]}
     assert "desk" in looked and "refused" not in looked
