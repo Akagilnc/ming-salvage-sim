@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +33,7 @@ from ming.month_steps.work import Works
 from ming.month_steps.world import World
 
 
-# The people, armies, affairs and offices something changes, and from when; no position while the court still reviews it.
+# The people, armies, affairs and offices something changes, and when. Only a change already in the real ledger has a position.
 type Reach = tuple[set[tuple[str, str]], int | None]
 
 
@@ -60,7 +60,8 @@ class Month:
         self.matters, self.voices = Matters(court, model), Voices(court, model)
         self.world, self.rumour, self.echoes = World(court, model), Rumour(court, model), Echoes(court, model)
         # Prepared items, in the order they were worked; the ledger holds none of them yet.
-        self.entries: list[Entry] = []
+        # A rejected item goes back to being a task in the same place, ahead of everything it preceded.
+        self.entries: dict[UUID, Entry | Task] = {}
         self.reviews: dict[UUID, asyncio.Task[None]] = {}
         # Answers being written, each by its own call.
         self.writing: dict[UUID, asyncio.Task[None]] = {}
@@ -180,7 +181,7 @@ class Month:
             # A preparation still in flight goes on with its call; what it has ready lands now.
             due = self.review_decrees(Desk(self.court, closing))
             self.court.enforce(closing, due.decrees)
-            self.land(self.reach(due), calendar)
+            self.land(self.court, calendar, show=self.reach(due))
         async with self.working:
             decrees = await self.work(Desk(self.court, closing), calendar)
             self.leave_side()
@@ -232,24 +233,24 @@ class Month:
                 due = self.review_decrees(desk)
                 nights, unsettled = reach = self.reach(due)
                 self.withdraw(nights)
-                worked = {e.decree for e in self.entries if e.decree}
+                worked = set(self.entries)
                 if calendar.data != closing:
                     self.court.enforce(closing, due.decrees)
-                    if not self.land(reach, calendar):
-                        continue
+                    self.land(self.court, calendar, show=reach)
                 tasks = due.ready(worked)
                 if tasks and (first := unsettled.get(tasks[0].decree.id)):
                     self.withdraw([first])
-                if desk.ruled and due.worked(worked) and not self.write(closing, reach, calendar):
-                    continue
-                if tasks:
-                    await self.do(tasks, due, calendar)
-                elif waited := [*(self.reviews[decree.id] for decree, _ in due.unreviewed), *self.writing.values()]:
+                wanted = []
+                if desk.ruled and due.worked(worked):
+                    wanted = [e for key, e in self.entries.items() if isinstance(e, Entry) and e.waits and key not in self.writing
+                              and not any(overturned(e, pending) for pending in unsettled.values())]
+                if not await self.do(tasks, due, calendar, wanted):
+                    waited = [*(self.reviews[decree.id] for decree, _ in due.unreviewed), *self.writing.values()]
+                    if not waited:
+                        return due.decrees
                     done, _ = await asyncio.wait(waited, return_when=asyncio.FIRST_COMPLETED)
                     for call in done:
                         call.result()
-                else:
-                    return due.decrees
                 desk, calendar = Desk(self.court, closing), self.court.read.calendar()
         finally:
             started = [(calls, dict(calls)) for calls in (self.reviews, self.writing)]
@@ -267,17 +268,29 @@ class Month:
                     self.deliberations.review(decree, decision, desk.date, self.watch(f"echo:{decree.id}")))
         return due
 
-    async def do(self, tasks: list[Task], due: Agenda, calendar: EntityView) -> None:
-        """Work one call's items on the side copy."""
+    async def do(self, tasks: list[Task], due: Agenda, calendar: EntityView, wanted: list[Entry]) -> bool:
+        """Start the writers and work the next call, unless an earlier item must be redone first."""
+        if not tasks and not wanted and not any(isinstance(e, Task) for e in self.entries.values()):
+            return False
         side = self.side_court(calendar, due.closing)
+        # Either ledger can have turned an entry back into a task, including while rebuilding this copy.
+        if retry := next((e for e in self.entries.values() if isinstance(e, Task)), None):
+            tasks = [retry]
+        elif wanted:
+            self.write(wanted, side, due.closing)
+        if not tasks:
+            return False
         date = next_month(due.closing)
 
         def deliver(entries: list[Entry]) -> None:
             for entry in entries:
                 assert entry.task is not None
                 if entry.task.kind == "night":
-                    self.withdraw([(entry.touched, entry.task.position)])
-            self.entries.extend(replace(entry, basis=side.position) for entry in entries)
+                    self.withdraw([(entry.touched, None)])
+                key = entry.task.decree.id
+                self.entries[key] = entry
+                if retry:
+                    self.land(side.court, calendar, after=key)
             self.land_ready(due.closing)
 
         await Works(side.court, calendar.id, date, lambda: self.model).run(tasks, {
@@ -285,28 +298,16 @@ class Month:
             "tonight": [{"text": t.decree.data["text"], "secret": t.secret} for t in due.tasks
                         if t.kind == "night" and not t.refused and t not in tasks],
         }, deliver, self.watch(f"echo:{tasks[0].decree.id}"))
+        return True
 
-    def write(self, closing: dict[str, Any], reach: tuple[list[Reach], dict[UUID, Reach]], calendar: EntityView) -> bool:
-        """Start every answer still to be written, all at once; say whether every item worked still stood.
-
-        One a decree still to settle may overturn waits for that decree.
-        """
-        nights, unsettled = reach
-        wanted = [e for e in self.entries if e.waits and e.decree not in self.writing
-                  and not any(overturned(e, pending) for pending in unsettled.values())]
-        if not wanted:
-            return True
-        standing = len(self.entries)
-        side = self.side_court(calendar, closing)
-        if len(self.entries) < standing:
-            return False
+    def write(self, wanted: list[Entry], side: Side, closing: dict[str, Any]) -> None:
+        """Write all eligible answers from the same ledger, in parallel."""
         given = materials(side.court, [(e.task, e.looked) for e in wanted if e.task], next_month(closing))
         for entry, inputs in zip(wanted, given):
             assert entry.task is not None
-            # It takes in what every night so far has done, and nothing of decrees still to be worked.
-            entry.basis = max((position for _, position in nights if position), default=0)
+            # The copy includes the nights' immediate changes, not the results of decrees yet to be worked.
+            entry.basis = side.position
             self.writing[entry.task.decree.id] = asyncio.create_task(self.answer(entry, entry.task, inputs, closing))
-        return True
 
     async def answer(self, entry: Entry, task: Task, inputs: dict[str, Any], closing: dict[str, Any]) -> None:
         words = await self.echoes.write(inputs, self.watch(f"echo:{task.decree.id}"))
@@ -316,46 +317,59 @@ class Month:
 
     def land_ready(self, closing: dict[str, Any]) -> None:
         """What came ready while other calls go on lands at once when the press has come, unless the first still wants its words."""
-        if self.entries and not self.entries[0].waits and (now := self.court.read.calendar()).data != closing:
-            self.land(self.reach(agenda(self.court, Desk(self.court, closing))), now)
+        first = next(iter(self.entries.values()), None)
+        if isinstance(first, Entry) and not first.waits and (now := self.court.read.calendar()).data != closing:
+            self.land(self.court, now, show=self.reach(agenda(self.court, Desk(self.court, closing))))
 
     def reach(self, due: Agenda) -> tuple[list[Reach], dict[UUID, Reach]]:
         """What the month's nights already changed, and what each decree still to settle may; nobody asks while no item is ready."""
         if not self.entries:
             return [], {}
-        ready = {e.decree for e in self.entries}
-        unsettled = [(decree, None) for decree, _ in due.unreviewed] + [
-            (t.decree, t.position) for t in due.tasks if t.kind == "night" and not t.refused and t.decree.id not in ready]
-        links = self.court.read.links([decree for decree, _ in unsettled])
+        unsettled = [decree for decree, _ in due.unreviewed] + [
+            t.decree for t in due.tasks if t.kind == "night" and not t.refused and not isinstance(self.entries.get(t.decree.id), Entry)]
+        links = self.court.read.links(unsettled)
         return [
             (touched(moves), position)
             for position, moves in self.court.read.night_moves(due.closing, due.decrees, MOVES).items()
-        ], {decree.id: (set(links[decree.id].values()), position) for decree, position in unsettled}
+        ], {decree.id: (set(links[decree.id].values()), None) for decree in unsettled}
 
     def withdraw(self, reaches: Collection[Reach]) -> None:
         """Take back the unshown words these overturn; the items stay as they were worked."""
-        for entry in self.entries:
-            if any(overturned(entry, reach) for reach in reaches):
-                if writing := self.writing.pop(entry.decree, None) if entry.decree else None:
-                    writing.cancel()
+        for key, entry in self.entries.items():
+            if isinstance(entry, Entry) and any(overturned(entry, reach) for reach in reaches):
+                self.stop_writing(key)
                 if entry.told:
                     entry.notes, entry.waits = [note for note in entry.notes if note[1] != "desk"], True
 
-    def land(self, reach: tuple[list[Reach], dict[UUID, Reach]], calendar: EntityView) -> bool:
-        """Show, in the order they were worked, what is ready; say whether every one still did what its words say."""
-        nights, unsettled = reach
-        landed = True
-        while self.entries:
-            entry = self.entries[0]
-            if entry.waits or entry.told and any(overturned(entry, r) for r in (*nights, *unsettled.values())):
+    def stop_writing(self, key: UUID) -> None:
+        if writing := self.writing.pop(key, None):
+            writing.cancel()
+
+    def land(
+        self, court: Court, calendar: EntityView, *, show: tuple[list[Reach], dict[UUID, Reach]] | None = None,
+        after: UUID | None = None,
+    ) -> None:
+        """Both ledgers stop at the first refusal. On the copy resume after its replacement; on the real one wait for words too."""
+        keys = list(self.entries)
+        if after is not None:
+            keys = keys[keys.index(after) + 1:]
+        for key in keys:
+            entry = self.entries[key]
+            if isinstance(entry, Task):
                 break
-            stands = enter(self.court, entry, calendar.id)
-            del self.entries[0]
-            if not stands:
-                landed = False
-            elif entry.told:
-                self.shown(date=calendar.data)
-        return landed
+            if show is not None:
+                nights, unsettled = show
+                if entry.waits or entry.told and any(overturned(entry, r) for r in (*nights, *unsettled.values())):
+                    break
+            if not enter(court, entry, calendar.id):
+                assert entry.task is not None
+                self.stop_writing(key)
+                self.entries[key] = entry.task
+                break
+            if show is not None:
+                del self.entries[key]
+                if entry.told:
+                    self.shown(date=calendar.data)
 
     def side_court(self, calendar: EntityView, closing: dict[str, Any]) -> Side:
         """The side copy, made again whenever the ledger has gone on or an item was taken back."""
@@ -367,7 +381,7 @@ class Month:
             self.side = Side(court, position, directory)
             if calendar.data == closing:
                 court.settle(calendar, next_month(closing))
-            self.entries = [entry for entry in self.entries if enter(court, entry, calendar.id)]
+            self.land(court, calendar)
         return self.side
 
     def leave_side(self) -> None:
