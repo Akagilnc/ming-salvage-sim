@@ -23,6 +23,7 @@ class Matter:
     source: str
     secret: bool
     decree_id: str | None = None
+    item_id: str | None = None
     # Signer to the returned petition he redrafts.
     revises: dict[str, str] = field(default_factory=dict[str, str])
     petitions: list[FactView] = field(default_factory=list[FactView])
@@ -87,7 +88,7 @@ class Desk:
     @property
     def unreported(self) -> list[UUID]:
         """Secret errands worked this month whose handler has not answered and has nothing to ask."""
-        reported = {f.entity_id for f in self.facts["secret_report"]}
+        reported = {UUID(f.detail["item_id"]) for f in self.facts["secret_report"]}
         return [f.entity_id for f in self.facts["worked"]
                 if f.detail["secret"] and not f.detail["ask"] and f.entity_id not in reported]
 

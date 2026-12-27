@@ -21,7 +21,7 @@ from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, desk_day, known
+from ming.month_steps.materials import PETITION_OFFICES, bounded, desk_day, known
 from ming.month_steps.petitions import deliberation_options
 
 
@@ -72,12 +72,12 @@ class Matters:
 
     def asked(self, desk: Desk) -> list[dict[str, Any]]:
         asks = {f.entity_id: f.detail["ask"] for f in desk.facts["worked"] if f.detail["secret"] and f.detail["ask"]}
-        worked = self.court.read.entities("audit", ids=list(asks))
-        links = self.court.read.links(worked)
+        orders = self.court.read.secret_orders(list(asks))
+        links = self.court.read.links(list(orders.values()))
         return [{
-            **new_matter(asks[decree.id], [decree.data["handler"]], "secret"), "secret": True,
-            "about": [list(pair) for pair in links[decree.id].values()], "decree_id": str(decree.id),
-        } for decree in worked]
+            **new_matter(asks[item], [decree.data["handler"]], "secret"), "secret": True,
+            "about": [list(pair) for pair in links[decree.id].values()], "decree_id": str(decree.id), "item_id": str(item),
+        } for item, decree in orders.items()]
 
     def returned(self) -> list[dict[str, Any]]:
         """One matter per original, redrafted by its signer or by whoever holds the drafting offices."""
@@ -106,10 +106,10 @@ class Matters:
                      for kind in ("worked", "world_activity") for f in desk.facts[kind]
                      if not f.detail["secret"] and f.detail["proposal"]]
         due = self.court.read.levies_due(desk.date)
-        output = await ask(self.agent, {
+        output = await ask(self.agent, bounded({
             "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
             "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
-        }, Docket(self.court, "open", {e["entity"] for e in due}), self.model(), watch)
+        }), Docket(self.court, "open", {e["entity"] for e in due}), self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *self.asked(desk), *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]

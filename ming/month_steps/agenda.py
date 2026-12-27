@@ -32,15 +32,18 @@ class Task:
     matter: Matter | None = None
     verdict: dict[str, Any] | None = None
     backing: dict[str, Any] | None = None
+    origin: EntityView | None = None
 
     @property
     def secret(self) -> bool:
-        return bool(self.entity.data.get("secret"))
+        return bool(self.origin or self.entity.data.get("secret"))
 
     def outline(self) -> dict[str, Any]:
         data = self.entity.data
-        return {"id": str(self.entity.id), "kind": self.kind, "secret": self.secret,
-                "text": data.get("text", self.entity.key),
+        return {"id": str(self.entity.id), "key": self.entity.key, "kind": self.kind, "secret": self.secret,
+                "text": self.entity.key if self.kind == "事务" else data["text"],
+                **{k: data[k] for k in ("theater", "region", "monthly_funding", "interim", "endorsements") if data.get(k)},
+                **({"summary": data["text"]} if self.kind == "事务" and "text" in data else {}),
                 **({"verdict": self.verdict["verdict"]} if self.verdict else {}),
                 **({"about": self.matter.about} if self.matter else {})}
 
@@ -48,7 +51,8 @@ class Task:
         matter = self.matter
         return {
             **self.outline(),
-            **({"handler": self.entity.data["handler"]} if self.secret else {}),
+            **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
+            **({"order": self.origin.data["text"]} if self.origin else {}),
             **({"petitions": [
                 {"signer": p.detail["signer"], "text": p.detail["text"],
                  "answer": {k: matter.answers[p.detail["id"]][k] for k in ("title", "note")}}
@@ -76,7 +80,9 @@ def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
         if verdict:
             task.verdict = verdict["detail"]
         due.append((start["position"], task))
-    return [task for _, task in sorted(due)]
+    affairs = court.read.active_affairs(closing.date, done)
+    orders = court.read.secret_orders([a.id for a in affairs])
+    return [task for _, task in sorted(due)] + [Task(a, "事务", origin=orders.get(a.id)) for a in affairs]
 
 
 class Order(StrictModel):

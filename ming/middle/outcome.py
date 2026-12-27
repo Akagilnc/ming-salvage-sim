@@ -1,7 +1,10 @@
 """The physical results returned by declare and read back for an answer."""
 
-from ming.ledger import Entity, Item
+from collections.abc import Generator, Sequence
+
+from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger, facts_in_month
 from ming.middle.dispatch import Translation
+from ming.middle.view import Identity, view_parameters, visible_facts
 
 RECEIPT = ("purpose", "source", "limit_reason")
 PAYMENT = ("account", "date", "due", "paid", "unpaid", "unit")
@@ -14,10 +17,21 @@ def outcome(work: Translation) -> list[Item]:
             if isinstance(event, Entity.Recorded) and (said := figures(event.kind, entity.key, event.detail)) is not None]
 
 
+def landed(ledger: Ledger, identity: Identity, ids: Sequence[str], date: Item) -> Generator[Item]:
+    """Read the same visible physical rows for a front's prompt or a single lookup."""
+    query = FACT_ROWS.where(facts_in_month(date), F.detail["item_id"].as_string().in_(ids)).add_columns(
+        E.kind.label("target"), E.key)
+    for row in ledger.scan(visible_facts(identity, query), view_parameters(ledger, identity, None, history=query)):
+        detail = row["detail"]
+        if (said := figures(row["kind"], row["key"], detail)) is not None:
+            yield {"id": detail["item_id"], "kind": row["target"], "key": row["key"], "event": row["kind"],
+                   **({"text": detail["text"]} if detail.get("text") else {}), **said}
+
+
 def figures(kind: str, key: str, detail: Item) -> Item | None:
     """What an event of this entity says beside the fields it wrote; None for one that is no part of a result."""
     if kind == "changed":
-        return {"asked": detail["nominal"]["taels"], "paid": detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
+        return {"asked": -detail["nominal"]["taels"], "paid": -detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
             if "taels" in detail.get("nominal", ()) else {"changes": detail["changes"]}
     if kind == "received":
         return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}}

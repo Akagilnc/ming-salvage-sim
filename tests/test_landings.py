@@ -205,11 +205,9 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
                          facts=declaration["facts"] if given_out else ())
             player.press()
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
-            reported = [r for results in work.results for result in results for r in result.get("result", ())]
-            assert [r["date"]["month"] for r in reported if r["event"] == "monthly_payment" and r["entity"][1] == name] == [month for month, _ in expected[index][index > 0:]]
-            # What an account had before it paid counts what the same declaration brought in.
-            assert [round(old - new) for r in reported if r["entity"] == ["account", "内库"] and "taels" in r.get("before_after", ())
-                    for old, new in [r["before_after"]["taels"]]] == ([30] if case == "shortage" and index == 0 else [])
+            reported = [r for results in work.results for batch in results for result in batch.values() for r in result.get("result", ())]
+            assert [r["date"]["month"] for r in reported if r["event"] == "monthly_payment" and r["key"] == name] == [month for month, _ in expected[index][index > 0:]]
+            assert [abs(r["paid"]) for r in reported if r["key"] == "内库" and "paid" in r] == ([30] if case == "shortage" and index == 0 else [])
         if case == "resume" and index == 0:
             assert player.state["failure"] is not None and player.state["date"]["month"] == 11
             player.reopen()

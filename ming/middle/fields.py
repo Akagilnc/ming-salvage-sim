@@ -27,6 +27,8 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule(DISTRIBUTION + "现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案，最后另列原案给散（create=false），多笔按实际给散先后列。给散时在原事务按给散额交负数，counterpart 指向实际收方，purpose 按该栏说明；每笔以原款余银封顶，不再扣库。散给谁、怎么散写在本条 text。事务的银不转给另一桩事务，改解由原事务直接散给新收方。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
+    ("affair", "theater"): FieldRule("本事所属战区。跨区一事按因果脉络明示。"),
+    ("affair", "region"): FieldRule("本事主地区正名。无主地区不填。"),
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("按月专款，形状与含义见 MonthlyFunding；头一笔在声明落账当月（账上此刻的月份）由引擎付，此后每月一笔，头一笔不再另记一次性 taels；停拨或到期后再拨同此；改 amount 减额，零为停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),

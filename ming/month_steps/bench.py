@@ -53,11 +53,11 @@ class Bench(Materials):
             if (item.ask and not task.secret) or (task.secret and item.proposal):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
             declaration = item.declaration
-            if entity.kind == "decree":
+            if task.origin or entity.kind == "decree":
                 for part in (*declaration.facts, *declaration.decree_events):
                     if part.decree is None:
                         part.decree = 0
-            work, result = self.court.propose(declaration, entity, self.calendar)
+            work, result = self.court.propose(declaration, entity, self.calendar, task.origin)
         except (ModelRetry, ValidationError) as error:
             return self.refuse(task, raw, error)
         detail: dict[str, Any] = {"secret": task.secret, "ask": item.ask, "proposal": item.proposal}

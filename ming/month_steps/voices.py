@@ -55,7 +55,7 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
                 context["original"] = [{k: original[k] for k in ("signer", "text", "options")}]
             if matter.secret:
                 assert matter.decree_id is not None
-                context["errand"] = errand(self.court, decrees[matter.decree_id], identity, desk.date)
+                context["errand"] = errand(self.court, decrees[matter.decree_id], identity, desk.date, UUID(matter.item_id or matter.decree_id))
             detail = await self.write(matter, identity, context, desk.date, watch(f"petition:{matter.id}:{signer}"))
             self.court.record(ids[signer], [("petition", detail)])
             written()

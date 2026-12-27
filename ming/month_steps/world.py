@@ -13,7 +13,7 @@ from ming.middle.records import Materials, read_records
 from ming.middle.watch import Watch
 from ming.month_steps.bench import FIGURES, WORDS, Known, Line
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import desk_day
+from ming.month_steps.materials import bounded, desk_day
 
 
 class News(StrictModel):
@@ -38,11 +38,11 @@ class World:
     async def run(self, desk: Desk, announce: Callable[[], None], watch: Watch) -> None:
         if desk.section("waiting"):
             return
-        output = await ask(self.agent, {
+        output = await ask(self.agent, bounded({
             "today": desk_day(desk.date), "on_desk": [m.title for m in desk.matters.values() if not m.secret],
-            "world_activity": [f.detail for f in desk.facts["world_activity"]],
+            "world_activity": [{"id": str(f.entity_id), **f.detail} for f in desk.facts["world_activity"]],
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
-        }, Materials(self.court, "open"), self.model(), watch)
+        }), Materials(self.court, "open"), self.model(), watch)
         rows: list[dict[str, Any]] = [
             *({"section": "world", "line": news.line, "audience": news.known} for news in output.world),
             {"section": "waiting", "line": output.waiting},

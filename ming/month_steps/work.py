@@ -14,7 +14,7 @@ from ming.middle.view import EntityView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import Planning, Task, planner
 from ming.month_steps.bench import DECLARING, Bench, declare
-from ming.month_steps.materials import desk_day, linked_state
+from ming.month_steps.materials import bounded, desk_day, linked_state
 
 
 class Works:
@@ -22,7 +22,7 @@ class Works:
         name="work", deps_type=Bench, output_type=str, retries=1,
         tools=[read_records, Tool(declare, sequential=True)],
         instructions="""你推演真实世界，办本线 items，从 since 推到 today。各件按序在一轮 declare 里批交，每件全部改动一份 declaration，只归本件，decree 留空。返回 recorded 已直落实账，不重复；有 next 的只改交该件。无变动也交 facts 空表。交齐回完，不写回话。缺材料用 read_records。
-petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；批留中、收回、发回改票的原拟不办。verdict 驳的没有颁行，不执行；强颁则照办。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明战区或主地区。密件后果只归本件，不混入公开事务、提案或天下事。""" + DECLARING,
+petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；批留中、收回、发回改票的原拟不办。verdict 驳的没有颁行，不执行；强颁则照办。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明 theater 战区或 region 主地区。事务 remaining_taels 是专款实余（两），只读，从本案给散不再扣库。同线旨与案相涉只做一次，各按本件记明。completed 只结本旨，事务平息记往事，波澜再起记在办；结案不转余银、不停拨。密件后果只归本件，不混入公开事务、提案或天下事。""" + DECLARING,
     )
 
     def __init__(self, court: Court, calendar: EntityView, model: Callable[[], Model]) -> None:
@@ -33,7 +33,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         world = self.calendar.id if activity else None
         inputs = {"items": [task.outline() for task in tasks], "world_id": str(world) if world else None,
                   "balances": {e.key: e.data["taels"] for e in self.court.read.entities("world", kind="account")}}
-        plan = await ask(planner, inputs, Planning(self.court, "world", items, world), self.model(), watch)
+        plan = await ask(planner, bounded(inputs), Planning(self.court, "world", items, world), self.model(), watch)
         if plan.activity and world:
             items[world] = Task(self.calendar.model_copy(update={"data": {"text": plan.activity}}), "天下事")
         return [{order.id: items[order.id] for order in front} for front in plan.fronts if front]
@@ -49,12 +49,14 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
             return
         date = self.calendar.data
         tasks = bench.pending.values()
-        links = self.court.read.links([t.entity for t in tasks if t.entity.kind == "decree"])
+        affairs = [t.entity for t in tasks if t.kind == "事务"]
+        balances = self.court.read.balances(affairs)
+        links = self.court.read.links([t.entity for t in tasks if t.kind != "天下事"])
         about = self.court.read.named_entities((kind, key) for t in tasks if t.matter for kind, key in t.matter.about)
-        ids = [*(entity for found in links.values() for entity in found), *about]
-        result = await invoke(self.agent, {
+        ids = [*(a.id for a in affairs), *(entity for found in links.values() for entity in found), *about]
+        result = await invoke(self.agent, bounded({
             "today": desk_day(date), "since": desk_day(previous_month(date)),
-            "items": [task.material() for task in tasks], "linked": linked_state(self.court, ids, date),
+            "items": [task.material() | ({"remaining_taels": balances[task.entity.key]} if task.kind == "事务" else {}) for task in tasks], "linked": linked_state(self.court, ids, date),
             "arrivals": self.court.read.arrivals("world", date),
-        }, deps=bench, model=self.model())
+        }), deps=bench, model=self.model())
         self.court.log.info("model output: %s", result.output)

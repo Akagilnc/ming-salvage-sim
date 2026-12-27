@@ -88,7 +88,7 @@ DecreeRef = Annotated[
     int | None,
     Field(
         default=None,
-        description="来源旨意的编号，从 0 起：转译整夜时是它在本份 decrees 里的下标，办旨意时是它在输入 items 里的 item。无所属旨意省略。",
+        description="来源旨意的编号，从 0 起：转译整夜时是它在本份 decrees 里的下标，分线办理一律省略，所属旨意由本件 id 决定。",
     ),
 ]
 

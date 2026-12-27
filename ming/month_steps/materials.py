@@ -63,16 +63,16 @@ def desk_day(date: dict[str, Any]) -> str:
 
 
 def came_of(
-    court: Court, identity: Identity, decrees: Iterable[UUID], date: dict[str, Any], *, also: tuple[str, ...] = (),
+    court: Court, identity: Identity, items: Iterable[UUID], date: dict[str, Any],
 ) -> tuple[FactView, ...]:
     """What one month's work on these decrees did, as far as this reader knows."""
     return court.read.facts(
-        identity, kind=("changed", "received", "reported", *also), date=date, detail={"origin_ref": [str(d) for d in decrees]})
+        identity, kind=("changed", "received", "reported"), date=date, detail={"item_id": list(map(str, items))})
 
 
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
     """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
-    return dict(zip(("state", "names_only"), within(linked_rows(court, ids, date, identity).values(), MATERIAL)))
+    return {"state": list(linked_rows(court, ids, date, identity).values()), "names_only": []}
 
 
 def linked_rows(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity) -> dict[UUID, dict[str, Any]]:
@@ -85,18 +85,32 @@ def linked_rows(court: Court, ids: Iterable[UUID], date: dict[str, Any], identit
     } for entity in sorted(entities, key=lambda e: wanted.index(e.id))}
 
 
-def within(rows: Iterable[dict[str, Any]], room: int) -> tuple[list[dict[str, Any]], list[list[Any]]]:
-    """The rows there is room for, whole, and the kind and key of the rest."""
-    given: list[dict[str, Any]] = []
-    names: list[list[Any]] = []
-    for row in rows:
-        size = len(json.dumps(row, ensure_ascii=False)) + len(", ")
-        if size > room:
-            names.append([row["kind"], row["key"]])
-            continue
-        room -= size
-        given.append(row)
-    return given, names
+def bounded(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Fit the actual JSON sent by invoke. Keep business keys, never a cut piece of a result."""
+    excess = len(json.dumps(inputs, ensure_ascii=False)) - MATERIAL
+    if excess <= 0:
+        return inputs
+    linked = inputs.get("linked", {})
+    while excess > 0 and linked.get("state"):
+        row = linked["state"].pop()
+        name = [row["kind"], row["key"]]
+        linked["names_only"].append(name)
+        excess += len(json.dumps(name, ensure_ascii=False)) - len(json.dumps(row, ensure_ascii=False))
+    for field in ("world_activity", "items", "proposals", "standing", "fiscal_events", "arrivals"):
+        for row in reversed(inputs.get(field, [])):
+            if excess <= 0:
+                break
+            before = len(json.dumps(row, ensure_ascii=False))
+            short = {k: row[k] for k in ("id", "key", "entity", "kind", "person", "secret", "unhandled", "remaining_taels") if k in row}
+            short["omitted"] = True
+            saving = before - len(json.dumps(short, ensure_ascii=False))
+            if saving > 0:
+                row.clear()
+                row.update(short)
+                excess -= saving
+    if len(json.dumps(inputs, ensure_ascii=False)) > MATERIAL:
+        raise ValueError("业务名目超出预给上限")
+    return inputs
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:

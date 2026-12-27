@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
+from itertools import islice
 from typing import Any, TypedDict, Unpack
 from uuid import UUID
 
@@ -18,9 +19,11 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL, calendar_row, previous_month
 from ming.middle.declaration import LandingMode
+from ming.middle.dispatch import affair_funds
 from ming.middle.night import known_people
+from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
-from ming.middle.record_pages import RecordCursor, RecordScope
+from ming.middle.record_pages import RecordCursor, RecordScope, record_page
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
@@ -40,7 +43,7 @@ def in_month(detail: Item, date: Item) -> bool:
 
 
 def decree_people(decree: EntityView) -> list[str]:
-    return [*decree.data["people"], *([decree.data["handler"]] if decree.data.get("handler") else [])]
+    return [*decree.data.get("people", []), *([decree.data["handler"]] if decree.data.get("handler") else [])]
 
 
 class Records:
@@ -133,6 +136,11 @@ class Records:
         """The model query contract, independent of Agent transport and deps."""
         scope, numeric = options or (RecordScope(), False)
         cursor = (scope.read or RecordCursor()).model_copy(update=scope.after.model_dump(exclude_unset=True) if scope.after else {})
+        if kind == "landed":
+            if not isinstance(key, str) or not date or identity not in ("open", "world") or scope.read:
+                return {"status": "invalid_scope"}
+            return record_page(lambda pos: ({"landed": [row]} for row in islice(
+                landed(self._ledger, identity, [key], date), pos.row, None)), cursor, empty={"landed": []})
         return RecordQuery(self, self._ledger, identity, self._sources(identity), numeric=numeric).run(
             kind, key, date, scope=scope, cursor=cursor,
         )
@@ -234,6 +242,34 @@ class Records:
         if mode not in existing:
             marks.append((mode, {"date": date}))
         return marks
+
+    def open_results(self, ids: list[UUID], date: Item) -> dict[UUID, list[Item]]:
+        results: dict[UUID, list[Item]] = defaultdict(list)
+        for row in landed(self._ledger, "open", list(map(str, ids)), date):
+            results[UUID(row.pop("id"))].append(row)
+        return results
+
+    def active_affairs(self, closing: Item, done: set[UUID]) -> list[EntityView]:
+        return [EntityView.model_validate(row) for row in self._ledger.read(
+            queries.active_affairs(closing).where(E.id.not_in(done)))]
+
+    def balances(self, affairs: Sequence[EntityView]) -> dict[str, float]:
+        rows: dict[tuple[str, str], Item] = {("affair", a.key): {"id": a.id} for a in affairs}
+        affair_funds(self._ledger, {a.key for a in affairs}, rows, [])
+        return {name: float(row["funds"]) for (_, name), row in rows.items()}
+
+    def secret_orders(self, ids: list[UUID]) -> dict[UUID, EntityView]:
+        """Only the original decree owns the handler, including on a continuing secret affair."""
+        if not ids:
+            return {}
+        first = F.position.table.alias().c
+        source = select(first.detail["origin_ref"].as_string()).where(first.entity_id == E.id).order_by(
+            first.position).limit(1).correlate(E.id.table).scalar_subquery()
+        refs = {r["id"]: UUID(r["origin"]) if r["kind"] == "affair" else r["id"] for r in self._ledger.read(
+            ENTITY_ROWS.with_only_columns(E.id, E.kind, source.label("origin")).where(E.id.in_(ids)))
+                if r["kind"] == "decree" or r["origin"]}
+        orders = {d.id: d for d in self.entities("audit", kind="decree", ids=list(set(refs.values()))) if d.data["secret"]}
+        return {item: orders[ref] for item, ref in refs.items() if ref in orders}
 
     def month_decrees(self, date: Item) -> list[EntityView]:
         return [EntityView.model_validate(row) for row in self._ledger.read(queries.month_decrees(date))]

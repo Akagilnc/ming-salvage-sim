@@ -227,10 +227,10 @@ class Court:
         self._ledger.commit(list(result.targets.values()))
 
     def propose(
-        self, declaration: Declaration, item: EntityView, calendar: UUID,
+        self, declaration: Declaration, item: EntityView, calendar: UUID, origin: EntityView | None = None,
     ) -> tuple[Translation, list[Item]]:
         """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
-        numbered = [item.model_dump()] if item.kind == "decree" else []
+        numbered = [(origin or item).model_dump()] if origin or item.kind == "decree" else []
         check(self._ledger, declaration, numbered)
         work = prepare(self._ledger, declaration, calendar, numbered, item.id)
         return work, outcome(work)

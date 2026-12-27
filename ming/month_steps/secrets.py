@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
@@ -19,14 +20,15 @@ from ming.month_steps.materials import came_of, prompt
 UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
 
 
-def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any]) -> dict[str, Any]:
+def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any], item: UUID) -> dict[str, Any]:
     """The order, what this month's work on it did, and what its handler knows came of it."""
     return {
         "decree": character_input(decree.model_dump(mode="json")),
-        "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in came_of(court, identity, [decree.id], date)],
+        "item_id": str(item),
+        "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in came_of(court, identity, [item], date)],
         "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
-            "audit", entity_id=decree.id, kind=("completed", "handled"), date=date)],
-        **({"unhandled": True} if court.read.has_facts(decree.id, "unhandled", date=date) else {}),
+            "audit", entity_id=decree.id, kind=("completed", "handled"), date=date, detail={"item_id": str(item)})],
+        **({"unhandled": True} if court.read.has_facts(item, "unhandled", date=date) else {}),
     }
 
 
@@ -44,15 +46,15 @@ class Secrets:
 
     async def run(self, desk: Desk, written: Callable[[], None], watch: Callable[[str], Watch]) -> None:
         await gather_or_raise(*(
-            self.report(decree, desk.date, written, watch(f"reports:{decree.id}"))
-            for decree in self.court.read.entities("audit", ids=desk.unreported)
+            self.report(item, decree, desk.date, written, watch(f"reports:{item}"))
+            for item, decree in self.court.read.secret_orders(desk.unreported).items()
         ))
 
     async def report(
-        self, decree: EntityView, date: dict[str, Any], written: Callable[[], None], watch: Watch,
+        self, item: UUID, decree: EntityView, date: dict[str, Any], written: Callable[[], None], watch: Watch,
     ) -> None:
         identity = Officials(people=[decree.data["handler"]])
-        inputs = prompt(self.court, identity, errand(self.court, decree, identity, date), date=date)
+        inputs = prompt(self.court, identity, errand(self.court, decree, identity, date, item), date=date)
         text = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
-        self.court.record(decree.id, [("secret_report", {"text": text, "date": date})])
+        self.court.record(decree.id, [("secret_report", {"text": text, "date": date, "item_id": str(item)})])
         written()

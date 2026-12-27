@@ -140,7 +140,8 @@ def prepare(
         detail: dict[str, object],
         changes: dict[str, object] | None = None,
     ) -> None:
-        detail = {"origin_ref": str(item or owner.id), "date": work.date, **fact_origin, **detail}
+        detail = {"origin_ref": str(decrees[0]["id"] if item and decrees else item or owner.id),
+                  **({"item_id": str(item)} if item else {}), "date": work.date, **fact_origin, **detail}
         # The intervening declaration commit must see a clean owner aggregate.
         if entity is owner:
             work.owner_events.append((kind, detail, changes))

@@ -94,6 +94,20 @@ def advance(date: Item) -> ColumnElement[int]:
     return select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
 
 
+def active_affairs(closing: Item) -> Select[Any]:
+    """Existence and last status at the advance, even after interrupted work changed either."""
+    before = select(F.position).where(F.entity_id == E.id, F.position < advance(closing)).correlate(E.id.table)
+    status = F.detail["changes"]["status"].as_string()
+    latest = before.where(F.kind == "changed", status.is_not(None)).order_by(F.position.desc()).limit(1)
+    last_work = before.where(F.kind == "worked").with_only_columns(func.max(F.position)).scalar_subquery()
+    latest_close = before.where(F.kind == "changed", status == "往事", facts_in_month(closing)).with_only_columns(
+        func.max(F.position)).scalar_subquery()
+    return ENTITY_ROWS.where(E.kind == "affair", or_(E.source != "", before.exists()), or_(
+        latest.with_only_columns(status).scalar_subquery().is_distinct_from("往事"),
+        latest_close > func.coalesce(last_work, 0),
+    ))
+
+
 def month_decrees(date: Item) -> Select[Any]:
     """Only orders issued or explicitly ruled upon before the advance."""
     end = advance(date)
