@@ -1,6 +1,7 @@
 """One batch tool, one atomic landing per business item (ADR 0165, 0167)."""
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal, cast
 from uuid import UUID
@@ -46,9 +47,12 @@ class Bench(Materials):
     pending: dict[UUID, Task]
     refused: set[UUID] = field(default_factory=set[UUID])
 
-    def propose(self, task: Task, raw: Any) -> dict[str, Any]:
+    def propose(self, task: Task, rows: list[Any]) -> dict[str, Any]:
         entity = task.entity
+        raw = rows[0] if len(rows) == 1 else rows
         try:
+            if len(rows) != 1:
+                fail("items", rows, {"id": str(entity.id)}, "此 id 必须恰交一件，补缺或去重后重交。")
             item = Submission.model_validate(raw)
             if (item.ask and not task.secret) or (task.secret and item.proposal):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
@@ -95,10 +99,16 @@ async def declare(ctx: RunContext[Bench], items: list[Annotated[
 ]]) -> dict[str, Any]:
     """批交本线事项，每项用输入 id，declaration 只属本件，内部 decree 省略。recorded 已入真账，不可重交。"""
     bench = ctx.deps
-    batch = {str(row["id"]): row for raw in items if isinstance(raw, dict) and "id" in raw
-             for row in [cast(dict[str, Any], raw)]}
+    batch: dict[str, list[Any]] = defaultdict(list)
+    for raw in items:
+        if isinstance(raw, dict):
+            batch[str(cast(dict[str, Any], raw).get("id"))].append(raw)
     results: dict[str, Any] = {}
-    for key, task in list(bench.pending.items()):
-        if str(key) in batch:
-            results[str(key)] = bench.propose(task, batch.pop(str(key)))
+    for item, task in list(bench.pending.items()):
+        key = str(item)
+        rows = batch.pop(key, [])
+        if waiting := [str(prior) for prior in task.after if prior in bench.pending]:
+            results[key] = {"blocked_by": waiting}
+        else:
+            results[key] = bench.propose(task, rows)
     return {**results, **{key: {"refused": "本线无此未办件"} for key in batch}}

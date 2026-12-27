@@ -342,45 +342,71 @@ MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create"
 @pytest.mark.parametrize("bad", [(NOT_ALLOWED, NOT_ALLOWED), (MALFORMED, MALFORMED), (MALFORMED, NOT_ALLOWED)],
                          ids=["not allowed", "malformed", "one of each"])
 def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, bad):
-    thrice = [[("declare", {"item": 0, "declaration": declaration})] for declaration in (*bad, bad[-1])]
-
     def rounds(given):
-        item = given["items"][0]
-        if item["kind"] != "夜旨":
-            first, *rest = works().rounds(given)
-            return [[("read_records", {"kind": "calendar", "key": "world"}), *first], *rest]
-        good = works(("着户部拨银", pay(100))).rounds(given)
-        # One is put right the second time, and nothing of it is kept.
-        return [thrice[0], *good] if "拨银" in item["text"] else [*thrice, *(good if item["secret"] else [])]
+        items = given["items"]
+        return [[("declare", {"items": [{"id": i["id"], "declaration": pay(100) if turn and i == items[2] else declaration}
+                                       for i in items]})] for turn, declaration in enumerate((*bad, bad[-1]))]
 
-    script, news = ToolScript(rounds), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", pay(7)))
-    told = news.rounds
-    news.rounds = lambda given: [*thrice, *told(given)]
-    steps["work"], steps["world"], steps["echo"] = script.model(), news.model(), answering(answers := [])
+    script = ToolScript(rounds)
+    steps["front_plan"] = replaying(lambda messages: json.dumps({"activity": "沈阳", "fronts": [[
+        *({"id": i["id"]} for i in request(messages)["items"]), {"id": request(messages)["world_id"]}]]}))
+    steps["work"], steps["world"], steps["echo"] = script.model(), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", {})).model(), answering(answers := [])
     player.night(decree("着设三边总制。"), decree("暗查三边。", handler="李若琏"), decree("着户部拨银。"))
     state = player.press()
     desk = state["desk"]
     # It is told as undone, by the emperor's answer, the errand's report or the news; everything beside it goes on.
     assert (state["failure"], [len(desk[section]) for section in ("echoes", "reports", "world", "waiting")]) == (None, [2, 1, 2, 1])
-    assert sorted(len(given["item"]["landed"]) for given in answers if given["item"]["kind"] == "夜旨")[0] == 0
+    assert [i["landed"] for given in answers for i in given["items"] if i["unhandled"]] == [[]]
     ledger = audit(game_db)
-    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [100, 7]
-    undone = [results for results in (*script.results[:3], *news.results) if all("refused" in result for result in results[:2])]
-    assert [["next" in result for result in results[:3]] for results in undone] == [[True, True, False]] * 3
+    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [100]
+    first, second, third = script.results[0]
+    undone = [(first[key], result, third[key]) for key, result in second.items() if result.get("unhandled")]
+    assert [["next" in result for result in results] for results in undone] == [[True, False, False]] * 3
     assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
-        "facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
+        "declaration.facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
     assert not [e for e in ledger["entities"] if e["key"] == "三边总制"]
     # What was last handed in, and why it was turned down, stays in the ledger beside the item, for the audit alone.
     kept = {f["entity_id"]: f["detail"]["result"] for f in kinds(ledger, "refused")}
     assert sorted(e["kind"] for e in ledger["entities"] if e["id"] in kept) == ["calendar", "decree", "decree"]
-    assert [(json.loads(one["model_text"]), json.loads(one["failure_point"])) for one in kept.values()] == [
+    assert [(json.loads(one["model_text"])["declaration"], json.loads(one["failure_point"])) for one in kept.values()] == [
         (bad[-1], undone[0][1]["refused"])] * 3
-    # Nothing ever came of it: next month that is owed an answer of its own.
-    unhandled = {f["entity_id"] for f in kinds(ledger, "unhandled")}
-    [refused] = [e["decree_id"] for e in desk["echoes"] if e["decree_id"] in unhandled]
-    assert [e["decree_id"] for e in player.press()["desk"]["echoes"]] == [refused]
-    looked = {fact["kind"] for fact in script.results[-1][0]["facts"]}
-    assert "desk" in looked and "refused" not in looked
+    assert {f["entity_id"] for f in kinds(ledger, "unhandled")} == set(kept)
+
+
+@pytest.mark.parametrize("repair", [True, False])
+def test_refused_declaration_holds_only_dependent_payments(player, steps, game_db, audit, repair):
+    def plan(messages):
+        opening, first, second, other = request(messages)["items"]
+        return json.dumps({"fronts": [[{"id": opening["id"]}, {"id": first["id"], "after": [opening["id"]]},
+                                      {"id": second["id"], "after": [first["id"]]}, {"id": other["id"]}]]})
+
+    def rounds(given):
+        opening, first, second, other = (i["id"] for i in given["items"])
+        grant = pay(10)
+        grant["facts"][0]["entity"] = "节慎库"
+        start = pay(629990)
+        start["facts"][0]["entity"] = "节慎库"
+        return [[("declare", {"items": [{"id": key, "declaration": d} for key, d in batch.items()]})] for batch in (
+            {second: grant, other: pay(7), opening: start},
+            {second: grant, first: grant if repair else NOT_ALLOWED})]
+
+    script = ToolScript(rounds)
+    steps["front_plan"], steps["work"] = replaying(plan), script.model()
+    player.night(*(decree(text) for text in ("先付旧欠。", "甲先取十两。", "乙后取十两。", "丙用另库。")))
+    assert player.press()["failure"] is None
+    opening, first, second, other = (i["id"] for i in script.inputs[0]["items"])
+    initial, final = script.results[0]
+    assert initial[opening]["recorded"] and initial[other]["recorded"] and "next" in initial[first]
+    assert initial[second]["blocked_by"] == [first]
+    assert final[first].get("recorded", False) is repair
+    assert [(r["paid"], r["limit_reason"]) for r in final[second]["result"] if "paid" in r] == [
+        (0, "balance") if repair else (10, None)]
+    ledger = audit(game_db)
+    with sqlite3.connect(game_db) as connection:
+        assert [row[0] for row in connection.execute("SELECT entity_id FROM facts WHERE kind='worked' ORDER BY position")] == [
+            key.replace("-", "") for key in (opening, other, first, second)]
+    assert [(f["detail"]["item_id"], f["detail"]["actual"]) for f in kinds(ledger, "received")] == [
+        (opening, 629990), (other, 7), *([(first, 10), (second, 0)] if repair else [(second, 10)])]
 
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])

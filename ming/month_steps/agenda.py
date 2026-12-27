@@ -33,6 +33,7 @@ class Task:
     verdict: dict[str, Any] | None = None
     backing: dict[str, Any] | None = None
     origin: EntityView | None = None
+    after: tuple[UUID, ...] = ()
 
     @property
     def secret(self) -> bool:
@@ -50,7 +51,7 @@ class Task:
     def material(self) -> dict[str, Any]:
         matter = self.matter
         return {
-            **self.outline(),
+            **self.outline(), "after": list(map(str, self.after)),
             **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
             **({"order": self.origin.data["text"]} if self.origin else {}),
             **({"petitions": [
