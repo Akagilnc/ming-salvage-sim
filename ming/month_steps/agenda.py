@@ -75,7 +75,9 @@ def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
     return [task for _, task in sorted(due)] + [Task(a, "事务", origin=orders.get(a.id)) for a in affairs]
 
 
-def _top_region(raw: str) -> str:
+def _top_region(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return str(raw)
     return raw.split(" / ", 1)[0].strip()
 
 
@@ -86,7 +88,9 @@ def _task_pairs(task: Task, linked_pairs: dict[UUID, tuple[str, str]]) -> list[t
     return pairs
 
 
-def _theater_anchor(theater: str) -> str:
+def _theater_anchor(theater: Any) -> str:
+    if not isinstance(theater, str):
+        return f"t:{theater}"
     root = next((name for name in THEATER_ROOTS if theater.startswith(name)), theater)
     return f"t:{root}"
 

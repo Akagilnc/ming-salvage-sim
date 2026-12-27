@@ -817,6 +817,11 @@ def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps,
 def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interim):
     steps["deliberation"] = replaying([REJECTED])
     balances = []
+    reactions = [fact("faction", "皇党", satisfaction=-3)] if interim else []
+
+    def satisfaction():
+        factions = player.client.app.state.web.game.court.read.entities("world", kind="faction")
+        return next(e.data["satisfaction"] for e in factions if e.key == "皇党")
 
     def rounds(given):
         if given["items"][0]["kind"] == "天下事":
@@ -826,13 +831,15 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interi
         return [
             [("declare", {"items": [{"id": i["id"], "declaration": pay(100) if i["id"] == decree_id else {"facts": []}}
                                     for i in given["items"]]})],
-            [("declare", {"items": [{"id": decree_id, "declaration": {"facts": []}}]})],
+            [("declare", {"items": [{"id": decree_id, "declaration": {"facts": reactions}}]})],
         ]
     work = ToolScript(rounds)
     steps["work"] = work.model()
     player.night(decree("着户部拨银，黄立极议处。", ["黄立极"], interim=interim))
+    before = satisfaction()
     state = player.press()
     assert state["failure"] is None
+    assert satisfaction() == before - (3 if interim else 0)
     ledger = audit(game_db)
     assert not kinds(ledger, "received")
     assert len(balances) >= 2 and len(set(balances)) == 1
@@ -848,6 +855,20 @@ def test_rumour_receives_last_month_rumour(player, steps):
     player.answer()
     assert player.press()["desk"]["rumour"] == "第2月风声。"
     assert seen[1]["context"]["last_month_rumour"] == "第1月风声。"
+
+
+@pytest.mark.parametrize("field", ["theater", "region"])
+def test_partition_fronts_handles_persisted_list(player, field):
+    from ming.month_steps.agenda import Task, partition_fronts
+
+    court = player.client.app.state.web.game.court
+    areas = ["辽东", "京畿"]
+    player.night(facts=[fact("affair", "跨区军务", create=True, **{field: areas})])
+    player.settle()
+    affair = next(e for e in court.read.entities("world", kind="affair") if e.key == "跨区军务")
+    assert affair.data[field] == areas
+    task = Task(affair, "事务")
+    assert partition_fronts(court, [task], court.read.calendar(), False) == [{affair.id: task}]
 
 
 def test_partition_fronts_keeps_army_theater_and_court_links_together(player):

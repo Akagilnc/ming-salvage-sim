@@ -12,7 +12,7 @@ from pydantic_ai import ModelRetry, RunContext
 from ming.middle.concepts import (
     ACTING, AUDIENCE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, IMPERIAL_PUSH, INTERIM, SECRET,
 )
-from ming.middle.declaration import Declaration, StrictModel, Unhandled
+from ming.middle.declaration import Declaration, Fact, StrictModel, Unhandled
 from ming.middle.records import Materials
 from ming.middle.rules import fail
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
@@ -40,6 +40,24 @@ class Submission(StrictModel):
     ask: Annotated[str, AfterValidator(single_line)] | None = Field(default=None, description="仅密件需请裁时交单行题目。")
 
 
+def _reaction_only(fact: Fact) -> bool:
+    return not fact.create and fact.entity_type in ("faction", "class", "power") and all(
+        c.field == "satisfaction" for c in fact.changes
+    )
+
+
+def _check_rejected_facts(task: Task, forced: bool, facts: list[Fact]) -> None:
+    if not task.verdict or task.verdict["verdict"] == "准" or forced:
+        return
+    if task.entity.data.get("interim"):
+        disallowed = [f for f in facts if not _reaction_only(f)]
+        if disallowed:
+            fail("facts", [f.model_dump() for f in disallowed], [],
+                 "预先中旨被驳且未强颁，不得执行旨意或扣皇威，facts 只可记派系／阶级／势力满意度反应。")
+    elif facts:
+        fail("facts", [f.model_dump() for f in facts], [], "外廷已驳且未颁行，不得执行，facts 须交空列表。")
+
+
 @dataclass
 class Bench(Materials):
     numeric: ClassVar[bool] = True
@@ -58,8 +76,7 @@ class Bench(Materials):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
             declaration = item.declaration
             forced = bool(task.matter and any(a.get("disposition") == "forced" for a in task.matter.answers.values()))
-            if task.verdict and task.verdict["verdict"] != "准" and not forced and declaration.facts:
-                fail("facts", [fact.model_dump() for fact in declaration.facts], [], "外廷已驳且未颁行，不得执行，facts 须交空列表。")
+            _check_rejected_facts(task, forced, declaration.facts)
             if task.origin or entity.kind == "decree":
                 for part in (*declaration.facts, *declaration.decree_events):
                     if part.decree is None:
