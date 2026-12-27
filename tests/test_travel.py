@@ -127,3 +127,26 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
                 assert result[name] == data[name]
         assert sorted(tuple(f["detail"]["date"].values()) for f in ledger["facts"] if f["kind"] == "arrived") == sorted(
             expected for *_, expected in cases if expected[0] == 1627)
+
+
+def test_arrived_official_with_empty_transit_to_is_in_capital(game_db, steps):
+    steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], "facts": [
+        {"entity_type": "person", "entity": "黄立极", "create": False,
+         "changes": [{"field": "location", "value": "山东"}, {"field": "departure_day", "value": 1}], "text": ""},
+    ]})])
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        for action in ("open", "dismiss"):
+            client.post("/actions", json={"action": action}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        court = client.app.state.web.game.court
+        court.settle_journeys({"id": "world", "year": 1627, "month": 12, "day": 1})
+        steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], "facts": [
+            {"entity_type": "person", "entity": "黄立极", "create": False,
+             "changes": [{"field": "location", "value": "京师"}, {"field": "departure_day", "value": 1}], "text": ""},
+        ]})])
+        for action in ("open", "dismiss"):
+            client.post("/actions", json={"action": action}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        court.settle_journeys({"id": "world", "year": 1628, "month": 2, "day": 1})
+        assert "黄立极" in court.read.in_capital()

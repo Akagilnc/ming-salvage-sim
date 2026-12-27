@@ -206,7 +206,8 @@ class Records:
     def in_capital(self) -> list[str]:
         # Location, status and travel are PERSON_IN_SIGHT in the open projection.
         people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
-            E.kind == "person", E.data["location"].as_string() == CAPITAL, E.data["transit_to"].as_string().is_(None),
+            E.kind == "person", E.data["location"].as_string() == CAPITAL,
+            or_(E.data["transit_to"].as_string().is_(None), E.data["transit_to"].as_string() == ""),
             E.data["status"].as_string() == "active")
         return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
 
