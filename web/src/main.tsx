@@ -167,6 +167,7 @@ export function App() {
     && game.night?.closed === true && game.night.id === lingering.night;
   const onScroll = audience || closedScroll;
   const month = game.face === 'month';
+  const settling = month && !game.desk.filled;
   const deskClosed = game.desk.closed;
   const deskActionDisabled = acting || !deskClosed;
   const turns = night?.turns ?? [];
@@ -196,7 +197,7 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const furniture = <DeskFurniture
     year={game.date.year} month={game.date.month}
-    settling={month} deskClosed={deskClosed} affairs={affairs} nightUnhandled={night?.result === 'unhandled'}
+    settling={settling} deskClosed={deskClosed} affairs={affairs} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
     onToggleMenu={toggle('menu')} onOpenAudience={() => void action({ action: 'open' })} onToggleRoster={toggle('roster')}
@@ -211,7 +212,7 @@ export function App() {
     notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
-    desk={game.desk} settling={month} count={count} choosing={choosing}
+    desk={game.desk} settling={settling} count={count} choosing={choosing}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}

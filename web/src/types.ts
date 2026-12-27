@@ -33,6 +33,7 @@ export interface Desk {
   world: { line: string }[];
   waiting: { line: string }[];
   delayed: string[];
+  filled: boolean;
   closed: boolean;
 }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
