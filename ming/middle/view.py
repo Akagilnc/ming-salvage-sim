@@ -20,7 +20,6 @@ from ming.middle.travel import travel_days
 if TYPE_CHECKING:
     from ming.middle.record_pages import TextPage
 
-OPENING_CONTROLS = {"interaction"}
 # Emperor projection labels (status at person_projection; origin on decrees).
 EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
 # The data fields an exposure shows; every other field stays in the ledger.
@@ -573,7 +572,7 @@ def fact_sources(identity: Identity, *, cutoff: int | None) -> Select[Any]:
     """One query for live controls and immutable facts at the opening cutoff."""
     query = FACT_ROWS
     if identity == "emperor" and cutoff is not None:
-        live = F.kind.in_(OPENING_CONTROLS)
+        live = F.kind == "interaction"
         query = query.where(or_(live, F.position < cutoff)).order_by(None).order_by(
             live, ENTITY_ORDER, F.position,
         )

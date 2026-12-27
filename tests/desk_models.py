@@ -53,7 +53,7 @@ class ToolScript:
 
 
 def planned(given):
-    return json.dumps({"fronts": [[{"id": i["id"]}] for i in given["items"]]})
+    return json.dumps({"fronts": [[{"id": i["id"], "after": []}] for i in given["items"]]})
 
 
 def echoed(given):
@@ -61,11 +61,11 @@ def echoed(given):
                                   "line": "照办。", "detail": "详情。"} for i in given["items"]]})
 
 
-def works(*done: tuple[str, dict]) -> ToolScript:
+def works(*done: tuple[dict, dict]) -> ToolScript:
     def rounds(given):
         declared = []
         for item in given["items"]:
-            body = next((d.copy() for words, d in done if words in item["text"]), {"facts": []})
+            body = next((d.copy() for match, d in done if match.items() <= item.items()), {"facts": []})
             declared.append({"id": item["id"], "ask": body.pop("ask", None) or None,
                              "proposal": body.pop("proposal", ""), "declaration": body})
         return [[("declare", {"items": declared})]]
@@ -74,8 +74,7 @@ def works(*done: tuple[str, dict]) -> ToolScript:
 
 def ordered(declaration: dict) -> ToolScript:
     """What the night's own decrees come to; in later months nothing more is done about them."""
-    done = works(("", declaration))
-    return ToolScript(lambda given: (done if given["items"][0]["kind"] == "夜旨" else works()).rounds(given))
+    return works(({"kind": "夜旨"}, declaration))
 
 
 def worlds(*news: tuple[str, dict]) -> ToolScript:

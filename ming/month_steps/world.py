@@ -38,11 +38,14 @@ class World:
     async def run(self, desk: Desk, announce: Callable[[], None], watch: Watch) -> None:
         if desk.section("waiting"):
             return
+        deps = Materials(self.court, "open")
+        activity = desk.facts["world_activity"]
+        results = self.court.read.open_results([f.entity_id for f in activity], desk.date) if activity else {}
         output = await ask(self.agent, bounded({
-            "today": desk_day(desk.date), "on_desk": [m.title for m in desk.matters.values() if not m.secret],
-            "world_activity": [{"id": str(f.entity_id), **f.detail} for f in desk.facts["world_activity"]],
+            "today": desk_day(desk.date), "on_desk": [{"id": m.id, "title": m.title} for m in desk.matters.values() if not m.secret],
+            "world_activity": [{"id": str(f.entity_id), **f.detail, "landed": results.get(f.entity_id, [])} for f in activity],
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
-        }), Materials(self.court, "open"), self.model(), watch)
+        }, deps), deps, self.model(), watch)
         rows: list[dict[str, Any]] = [
             *({"section": "world", "line": news.line, "audience": news.known} for news in output.world),
             {"section": "waiting", "line": output.waiting},

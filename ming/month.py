@@ -48,7 +48,7 @@ class Month:
             "rumour": desk.rumour.detail["text"] if desk.rumour else None,
             "echoes": [{"decree_id": str(f.entity_id), **{k: f.detail[k] for k in ("title", "line", "detail")}}
                        for f in desk.section("echo")],
-            "reports": [{"decree_id": str(f.entity_id), "handler": handlers[f.entity_id], "text": f.detail["text"]}
+            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handlers[f.entity_id], "text": f.detail["text"]}
                         for f in desk.facts["secret_report"]],
             "matters": [m.presentation() for m in desk.matters.values()],
             **{name: [{"line": f.detail["line"]} for f in desk.section(name)] for name in ("world", "waiting")},
@@ -118,8 +118,10 @@ class Month:
     async def answer(self, date: dict[str, Any], items: set[UUID], call: asyncio.Task[None] | None = None) -> None:
         if call:
             await call
-        if items and (wanted := items & (desk := Desk(self.court, date)).unanswered):
-            await self.echoes.write(desk, wanted, self.watch(f"echo:{min(wanted)}"))
+        # Newly planned items were not previously worked. Only a resumed batch needs the desk's coverage check.
+        worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
+        if worked:
+            await self.echoes.write(date, worked, self.watch(f"echo:{min(f.entity_id for f in worked)}"))
             self.shown(date=date)
 
     async def bring(self, date: dict[str, Any], calls: list[asyncio.Task[None]]) -> None:

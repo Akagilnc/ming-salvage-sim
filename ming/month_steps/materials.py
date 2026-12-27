@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
+from ming.middle.records import Materials
 from ming.middle.rules import fail, owned
 from ming.middle.view import FactView, Identity, Officials, character_input
 
@@ -72,45 +73,51 @@ def came_of(
 
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
     """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
-    return {"state": list(linked_rows(court, ids, date, identity).values()), "names_only": []}
-
-
-def linked_rows(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity) -> dict[UUID, dict[str, Any]]:
-    wanted = list(dict.fromkeys(ids))
-    entities, facts = court.read.recent(identity, wanted, (previous_month(previous_month(date)), previous_month(date), date))
-    return {entity.id: {
+    closing = previous_month(date)
+    entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), (previous_month(closing), closing, date))
+    return {"state": [{
         "kind": entity.kind, "key": entity.key,
         "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},
         "recent": list(dict.fromkeys(facts.get(entity.id, ()))),
-    } for entity in sorted(entities, key=lambda e: wanted.index(e.id))}
+    } for entity in entities]}
 
 
-def bounded(inputs: dict[str, Any]) -> dict[str, Any]:
-    """Fit the actual JSON sent by invoke. Keep business keys, never a cut piece of a result."""
-    excess = len(json.dumps(inputs, ensure_ascii=False)) - MATERIAL
+def bounded(inputs: dict[str, Any], deps: Materials) -> str:
+    """Leave locators into this run's projected rows. Even a list of names may need paging."""
+    encode = json.JSONEncoder(ensure_ascii=False).encode
+    deps.omitted.clear()
+    full = encode(inputs)
+    excess = len(full) - MATERIAL
     if excess <= 0:
-        return inputs
-    linked = inputs.get("linked", {})
-    while excess > 0 and linked.get("state"):
-        row = linked["state"].pop()
-        name = [row["kind"], row["key"]]
-        linked["names_only"].append(name)
-        excess += len(json.dumps(name, ensure_ascii=False)) - len(json.dumps(row, ensure_ascii=False))
-    for field in ("world_activity", "items", "proposals", "standing", "fiscal_events", "arrivals"):
-        for row in reversed(inputs.get(field, [])):
-            if excess <= 0:
-                break
-            before = len(json.dumps(row, ensure_ascii=False))
-            short = {k: row[k] for k in ("id", "key", "entity", "kind", "person", "secret", "unhandled", "remaining_taels") if k in row}
-            short["omitted"] = True
-            saving = before - len(json.dumps(short, ensure_ascii=False))
-            if saving > 0:
-                row.clear()
-                row.update(short)
-                excess -= saving
-    if len(json.dumps(inputs, ensure_ascii=False)) > MATERIAL:
-        raise ValueError("业务名目超出预给上限")
-    return inputs
+        return full
+    for name in ("linked", "world_activity", "items", "proposals", "standing", "fiscal_events", "arrivals", "on_desk", "in_capital", "balances"):
+        if excess <= 0:
+            break
+        if not inputs.get(name):
+            continue
+        rows = inputs[name]["state"] if name == "linked" else inputs[name]
+        if name not in ("in_capital", "balances"):
+            for index in reversed(range(len(rows))):
+                row = rows[index]
+                ref = f"{name}:{index}"
+                short = {k: row[k] for k in ("id", "key", "entity", "kind", "person", "secret", "unhandled", "remaining_taels") if k in row}
+                short.update(omitted=True, material=ref)
+                saving = len(encode(row)) - len(encode(short))
+                if saving > 0:
+                    deps.omitted[ref] = [row]
+                    rows[index] = short
+                    excess -= saving
+                    if excess <= 0:
+                        return encode(inputs)
+        # The names themselves do not fit. Page the original rows, not a second layer of locators.
+        marker = {"omitted": True, "material": name}
+        excess += len(encode(marker)) - len(encode(inputs[name]))
+        if name == "balances":
+            deps.omitted[name] = [rows]
+        else:
+            deps.omitted[name] = [deps.omitted.pop(f"{name}:{i}", [row])[0] for i, row in enumerate(rows)]
+        inputs[name] = marker
+    return encode(inputs)
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:

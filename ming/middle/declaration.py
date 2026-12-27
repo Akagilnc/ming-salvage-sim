@@ -149,7 +149,7 @@ class Endorsement(StrictModel):
 
 class Decree(StrictModel):
     text: str = Field(description="定稿全文，原样保留；含义见成旨。")
-    origin: Literal["emperor", "minister"] = Field(description="旨意来历，见字段表 decree.origin。")
+    origin: Literal["emperor", "minister"] = Field(description="旨意来历：emperor 为皇帝所下，minister 为大臣所请。")
     secret: bool = Field(
         description="布尔值，含义见密令。"
     )

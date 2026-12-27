@@ -10,19 +10,10 @@ from pydantic_ai import Agent, PromptedOutput, RunContext
 
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
-from ming.middle.reading import in_month
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import EntityView
 from ming.month_steps.desk import Desk, Matter
-
-
-class History:
-    def __init__(self, events: list[dict[str, Any]]) -> None:
-        self.events = events
-
-    def latest(self, kind: str, date: dict[str, Any]) -> dict[str, Any] | None:
-        return next((e for e in reversed(self.events) if e["kind"] == kind and in_month(e["detail"], date)), None)
 
 
 @dataclass
@@ -46,7 +37,8 @@ class Task:
                 **{k: data[k] for k in ("theater", "region", "monthly_funding", "interim", "endorsements") if data.get(k)},
                 **({"summary": data["text"]} if self.kind == "事务" and "text" in data else {}),
                 **({"verdict": self.verdict["verdict"]} if self.verdict else {}),
-                **({"about": self.matter.about} if self.matter else {})}
+                **({"about": self.matter.about, "matter_id": self.matter.id} if self.matter else {}),
+                **({"source_item": self.matter.item_id, "decree_id": self.matter.decree_id} if self.matter and self.matter.secret else {})}
 
     def material(self) -> dict[str, Any]:
         matter = self.matter
@@ -55,8 +47,8 @@ class Task:
             **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
             **({"order": self.origin.data["text"]} if self.origin else {}),
             **({"petitions": [
-                {"signer": p.detail["signer"], "text": p.detail["text"],
-                 "answer": {k: matter.answers[p.detail["id"]][k] for k in ("title", "note")}}
+                {"id": p.detail["id"], "signer": p.detail["signer"], "text": p.detail["text"],
+                 "answer": {k: matter.answers[p.detail["id"]][k] for k in ("title", "note", "disposition")}}
                 for p in matter.petitions
             ]} if matter else {}),
             **({"verdict": self.verdict} if self.verdict else {}),
@@ -67,17 +59,17 @@ class Task:
 def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
     done = {f.entity_id for f in desk.facts["worked"]}
     decrees = [d for d in court.read.month_decrees(closing.date) if d.id not in done]
-    events = court.read.decree_events([d.id for d in decrees], ("decreed", "ruled", "deliberation", "endorsed"))
+    events = court.read.decree_events([d.id for d in decrees], closing.date)
     due: list[tuple[int, Task]] = []
     for decree in decrees:
-        history = History(events[decree.id])
-        ruled, issued, verdict, backing = (history.latest(kind, closing.date) for kind in ("ruled", "decreed", "deliberation", "endorsed"))
+        history = events[decree.id]
+        ruled, issued, verdict, backing = (history.get(kind) for kind in ("ruled", "decreed", "deliberation", "endorsed"))
         start = ruled or issued
         assert start is not None
         task = Task(decree, "御批" if ruled else "夜旨", closing.matters[ruled["detail"]["matter_id"]] if ruled else None)
         if backing:
             task.backing = backing["detail"]
-            task.verdict = next(e["detail"] for e in history.events if e["kind"] == "deliberation")
+            task.verdict = history["prior"]["detail"]
         if verdict:
             task.verdict = verdict["detail"]
         due.append((start["position"], task))
@@ -88,7 +80,7 @@ def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
 
 class Order(StrictModel):
     id: UUID
-    after: list[UUID] = Field(default_factory=list[UUID], description="本线共用财源、正职、御定次序或因果相依，须先交成的前项 ID。")
+    after: list[UUID] = Field(description="本线共用财源、正职、御定次序或因果相依，须先交成的前项 ID；无前项显式交 []。")
 
 
 class FrontPlan(StrictModel):

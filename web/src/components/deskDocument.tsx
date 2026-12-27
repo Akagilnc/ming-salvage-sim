@@ -37,7 +37,7 @@ export function DeskModal(props: {
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={late('echo', 'reports')} entries={[
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
-          ...desk.reports.map(report => <Entry key={report.decree_id} label={`密报 · ${report.handler}`} text={report.text} />),
+          ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
         {desk.matters.map(matter => <Paper key={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}

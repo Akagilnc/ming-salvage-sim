@@ -174,12 +174,6 @@ def check_reference_value(entity_type: str, change: Change, path: str) -> None:
     if change.field == "aliases" or (entity_type == "incumbency" and change.field in APPOINTMENT_ROLES):
         if not isinstance(value, list) or not all(isinstance(p, str) for p in cast(list[Any], value)):
             fail(path, change.value, {"type": "array", "items": {"type": "string"}}, f"{change.field} 写完整名称列表，重交整份。")
-    elif (entity_type, change.field) == ("decree", "people"):
-        if not isinstance(value, list):
-            fail(path, value, owned("person", {}), "people 改成名单，用 read_records 查 person 正名填入成员，重交整份。")
-        for k, person in enumerate(cast(list[Any], value)):
-            if not isinstance(person, str):
-                fail(f"{path}[{k}]", person, owned("person", {}), MEMBER_ACTION)
     elif not isinstance(value, str) and (kind := REFERENCES.get((entity_type, change.field))):
         fail(path, value, {"catalogue": kind}, REFERENCE_ACTION)
 

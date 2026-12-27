@@ -939,7 +939,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
                for args, info in calls if info["agent"] == "front_plan" and "--json-schema" in args]
     assert schemas or backend != "grok"
     assert [tuple(schema.is_valid({"fronts": [[case]]}) for case in (
-        {"id": "2762e403-e6a6-417c-9297-6907b2fe4842"}, {"after": []})) for schema in schemas] == [(True, False)] * len(schemas)
+        {"id": "2762e403-e6a6-417c-9297-6907b2fe4842", "after": []}, {"after": []})) for schema in schemas] == [(True, False)] * len(schemas)
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"

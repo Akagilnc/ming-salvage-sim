@@ -108,8 +108,7 @@ class Audience:
         for night_id in self.court.pending_nights():
             night = self.court.night(night_id)
             result = await self.watch.run(lambda: self.court.translate(
-                self.translation, night.model_dump_json(), night,
-                model=self.model,
+                self.translation, night, model=self.model, watch=self.watch,
             ))
             self.court.land(result)
 

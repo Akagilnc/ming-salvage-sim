@@ -2,22 +2,18 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
+
+from pydantic_ai._run_context import get_current_run_context
 
 SILENCE = 20
 ATTEMPTS = 4
 
-_current: ContextVar["Watch | None"] = ContextVar("watch", default=None)
-
 
 def touch() -> None:
     """Any raw line or stream event from the model counts as activity."""
-    if watch := _current.get():
+    ctx = get_current_run_context()
+    if ctx and (watch := getattr(ctx.deps, "watch", None)):
         watch.reschedule()
-
-
-def watched() -> bool:
-    return _current.get() is not None
 
 
 class Watch:
@@ -45,7 +41,6 @@ class Watch:
 
     async def attempts[T](self, call: Callable[[], Awaitable[T]]) -> T:
         for attempt in range(ATTEMPTS):
-            token = _current.set(self)
             try:
                 async with asyncio.timeout(None) as timer:
                     self.timer = timer
@@ -59,5 +54,4 @@ class Watch:
                 self.stalled()
             finally:
                 self.timer = None
-                _current.reset(token)
         raise AssertionError("unreachable")

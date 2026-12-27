@@ -19,11 +19,9 @@ from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
 from ming.month_steps.materials import PETITION_OFFICES, bounded, desk_day, known
-from ming.month_steps.petitions import deliberation_options
-
+from ming.month_steps.petitions import DELIBERATION_OPTIONS, deliberation_options
 
 
 class NewMatter(StrictModel):
@@ -56,8 +54,8 @@ class Matters:
         found: list[dict[str, Any]] = []
         decrees = {decree.id: decree for decree in self.court.read.month_decrees(closing)}
         links: dict[UUID, dict[UUID, tuple[str, str]]] = {}
-        for decree, events in self.court.read.decree_events(list(decrees), ("deliberation",)).items():
-            verdict = History(events).latest("deliberation", closing)
+        for decree, events in self.court.read.decree_events(list(decrees), closing).items():
+            verdict = events.get("deliberation")
             # A decree sent back under the emperor's own hand is refused for good.
             if verdict is None or verdict["detail"]["verdict"] == "准" or verdict["detail"]["decision_key"] is not None:
                 continue
@@ -65,8 +63,7 @@ class Matters:
             found.append({
                 **new_matter(verdict["detail"]["title"], [verdict["detail"]["signer"]], "deliberation"),
                 "about": [list(pair) for pair in links[decree].values()], "decree_id": str(decree),
-                "petition": (decree, verdict["detail"]["text"], [
-                    o.model_dump() for o in deliberation_options(decrees[decree], verdict["detail"]["verdict"])]),
+                "petition": (decree, verdict["detail"]["text"], deliberation_options(decrees[decree], verdict["detail"]["verdict"])),
             })
         return found
 
@@ -80,7 +77,7 @@ class Matters:
         } for item, decree in orders.items()]
 
     def returned(self) -> list[dict[str, Any]]:
-        """One matter per original, redrafted by its signer or by whoever holds the drafting offices."""
+        """Keep an original's signers together unless one drafter must write several independent revisions."""
         matters: dict[str, dict[str, Any]] = {}
         petitions = self.court.returned_petitions()
         if not petitions:
@@ -92,11 +89,13 @@ class Matters:
             signer = petition.detail["signer"] if petition.detail["signer"] in active else next(iter(holders), None)
             if signer is None:
                 continue  # Nobody can redraft it yet; it stays returned.
-            matter = matters.setdefault(petition.detail["matter_id"], {
-                **new_matter(petition.detail["title"], [], "returned"), "about": petition.detail["about"]})
-            if signer not in matter["signers"]:
-                matter["signers"].append(signer)
-                matter["revises"][signer] = petition.detail["id"]
+            key = petition.detail["matter_id"]
+            if key in matters and signer in matters[key]["revises"]:
+                key = petition.detail["id"]
+            if key not in matters:
+                matters[key] = {**new_matter(petition.detail["title"], [], "returned"), "about": petition.detail["about"]}
+            matters[key]["signers"].append(signer)
+            matters[key]["revises"][signer] = petition.detail["id"]
         return list(matters.values())
 
     async def run(self, desk: Desk, watch: Watch) -> None:
@@ -106,19 +105,21 @@ class Matters:
                      for kind in ("worked", "world_activity") for f in desk.facts[kind]
                      if not f.detail["secret"] and f.detail["proposal"]]
         due = self.court.read.levies_due(desk.date)
+        deps = Docket(self.court, "open", {e["entity"] for e in due})
         output = await ask(self.agent, bounded({
             "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
             "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
-        }), Docket(self.court, "open", {e["entity"] for e in due}), self.model(), watch)
+        }, deps), deps, self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *self.asked(desk), *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]
         related: list[tuple[FactView, None]] = []
         for matter in matters:
             if opened := matter.pop("petition", None):
-                entity, text, options = opened
+                entity, text, dispositions = opened
+                options = [DELIBERATION_OPTIONS[key].model_dump() for key in dispositions]
                 related.append((FactView(entity_id=entity, kind="petition", emperor_words="", detail=petition_detail(
-                    matter, matter["signers"][0], text, options) | {"date": desk.date}), None))
+                    matter, matter["signers"][0], text, options) | {"date": desk.date, "dispositions": dispositions}), None))
         self.court.record(("calendar", "world"), [
             *(("matter", {**matter, "date": desk.date}) for matter in matters), ("matters_set", {"date": desk.date}),
         ], related=related)

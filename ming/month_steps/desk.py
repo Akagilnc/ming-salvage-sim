@@ -54,7 +54,7 @@ class Matter:
 
 
 def petition_view(petition: FactView) -> dict[str, Any]:
-    return {k: v for k, v in petition.detail.items() if k != "date"}
+    return {k: v for k, v in petition.detail.items() if k not in ("date", "dispositions")}
 
 
 class Desk:

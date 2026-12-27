@@ -451,7 +451,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
     }
     # An order given at a night is carried out in the month; everything else here lands at once.
     county = case == "provincial_county"
-    work = works(*[("", {"facts": json.loads((RECORDED / "month_provincial_county.txt").read_text())["facts"]})] * county)
+    work = works(*[({}, {"facts": json.loads((RECORDED / "month_provincial_county.txt").read_text())["facts"]})] * county)
     steps["work"] = work.model()
     steps["NightDeclaration"] = replaying(() if county else declaration_replies(case, numeric_cases), received)
     actions = ("month",) if county else ("open", "dismiss", "month") if case == "fiscal_recorded" else ("open", "dismiss")

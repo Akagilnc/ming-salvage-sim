@@ -65,10 +65,7 @@ class Bench(Materials):
         except (ModelRetry, ValidationError) as error:
             return self.refuse(task, raw, error)
         detail: dict[str, Any] = {"secret": task.secret, "ask": item.ask, "proposal": item.proposal}
-        kind = "worked"
-        if task.kind == "天下事":
-            kind = "world_activity"
-            detail["landed"] = result
+        kind = "world_activity" if task.kind == "天下事" else "worked"
         self.court.land_item(work, entity, kind, detail)
         del self.pending[entity.id]
         return {"recorded": True, "result": result}

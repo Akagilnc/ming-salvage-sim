@@ -292,22 +292,29 @@ class Records:
                 texts[fact.entity_id].append(f"{fact.detail['date']['month']}月：{fact.detail['text']}")
         return self.entities(identity, ids=ids), texts
 
-    def decree_events(self, decrees: list[UUID], kinds: tuple[str, ...]) -> dict[UUID, list[Item]]:
-        events: dict[UUID, list[Item]] = defaultdict(list)
+    def decree_events(self, decrees: list[UUID], date: Item) -> dict[UUID, dict[str, Item]]:
+        events: dict[UUID, dict[str, Item]] = defaultdict(dict)
         if decrees:
-            for event in self._ledger.facts(entity_id=decrees, kind=kinds):
-                events[event["entity_id"]].append(event)
+            for event in self._ledger.facts(entity_id=decrees, kind=("decreed", "ruled", "deliberation", "endorsed")):
+                if in_month(event["detail"], date):
+                    events[event["entity_id"]][event["kind"]] = event
+                elif event["kind"] == "deliberation":
+                    events[event["entity_id"]]["prior"] = event
         return events
 
     def links(self, decrees: Sequence[EntityView]) -> dict[UUID, dict[UUID, tuple[str, str]]]:
         """The entities the ledger ties to each decree: people in its record, and whatever its landing changed."""
         if not decrees:
             return {}
-        names = {name for decree in decrees for name in decree_people(decree)}
+        members: dict[UUID, list[str]] = {}
+        for decree in decrees:
+            if decree.id not in members:  # Several secret affairs can share one order.
+                members[decree.id] = decree_people(decree)
+        names = {name for group in members.values() for name in group}
         people = {row["key"]: row["id"] for row in self._ledger.entities(
             kind="person", query=ENTITY_ROWS.with_only_columns(E.id, E.key).where(E.key.in_(names)))}
-        linked = {decree.id: {people[name]: ("person", name) for name in decree_people(decree) if name in people} for decree in decrees}
-        origins = {str(decree.id): decree.id for decree in decrees}
+        linked = {key: {people[name]: ("person", name) for name in group if name in people} for key, group in members.items()}
+        origins = {str(key): key for key in members}
         origin = F.detail["origin_ref"].as_string()
         for row in self._ledger.read(FACT_ROWS.with_only_columns(
             F.entity_id, E.kind, E.key, origin.label("origin"),

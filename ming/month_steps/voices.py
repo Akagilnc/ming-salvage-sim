@@ -11,14 +11,13 @@ from ming.middle.calendar import previous_month
 from ming.middle.concepts import ACTING, HANDLER, SECRET
 from ming.middle.court import Court
 from ming.middle.invoke import ask, gather_or_raise
-from ming.middle.petitions import RETURNED, Petition, written
+from ming.middle.petitions import Petition, written
 from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk, Matter
 from ming.month_steps.materials import desk_day, prompt
-from ming.month_steps.petitions import DELIBERATION_OPTIONS, stood
+from ming.month_steps.petitions import stood
 from ming.month_steps.secrets import UNHANDLED, errand
 
 
@@ -50,7 +49,7 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         async def one(matter: Matter, signer: str) -> None:
             # Only his own errand's request may speak of a secret.
             identity = Officials(people=[signer], exclude_secrets=not matter.secret)
-            context: dict[str, Any] = {"title": matter.title, "public_decrees": public}
+            context: dict[str, Any] = {"matter_id": matter.id, "title": matter.title, "public_decrees": public}
             if original := returned.get(matter.revises.get(signer)):
                 context["original"] = [{k: original[k] for k in ("signer", "text", "options")}]
             if matter.secret:
@@ -65,8 +64,8 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
     def public_decrees(self, closing: dict[str, Any]) -> list[dict[str, Any]]:
         """Every open decree issued or ruled on in the month and how it stands, whoever was in the hall (ADR 0163)."""
         decrees = [decree for decree in self.court.read.month_decrees(closing) if not decree.data["secret"]]
-        events = self.court.read.decree_events([decree.id for decree in decrees], ("decreed", "deliberation", "ruled"))
-        return [{"id": str(decree.id), **stood(decree, History(events[decree.id]), closing)} for decree in decrees]
+        events = self.court.read.decree_events([decree.id for decree in decrees], closing)
+        return [{"id": str(decree.id), **stood(decree, events[decree.id])} for decree in decrees]
 
     async def write(
         self, matter: Matter, identity: Officials, context: dict[str, Any], date: dict[str, Any], watch: Watch,
@@ -75,5 +74,5 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         petition = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         return {**written(
             {"id": matter.id, "title": matter.title, "about": matter.about, "secret": matter.secret, "revises": matter.revises},
-            identity.people[0], petition, DELIBERATION_OPTIONS["held"] if matter.secret else RETURNED,
+            identity.people[0], petition,
         ), "date": date}

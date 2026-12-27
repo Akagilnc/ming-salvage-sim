@@ -62,7 +62,7 @@ BORDER_ARMIES = [
 @pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
 @pytest.mark.parametrize("payments", ["combined", "split"])
 def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, steps, audit) -> None:
-    work = works(("赈", json.loads((RECORDED / f"month_two_payments_{payments}.txt").read_text())))
+    work = works(({"kind": "夜旨"}, json.loads((RECORDED / f"month_two_payments_{payments}.txt").read_text())))
     steps["work"] = work.model()
     with reopening(game_db.parent) as reopen:
         client = reopen()
@@ -394,7 +394,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
     steps["matters"] = replaying(lambda messages: json.dumps({"matters": [{
         "title": event["entity"], "signers": ["毕自严"], "about": [{"entity_type": "historical_event", "entity": event["entity"]}],
     } for event in asked.append(json.loads(messages[0].parts[0].content)) or asked[-1]["fiscal_events"]]}, ensure_ascii=False))
-    steps["work"] = works(("御批", declaration)).model()
+    steps["work"] = works(({"kind": "御批"}, declaration)).model()
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         outcomes = []
@@ -412,7 +412,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
                 sum(e["data"]["fiscal"]["settle"]["p"]["三饷应征"] for e in ledger["entities"]
                     if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})),
             ))
-            steps["work"] = works().model() if len(outcomes) == 2 else works(("御批", declaration)).model()
+            steps["work"] = works().model() if len(outcomes) == 2 else works(({"kind": "御批"}, declaration)).model()
     assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy], [], []]
     # Nothing moves until the answer is worked; the next assessment levies by it.
     assert [outcome for outcome, _ in outcomes] == [None, reason, reason]

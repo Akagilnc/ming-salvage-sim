@@ -234,12 +234,9 @@ def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
 
 
 def check_references(out: Declaration, ledger: Ledger) -> None:
-    people: list[tuple[str, list[str]]] = []
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}].value"
-            if (fact.entity_type, change.field) == ("decree", "people"):
-                people.append((path, change.value))
             kind = REFERENCES.get((fact.entity_type, change.field))
             if isinstance(kind, tuple):
                 change.value = require_location(ledger, (kind, change.value), path, out.facts)
@@ -251,10 +248,9 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             "按 expected 类别用 read_records 查正名或参考候选填写 entity，重交整份。确无该实体不得换成另一实体。", out.facts,
         )
     if isinstance(out, NightDeclaration):
-        people.extend((f"decrees[{i}].people", decree.people) for i, decree in enumerate(out.decrees))
-    for path, members in people:
-        for i, person in enumerate(members):
-            members[i] = require_reference(ledger, ("person", person), f"{path}[{i}]", MEMBER_ACTION, out.facts)
+        for i, decree in enumerate(out.decrees):
+            for j, person in enumerate(decree.people):
+                decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION, out.facts)
 
 
 def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translation]:

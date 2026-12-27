@@ -171,7 +171,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         ]}),
         "matters": json.dumps({"matters": [matter("陕西饥荒", ["黄立极", "王体乾"], ("person", "洪承畴"))]}),
     }
-    scripts = {"work": works(("emperor", {"facts": [], "reports": [{
+    scripts = {"work": works(({"secret": False, "kind": "夜旨"}, {"facts": [], "reports": [{
         "entity_type": "incumbency", "entity": "户部尚书", "text": report, "audience": "official",
     }]}))}
     continuations = {}
@@ -223,10 +223,10 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["郭允厚"])]
         assert overlap == {"deliberation", "work", "echo", "petition", "secret_report"}
         assert all(t == ["read_records"] for name in ("front_plan", "echo", "world", "matters") for t in tools[name])
-        reports = court.facts(Officials(people=["郭允厚"]), kind="reported")
-        assert {f.detail["text"] for f in reports} >= {report}
+        office = next(e for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书")
+        assert court.facts(Officials(people=["郭允厚"]), entity_id=office.id, kind="reported")
         for identity in ("public", "emperor"):
-            assert not [f for f in court.facts(identity, kind="reported") if f.detail["text"] == report]
+            assert not court.facts(identity, entity_id=office.id, kind="reported")
         assert_model_read_tools(received, tools, model_invocations, court, continuations)
 
 
@@ -246,7 +246,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     # The handler (王承恩) and the subject cannot pool partial access to a discovery.
     facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
                   "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
-    steps["work"] = works(("密谕司礼监", {"facts": facts, "reports": [
+    steps["work"] = works(({"secret": True, "kind": "夜旨"}, {"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
     ]})).model()
     queries = {
@@ -339,7 +339,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
     handler = "毕自严" if handler == "毕尚书" else handler
     material = []
     declaration = recorded("month_secret_appointment.json" if failure is None else "month_journey_dates.json")
-    work = works(("密谕", declaration))
+    work = works(({"secret": True}, declaration))
     steps["work"] = work.model()
     if failure == "report":
         steps["secret_report"] = replaying([ModelHTTPError(429, "recorded")])
@@ -509,8 +509,8 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
     if quiet:
         declaration["facts"].append({"entity_type": "affair", "entity": "密谕续查", "create": False,
                                      "discovered": True, "text": "复核。", "changes": [{"field": "status", "value": "往事"}]})
-    completed = works(("密谕", declaration))
-    steps["work"] = (works(("密谕", {"facts": [{"entity_type": "affair", "entity": "密谕续查", "create": True,
+    completed = works(({"secret": True}, declaration))
+    steps["work"] = (works(({"secret": True}, {"facts": [{"entity_type": "affair", "entity": "密谕续查", "create": True,
                                                   "text": "核查账册。", "discovered": True, "changes": []}]})) if quiet else completed).model()
     with reopening(tmp_path) as reopen:
         client = reopen()

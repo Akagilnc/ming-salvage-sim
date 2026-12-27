@@ -28,7 +28,7 @@ export interface Desk {
   date: { year: number; month: number };
   rumour: string | null;
   echoes: { decree_id: string; title: string; line: string; detail: string }[];
-  reports: { decree_id: string; handler: string; text: string }[];
+  reports: { decree_id: string; item_id: string; handler: string; text: string }[];
   matters: Matter[];
   world: { line: string }[];
   waiting: { line: string }[];

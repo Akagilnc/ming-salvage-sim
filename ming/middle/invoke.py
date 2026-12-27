@@ -26,7 +26,8 @@ from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
 from ming.middle.client_request import client_retry
 from ming.middle.codex_auth import codex_model
-from ming.middle.watch import Watch, touch, watched
+from ming.middle.records import Materials
+from ming.middle.watch import Watch, touch
 
 TextUpdate = str | dict[str, str]
 T = TypeVar("T")
@@ -145,18 +146,21 @@ async def invoke(
         kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
         async with agent.iter(prompt, model=model, **kwargs) as run:
             # A command-line host reports its raw lines itself; a client's activity shows only when streamed.
-            stream = on_delta is not None or (watched() and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
+            deps = kwargs.get("deps")
+            watched = isinstance(deps, Materials) and deps.watch is not None
+            stream = on_delta is not None or (watched and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
             async for node in run:
                 if stream and Agent.is_model_request_node(node):
                     async with node.stream(run.ctx) as events:
-                        await stream_text(on_delta, kwargs.get("deps"), events)
+                        await stream_text(on_delta, deps, events)
         result = run.result
         assert result is not None
         return result
 
 
-async def ask(agent: Agent[D, T], prompt: dict[str, Any], deps: D, model: Model, watch: Watch) -> T:
+async def ask[M: Materials, T](agent: Agent[M, T], prompt: str | dict[str, Any], deps: M, model: Model, watch: Watch) -> T:
     """One month call that hands over its answer whole, started again when it goes silent."""
+    deps.watch = watch
     result = await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))
     log_of(deps).info("model output: %s", result.output)
     return result.output

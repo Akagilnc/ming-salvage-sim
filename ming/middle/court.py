@@ -21,6 +21,7 @@ from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, journeys_due
 from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.records import TranslationMaterials
+from ming.middle.watch import Watch
 from ming.middle.outcome import outcome
 from ming.middle.reading import Records
 from ming.middle.opening import opening_template
@@ -206,9 +207,9 @@ class Court:
         return target
 
     async def translate(
-        self, agent: Agent[TranslationMaterials, Translation], prompt: str, night: NightView, *, model: Model,
+        self, agent: Agent[TranslationMaterials, Translation], night: NightView, *, model: Model, watch: Watch,
     ) -> Translation:
-        result = await translate(agent, prompt, TranslationMaterials(self, "world", night, self._ledger), model)
+        result = await translate(agent, night.model_dump_json(), TranslationMaterials(self, "world", night, self._ledger, watch=watch), model)
         if isinstance(result, Unhandled):
             result = prepare(self._ledger, result, night)
         self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
