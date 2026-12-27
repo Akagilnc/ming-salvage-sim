@@ -1,4 +1,4 @@
-"""Month user: prepare in the background, close the month in code, then fill the next desk (ADR 0167)."""
+"""Month user: close the month at the press, then fill the next desk (ADR 0167)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable, Collection
@@ -62,12 +62,9 @@ class Month:
         # Prepared items, in the order they were worked; the ledger holds none of them yet.
         # A rejected item goes back to being a task in the same place, ahead of everything it preceded.
         self.entries: dict[UUID, Entry | Task] = {}
-        self.reviews: dict[UUID, asyncio.Task[None]] = {}
         # Answers being written, each by its own call.
         self.writing: dict[UUID, asyncio.Task[None]] = {}
         self.side: Side | None = None
-        self.talk: asyncio.Task[str] | None = None
-        self.working = asyncio.Lock()
         # Calls being started again, each by its own name; two at work in one section never clear each other.
         self.delayed: set[str] = set()
 
@@ -105,39 +102,12 @@ class Month:
         answer(self.court, matter, petition, option)
         return True
 
-    # Before the press.
-
-    async def prepare(self, calendar: EntityView, desk: Desk | None) -> None:
-        """Everything the next month can have ready; the ledger the emperor sees does not move for it."""
-        desk = desk or Desk(self.court, calendar.data)
-        if not desk.filled:
-            return
-        talk = self.talk
-        if desk.closed and talk is None:
-            talk = self.talk = asyncio.create_task(self.gossip(desk.date))
-        waited = self.working.locked()
-        if waited:
-            # Work in hand goes on with its call; new decrees do not wait for it to reach the outer court.
-            self.review_decrees(desk)
-        async with self.working:
-            if waited:
-                calendar = self.court.read.calendar()
-            if calendar.data == desk.date:
-                await self.work(Desk(self.court, desk.date) if waited else desk, calendar)
-        if talk is not None:
-            await asyncio.wait({talk})
-
-    async def gossip(self, closing: dict[str, Any]) -> str:
-        return await self.rumour.write(next_month(closing), self.watch("rumour"))
-
     # From the press on.
 
     async def advance(self, translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
         """Close the month on the desk, or go on filling the one already opened."""
         calendar = self.court.read.calendar()
         desk = Desk(self.court, calendar.data)
-        if desk.filled:
-            self.open(calendar)
         closing = desk.date if desk.filled else previous_month(desk.date)
         talk = asyncio.create_task(self.tell(closing))
         try:
@@ -154,40 +124,34 @@ class Month:
         talk.result()
         return True
 
-    def open(self, calendar: EntityView) -> None:
-        """Freeze what the emperor sees of the closing month while it is being closed (ADR 0148)."""
+    def open(self, calendar: EntityView, press: dict[str, Any]) -> None:
+        """Freeze the ordinary view in the same commit that accepts the press."""
+        events = [("interaction", press)]
         if (snapshot := self.court.read.opening_snapshot()) is not None:
-            self.court.record(calendar.id, [("month_open", {
+            events.append(("month_open", {
                 "date": calendar.data, "entities": [e.model_dump(mode="json") for e in snapshot],
-            })])
+            }))
+        self.court.record(calendar.id, events)
 
     async def tell(self, closing: dict[str, Any]) -> None:
         date = next_month(closing)
         if Desk(self.court, date).rumour:
             return
-        prepared, self.talk = self.talk, None
-        try:
-            text = await prepared if prepared else None
-        except Exception:
-            self.court.log.exception("rumour was not ready at the press")
-            text = None
-        text = text or await self.gossip(closing)
+        text = await self.rumour.write(date, self.watch("rumour"))
         capital = next(iter(self.court.read.named_entities([("region", CAPITAL_REGION)])))
         self.court.record(capital, [("reported", {"section": "rumour", "text": text, "audience": "public", "date": date})])
         self.shown()
 
     async def fill(self, closing: dict[str, Any], calendar: EntityView) -> None:
-        if self.working.locked():
-            # A preparation still in flight goes on with its call; what it has ready lands now.
-            due = self.review_decrees(Desk(self.court, closing))
-            self.court.enforce(closing, due.decrees)
-            self.land(self.court, calendar, show=self.reach(due))
-        async with self.working:
-            decrees = await self.work(Desk(self.court, closing), calendar)
-            self.leave_side()
+        arrivals = {**calendar.data, "day": DESK_DAY}
+        self.court.settle_journeys(arrivals)
+        prior = Desk(self.court, closing)
+        await gather_or_raise(*(self.deliberations.review(decree, decision, closing, self.watch(f"echo:{decree.id}"))
+                                for decree, decision in agenda(self.court, prior).unreviewed))
+        decrees = await self.work(prior, calendar)
+        self.leave_side()
         self.review(decrees, calendar)
         # Whoever set out this month and was due before the emperor sat down is there.
-        arrivals = {**calendar.data, "day": DESK_DAY}
         self.court.settle_journeys(arrivals)
         desk = Desk(self.court, calendar.data)
         await gather_or_raise(self.secrets.run(desk, partial(self.shown, date=desk.date), self.watch), self.bring(desk))
@@ -230,12 +194,11 @@ class Month:
         closing = desk.date
         try:
             while True:
-                due = self.review_decrees(desk)
+                due = agenda(self.court, desk)
                 nights, unsettled = reach = self.reach(due)
                 self.withdraw(nights)
                 worked = set(self.entries)
                 if calendar.data != closing:
-                    self.court.enforce(closing, due.decrees)
                     self.land(self.court, calendar, show=reach)
                 tasks = due.ready(worked)
                 if tasks and (first := unsettled.get(tasks[0].decree.id)):
@@ -245,7 +208,7 @@ class Month:
                     wanted = [e for key, e in self.entries.items() if isinstance(e, Entry) and e.waits and key not in self.writing
                               and not any(overturned(e, pending) for pending in unsettled.values())]
                 if not await self.do(tasks, due, calendar, wanted):
-                    waited = [*(self.reviews[decree.id] for decree, _ in due.unreviewed), *self.writing.values()]
+                    waited = list(self.writing.values())
                     if not waited:
                         return due.decrees
                     done, _ = await asyncio.wait(waited, return_when=asyncio.FIRST_COMPLETED)
@@ -253,20 +216,8 @@ class Month:
                         call.result()
                 desk, calendar = Desk(self.court, closing), self.court.read.calendar()
         finally:
-            started = [(calls, dict(calls)) for calls in (self.reviews, self.writing)]
-            await asyncio.gather(*(call for _, mine in started for call in mine.values()), return_exceptions=True)
-            for calls, mine in started:
-                for decree in mine:
-                    calls.pop(decree, None)
-
-    def review_decrees(self, desk: Desk) -> Agenda:
-        """What the month owes; every decree the court has yet to see goes to it at once, whatever else is being worked."""
-        due = agenda(self.court, desk)
-        for decree, decision in due.unreviewed:
-            if decree.id not in self.reviews:
-                self.reviews[decree.id] = asyncio.create_task(
-                    self.deliberations.review(decree, decision, desk.date, self.watch(f"echo:{decree.id}")))
-        return due
+            await asyncio.gather(*self.writing.values(), return_exceptions=True)
+            self.writing.clear()
 
     async def do(self, tasks: list[Task], due: Agenda, calendar: EntityView, wanted: list[Entry]) -> bool:
         """Start the writers and work the next call, unless an earlier item must be redone first."""

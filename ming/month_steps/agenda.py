@@ -97,9 +97,12 @@ def agenda(court: Court, desk: Desk) -> Agenda:
             continue
         decision = backing["detail"]["decision_key"] if backing else None
         reviewed = verdict is not None and verdict["detail"]["decision_key"] == decision
-        needs_review = decision is not None if ruled else not decree.data["secret"]
+        needs_review = decision is not None if ruled else bool(decree.data.get("deliberator"))
         if needs_review and not reviewed:
-            result.unreviewed.append((decree, decision))
+            result.unreviewed.append((decree, {
+                "endorsed": backing["detail"],
+                "reconsider": next(e["detail"] for e in history.events if e["kind"] == "deliberation"),
+            } if backing else None))
             if ruled:
                 result.held = min(result.held, ruled["position"])
             continue

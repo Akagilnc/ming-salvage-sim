@@ -58,13 +58,11 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
         return
     ruled = {"matter_id": matter.id, "title": matter.title, "disposition": decided, "secret": matter.secret, "date": date}
     if matter.decree_id is not None:
-        changes = None
         events = [("ruled", ruled)]
         if decided == "endorsed":
             backing = {"endorser": "御笔", "form": "御笔手敕", "decision_key": {k: choice[k] for k in ("petition_id", "option")}}
             events.append(("endorsed", {**backing, "date": date}))
-            changes = {"endorsements": [backing]}
-        court.record(UUID(matter.decree_id), events, changes, related=related)
+        court.record(UUID(matter.decree_id), events, related=related)
         return
     answers = {**matter.answers, choice["petition_id"]: choice}
     signers = list(dict.fromkeys(p.detail["signer"] for p in matter.petitions))

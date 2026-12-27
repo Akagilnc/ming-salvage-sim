@@ -62,7 +62,7 @@ class Matters:
                 continue
             links = links or self.court.read.links(list(decrees.values()))
             found.append({
-                **new_matter("外廷封驳：" + decrees[decree].data["text"][:16], [verdict["detail"]["signer"]], "deliberation"),
+                **new_matter(verdict["detail"]["title"], [verdict["detail"]["signer"]], "deliberation"),
                 "about": [list(pair) for pair in links[decree].values()], "decree_id": str(decree),
                 "petition": (decree, verdict["detail"]["text"], [
                     o.model_dump() for o in deliberation_options(decrees[decree], verdict["detail"]["verdict"])]),

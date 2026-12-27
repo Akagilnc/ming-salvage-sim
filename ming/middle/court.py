@@ -162,22 +162,13 @@ class Court:
         }
 
     def settle(self, calendar: EntityView, following: Item) -> None:
-        """Close a month in code: decrees in force, accounts, arrivals, then the next month's date."""
-        self.enforce(calendar.data, self.read.month_decrees(calendar.data))
+        """Ordinary answers already stand. Only forced edicts need marks before review."""
+        forced = self.read.facts("audit", kind="ruled", date=calendar.data, detail={"disposition": "forced"})
+        for decree in self.read.entities("audit", ids=[f.entity_id for f in forced]):
+            if marks := self.read.in_force(decree, calendar.data, approved=False, forced=True):
+                self.record(decree.id, marks)
         self.settle_accounts(calendar)
-        self.settle_journeys(calendar.data)
         self.record(calendar.id, [("advanced", {"date": calendar.data})], following)
-
-    def enforce(self, date: Item, decrees: Sequence[EntityView]) -> None:
-        """Mark which of the month's decrees its reviews and rulings put in force."""
-        marked: list[Entity] = []
-        for row, mode, attempt in self.read.in_force(date, decrees):
-            decree = self._ledger.get(row.id)
-            if attempt:
-                decree.record("interim", "", {"text": decree.data["text"], "date": date})
-            decree.record(mode, "", {"date": date})
-            marked.append(decree)
-        self._ledger.commit(marked)
 
     def settle_accounts(self, calendar: EntityView) -> None:
         if self.read.has_facts(calendar.id, "month_accounts", date=calendar.data):

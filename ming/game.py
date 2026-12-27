@@ -73,8 +73,6 @@ class Game:
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
         self.month = Month(court, self.show_desk)
         self.audience.watch = self.month.watch("echo:night", armed=False)
-        # A process that ends with its one action has no use for work prepared in memory.
-        self.prepares = True
         self.configure(model, month_model=month_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
@@ -116,7 +114,10 @@ class Game:
         self, action: str, status: str, payload: dict[str, Any], *, calendar: EntityView,
     ) -> dict[str, Any]:
         item = {"key": action, "action": action, "status": status, "payload": payload, "date": calendar.data}
-        self.court.record(calendar.id, [("interaction", item)])
+        if action == "month" and status == "accepted" and payload["date"] == calendar.data:
+            self.month.open(calendar, item)
+        else:
+            self.court.record(calendar.id, [("interaction", item)])
         return item
 
     def actions(
@@ -218,7 +219,6 @@ class Game:
 
     async def command(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """One action in a process of its own."""
-        self.prepares = False
         facts = self.actions()
         self.resume(facts)
         if action == "choose":
@@ -271,7 +271,6 @@ class Game:
         task = asyncio.create_task(self.execute(action, payload, starting=action == "month", return_state=return_state))
         if action == "translation":
             self.translation = task
-            self.start_background()
             self.track(task)
         else:
             self.active = task
@@ -295,7 +294,6 @@ class Game:
             raise InvalidAction("这一疏已经批下，不能改批")
         state = self.presentation(self.actions(full_night=True, calendar=calendar), resume=self.resume)
         self.notify("state", state)
-        self.start_background()
         return state
 
     def open_night(self, facts: ActionFacts, *, automatic: bool = False) -> tuple[NightHeader | None, bool]:
@@ -393,25 +391,12 @@ class Game:
             calendar, pending = None, None
 
     async def precompute(self) -> None:
-        while True:
-            while self.active is not None and not self.active.done():
-                await asyncio.shield(self.active)
-            if not self.prepares:
-                return
-            facts = self.actions()
-            if facts.failures:
-                return
-            calendar = await self.translate(calendar=facts.calendar, pending=facts.pending_nights)
-            if calendar is None:
-                return
-            if not self.busy():  # Otherwise a press came meanwhile, and the month is its own to work.
-                break
-        try:
-            # The same calendar back means nothing had to be waited for, so the desk is as it was read.
-            await self.month.prepare(calendar, facts.desk if calendar is facts.calendar else None)
-        except Exception:
-            # Work ahead of the press fails silently and is done again at the press (ADR 0167).
-            self.court.log.exception("preparation failed")
+        while self.busy():
+            assert self.active is not None
+            await asyncio.shield(self.active)
+        facts = self.actions()
+        if not facts.failures:
+            await self.translate(calendar=facts.calendar, pending=facts.pending_nights)
 
     async def execute(
         self, action: str, payload: dict[str, Any], *, starting: bool = False, return_state: bool = False,
@@ -478,7 +463,6 @@ class Game:
                 return False
         finally:
             self.audience.watch = self.month.watch("echo:night", armed=False)
-        self.start_background()
         return None
 
     async def drain(self) -> None:

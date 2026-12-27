@@ -1,4 +1,4 @@
-"""The talk of the capital, ready before the emperor asks for the next month."""
+"""The talk of the capital, started at the press."""
 
 from collections.abc import Callable
 from typing import Any

@@ -212,26 +212,18 @@ class Records:
                    for subject, required in row["data"]["trigger_gate"].items())
         ]
 
-    def in_force(self, date: Item, decrees: Iterable[EntityView]) -> list[tuple[EntityView, LandingMode, bool]]:
-        """Of the month's decrees, those its review or ruling puts in force, or whose direct edict was attempted.
-
-        The flag says this is the direct edict's first attempt. A decree already marked is not marked again.
-        """
-        found = {decree.id: decree for decree in decrees}
-        history: dict[UUID, dict[str, Item]] = defaultdict(dict)
-        for event in self._ledger.facts(entity_id=list(found), kind=("deliberation", "ruled", "interim", "landed", "attempted")):
-            if event["kind"] not in ("deliberation", "ruled") or in_month(event["detail"], date):
-                history[event["entity_id"]][event["kind"]] = event["detail"]
-        marks: list[tuple[EntityView, LandingMode, bool]] = []
-        for decree, events in history.items():
-            verdict = events.get("deliberation")
-            forced = "ruled" in events and events["ruled"]["disposition"] == "forced"
-            interim = bool(found[decree].data.get("interim"))
-            mode: LandingMode | None = (
-                "landed" if forced or (verdict and verdict["verdict"] == "准") else "attempted" if verdict and interim else None
-            )
-            if mode is not None and mode not in events:
-                marks.append((found[decree], mode, (interim or forced) and "interim" not in events))
+    def in_force(self, decree: EntityView, date: Item, *, approved: bool, forced: bool = False) -> list[tuple[str, Item]]:
+        """The marks owed with this verdict or forced ruling, never charging twice."""
+        direct = forced or decree.data["interim"]
+        if not approved and not direct:
+            return []
+        mode: LandingMode = "landed" if approved or forced else "attempted"
+        existing = {f["kind"] for f in self._ledger.facts(entity_id=decree.id, kind=(mode, "interim"))}
+        marks: list[tuple[str, Item]] = []
+        if direct and "interim" not in existing:
+            marks.append(("interim", {"text": decree.data["text"], "date": date}))
+        if mode not in existing:
+            marks.append((mode, {"date": date}))
         return marks
 
     def month_decrees(self, date: Item) -> list[EntityView]:

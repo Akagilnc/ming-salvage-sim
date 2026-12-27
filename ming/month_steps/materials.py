@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
@@ -45,7 +45,15 @@ def known(court: Court, refs: dict[str, str]) -> None:
             )
 
 
+def single_line(value: str) -> str:
+    if not value.strip() or value.splitlines() != [value]:
+        raise ValueError("题目须是完整一行")
+    return value
+
+
 class Deliberation(StrictModel):
+    title: str = Field(description="议处官为本案拟的完整单行题目，封驳时原样呈皇帝。")
+    _title = field_validator("title")(single_line)
     text: str = Field(description="外廷议处原文。")
     verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
 

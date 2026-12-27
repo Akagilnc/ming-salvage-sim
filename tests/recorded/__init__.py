@@ -15,7 +15,8 @@ RECORDED_REPLIES = {
     "matters": '{"matters": []}',
     "petition": json.dumps({"text": "臣谨奏。", "options": [{"title": "准行", "note": "照办，由该部支应。"}]}, ensure_ascii=False),
     "echo": json.dumps({"line": "照办。", "known": "public", "detail": "详情。"}, ensure_ascii=False),
-    **{name: (RECORDED / f"{name}.txt").read_text() for name in ("deliberation", "secret_report")},
+    "deliberation": json.dumps({**json.loads((RECORDED / "deliberation.txt").read_text()), "title": "畿辅清丈试行"}),
+    "secret_report": (RECORDED / "secret_report.txt").read_text(),
 }
 
 

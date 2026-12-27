@@ -32,12 +32,13 @@ class Deliberations:
         self, decree: EntityView, decision: dict[str, Any] | None, date: dict[str, Any], watch: Watch,
     ) -> None:
         """The verdict belongs to the month the decree was issued in, whenever it comes back."""
-        identity = Officials(people=[decree.data["deliberator"]], exclude_secrets=True)
+        identity = Officials(people=[decree.data["deliberator"]])
         prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
         inputs = prompt(self.court, identity, {
+            **(decision or {}),
             "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": prestige,
         }, date=date)
         output = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         self.court.record(decree.id, [("deliberation", {
-            **output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision, "date": date,
-        })])
+            **output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision and decision["endorsed"]["decision_key"], "date": date,
+        }), *self.court.read.in_force(decree, date, approved=output.verdict == "准")])

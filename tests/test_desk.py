@@ -20,7 +20,7 @@ from tests.desk_models import ToolScript, choose_all, decree, matter, matters, r
 from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import fact, reopening, replaying
 
-ACCEPTED = (RECORDED / "deliberation.txt").read_text()
+ACCEPTED = RECORDED_REPLIES["deliberation"]
 REJECTED = (RECORDED / "deliberation_rejected.txt").read_text()
 ARMY = "关宁军 / 宁锦防线"
 
@@ -195,23 +195,25 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert audit(game_db) == before
     # Nothing was pressed, so the month is not settling, though the desk is still to be ruled.
     assert (player.state["face"], desk["closed"]) == ("desk", False)
-    # The first matter ruled is worked at once, though he has yet to hold an audience.
+    # Even a fully ruled matter does not start a month.
     for petition in desk["matters"][0]["petitions"]:
         assert player.act("choose", petition=petition["id"], option=0) == 204
     player.settle()
-    (given,) = work.inputs
-    assert [[(p["signer"], p["text"], p["answer"]) for p in i["petitions"]] for i in given["items"]] == [
-        [(p["signer"], p["text"], p["options"][0]) for p in authored[0]["petitions"]]]
+    assert work.inputs == []
     half = player.desk
     reopened = player.reopen()
     assert (reopened["face"], reopened["desk"]) == ("desk", half)
     assert [m["ruled"] for m in half["matters"]] == [True, False, False]
-    # Worked, it is not written of while anything is still to be ruled.
-    assert (len(work.inputs), answers) == (2, [])
+    assert (work.inputs, answers) == ([], [])
     player.answer()
     assert player.settle()["face"] == "desk"
+    assert (work.inputs, answers) == ([], [])
+    pressed = player.press()
+    assert (pressed["night"], pressed["failure"]) == (None, None)
+    assert [[(p["signer"], p["text"], p["answer"]) for p in i["petitions"]] for i in work.inputs[0]["items"]] == [
+        [(p["signer"], p["text"], p["options"][0]) for p in authored[0]["petitions"]]]
     # Each answer then goes by what came of all three: the money sent after it, and the one that could not be done.
-    assert [given["item"]["text"] for given in answers] == [i["items"][0]["text"] for i in work.inputs[1:]]
+    assert [given["item"]["text"] for given in answers] == [i["items"][0]["text"] for i in work.inputs]
     assert tools == [[]] * 3
     came = [[row["landed"] for row in given["month"]] for given in answers]
     paid = [[row["received"] for row in rows if row["event"] == "received"] for rows in (*came[0], *came[2], answers[2]["item"]["landed"])]
@@ -220,9 +222,6 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert [(row["paid"], row["unit"]) for row in came[2][0] if row["event"] == "monthly_payment"] == [(1000 / 10000, "万两")]
     assert (paid, came[0][0], came[2][1]) == ([[], [200000], [300000], [], [200000]], [], [])
     assert max(len(json.dumps(given, ensure_ascii=False)) for given in answers) <= 40000 and answers[2]["item"]["omitted"]
-    # Nobody has been received; the press finds every answer ready, and the money moved once.
-    pressed = player.press()
-    assert (pressed["night"], pressed["failure"]) == (None, None)
     assert [e["title"] for e in pressed["desk"]["echoes"]] == [m["title"] for m in authored]
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000, 200000]
 
@@ -351,55 +350,50 @@ def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(
     assert [d.get("verdict") for d in context["public_decrees"]] == ([] if dead else [None])
 
 
-@pytest.mark.parametrize("disposition", ["forced", "withdrawn", "held", "endorsed"])
-def test_a_refused_decree_comes_back_as_a_matter(player, steps, game_db, audit, disposition):
-    ruled = asyncio.Event()
-    ruled.set()
-
-    async def review(_):
-        await ruled.wait()
-        return REJECTED
-
-    steps["deliberation"] = replaying(review)
+@pytest.mark.parametrize("disposition,second", [("forced", None), ("withdrawn", None), ("held", None),
+                                                 ("endorsed", "驳"), ("endorsed", "准")])
+def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, disposition, second):
+    game_db = player.save
+    identities = []
+    steps["deliberation"] = replaying([json.dumps({**json.loads(REJECTED), "title": "题\n由"}), REJECTED,
+                                      ACCEPTED if second == "准" else REJECTED], identities=identities)
     order = decree("着户部拨银，黄立极议处。", ["黄立极"])
     work = works(("着户部拨银", pay(200)))
     steps["work"], steps["echo"], steps["matters"] = work.model(), answering(answers := []), matters(matter("边饷", ["毕自严"]))
     player.night(order, decree("暗查黄立极。", ["黄立极"], handler="李若琏"))
     player.settle()
+    assert not identities
     desk = player.press()["desk"]
     # It is told as refused, is not in force, and stands as something to rule on.
     ledger = audit(game_db)
     refused = next(e for e in ledger["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in desk["echoes"]] == [refused["id"]]
-    assert work.inputs[1]["items"][0]["verdict"]["verdict"] == "驳"
+    assert next(i for g in work.inputs for i in g["items"] if not i["secret"])["verdict"]["verdict"] == "驳"
     assert not kinds(ledger, "landed", "interim")
     standing, other = sorted(desk["matters"], key=lambda m: m["title"] == "边饷")
-    assert standing["signers"] == ["黄立极"]
+    assert standing["signers"] == ["黄立极"] and standing["title"] == json.loads(REJECTED)["title"]
     options = standing["petitions"][0]["options"]
     assert options == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
-    # However long the court takes over what is sent back to it, all is worked as it was ruled, the errand it touches after it.
-    ruled.clear()
+    assert identities == [Officials(people=["黄立极"])] * 2
     for asked, option in ((standing, list(DELIBERATION_OPTIONS).index(disposition)), (other, 0)):
         assert player.act("choose", petition=asked["petitions"][0]["id"], option=option) == 204
-    player.client.portal.call(ruled.set)
     player.settle()
-    assert [[(i["kind"], "边饷" in i["text"]) for i in given["items"]] for given in work.inputs[2:]] == [
-        [("御批", False), ("旧旨", False)], [("御批", True)]]
+    assert len(identities) == 2
     written = []
     steps["petition"] = replaying([RECORDED_REPLIES["petition"]], written)
     desk = player.press()["desk"]
     # Whoever writes next knows how the emperor disposed of it, and what a second review said.
     disposed = DELIBERATION_OPTIONS[disposition].model_dump()
     assert [row for row in request(written)["context"]["public_decrees"] if row["id"] == refused["id"]] == [{
-        "id": refused["id"], "text": refused["data"]["text"], **({"verdict": "驳"} if disposition == "endorsed" else {}),
+        "id": refused["id"], "text": refused["data"]["text"], **({"verdict": second} if second else {}),
         "ruling": disposed}]
-    # So does whoever writes the month's other answer.
-    assert [(row.get("ruling"), row.get("verdict")) for given in answers if "边饷" in given["item"]["text"] for row in given["month"]] == [
-        (disposed, "驳" if disposition == "endorsed" else None)]
+    assert identities == [Officials(people=["黄立极"])] * (3 if second else 2)
     ledger = audit(game_db)
     assert [e["decree_id"] == refused["id"] for e in desk["echoes"]] == [True, False]
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)
-    assert [f["kind"] for f in kinds(ledger, "interim", "landed") if f["entity_id"] == refused["id"]] == (["interim", "landed"] if disposition == "forced" else [])
+    assert [f["kind"] for f in kinds(ledger, "interim", "landed") if f["entity_id"] == refused["id"]] == (
+        ["interim", "landed"] if disposition == "forced" else ["landed"] if second == "准" else [])
+    assert next(e for e in ledger["entities"] if e["id"] == refused["id"]) == refused
     # Refused under the emperor's own hand, it is refused for good.
     assert [m["title"] for m in desk["matters"]] == ["边饷"]
 
