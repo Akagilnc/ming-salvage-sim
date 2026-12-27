@@ -14,7 +14,7 @@ from ming.middle.invoke import gather_or_raise
 from ming.middle.rules import CAPITAL_REGION
 from ming.middle.view import EntityView
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import agenda
+from ming.month_steps.agenda import agenda, partition_fronts
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
 from ming.month_steps.echoes import Echoes
@@ -106,7 +106,7 @@ class Month:
         work = Works(self.court, calendar, lambda: self.model)
         # A decree's worked row says nothing about a later world item in the same batch.
         activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
-        fronts = await work.plan(tasks, activity, self.watch("front_plan")) if tasks or activity else []
+        fronts = partition_fronts(self.court, tasks, calendar, activity)
         calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
             self.bring(calendar.data, calls),
@@ -121,8 +121,11 @@ class Month:
         # Newly planned items were not previously worked. Only a resumed batch needs the desk's coverage check.
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
         if worked:
-            await self.echoes.write(date, worked, self.watch(f"echo:{min(f.entity_id for f in worked)}"))
-            self.shown(date=date)
+            chunks = [worked[i:i + 4] for i in range(0, len(worked), 4)]
+            async def write_chunk(chunk: tuple[Any, ...]) -> None:
+                await self.echoes.write(date, chunk, self.watch(f"echo:{min(f.entity_id for f in chunk)}"))
+                self.shown(date=date)
+            await gather_or_raise(*(write_chunk(chunk) for chunk in chunks))
 
     async def bring(self, date: dict[str, Any], calls: list[asyncio.Task[None]]) -> None:
         """Wait for physical work, not for the people writing its answers."""

@@ -16,7 +16,6 @@ from functools import partial
 from shutil import copyfile
 
 import httpx2
-from jsonschema import Draft202012Validator
 import pytest
 from mcp import Client
 from openai.types.responses import (
@@ -40,7 +39,7 @@ from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.month_steps.bench import Bench
 from ming.web import create_app
-from tests.desk_models import choose_all, matter, planned, echoed
+from tests.desk_models import choose_all, matter, echoed
 from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
 from tests.test_court import feedback_payload, record_objects, record_results
@@ -132,8 +131,8 @@ def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
 
 
 def reply_for(name):
-    if name in {"front_plan", "echo"}:
-        return (planned if name == "front_plan" else echoed)(json.loads(get_current_run_context().prompt))
+    if name == "echo":
+        return echoed(json.loads(get_current_run_context().prompt))
     return REPLIES[name]
 
 
@@ -656,7 +655,7 @@ def rule_all(client):
     return client.get("/state").json()
 
 
-FAILED_CALLS = Counter({"rumour": 1, "front_plan": 1})
+FAILED_CALLS = Counter({"rumour": 1, "work": 1})
 MONTH_CALLS = FAILED_CALLS + Counter({"matters": 1, "petition": 1, "world": 1})
 
 
@@ -669,7 +668,7 @@ MONTH_CALLS = FAILED_CALLS + Counter({"matters": 1, "petition": 1, "world": 1})
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 2, "echo": 1, "secret_report": 1, "deliberation": 1})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 1, "echo": 1, "secret_report": 1, "deliberation": 1})),
     (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1, "echo": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
@@ -934,12 +933,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
-    # Planning is the first structured call; the host must require an id on each order.
-    schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
-               for args, info in calls if info["agent"] == "front_plan" and "--json-schema" in args]
-    assert schemas or backend != "grok"
-    assert [tuple(schema.is_valid({"fronts": [[case]]}) for case in (
-        {"id": "2762e403-e6a6-417c-9297-6907b2fe4842", "after": []}, {"after": []})) for schema in schemas] == [(True, False)] * len(schemas)
+    # Verify every CLI call carries the expected native model, effort and fresh session flags.
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"

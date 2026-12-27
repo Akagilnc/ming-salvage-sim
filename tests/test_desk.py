@@ -79,26 +79,17 @@ def player(game_db, steps):
 
 
 def worked(script: ToolScript) -> list[tuple[str, str | None]]:
-    """What each call began with: its kind and, for a ruling, whose petition was answered."""
+    """What each non-world call began with: its kind and, for a ruling, whose petition was answered."""
     return [(given["items"][0]["kind"], next((p["signer"] for p in given["items"][0].get("petitions", ())), None))
-            for given in script.inputs]
+            for given in script.inputs if given["items"][0]["kind"] != "天下事"]
 
 
-def answering(seen: list[dict], tools: list | None = None, read: list | None = None) -> FunctionModel:
+def answering(seen: list[dict], tools: list | None = None) -> FunctionModel:
     """The calls that write the answers, each keeping what it was given."""
     def reply(messages):
         given = request(messages)
         if len(messages) == 1:
             seen.append(given)
-        pages = returns(messages)
-        for item in given["items"]:
-            if item.get("omitted") and (not pages or "next" in pages[-1]):
-                return ModelResponse(parts=[ToolCallPart("read_records", {
-                    "kind": "landed", "key": item["id"], "date": given["date"],
-                    "scope": {"after": pages[-1]["next"]} if pages else {},
-                })])
-        if read is not None:
-            read.extend(row for page in pages for row in page.get("landed", []))
         return echoed(given)
     return replaying(reply, toolsets=tools)
 
@@ -147,9 +138,11 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     prepared = player.settle()
     assert (prepared["face"], prepared["petitions"]) == ("desk", [])
     assert [e["data"]["month"] for e in player.client.get("/records").json()["entities"] if e["kind"] == "calendar"] == [11]
-    assert not work.inputs and stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
+    assert not [g for g in work.inputs if any(i["kind"] != "天下事" for i in g["items"])] and stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
     answered = player.press()
-    assert {p["id"]: p["answer"]["disposition"] for p in work.inputs[-1]["items"][0]["petitions"]} == {
+    assert {p["id"]: p["answer"]["disposition"] for p in next(
+        i for g in work.inputs for i in g["items"] if i["kind"] == "御批"
+    )["petitions"]} == {
         first["id"]: None, second["id"]: "returned"}
     ledger = audit(game_db)
     ruling = kinds(ledger, "ruled")[0]["entity_id"]
@@ -214,7 +207,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     fast = asyncio.Event()
 
     async def hold_last(messages):
-        if request(messages)["items"][0]["matter_id"] == ids[2]["matter_id"]:
+        if request(messages)["items"][0].get("matter_id") == ids[2]["matter_id"]:
             await asyncio.wait_for(fast.wait(), 3)
         return work.reply(messages, None)
 
@@ -244,18 +237,16 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
         pressed = player.press()
     assert fast.is_set() and not next(e["data"]["filled"] for e in seen if e["event"] == "desk" and e["data"]["echoes"])
     assert (pressed["night"], pressed["failure"]) == (None, None)
-    assert {i["matter_id"]: {p["id"] for p in i["petitions"]} for g in work.inputs for i in g["items"]} == {
+    assert {i["matter_id"]: {p["id"] for p in i["petitions"]} for g in work.inputs for i in g["items"] if "matter_id" in i} == {
         m["id"]: {p["id"] for p in m["petitions"]} for m in desk["matters"]}
     assert all(t == ["read_records"] for t in tools)
-    assert max(len(json.dumps(given, ensure_ascii=False)) for given in answers) <= 40000
     came = {item["id"]: item for given in answers for item in given["items"]}
-    rulings = {i["matter_id"]: i["id"] for g in work.inputs for i in g["items"]}
+    rulings = {i["matter_id"]: i["id"] for g in work.inputs for i in g["items"] if "matter_id" in i}
     first, refused, last = (came[rulings[m["id"]]] for m in desk["matters"])
-    assert last["omitted"] and "landed" not in last
-    first, refused = first["landed"], refused["landed"]
+    first, refused, last = first["landed"], refused["landed"], last["landed"]
     assert [(r["paid"], r["received"], r["limit_reason"], r["unit"]) for r in first if r["event"] == "monthly_payment"] == [
         (0.1, 0.1, None, "万两")]
-    assert [[r["received"] for r in rows if r["event"] == "received"] for rows in (first, refused)] == [[300000], []]
+    assert [[r["received"] for r in rows if r["event"] == "received"] for rows in (first, refused, last)] == [[300000], [], [200000]]
     assert {e["decree_id"] for e in pressed["desk"]["echoes"]} == set(came)
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000, 200000]
 
@@ -357,24 +348,15 @@ NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "cr
 MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create": False, "text": "奉旨。"}]}
 
 
-def with_activity(messages):
-    given = request(messages)
-    line = [{"id": i["id"], "after": []} for i in given["items"]]
-    if given["world_id"]:
-        line.append({"id": given["world_id"], "after": []})
-    return json.dumps({"fronts": [line], "activity": "沈阳" if given["world_id"] else ""})
-
-
 @pytest.mark.parametrize("bad", [(NOT_ALLOWED, NOT_ALLOWED), (MALFORMED, MALFORMED), (MALFORMED, NOT_ALLOWED)],
                          ids=["not allowed", "malformed", "one of each"])
 def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, bad):
     def rounds(given):
         items = given["items"]
-        return [[("declare", {"items": [{"id": i["id"], "declaration": pay(100) if turn and i == items[2] else declaration}
+        return [[("declare", {"items": [{"id": i["id"], "declaration": pay(100) if turn and i["text"] == "着户部拨银。" else declaration}
                                        for i in items]})] for turn, declaration in enumerate((*bad, bad[-1]))]
 
     script = ToolScript(rounds)
-    steps["front_plan"] = replaying(with_activity)
     steps["work"], steps["world"], steps["echo"] = script.model(), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", {})).model(), answering(answers := [])
     player.night(decree("着设三边总制。"), decree("暗查三边。", handler="李若琏"), decree("着户部拨银。"))
     state = player.press()
@@ -384,8 +366,10 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     assert [i["landed"] for given in answers for i in given["items"] if i["unhandled"]] == [[]]
     ledger = audit(game_db)
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [100]
-    first, second, third = script.results[0]
-    undone = [(first[key], result, third[key]) for key, result in second.items() if result.get("unhandled")]
+    first = {k: v for r in script.results for k, v in r[0].items()}
+    second = {k: v for r in script.results for k, v in r[1].items()}
+    third = {k: v for r in script.results for k, v in r[2].items()}
+    undone = [(first[key], result, third[key]) for key, result in second.items() if isinstance(result, dict) and result.get("unhandled")]
     assert [["next" in result for result in results] for results in undone] == [[True, False, False]] * 3
     assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
         "declaration.facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
@@ -399,32 +383,31 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
 
 
 @pytest.mark.parametrize("repair", [True, False])
-def test_refused_declaration_holds_only_dependent_payments(player, steps, game_db, audit, repair):
-    def plan(messages):
-        opening, first, second, other = request(messages)["items"]
-        edge = {} if len(messages) == 1 else {"after": [first["id"]]}
-        return json.dumps({"fronts": [[{"id": opening["id"], "after": []}, {"id": first["id"], "after": [opening["id"]]},
-                                      {"id": second["id"], **edge}, {"id": other["id"], "after": []}]]})
-
+def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, game_db, audit, repair):
     def rounds(given):
+        if given["items"][0]["kind"] == "天下事":
+            return [[("declare", {"items": [{"id": given["items"][0]["id"], "declaration": {"facts": []}}]})]]
         opening, first, second, other = (i["id"] for i in given["items"])
         grant = pay(10)
         grant["facts"][0]["entity"] = "节慎库"
         start = pay(629990)
         start["facts"][0]["entity"] = "节慎库"
+        # First call omits `second` and submits an invalid `first`; `second` stays cleanly in remaining.
         return [[("declare", {"items": [{"id": key, "declaration": d} for key, d in batch.items()]})] for batch in (
-            {second: grant, other: pay(7), opening: start},
-            {second: grant, first: grant if repair else NOT_ALLOWED})]
+            {opening: start, other: pay(7), first: NOT_ALLOWED},
+            {first: grant if repair else NOT_ALLOWED, second: grant})]
 
     script = ToolScript(rounds)
-    steps["front_plan"], steps["work"] = replaying(plan), script.model()
+    steps["work"] = script.model()
     player.night(*(decree(text) for text in ("先付旧欠。", "甲先取十两。", "乙后取十两。", "丙用另库。")))
     assert player.press()["failure"] is None
-    opening, first, second, other = (i["id"] for i in script.inputs[0]["items"])
-    initial, final = script.results[0]
+    court_front = next(g for g in script.inputs if len(g["items"]) == 4)
+    opening, first, second, other = (i["id"] for i in court_front["items"])
+    initial, final = next(r for r in script.results if opening in r[0])
     assert initial[opening]["recorded"] and initial[other]["recorded"] and "next" in initial[first]
-    assert initial[second]["blocked_by"] == [first]
+    assert second not in initial
     assert final[first].get("recorded", False) is repair
+    assert final[second]["recorded"]
     assert [(r["paid"], r["limit_reason"]) for r in final[second]["result"] if "paid" in r] == [
         (0, "balance") if repair else (10, None)]
     ledger = audit(game_db)
@@ -462,15 +445,18 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
                   ({"secret": False, "kind": "夜旨"}, {"facts": [fact("army", "京营", "再次迎驾。", morale=51)]}))
 
     def rounds(given):
+        if given["items"][0]["kind"] == "天下事":
+            return works().rounds(given)
         # The errand looks a man up in the same call that works the open decrees beside it; an open one, what it owes and the errand's case.
+        secret_ids = {i["id"] for i in given["items"] if i["secret"]}
         first, *rest = (done if given["items"][0]["kind"] == "夜旨" else later).rounds(given)
-        look = ("person", "田尔耕") if any(i["secret"] for i in given["items"]) else ("affair", ["魏宅积欠", "暗查魏宅"])
+        first = [(name, {"items": sorted(args["items"], key=lambda row: row["id"] not in secret_ids)})
+                 if name == "declare" else (name, args) for name, args in first]
+        look = ("person", "田尔耕") if secret_ids else ("affair", ["魏宅积欠", "暗查魏宅"])
         return [[("read_records", dict(zip(("kind", "key"), look))), *first], *rest]
 
     work = ToolScript(rounds)
     chosen, briefed, answers = [], [], []
-    steps["front_plan"] = replaying(lambda messages: json.dumps({"fronts": [[{"id": i["id"], "after": []} for i in sorted(
-        request(messages)["items"], key=lambda item: not item["secret"])]]}))
     steps["work"], steps["echo"] = work.model(), answering(answers)
     steps["matters"] = replaying([
         ModelResponse(parts=[ToolCallPart("read_records", {"kind": kind, "key": key})
@@ -506,7 +492,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
                 cases[case["item_id"]] = case["affair"]["key"]
                 previous = [f["entity_id"] for f in case["facts"] if f["detail"].get("date", {}).get("month") == 11]
                 assert previous == ([case["item_id"]] if case["affair"]["key"] == "核田" else [])
-        assert cases == {i["id"]: i["key"] for i in work.inputs[-1]["items"] if i["kind"] == "事务" and i["secret"]}
+        assert cases == {i["id"]: i["key"] for i in [g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])][-1]["items"] if i["kind"] == "事务" and i["secret"]}
 
     if not ask:
         assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
@@ -516,7 +502,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
         player.night(decree("着魏忠贤守陵。", ["魏忠贤"]))
         desk = player.press()["desk"]
         assert [r["decree_id"] for r in desk["reports"]] == [secrets[0]] * 2
-        assert {r["item_id"] for r in desk["reports"]} == {i["id"] for i in work.inputs[-1]["items"] if i["secret"]}
+        assert {r["item_id"] for r in desk["reports"]} == {i["id"] for i in [g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])][-1]["items"] if i["secret"]}
         assert {ctx["item_id"] for m in briefed if "item_id" in (ctx := request([m])["context"])} == {
             *secrets, *(r["item_id"] for r in desk["reports"])}
         check_cases()
@@ -547,9 +533,13 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     steps["matters"] = matters()
     assert player.press()["failure"] is None
     assert_open(answers, work, player)
-    assert {i["source_item"]: (i["matter_id"], i["handler"]) for i in work.inputs[-1]["items"] if i.get("decree_id") == secrets[0]} == {
+    assert {i["source_item"]: (i["matter_id"], i["handler"]) for i in [
+        g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])
+    ][-1]["items"] if i.get("decree_id") == secrets[0]} == {
         item: (matter_id, "李若琏") for item, matter_id in ruled.items()}
-    assert {p["id"] for i in work.inputs[-1]["items"] for p in i.get("petitions", [])} == {
+    assert {p["id"] for i in [
+        g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])
+    ][-1]["items"] for p in i.get("petitions", [])} == {
         p["id"] for m in desk["matters"] for p in m["petitions"]}
 
 
@@ -560,7 +550,7 @@ def assert_open(answers: list[dict], work: ToolScript, player: Player) -> None:
     for identity in ("open", Officials(people=["黄立极"])):
         assert secret.isdisjoint(str(e.id) for e in read.entities(identity, kind="decree"))
     assert {item["id"] for given in answers for item in given["items"]} == {
-        i["id"] for g in work.inputs for i in g["items"] if not i["secret"]}
+        i["id"] for g in work.inputs for i in g["items"] if not i["secret"] and i["kind"] != "天下事"}
     for given in answers:
         rows = [*given["linked"]["state"], *(row for item in given["items"] for row in item["landed"])]
         assert {row["key"] for row in rows if row["kind"] != "decree"} <= {"京营", "魏忠贤", "魏宅积欠", "内库", "毕自严"}
@@ -574,15 +564,13 @@ def test_only_closures_not_yet_echoed_need_another_month(player, steps):
     work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事")
                                            for name in ("北案", "南案", "新案")]}))
     steps["work"] = work.model()
-    # Work both affairs before the order closes them. The first leads the echo, the second is folded into it.
-    steps["front_plan"] = replaying(lambda m: json.dumps({"fronts": [[{"id": i["id"], "after": []}
-        for i in sorted(request(m)["items"], key=lambda i: i["kind"] != "事务")]]}))
-
+    # Both affairs sit in the same front as the order that closes them. The first leads the echo, the second is folded into it.
     steps["echo"] = replaying(lambda m: echoed({"items": sorted(request(m)["items"], key=lambda i: i["kind"] != "affair")}, together=True))
     assert player.press()["failure"] is None
     player.reopen()
     assert player.press()["failure"] is None
-    assert [[i["key"] for i in group["items"] if i["kind"] == "事务"] for group in work.inputs] == [["北案", "南案"], ["新案"]]
+    assert [[i["key"] for i in group["items"] if i["kind"] == "事务"] for group in work.inputs
+            if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"], ["新案"]]
 
 
 def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, audit):
@@ -599,8 +587,9 @@ def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, aud
     steps["work"] = work.model()
     assert len(player.press()["desk"]["echoes"]) == 2
     player.reopen()
-    steps["echo"] = answering([], read=(results := []))
+    steps["echo"] = answering(answers := [])
     assert len(player.press()["desk"]["echoes"]) == 2
+    results = [r for given in answers for item in given["items"] for r in item["landed"]]
     assert [(r["asked"], r["paid"], r["limit_reason"]) for r in results if "asked" in r] == [(10, 3, "balance")]
     assert [r["received"] for r in results if "received" in r] == [3]
     assert len(player.press()["desk"]["echoes"]) == 1
@@ -630,7 +619,7 @@ def lost_once(model) -> FunctionModel:
     return FunctionModel(stream_function=stream)
 
 
-STAGES = ["settlement", "front_plan", "item", "activity", "matters", "petition", "world", "echo", "report"]
+STAGES = ["settlement", "item", "activity", "matters", "petition", "world", "echo", "report"]
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -638,20 +627,22 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     steps["matters"] = matters(
         matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
     work = works(({"secret": False, "kind": "夜旨"}, pay(300000)), ({"kind": "天下事"}, pay(3)))
-    steps["work"], steps["front_plan"] = work.model(), replaying(with_activity)
+    steps["work"] = work.model()
     steps["world"] = worlds(("沈阳有调马的动静。", {}), ("王嘉胤聚众。", {})).model()
     if stage == "item":
         def disconnect(messages):
-            first, second, activity = request(messages)["items"]
+            items = request(messages)["items"]
+            if items[0]["kind"] == "天下事":
+                return works(({"kind": "天下事"}, pay(3))).reply(messages, None)
             if response := returns(messages):
-                assert response[0][first["id"]]["recorded"] and response[0][activity["id"]]["recorded"]
-                assert "next" in response[0][second["id"]]
+                first, second = items[0]["id"], items[1]["id"]
+                assert response[0][first]["recorded"] and "next" in response[0][second]
                 return Silent("host lost")
             return ModelResponse(parts=[ToolCallPart("declare", {"items": [
-                {"id": first["id"], "declaration": pay(300000)}, {"id": second["id"], "declaration": MALFORMED},
-                {"id": activity["id"], "declaration": pay(3)}]})])
+                {"id": items[0]["id"], "declaration": pay(300000)},
+                {"id": items[1]["id"], "declaration": MALFORMED}]})])
         steps["work"] = replaying(disconnect)
-    if stage in ("matters", "petition", "report", "front_plan", "world", "echo"):
+    if stage in ("matters", "petition", "report", "world", "echo"):
         name = {"report": "secret_report"}.get(stage, stage)
         steps[name] = lost_once(steps[name])
     player.night(decree("着户部拨银。"), decree("暗查魏忠贤产业。", handler="李若琏"))
@@ -674,7 +665,7 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     if stage == "item":
         steps["work"] = work.model()
     # Rebuild the batch, verdict and missing authors from disk. The other failures use in-place retry.
-    if stage in ("front_plan", "item", "activity", "petition", "report"):
+    if stage in ("item", "activity", "petition", "report"):
         assert player.reopen()["desk"] == shown
     assert player.act("retry") == 204
     done = player.settle()
@@ -690,8 +681,8 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     assert [len(kinds(ledger, k)) for k in ("month_accounts", "advanced", "deliberation", "world_activity", "matters_set")] == [1] * 5
     if stage in ("item", "activity"):
         assert [i["kind"] for i in work.inputs[-1]["items"]] == (["夜旨"] if stage == "item" else ["天下事"])
-    elif stage != "front_plan":
-        assert len(work.inputs) == 1
+    else:
+        assert len(work.inputs) == 2
 
 
 @contextmanager
@@ -782,8 +773,8 @@ def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, s
         return echoed({"items": items}, together=True)
 
     steps["echo"] = replaying(review)
-    steps["front_plan"] = replaying(lambda messages: json.dumps({"fronts": [
-        [{"id": i["id"], "after": []} for i in group] for group in (request(messages)["items"][:1], request(messages)["items"][1:])]}))
+    monkeypatch.setattr("ming.month.partition_fronts", lambda court, tasks, cal, act: [
+        {t.entity.id: t for t in group} for group in (tasks[:1], tasks[1:]) if group])
     player.night(decree("甲旨。"), decree("乙旨。"), decree("丙旨。"))
     with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
         stopped = player.press()

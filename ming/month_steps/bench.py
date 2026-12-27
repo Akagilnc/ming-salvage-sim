@@ -94,18 +94,17 @@ class Bench(Materials):
 async def declare(ctx: RunContext[Bench], items: list[Annotated[
     Any, PlainValidator(lambda value: value, json_schema_input_type=Submission),
 ]]) -> dict[str, Any]:
-    """批交本线事项，每项用输入 id，declaration 只属本件，内部 decree 省略。recorded 已入真账，不可重交。"""
+    """批交本线事项，每项用输入 id，declaration 只属本件，内部 decree 省略。recorded 已入真账，不可重交；可分批交齐。"""
     bench = ctx.deps
     batch: dict[str, list[Any]] = defaultdict(list)
     for raw in items:
         if isinstance(raw, dict):
             batch[str(cast(dict[str, Any], raw).get("id"))].append(raw)
     results: dict[str, Any] = {}
-    for item, task in list(bench.pending.items()):
-        key = str(item)
-        rows = batch.pop(key, [])
-        if waiting := [str(prior) for prior in task.after if prior in bench.pending]:
-            results[key] = {"blocked_by": waiting}
+    for key, rows in batch.items():
+        task = next((t for item, t in bench.pending.items() if str(item) == key), None)
+        if task is None:
+            results[key] = {"refused": "本线无此未办件"}
         else:
             results[key] = bench.propose(task, rows)
-    return {**results, **{key: {"refused": "本线无此未办件"} for key in batch}}
+    return results

@@ -3,7 +3,6 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
-from itertools import islice
 from typing import Any, TypedDict, Unpack
 from uuid import UUID
 
@@ -23,7 +22,7 @@ from ming.middle.dispatch import affair_funds
 from ming.middle.night import known_people
 from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
-from ming.middle.record_pages import RecordCursor, RecordScope, record_page
+from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
@@ -140,11 +139,6 @@ class Records:
         """The model query contract, independent of Agent transport and deps."""
         scope, numeric = options or (RecordScope(), False)
         cursor = (scope.read or RecordCursor()).model_copy(update=scope.after.model_dump(exclude_unset=True) if scope.after else {})
-        if kind == "landed":
-            if not isinstance(key, str) or not date or identity not in ("open", "world") or scope.read:
-                return {"status": "invalid_scope"}
-            return record_page(lambda pos: ({"landed": [row]} for row in islice(
-                landed(self._ledger, identity, [key], date), pos.row, None)), cursor, empty={"landed": []})
         return RecordQuery(self, self._ledger, identity, self._sources(identity), numeric=numeric).run(
             kind, key, date, scope=scope, cursor=cursor,
         )

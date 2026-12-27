@@ -1,19 +1,16 @@
-"""Business items due across an advance, and the court's ordered fronts."""
+"""Business items due across an advance, partitioned into independent fronts in pure code."""
 
-from collections import Counter
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field
-from pydantic_ai import Agent, PromptedOutput, RunContext
-
 from ming.middle.court import Court
-from ming.middle.declaration import StrictModel
-from ming.middle.records import Materials, read_records
-from ming.middle.rules import fail
 from ming.middle.view import EntityView
 from ming.month_steps.desk import Desk, Matter
+
+CENTRAL_REGIONS = frozenset(("北直隶",))
+MAX_FRONT = 6
 
 
 @dataclass
@@ -24,7 +21,6 @@ class Task:
     verdict: dict[str, Any] | None = None
     backing: dict[str, Any] | None = None
     origin: EntityView | None = None
-    after: tuple[UUID, ...] = ()
 
     @property
     def secret(self) -> bool:
@@ -43,7 +39,7 @@ class Task:
     def material(self) -> dict[str, Any]:
         matter = self.matter
         return {
-            **self.outline(), "after": list(map(str, self.after)),
+            **self.outline(),
             **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
             **({"order": self.origin.data["text"]} if self.origin else {}),
             **({"petitions": [
@@ -78,40 +74,67 @@ def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
     return [task for _, task in sorted(due)] + [Task(a, "事务", origin=orders.get(a.id)) for a in affairs]
 
 
-class Order(StrictModel):
-    id: UUID
-    after: list[UUID] = Field(description="本线共用财源、正职、御定次序或因果相依，须先交成的前项 ID；无前项显式交 []。")
+def _top_region(raw: str) -> str:
+    return raw.split(" / ", 1)[0].strip()
 
 
-class FrontPlan(StrictModel):
-    fronts: list[list[Order]]
-    activity: str = Field(default="", description="另有皇帝未过问而须推演的天下事，写题纲并把 world_id 排入相应线；没有留空。")
+def _task_anchor(task: Task, linked_pairs: dict[UUID, tuple[str, str]], region_names: list[str]) -> str:
+    data = task.entity.data
+    if task.kind == "事务":
+        if theater := data.get("theater"):
+            return f"t:{theater}"
+        if region := data.get("region"):
+            return f"r:{_top_region(region)}"
+    pairs = list(linked_pairs.values())
+    if task.matter:
+        pairs.extend((kind, key) for kind, key in task.matter.about)
+    specific = sorted({
+        _top_region(key) for kind, key in pairs
+        if kind == "region" and _top_region(key) not in CENTRAL_REGIONS
+    })
+    if specific:
+        return f"r:{specific[0]}"
+    territories = [key for kind, key in pairs if kind == "territory"]
+    for territory in territories:
+        match = next((name for name in region_names if territory.startswith(name) and name not in CENTRAL_REGIONS), None)
+        if match:
+            return f"r:{match}"
+    return "court"
 
 
-@dataclass
-class Planning(Materials):
-    items: dict[UUID, Task]
-    world_id: UUID | None
-
-
-planner = Agent(
-    name="front_plan", deps_type=Planning, tools=[read_records], output_type=PromptedOutput(FrontPlan), retries=1,
-    instructions="按 items 的稳定 id 排出有序战线，每件恰好一次。同战区、同事务因果相关、可能同争紧张库款（含未定金额）、同争正职或有御定先后的一起顺序办，按旨意和题纲先后列明 after。无关的分线并行。不替外廷改判。天下事仅有实际要办的才列，按牵涉归线；无 world_id 不另列。只规划，不办理，必要时 read_records 查账。",
-)
-
-
-@planner.output_validator
-def ordered(ctx: RunContext[Planning], plan: FrontPlan) -> FrontPlan:
-    expected = set(ctx.deps.items)
-    if plan.activity.strip() and ctx.deps.world_id:
-        expected.add(ctx.deps.world_id)
-    ids = [item.id for front in plan.fronts for item in front]
-    if Counter(ids) != Counter(expected) or bool(plan.activity.strip()) != (ctx.deps.world_id in ids):
-        fail("fronts", list(map(str, ids)), list(map(str, expected)), "每件一次，不添不漏，天下事有题才排。")
-    for front in plan.fronts:
-        earlier: set[UUID] = set()
-        for item in front:
-            if not earlier.issuperset(item.after):
-                fail("after", list(map(str, item.after)), list(map(str, earlier)), "相依同线，前项排在前面。")
-            earlier.add(item.id)
-    return plan
+def partition_fronts(
+    court: Court, tasks: list[Task], calendar: EntityView, activity: bool,
+) -> list[dict[UUID, Task]]:
+    """Group causally linked affairs/theaters together in pure code; run unrelated fronts in parallel."""
+    fronts: list[dict[UUID, Task]] = []
+    if tasks:
+        links = court.read.links([t.entity for t in tasks])
+        regions = sorted({
+            _top_region(e.key) for e in court.read.entities("world", kind="region")
+        }, key=len, reverse=True)
+        # Keep every task sharing a direct affair ID in the same bucket; group the rest by primary theater/region.
+        affair_keys = {t.entity.key: t.entity.id for t in tasks if t.kind == "事务"}
+        buckets: dict[str, list[Task]] = defaultdict(list)
+        for task in tasks:
+            if task.kind == "事务":
+                key = _task_anchor(task, links[task.entity.id], regions)
+            else:
+                direct = sorted(affair_keys[name] for kind, name in links[task.entity.id].values() if kind == "affair" and name in affair_keys)
+                if direct:
+                    owner = next(t for t in tasks if t.entity.id == direct[0])
+                    key = _task_anchor(owner, links[owner.entity.id], regions)
+                else:
+                    key = _task_anchor(task, links[task.entity.id], regions)
+            buckets[key].append(task)
+        for group in buckets.values():
+            if len(group) <= MAX_FRONT:
+                fronts.append({t.entity.id: t for t in group})
+                continue
+            # Split an oversized theater bucket cleanly without breaking individual task entries.
+            for start in range(0, len(group), MAX_FRONT):
+                chunk = group[start:start + MAX_FRONT]
+                fronts.append({t.entity.id: t for t in chunk})
+    if activity:
+        world = Task(calendar.model_copy(update={"data": {"text": "推演本月皇帝未过问的天下事。"}}), "天下事")
+        fronts.append({calendar.id: world})
+    return fronts

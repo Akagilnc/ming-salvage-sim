@@ -20,7 +20,7 @@ from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, bounded, desk_day, known
+from ming.month_steps.materials import PETITION_OFFICES, desk_day, encode_inputs, known
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, deliberation_options
 
 
@@ -106,10 +106,10 @@ class Matters:
                      if not f.detail["secret"] and f.detail["proposal"]]
         due = self.court.read.levies_due(desk.date)
         deps = Docket(self.court, "open", {e["entity"] for e in due})
-        output = await ask(self.agent, bounded({
+        output = await ask(self.agent, encode_inputs({
             "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
             "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
-        }, deps), deps, self.model(), watch)
+        }), deps, self.model(), watch)
         matters: list[dict[str, Any]] = [*standing, *self.asked(desk), *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]

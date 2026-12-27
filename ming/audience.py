@@ -31,7 +31,6 @@ from ming.middle.watch import Watch
 class Audience:
     # Speakers read people and things as they would know them, not the ledger's figures.
     numeric = False
-    omitted = None  # Scene turns have no month material to page back in.
     query = Materials.query
     translation = declaration_agent(
         "\n".join((INSTRUCTIONS, DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD)),

@@ -52,10 +52,6 @@ class ToolScript:
                 yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
 
 
-def planned(given):
-    return json.dumps({"fronts": [[{"id": i["id"], "after": []}] for i in given["items"]]})
-
-
 def echoed(given, *, together=False):
     items = given["items"]
     folded = [i["id"] for i in items[1:]] if together else []

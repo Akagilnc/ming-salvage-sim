@@ -1,4 +1,4 @@
-"""Dates, petition shapes and the bounded material a month call is given."""
+"""Dates, petition shapes and the compact material passed to a month call."""
 
 import json
 from collections.abc import Iterable
@@ -10,7 +10,6 @@ from pydantic import Field, field_validator
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
-from ming.middle.records import Materials
 from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, Identity, Officials, character_input
 
@@ -19,9 +18,7 @@ UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有�
 PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
 # The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
 DESK_DAY = 20
-# Characters of linked state given to one call before the rest is names only (ADR 0167).
-MATERIAL = 40_000
-# Profile and bookkeeping fields; a call that needs one reads it.
+# Profile and bookkeeping fields; a call that needs one reads it via read_records.
 PROFILE = frozenset((
     "id", "name", "aliases", "source", "birth_year", "historical_death_year", "historical_death_month",
     "seed_guilt", "style", "summary", "personal_skills", "distinction", "debut_year", "debut_month",
@@ -86,7 +83,7 @@ def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str
 
 
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
-    """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
+    """Current state and recent facts of what a call is about; the model reads anything else via read_records."""
     entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), recent_months(date))
     return {"state": [{
         "kind": entity.kind, "key": entity.key,
@@ -95,42 +92,8 @@ def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identi
     } for entity in entities]}
 
 
-def bounded(inputs: dict[str, Any], deps: Materials) -> str:
-    """Leave locators into this run's projected rows. Even a list of names may need paging."""
-    encode = json.JSONEncoder(ensure_ascii=False).encode
-    deps.omitted.clear()
-    full = encode(inputs)
-    excess = len(full) - MATERIAL
-    if excess <= 0:
-        return full
-    for name in ("linked", "world_activity", "items", "proposals", "standing", "fiscal_events", "arrivals", "on_desk", "in_capital", "balances"):
-        if excess <= 0:
-            break
-        if not inputs.get(name):
-            continue
-        rows = inputs[name]["state"] if name == "linked" else inputs[name]
-        if name not in ("in_capital", "balances"):
-            for index in reversed(range(len(rows))):
-                row = rows[index]
-                ref = f"{name}:{index}"
-                short = {k: row[k] for k in ("id", "key", "entity", "kind", "person", "secret", "unhandled", "remaining_taels") if k in row}
-                short.update(omitted=True, material=ref)
-                saving = len(encode(row)) - len(encode(short))
-                if saving > 0:
-                    deps.omitted[ref] = [row]
-                    rows[index] = short
-                    excess -= saving
-                    if excess <= 0:
-                        return encode(inputs)
-        # The names themselves do not fit. Page the original rows, not a second layer of locators.
-        marker = {"omitted": True, "material": name}
-        excess += len(encode(marker)) - len(encode(inputs[name]))
-        if name == "balances":
-            deps.omitted[name] = [rows]
-        else:
-            deps.omitted[name] = [deps.omitted.pop(f"{name}:{i}", [row])[0] for i, row in enumerate(rows)]
-        inputs[name] = marker
-    return encode(inputs)
+def encode_inputs(inputs: dict[str, Any]) -> str:
+    return json.dumps(inputs, ensure_ascii=False)
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
