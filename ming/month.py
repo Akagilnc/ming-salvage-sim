@@ -127,9 +127,7 @@ class Month:
         self.court.settle_journeys({**date, "day": DESK_DAY})
         desk = Desk(self.court, date)
         if not desk.facts["matters_set"]:
-            worked = self.court.read.entities("audit", ids=[f.entity_id for f in desk.facts["worked"]])
-            links = self.court.read.links(worked)
-            await self.matters.run(desk, [(e, links[e.id]) for e in worked], {}, self.watch("matters"))
+            await self.matters.run(desk, self.watch("matters"))
             desk = Desk(self.court, date)
             if desk.matters:
                 self.shown(desk)

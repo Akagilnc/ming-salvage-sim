@@ -90,9 +90,13 @@ FUNDED_AFFAIRS = ENTITY_ROWS.where(
 )
 
 
+def advance(date: Item) -> ColumnElement[int]:
+    return select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
+
+
 def month_decrees(date: Item) -> Select[Any]:
     """Only orders issued or explicitly ruled upon before the advance."""
-    end = select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
+    end = advance(date)
     return ENTITY_ROWS.where(E.kind == "decree", E.id.in_(select(F.entity_id).where(
         F.kind.in_(("decreed", "ruled")), facts_in_month(date), F.position < end)))
 

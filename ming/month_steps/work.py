@@ -55,6 +55,6 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         result = await invoke(self.agent, {
             "today": desk_day(date), "since": desk_day(previous_month(date)),
             "items": [task.material() for task in tasks], "linked": linked_state(self.court, ids, date),
-            "arrivals": self.court.read.journeys_due(date),
+            "arrivals": self.court.read.arrivals("world", date),
         }, deps=bench, model=self.model())
         self.court.log.info("model output: %s", result.output)

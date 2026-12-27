@@ -6,7 +6,6 @@ from typing import Any
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.concepts import HANDLER, PEOPLE, SECRET
 from ming.middle.invoke import ask, gather_or_raise
@@ -17,7 +16,7 @@ from ming.month_steps.desk import Desk
 from ming.month_steps.materials import came_of, prompt
 
 
-UNHANDLED = "材料里有 unhandled 的，上月没有人经办这道旨，照实报上月没有办成。"
+UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
 
 
 def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any]) -> dict[str, Any]:
@@ -27,7 +26,7 @@ def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str
         "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in came_of(court, identity, [decree.id], date)],
         "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
             "audit", entity_id=decree.id, kind=("completed", "handled"), date=date)],
-        **({"unhandled": True} if court.read.has_facts(decree.id, "unhandled", date=previous_month(date)) else {}),
+        **({"unhandled": True} if court.read.has_facts(decree.id, "unhandled", date=date) else {}),
     }
 
 

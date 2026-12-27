@@ -29,7 +29,7 @@ class WorldBrief(StrictModel):
 class World:
     agent = Agent(
         name="world", deps_type=Materials, output_type=PromptedOutput(WorldBrief), retries=1, tools=[read_records],
-        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。只据公开实况，缺的用 read_records 查。waiting 写今夜谁求见、为什么，只从在京行动自由的人里出；无人求见也交。" + WORDS + FIGURES,
+        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。只据公开实况，缺的用 read_records 查。waiting 写今夜谁求见、为什么，只从 in_capital 在京行动自由的人里出；无人求见也交。" + WORDS + FIGURES,
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -41,7 +41,7 @@ class World:
         output = await ask(self.agent, {
             "today": desk_day(desk.date), "on_desk": [m.title for m in desk.matters.values() if not m.secret],
             "world_activity": [f.detail for f in desk.facts["world_activity"]],
-            "arrivals": self.court.read.journeys_due(desk.date),
+            "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
         }, Materials(self.court, "open"), self.model(), watch)
         rows: list[dict[str, Any]] = [
             *({"section": "world", "line": news.line, "audience": news.known} for news in output.world),

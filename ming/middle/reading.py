@@ -16,7 +16,7 @@ from ming.middle import queries
 from ming.middle.appointments import (
     ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
-from ming.middle.calendar import calendar_row, journeys_due
+from ming.middle.calendar import CAPITAL, calendar_row, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.night import known_people
 from ming.middle.rules import matching_names, matching_offices
@@ -190,10 +190,19 @@ class Records:
         selection: Item = {k: v for k, v in {"kind": kind, "keys" if isinstance(key, list) else "key": key, "ids": ids}.items() if v is not None}
         return tuple(entities(self._ledger, identity, selection, opening=self._opening(identity, snapshot=True)))
 
-    def journeys_due(self, date: Item) -> tuple[Item, ...]:
-        return self._ledger.read(journeys_due(date).with_only_columns(
-            E.key.label("person"), E.data["transit_to"].as_string().label("destination"), E.data["arrival_date"].label("date"),
-        ))
+    def arrivals(self, identity: Identity, date: Item) -> list[Item]:
+        facts = project_facts(self._ledger, identity, FACT_ROWS.where(
+            F.kind == "arrived", F.position > queries.advance(previous_month(date))))
+        names = {row.id: row.key for row in self.entities(identity, ids=[f.entity_id for f in facts])}
+        return [{"person": names[f.entity_id], "destination": f.detail["location"], "date": f.detail["date"]}
+                for f in facts if f.entity_id in names]
+
+    def in_capital(self) -> list[str]:
+        # Location, status and travel are PERSON_IN_SIGHT in the open projection.
+        people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
+            E.kind == "person", E.data["location"].as_string() == CAPITAL, E.data["transit_to"].as_string().is_(None),
+            E.data["status"].as_string() == "active")
+        return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
 
     def levies_due(self, date: Item) -> list[Item]:
         due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(

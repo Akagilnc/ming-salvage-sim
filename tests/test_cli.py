@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from ming.web import create_app
 
 from ming.__main__ import main
-from tests.desk_models import matter, matters, returns, worlds
+from tests.desk_models import matter, matters, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
 from tests.test_web import committed, state_updates
@@ -27,13 +27,12 @@ from tests.test_web import committed, state_updates
 
 
 def state_before_the_month_ends():
-    """The desk is whole once those waiting are handed over; the state is asked for while that call has yet to end."""
+    """Ask for state while the read-only world brief is outstanding."""
     script, whole, asked = worlds(), Event(), Event()
 
     async def lingering(messages, info):
-        if {"recorded": True} in returns(messages):
-            whole.set()
-            await asyncio.to_thread(asked.wait, 10)
+        whole.set()
+        await asyncio.to_thread(asked.wait, 10)
         return script.reply(messages, info)
 
     def lines():

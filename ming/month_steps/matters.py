@@ -1,6 +1,8 @@
 """Fix what the emperor must rule on and who petitions about it; nobody's words are written here."""
 
+from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -15,20 +17,18 @@ from ming.middle.invoke import ask
 from ming.middle.petitions import new_matter, petition_detail
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
-from ming.middle.view import EntityView, FactView
+from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import History
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, desk_day, known, linked_state
+from ming.month_steps.materials import PETITION_OFFICES, desk_day, known
 from ming.month_steps.petitions import deliberation_options
 
-# Each decree worked this month, with what the ledger ties to it.
-type Worked = list[tuple[EntityView, dict[UUID, tuple[str, str]]]]
 
 
 class NewMatter(StrictModel):
     title: str = Field(min_length=1, description="题目，二十字内：什么事等皇帝定。")
-    signers: list[str] = Field(min_length=1, max_length=3, description="为这件事上疏的人，人物正名，一到三人。")
+    signers: list[str] = Field(min_length=1, description="为这件事上疏的人，人物正名。")
     about: list[EntityRef] = Field(description="这件事牵涉的人、事务、军队、官缺、库、地方，账本正名，一到六个；署名的人不用写。")
 
 
@@ -36,20 +36,21 @@ class NewMatters(StrictModel):
     matters: list[NewMatter]
 
 
+@dataclass
+class Docket(Materials):
+    levies: set[str]
+
+
 class Matters:
     agent = Agent(
-        name="matters", output_type=PromptedOutput(NewMatters), deps_type=Materials, tools=[read_records], retries=1,
-        instructions="""你给皇帝排案头。今天是输入的 today；told 是这一个月里各道旨意、御批办成了什么，都已经入账。你定下等他拿主意的事，连 on_desk 里已有的合计六到十件，最急的在前，都从这个月的事里长出来；fiscal_events 是本月到点应呈的饷率，每桩必列一件。
-一件事只列一件；几个人为同一件事上疏的，合在一件里。已有的不再列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
+        name="matters", output_type=PromptedOutput(NewMatters), deps_type=Docket, tools=[read_records], retries=1,
+        instructions="""你给皇帝排案头。今天是 today。各线已落账的公开请裁提案见 proposals。只提真正要皇帝取舍的大事与关口，常务有司自办。fiscal_events 是到期饷率，每桩必列一次，在 about 标 historical_event 和 entity 正名。
+按是否同一取舍合并提案，几个人为同一件事上疏的，合在一件里；同人同地另有所请则分列。standing 是已有初驳与发回改票，保留原件，不再另列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
 你只定题目、署名人和牵涉的人与事，各人的话由本人去写。署名的人要与这件事相干、活着、能上疏，人在外地的也可以。名字用账本正名。皇帝在等，材料够就直接交，不必先查。""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
-
-    def standing(self, desk: Desk, worked: Worked) -> list[dict[str, Any]]:
-        """Matters the ledger itself raises: refused decrees, secret requests, returned petitions."""
-        return [*self.refused(previous_month(desk.date)), *self.asked(desk, worked), *self.returned()]
 
     def refused(self, closing: dict[str, Any]) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
@@ -69,12 +70,14 @@ class Matters:
             })
         return found
 
-    def asked(self, desk: Desk, worked: Worked) -> list[dict[str, Any]]:
-        asks = {f.entity_id: f.detail["ask"] for f in desk.facts["worked"] if f.detail["ask"]}
+    def asked(self, desk: Desk) -> list[dict[str, Any]]:
+        asks = {f.entity_id: f.detail["ask"] for f in desk.facts["worked"] if f.detail["secret"] and f.detail["ask"]}
+        worked = self.court.read.entities("audit", ids=list(asks))
+        links = self.court.read.links(worked)
         return [{
             **new_matter(asks[decree.id], [decree.data["handler"]], "secret"), "secret": True,
-            "about": [list(pair) for pair in links.values()], "decree_id": str(decree.id),
-        } for decree, links in worked if decree.id in asks]
+            "about": [list(pair) for pair in links[decree.id].values()], "decree_id": str(decree.id),
+        } for decree in worked]
 
     def returned(self) -> list[dict[str, Any]]:
         """One matter per original, redrafted by its signer or by whoever holds the drafting offices."""
@@ -96,20 +99,18 @@ class Matters:
                 matter["revises"][signer] = petition.detail["id"]
         return list(matters.values())
 
-    async def run(self, desk: Desk, worked: Worked, inputs: dict[str, Any], watch: Watch) -> None:
-        """Titles land together, so a reopened month never fixes them twice.
-
-        A secret decree asks through its own call; this one sees nothing of what it found, or its titles would tell.
-        """
-        standing = self.standing(desk, worked)
-        linked = [entity for decree, found in worked if not decree.data["secret"] for entity in found]
+    async def run(self, desk: Desk, watch: Watch) -> None:
+        """Only open proposals and standing obligations go into the public deliberation."""
+        standing = [*self.refused(previous_month(desk.date)), *self.returned()]
+        proposals = [{"id": str(f.entity_id), "proposal": f.detail["proposal"]}
+                     for kind in ("worked", "world_activity") for f in desk.facts[kind]
+                     if not f.detail["secret"] and f.detail["proposal"]]
+        due = self.court.read.levies_due(desk.date)
         output = await ask(self.agent, {
-            "today": desk_day(desk.date), **inputs,
-            "linked": linked_state(self.court, linked, desk.date, "open"), "on_desk": [m["title"] for m in standing if not m["secret"]],
-            "fiscal_events": self.court.read.levies_due(desk.date),
-            "catalogue": self.court.read.query("open"), "affairs": self.court.read.query("open", "affair"),
-        }, Materials(self.court, "open"), self.model(), watch)
-        matters: list[dict[str, Any]] = [*standing, *({
+            "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
+            "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
+        }, Docket(self.court, "open", {e["entity"] for e in due}), self.model(), watch)
+        matters: list[dict[str, Any]] = [*standing, *self.asked(desk), *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
         } for m in output.matters)]
         related: list[tuple[FactView, None]] = []
@@ -124,7 +125,7 @@ class Matters:
 
 
 @Matters.agent.output_validator
-def references(ctx: RunContext[Materials], output: NewMatters) -> NewMatters:
+def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
     read = ctx.deps.court.read
     known(ctx.deps.court, {
         f"matters[{i}].signers[{j}]": name for i, m in enumerate(output.matters) for j, name in enumerate(m.signers)})
@@ -133,7 +134,7 @@ def references(ctx: RunContext[Materials], output: NewMatters) -> NewMatters:
         for about in matter.about:
             kinds.setdefault(about.entity_type, set()).add(about.entity)
     rows = {(kind, spelling): row["key"] for kind, wanted in kinds.items()
-            for row in read.named("audit", kind, sorted(wanted)) for spelling in row["matches"]}
+            for row in read.named("open", kind, sorted(wanted)) for spelling in row["matches"]}
     for i, matter in enumerate(output.matters):
         for j, about in enumerate(matter.about):
             key = rows.get((about.entity_type, about.entity))
@@ -141,4 +142,8 @@ def references(ctx: RunContext[Materials], output: NewMatters) -> NewMatters:
                 fail(f"matters[{i}].about[{j}]", about.model_dump(), "账本里已有的实体",
                      "用 read_records 查正名，或去掉这一个，重交整份。")
             about.entity = key
+    listed = [a.entity for m in output.matters for a in m.about
+              if a.entity_type == "historical_event" and a.entity in ctx.deps.levies]
+    if Counter(listed) != Counter(ctx.deps.levies):
+        fail("fiscal_events", listed, sorted(ctx.deps.levies), "各到期饷率必列一次，在 about 中注明历史事件。")
     return output
