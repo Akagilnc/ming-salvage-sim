@@ -39,9 +39,8 @@ from ming.__main__ import main
 from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.month_steps.bench import Bench
-from ming.month_steps.world import WorldBench
 from ming.web import create_app
-from tests.desk_models import choose_all, matter
+from tests.desk_models import choose_all, matter, planned, echoed
 from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
 from tests.test_web import state_updates
 from tests.test_court import feedback_payload, record_objects, record_results
@@ -53,7 +52,7 @@ REPLIES = RECORDED_REPLIES | {
     "scene": "殿上有人",
     "NightDeclaration": (RECORDED / "night_empty.txt").read_text(),
     "matters": json.dumps({"matters": [matter("边饷", ["黄立极"])]}),
-    "world": "完", "work": "完",
+    "work": "完",
 }
 USER_FILES = (
     Path.home() / ".codex" / "auth.json",
@@ -127,16 +126,15 @@ def recorded_stream(binary: str, name: str) -> bytes | None:
 
 
 def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
-    """What a call that works through its tools hands over: every item, or the month's last one."""
-    if isinstance(deps, WorldBench):
-        return [("waiting", {"line": "无人求见。"})]
     if not isinstance(deps, Bench):
         return []
-    decrees = {e.id: e for e in deps.court.read.entities("audit", ids=list(deps.decrees))}
-    # A night's own decree is handed in without its facts, and once more so.
-    return [("report_back", {"item": i, "ask": ""}) if decrees[decree].data["secret"] else
-            ("declare", {"item": i, "declaration": {"facts": []} if decrees[decree].data["night_id"] is None else {}})
-            for i, decree in enumerate(deps.decrees) for _ in range(2)]
+    return [("declare", {"items": [{"id": str(key), "declaration": {"facts": []}} for key in deps.pending]})]
+
+
+def reply_for(name):
+    if name in {"front_plan", "echo"}:
+        return (planned if name == "front_plan" else echoed)(json.loads(get_current_run_context().prompt))
+    return REPLIES[name]
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
@@ -183,7 +181,7 @@ async def chunks_for(url: str | None) -> list[str]:
                 await client.call_tool("read_records", {})
             for name, args in tool_calls(get_current_run_context().deps):
                 await client.call_tool(name, args)
-    text = REPLIES[get_current_run_context().agent.name]
+    text = reply_for(get_current_run_context().agent.name)
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
 
@@ -225,7 +223,7 @@ def codex_stream(name: str, stream: bool) -> httpx2.Response:
     """A recorded Responses answer; a request that does not stream gets the stream's completed response."""
     body = recorded_stream("codex", name) or codex_events([ResponseOutputMessage(
         type="message", id="msg_month", role="assistant", status="completed",
-        content=[ResponseOutputText(type="output_text", text=REPLIES[name], annotations=[])],
+        content=[ResponseOutputText(type="output_text", text=reply_for(name), annotations=[])],
     )])
     if not stream:
         _, _, completed = body.partition(b"event: response.completed\ndata: ")
@@ -271,7 +269,7 @@ def codex_response(
         return httpx2.Response(400, json={"error": {"message": "unsupported effort"}})
     body = json.loads(request.content)
     if request.url.path.endswith("/chat/completions"):
-        reply = REPLIES[name]
+        reply = reply_for(name)
         if read_args is not None and not any(m["role"] == "tool" for m in body["messages"]):
             reply = ModelResponse(parts=[ToolCallPart("read_records", read_args, tool_call_id="call_ledger")])
         return chat_response(body, reply(body["messages"]) if callable(reply) else reply)
@@ -658,11 +656,8 @@ def rule_all(client):
     return client.get("/state").json()
 
 
-# Model calls from the press on, by agent; ruling the month's one petition then sets off the work and the next rumour.
-# Every new decree is a call of its own, and last month's then share one; the ruling's answer, and an old one's when owed, is another.
-FAILED_CALLS = Counter({"matters": 1})
-MONTH_CALLS = Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1, "work": 1, "echo": 1})
-RUMOUR = Counter({"rumour": 1})
+FAILED_CALLS = Counter({"rumour": 1, "front_plan": 1})
+MONTH_CALLS = FAILED_CALLS + Counter({"matters": 1, "petition": 1, "world": 1})
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
@@ -674,8 +669,8 @@ RUMOUR = Counter({"rumour": 1})
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + RUMOUR + Counter({"work": 3, "echo": 2, "secret_report": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + RUMOUR + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 2, "echo": 2})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 2, "echo": 1, "secret_report": 1, "deliberation": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1, "echo": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
@@ -703,12 +698,10 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
-        # What a closed desk or night is owed is worked as soon as its game opens, on the channel set by then.
         open_game(client, settings if backend == "claude-cli" else {"backend": "claude-cli", "model": "stale-model"}, game_db)
         if backend != "claude-cli":
             client.portal.call(app.state.web.game.drain)
-            assert [info["agent"] for _, info in calls] == ["rumour"]
-            calls.clear()
+            assert not calls
         client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
         if backend == "pi":
             client.post("/actions", json={"action": "open"}).raise_for_status()

@@ -11,7 +11,8 @@ from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask
 from ming.month_steps.materials import Deliberation, prompt
 from ming.middle.records import Materials, read_records
-from ming.middle.view import EntityView, Officials, character_input
+from ming.middle.view import Officials, character_input
+from ming.month_steps.agenda import Task
 from ming.middle.watch import Watch
 
 
@@ -29,16 +30,22 @@ class Deliberations:
         self.court, self.model = court, model
 
     async def review(
-        self, decree: EntityView, decision: dict[str, Any] | None, date: dict[str, Any], watch: Watch,
+        self, task: Task, date: dict[str, Any], watch: Watch,
     ) -> None:
         """The verdict belongs to the month the decree was issued in, whenever it comes back."""
+        decree, backing = task.entity, task.backing
+        decision = backing and backing["decision_key"]
+        if not decree.data.get("deliberator") or task.secret or (task.matter and not backing):
+            return
+        if task.verdict and task.verdict["decision_key"] == decision:
+            return
         identity = Officials(people=[decree.data["deliberator"]])
         prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
         inputs = prompt(self.court, identity, {
-            **(decision or {}),
+            **({"endorsed": backing, "reconsider": task.verdict} if backing else {}),
             "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": prestige,
         }, date=date)
         output = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
-        self.court.record(decree.id, [("deliberation", {
-            **output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision and decision["endorsed"]["decision_key"], "date": date,
-        }), *self.court.read.in_force(decree, date, approved=output.verdict == "准")])
+        task.verdict = {**output.model_dump(), "signer": decree.data["deliberator"], "decision_key": decision, "date": date}
+        self.court.record(decree.id, [("deliberation", task.verdict),
+                                      *self.court.read.in_force(decree, date, approved=output.verdict == "准")])

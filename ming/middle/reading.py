@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select, tuple_
+from sqlalchemy import Select, or_, select, tuple_
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -229,23 +229,6 @@ class Records:
     def month_decrees(self, date: Item) -> list[EntityView]:
         return [EntityView.model_validate(row) for row in self._ledger.read(queries.month_decrees(date))]
 
-    def night_moves(self, date: Item, decrees: Iterable[EntityView], kinds: tuple[str, ...]) -> dict[int, list[tuple[str, str, str, Item]]]:
-        """What each of the month's nights did there and then, by its place in the ledger.
-
-        A night's facts name it, or the decree of that night they came of.
-        """
-        nights = {str(row["night"]): row["position"] for row in self._ledger.facts(
-            kind="translated", date=date, query=FACT_ROWS.with_only_columns(F.entity_id.label("night"), F.position))}
-        moves: dict[int, list[tuple[str, str, str, Item]]] = {position: [] for position in nights.values()}
-        if nights:
-            origins = nights | {str(d.id): nights[d.data["night_id"]] for d in decrees if d.data["night_id"] in nights}
-            origin = F.detail["origin_ref"].as_string()
-            for row in self._ledger.facts(kind=kinds, date=date, query=FACT_ROWS.with_only_columns(
-                E.kind.label("entity"), E.key, F.kind, F.detail, origin.label("origin"),
-            ).where(origin.in_(origins))):
-                moves[origins[row["origin"]]].append((row["entity"], row["key"], row["kind"], row["detail"]))
-        return moves
-
     def month_facts(self, date: Item, kinds: tuple[str, ...]) -> tuple[FactView, ...]:
         """The month's own events in the order they were recorded."""
         return tuple(FactView(**row) for row in self._ledger.facts(
@@ -271,12 +254,6 @@ class Records:
                 events[event["entity_id"]].append(event)
         return events
 
-    def referenced(self, decrees: list[UUID]) -> set[UUID]:
-        """The decrees something in the ledger came of."""
-        origin = F.detail["origin_ref"].as_string()
-        return {UUID(row["origin"]) for row in self._ledger.read(FACT_ROWS.with_only_columns(origin.label("origin")).where(
-            origin.in_([str(decree) for decree in decrees])).distinct())} if decrees else set()
-
     def links(self, decrees: Sequence[EntityView]) -> dict[UUID, dict[UUID, tuple[str, str]]]:
         """The entities the ledger ties to each decree: people in its record, and whatever its landing changed."""
         if not decrees:
@@ -298,10 +275,6 @@ class Records:
         return {row["id"]: (row["kind"], row["key"]) for row in self._ledger.read(
             ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key).where(tuple_(E.kind, E.key).in_(wanted)),
         )} if wanted else {}
-
-    def position(self, *, kind: tuple[str, ...] | None = None, date: Item | None = None) -> int:
-        """The latest event, of the ledger or of these kinds in this month."""
-        return self._ledger.facts(kind=kind, date=date, query=select(func.max(F.position).label("position")))[0]["position"] or 0
 
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
         query = select(E.id, known_people().label("people")).where(E.id.in_(ids))

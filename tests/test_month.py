@@ -61,13 +61,23 @@ BORDER_ARMIES = [
 
 @pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
 @pytest.mark.parametrize("payments", ["combined", "split"])
-def test_a_decree_pays_both_sides_and_is_answered_in_the_same_commit(game_db: Path, payments, steps, audit) -> None:
+def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, steps, audit) -> None:
     work = works(("赈", json.loads((RECORDED / f"month_two_payments_{payments}.txt").read_text())))
     steps["work"] = work.model()
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        with sqlite3.connect(game_db) as connection:
+            connection.execute("CREATE TRIGGER stop BEFORE INSERT ON facts WHEN NEW.kind='desk' AND "
+                               "json_extract(NEW.detail,'$.section')='echo' BEGIN SELECT RAISE(ABORT,'stop'); END")
         client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        stopped = client.get("/state").json()["game"]
+        assert stopped["failure"] and not stopped["desk"]["filled"]
+        assert sorted(f["kind"] for f in audit(game_db)["facts"] if f["kind"] in {"worked", "received"}) == ["received", "received", "worked"]
+        with sqlite3.connect(game_db) as connection:
+            connection.execute("DROP TRIGGER stop")
+        client.post("/actions", json={"action": "retry"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
         assert (state["failure"], state["date"]["month"]) == (None, 11)

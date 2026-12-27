@@ -66,8 +66,7 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         """Every open decree issued or ruled on in the month and how it stands, whoever was in the hall (ADR 0163)."""
         decrees = [decree for decree in self.court.read.month_decrees(closing) if not decree.data["secret"]]
         events = self.court.read.decree_events([decree.id for decree in decrees], ("decreed", "deliberation", "ruled"))
-        return [{"id": str(decree.id), **stood(decree, history, closing)} for decree in decrees
-                if (history := History(events[decree.id])).kind(closing) != "old"]
+        return [{"id": str(decree.id), **stood(decree, History(events[decree.id]), closing)} for decree in decrees]
 
     async def write(
         self, matter: Matter, identity: Officials, context: dict[str, Any], date: dict[str, Any], watch: Watch,

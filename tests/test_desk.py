@@ -16,7 +16,7 @@ from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
-from tests.desk_models import ToolScript, choose_all, decree, matter, matters, request, returns, works, worlds
+from tests.desk_models import ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import fact, reopening, replaying
 
@@ -85,24 +85,9 @@ def worked(script: ToolScript) -> list[tuple[str, str | None]]:
             for given in script.inputs if given["items"][0]["kind"] != "旧旨"]
 
 
-def pause_work(steps, script, call):
-    """Let the player act between a work request and its first declaration."""
-    started, resume = asyncio.Event(), asyncio.Event()
-
-    async def reply(messages):
-        response = script.reply(messages, None)
-        if len(script.inputs) == call:
-            started.set()
-            await resume.wait()
-        return response
-
-    steps["work"] = replaying(reply) if call else script.model()
-    return started, resume
-
-
 def answering(seen: list[dict], tools: list | None = None) -> FunctionModel:
     """The calls that write the answers, each keeping what it was given."""
-    return replaying(lambda messages: seen.append(request(messages)) or RECORDED_REPLIES["echo"], toolsets=tools)
+    return replaying(lambda messages: seen.append(request(messages)) or echoed(seen[-1]), toolsets=tools)
 
 
 def kinds(ledger: dict, *wanted: str) -> list[dict]:
@@ -144,32 +129,23 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert player.act("choose", petition=second["id"], option=2) == 204
     prepared = player.settle()
     assert (prepared["face"], prepared["petitions"]) == ("desk", [])
+    assert not work.inputs and stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
+    answered = player.press()
     assert work.inputs[-1]["items"][0]["petitions"] == [
         {"signer": "毕自严", "text": "臣谨奏。", "answer": {"title": "拨银", "note": "由户部办。"}},
         {"signer": "崔呈秀", "text": "臣谨奏。", "answer": RETURNED.model_dump()},
     ]
-    # What is ready before the press is nowhere in the emperor's ledger.
-    assert stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
-    answered = player.press()
     ledger = audit(game_db)
     ruling = kinds(ledger, "ruled")[0]["entity_id"]
     assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [ruling]
     assert answered["desk"]["echoes"][0]["title"] == "关宁欠饷"
     assert worked(work) == [("御批", "毕自严")]
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000]
-    # The news starts from how the month's work left whatever it touched.
-    assert {"国库", "内库"} <= {row["key"] for row in world.inputs[-1]["linked"]["state"]}
+    assert world.inputs[-1]["on_desk"] == ["关宁欠饷"]
     # The returned one is redrafted by the same man, told which paper of his came back.
     assert [(m["title"], m["signers"], [p["revision_of"] for p in m["petitions"]]) for m in answered["desk"]["matters"]] == [
         ("关宁欠饷", [second["signer"]], [second["id"]])]
     assert audit(game_db, replay=True) == ledger
-
-
-@pytest.fixture
-def sides(tmp_path, monkeypatch):
-    """Where the copies the month is worked on are kept."""
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    return lambda: len(list(tmp_path.glob("ming-side-*/*.sqlite")))
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
@@ -184,7 +160,14 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
         (authored[2]["title"], {"facts": [*pay(200000)["facts"], *long], "decree_events": [{"kind": "completed", "text": "银已起解。"}]})), []
     once = work.rounds
     work.rounds = lambda given: once(given) * 2
-    steps["work"], steps["echo"] = work.model(), answering(answers, tools := [])
+    fast = asyncio.Event()
+
+    async def hold_last(messages):
+        if request(messages)["items"][0]["petitions"][-1]["signer"] == authored[2]["petitions"][-1]["signer"]:
+            await asyncio.wait_for(fast.wait(), 3)
+        return work.reply(messages, None)
+
+    steps["work"], steps["echo"] = replaying(hold_last), answering(answers, tools := [])
     desk = player.desk
     assert [{"title": m["title"], "petitions": [
         {"signer": p["signer"], "text": p["text"], "options": p["options"]} for p in m["petitions"]]} for m in desk["matters"]] == [
@@ -201,123 +184,26 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     player.settle()
     assert work.inputs == []
     half = player.desk
-    reopened = player.reopen()
-    assert (reopened["face"], reopened["desk"]) == ("desk", half)
+    assert (player.reopen()["face"], player.desk) == ("desk", half)
     assert [m["ruled"] for m in half["matters"]] == [True, False, False]
     assert (work.inputs, answers) == ([], [])
     player.answer()
     assert player.settle()["face"] == "desk"
     assert (work.inputs, answers) == ([], [])
-    pressed = player.press()
+    with events(player, lambda e: fast.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
+        pressed = player.press()
+    assert fast.is_set() and not next(e["data"]["filled"] for e in seen if e["event"] == "desk" and e["data"]["echoes"])
     assert (pressed["night"], pressed["failure"]) == (None, None)
     assert [[(p["signer"], p["text"], p["answer"]) for p in i["petitions"]] for i in work.inputs[0]["items"]] == [
         [(p["signer"], p["text"], p["options"][0]) for p in authored[0]["petitions"]]]
-    # Each answer then goes by what came of all three: the money sent after it, and the one that could not be done.
-    assert [given["item"]["text"] for given in answers] == [i["items"][0]["text"] for i in work.inputs]
-    assert tools == [[]] * 3
-    came = [[row["landed"] for row in given["month"]] for given in answers]
-    paid = [[row["received"] for row in rows if row["event"] == "received"] for rows in (*came[0], *came[2], answers[2]["item"]["landed"])]
-    assert "completed" in {row["event"] for row in came[0][1]}
-    # A new fund's first month is paid as it is set up.
-    assert [(row["paid"], row["unit"]) for row in came[2][0] if row["event"] == "monthly_payment"] == [(1000 / 10000, "万两")]
-    assert (paid, came[0][0], came[2][1]) == ([[], [200000], [300000], [], [200000]], [], [])
-    assert max(len(json.dumps(given, ensure_ascii=False)) for given in answers) <= 40000 and answers[2]["item"]["omitted"]
-    assert [e["title"] for e in pressed["desk"]["echoes"]] == [m["title"] for m in authored]
+    assert tools == [["read_records"]] * 3
+    came = {item["title"]: item["landed"] for given in answers for item in given["items"]}
+    first, refused, last = (came[m["title"]] for m in authored)
+    assert "completed" in {row["event"] for row in last}
+    assert [(row["paid"], row["unit"]) for row in first if row["event"] == "monthly_payment"] == [(1000 / 10000, "万两")]
+    assert [[r["received"] for r in rows if r["event"] == "received"] for rows in (first, refused, last)] == [[300000], [], [200000]]
+    assert {e["title"] for e in pressed["desk"]["echoes"]} == {m["title"] for m in authored}
     assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000, 200000]
-
-
-def two_nights_before_answers(player, work, answers, *, reopen):
-    """Both nights are on the books before writing starts. The first names nobody."""
-    started, resume = pause_work(player.steps, work, None if reopen else 1)
-    player.answer()
-    if not reopen:
-        player.client.portal.call(started.wait)
-    orders = [decree("首恶着即拿问。"), decree("着查边饷。")]
-    for order in orders:
-        reviewed = asyncio.Event()
-        player.steps["deliberation"] = replaying(lambda _: reviewed.set() or ACCEPTED)
-        player.night(order)
-        player.client.portal.call(reviewed.wait)
-    if reopen:
-        player.settle()
-        work.inputs.clear()
-        answers.clear()
-        player.reopen()
-    else:
-        player.client.portal.call(resume.set)
-        player.settle()
-    return orders
-
-
-@pytest.mark.parametrize("night", ["decree", "scene", "both", "undone", "undone first", "jailed after", "jailed before",
-                                   "jailed on reload", "jailed while busy"])
-def test_a_night_takes_back_only_the_unshown_answers_it_reaches(player, steps, audit, sides, night):
-    steps["matters"] = matters(matter("起用袁崇焕", ["黄立极"], ("person", "袁崇焕")), matter("内库支应", ["毕自严"], ("account", "内库")), months=1)
-    # With him given his post, the first minister leaves the cabinet; that he is no longer first in it follows of itself.
-    post, cabinet = (fact("incumbency", office, holders=holders) for office, holders in (
-        ("辽东巡抚", ["袁崇焕"]), ("内阁大学士", ["施凤来", "张瑞图"])))
-    # Or it is the first minister who is jailed in the hall after he lost his seat, or loses it there after he was jailed.
-    man = "黄立极" if "jailed" in night else "袁崇焕"
-    jail, dismissal, recall = (fact("person", man, f"{status}。", status=status) for status in ("下狱", "罢归", "起复"))
-    work, answers = works(("起用袁崇焕", {"facts": [post, jail if night == "jailed before" else cabinet]}), ("内库支应", pay(100)),
-                          ("着即罢归", {"facts": [dismissal]}), ("前旨", {"facts": [recall]}), ("首恶", {"facts": [jail]})), []
-    # Large to small, so that what is looked up fills whatever room it is given.
-    looks, once = [("read_records", {"kind": kind, "key": keys}) for kind, keys in (
-        ("account", ["国库", "内库"]), ("region", ["陕西", "山西", "河南", "山东", "北直隶"]),
-        ("person", ["毕自严", "郭允厚", "杨嗣昌", "洪承畴", "王之臣", "孙承宗", "黄立极", "来宗道"]),
-        ("territory", ["陕西", "山西", "河南", "山东"]),
-    )], work.rounds
-    steps["echo"] = answering(answers)
-    player.press()
-    if night in ("jailed on reload", "jailed while busy"):
-        orders = two_nights_before_answers(player, work, answers, reopen=night == "jailed on reload")
-    else:
-        work.rounds = lambda given: [looks + calls[0], *calls[1:]] if (calls := once(given)) else []
-        steps["work"] = work.model()
-        player.answer()
-        player.settle()
-        assert worked(work) == [("御批", "黄立极"), ("御批", "毕自严")] and len(answers) == 2
-        # Decreed for the month to do, done to him in the hall, or both of the same man; or undone by the night's next decree, which names
-        # nobody, whichever of the two the court passes first.
-        orders = [decree("袁崇焕着即罢归，永不叙用。", ["袁崇焕"])] if night in ("decree", "both", "undone", "undone first") else []
-        if night in ("undone", "undone first"):
-            orders.append(decree("前旨不行。"))
-
-            async def passed(messages):
-                late = orders[0 if night == "undone first" else 1]
-                while request(messages)["context"]["decree"]["data"]["text"] == late["text"] and len(worked(work)) == 2:
-                    await asyncio.sleep(0.01)
-                return ACCEPTED
-
-            steps["deliberation"] = replaying(passed)
-        player.night(*orders, facts=[] if night == "decree" else [cabinet if night == "jailed before" else jail])
-        player.settle()
-    last = {given["item"]["text"]: given for given in answers}
-    again = last[answers[0]["item"]["text"]]
-    if night not in ("jailed on reload", "jailed while busy"):
-        # What was looked up to work it is given again, as far as there is room beside those it is about.
-        assert again["looked_up"] and again["omitted"]
-        # Each decree of the night is written of too, by what it and the other came to, whichever was done first.
-        assert [[(row["verdict"], bool(row["landed"])) for row in last[order["text"]]["month"] if row["kind"] == "夜旨"] for order in orders] == [
-            [("准", True)] * (len(orders) - 1)] * len(orders)
-    assert [row["changes"] for row in answers[0]["item"]["landed"] if row["key"] == '["内阁首辅", ""]'] == [{"holders": []}] * (night != "jailed before")
-    assert player.desk["echoes"] == []
-    # Only the new decrees are worked; the answer the night reached is written again, from the ledger as the night left him.
-    assert worked(work) == [("御批", "黄立极"), ("御批", "毕自严")] + [("夜旨", None)] * len(orders)
-    assert [next(row["data"].get("status") for row in given["linked"] if row["key"] == man) for given in (answers[0], again)] == [
-        "下狱" if night == "jailed before" else None if man == "黄立极" else "offstage",
-        {"decree": "罢归", "both": "罢归", "undone first": "罢归", "undone": "起复"}.get(night, "下狱")]
-    # Of the copies made and left on the way, only the one still in use is on disk.
-    assert sides() == 1
-    assert [e["title"] for e in player.press()["desk"]["echoes"]] == ["起用袁崇焕", "内库支应", *[""] * len(orders)]
-    assert len(worked(work)) == 2 + len(orders)
-    written = Counter(given["item"]["text"] for given in answers if given["item"]["kind"] == "御批")
-    assert written[answers[1]["item"]["text"]] == 1 and (night in ("undone", "undone first") or written[answers[0]["item"]["text"]] == 2)
-    # The office was given once, and he stands as the night left him.
-    ledger = audit(player.save)
-    assert len([f for f in kinds(ledger, "changed") if f["detail"]["changes"].get("holders") == ["袁崇焕"]]) == 1
-    assert [e["data"]["holders"] for e in ledger["entities"] if e["key"] == '["内阁首辅", ""]'] == [[]]
-    assert sides() <= 1
 
 
 @pytest.mark.parametrize("dead", [False, True])
@@ -385,11 +271,11 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
     # Whoever writes next knows how the emperor disposed of it, and what a second review said.
     disposed = DELIBERATION_OPTIONS[disposition].model_dump()
     assert [row for row in request(written)["context"]["public_decrees"] if row["id"] == refused["id"]] == [{
-        "id": refused["id"], "text": refused["data"]["text"], **({"verdict": second} if second else {}),
+        "id": refused["id"], "title": standing["title"], "text": refused["data"]["text"], **({"verdict": second} if second else {}),
         "ruling": disposed}]
     assert identities == [Officials(people=["黄立极"])] * (3 if second else 2)
     ledger = audit(game_db)
-    assert [e["decree_id"] == refused["id"] for e in desk["echoes"]] == [True, False]
+    assert {e["decree_id"] for e in desk["echoes"]} == {f["entity_id"] for f in kinds(ledger, "ruled")}
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)
     assert [f["kind"] for f in kinds(ledger, "interim", "landed") if f["entity_id"] == refused["id"]] == (
         ["interim", "landed"] if disposition == "forced" else ["landed"] if second == "准" else [])
@@ -405,49 +291,6 @@ def test_a_direct_edict_is_attempted_once_whatever_the_court_says(player, steps,
     player.press()
     marks = [f["kind"] for f in kinds(audit(game_db), "interim", "landed", "attempted")]
     assert marks == ["interim", "landed" if verdict == "准" else "attempted"]
-
-
-@pytest.mark.parametrize("when", ["unchanged", "first", "second", "ready"])
-def test_an_answer_whose_money_went_elsewhere_is_done_again_alone(player, steps, when, audit):
-    petitions = [matter("内库支应", ["毕自严"], ("account", "国库"))]
-    if when != "second":
-        petitions.append(matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
-    steps["matters"] = matters(*petitions, months=1)
-    amount = 12000000 if when == "unchanged" else 9000000
-    work, answers = works(("内库支应", pay(amount)), ("安抚朝臣", {} if when == "unchanged" else pay(1000000))), []
-    steps["echo"] = answering(answers)
-    started, resume = pause_work(steps, work, {"first": 1, "second": 2}.get(when))
-    player.press()
-    player.answer()
-    if when != "first":
-        player.settle()
-    if when == "second":
-        player.night(decree("安抚朝臣。"))
-    if when in ("first", "second"):
-        player.client.portal.call(started.wait)
-    # The first call returns after translation; the second, if held, only after the press.
-    with events(player, lambda e: resume.set() if e["event"] == "desk" or when == "first" and
-                e["event"] == "state" and (e["data"]["night"] or {}).get("result") == "translated" else None):
-        player.night(facts=pay(10000000 if when == "unchanged" else 11840269)["facts"])
-        if when != "second":
-            player.settle()
-        echoes = player.press()["desk"]["echoes"]
-    paid = [f["detail"] for f in kinds(audit(player.save), "received")]
-    assert [e["title"] for e in echoes] == ["内库支应", "" if when == "second" else "安抚朝臣"]
-    assert (paid[1]["nominal"], paid[1]["limit_reason"]) == (amount, "balance")
-    # The first item is reconsidered with the entire remaining balance, never net of the second.
-    balances = [r["data"]["taels"] for g in work.inputs if g["items"][0]["kind"] == "御批"
-                for r in g["linked"]["state"] if r["key"] == "国库"]
-    assert balances == pytest.approx([paid[0]["actual"] + paid[1]["actual"], paid[1]["actual"]], abs=1e-6)
-    first, second = ("御批", "毕自严"), ("夜旨", None) if when == "second" else ("御批", "黄立极")
-    if when != "unchanged":
-        assert [p["actual"] for p in paid] == [11840269, balances[1], 0]
-        assert worked(work) == ([first, first, second] if when == "first" else [first, second, first, second])
-        return
-    assert worked(work) == [first, second, first]
-    # Told again from what was really paid; the other's words stand.
-    assert [given["item"]["text"] for given in answers[:3]] == [answers[0]["item"]["text"], answers[1]["item"]["text"], answers[0]["item"]["text"]]
-    assert [[row["received"] for row in given["item"]["landed"] if row["event"] == "received"] for given in answers[:3:2]] == [[12000000], [paid[-1]["actual"]]]
 
 
 NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}
@@ -714,61 +557,6 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     ledger = audit(game_db)
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000]
     assert len(kinds(ledger, "month_accounts")) == len(kinds(ledger, "advanced")) == 1
-
-
-@pytest.mark.parametrize("closed", [True, False])
-def test_work_ahead_of_the_press_may_fail_or_be_lost_unseen(player, steps, audit, monkeypatch, closed):
-    steps["matters"] = matters(matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")), months=1)
-    player.night(decree("着黄立极调和百官。", ["黄立极"]))
-    player.press()
-    asked = []
-
-    async def lost(messages):
-        asked.append(messages)
-        if len(asked) == 1:
-            await silence(monkeypatch)
-        raise Silent("host lost")
-
-    steps["work"] = replaying(lost)
-    with events(player) as seen:
-        player.answer()
-        assert player.settle()["failure"] is None
-    # Late once, then lost: the page is told of neither.
-    assert (len(asked) > 1, pushed(seen), player.desk["date"]["month"]) == (True, [], 11)
-    # The ruling closes the old decree worked beside it; the one whose words fail is the first of all, or that old one.
-    settled = {"facts": [], "decree_events": [{"decree": 1, "kind": "completed", "text": "百官已和。"}]}
-    work, answers, blocked = works(("内库支应", pay(300000)), ("安抚朝臣", settled)), [], [True]
-    steps["work"] = work.model()
-
-    async def write(messages):
-        answers.append(("内库支应" if closed else "调和百官") in request(messages)["item"]["text"])
-        if blocked and answers[-1]:
-            if answers.count(True) == 1:
-                await silence(monkeypatch)
-            raise Silent("host lost")
-        return RECORDED_REPLIES["echo"]
-
-    steps["echo"] = replaying(write)
-    player.reopen()
-    # A silent writer alone is started again, and holds up neither the work nor the other's words.
-    assert worked(work) == [("御批", "毕自严"), ("御批", "黄立极")]
-    assert Counter(answers) == {True: 2, False: 2}
-    # Pressed before its words are there, it has not landed, and none after it is shown ahead of it.
-    stuck = player.press()
-    assert (stuck["failure"] is None, [e["title"] for e in stuck["desk"]["echoes"]], stuck["date"]["month"]) == (
-        False, [] if closed else ["内库支应", "安抚朝臣"], 12)
-    assert len(kinds(audit(player.save), "received")) == (0 if closed else 1)
-    assert (len(worked(work)), answers.count(False)) == (2, 2)
-    blocked.clear()
-    # Lost with the game, all that never landed is worked again; tried again in it, nothing is.
-    if closed:
-        player.reopen()
-    with events(player) as seen:
-        assert player.act("retry") == 204
-        done = player.settle()
-    assert [e["title"] for e in done["desk"]["echoes"]] == ["内库支应", "安抚朝臣", ""]
-    assert {desk["date"]["month"] for desk in pushed(seen)} == {12} and len(worked(work)) == (4 if closed else 2)
-    assert [f["detail"]["actual"] for f in kinds(audit(player.save), "received")] == [300000]
 
 
 @contextmanager

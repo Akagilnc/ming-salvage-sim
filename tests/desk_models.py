@@ -37,6 +37,8 @@ class ToolScript:
         turn = sum(isinstance(m, ModelResponse) and any(
             isinstance(p, ToolCallPart) and p.tool_name != "read_records" for p in m.parts) for m in messages)
         script = self.rounds(given)
+        if isinstance(script, str):
+            return ModelResponse(parts=[TextPart(script)])
         if turn < len(script):
             return ModelResponse(parts=[ToolCallPart(name, args) for name, args in script[turn]])
         self.results.append(returns(messages))
@@ -50,20 +52,23 @@ class ToolScript:
                 yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
 
 
+def planned(given):
+    return json.dumps({"fronts": [[{"id": i["id"]}] for i in given["items"]]})
+
+
+def echoed(given):
+    return json.dumps({"echoes": [{"entity_id": i["id"], "title": i.get("title", ""), "known": "public",
+                                  "line": "照办。", "detail": "详情。"} for i in given["items"]]})
+
+
 def works(*done: tuple[str, dict]) -> ToolScript:
-    """Declare for the items whose text holds the given words, then hand the secret ones over."""
     def rounds(given):
-        declared, told = [], []
+        declared = []
         for item in given["items"]:
-            declaration = next((d for words, d in done if words in item["text"]), None)
-            ask = (declaration or {}).get("ask", "")
-            body = {k: v for k, v in (declaration or {}).items() if k != "ask"}
-            if body or item["owed"] and not item["secret"]:
-                body = body or {"facts": []}
-                declared.append(("declare", {"item": item["item"], "declaration": body}))
-            if item["secret"]:
-                told.append(("report_back", {"item": item["item"], "ask": ask}))
-        return [calls for calls in (declared, told) if calls]
+            body = next((d.copy() for words, d in done if words in item["text"]), {"facts": []})
+            declared.append({"id": item["id"], "ask": body.pop("ask", None) or None,
+                             "proposal": body.pop("proposal", ""), "declaration": body})
+        return [[("declare", {"items": declared})]]
     return ToolScript(rounds)
 
 
@@ -74,11 +79,8 @@ def ordered(declaration: dict) -> ToolScript:
 
 
 def worlds(*news: tuple[str, dict]) -> ToolScript:
-    def rounds(given):
-        declared = [("declare", {"item": i, "declaration": d}) for i, (_, d) in enumerate(news) if d]
-        told = [("tell", {"item": i, "line": line, "known": "public"}) for i, (line, _) in enumerate(news)]
-        return [calls for calls in (declared, [*told, ("waiting", {"line": "今夜无人求见。"})]) if calls]
-    return ToolScript(rounds)
+    return ToolScript(lambda _: json.dumps({"world": [{"line": line, "known": "public"} for line, _ in news],
+                                           "waiting": "今夜无人求见。"}))
 
 
 def decree(text: str, people=(), handler: str | None = None, **data) -> dict:

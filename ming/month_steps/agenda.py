@@ -1,145 +1,118 @@
-"""What still has to be worked for a month: always a decree, always derived from the ledger."""
+"""Business items due across an advance, and the court's ordered fronts."""
 
-from collections.abc import Collection
+from collections import Counter
 from dataclasses import dataclass
-from itertools import takewhile
-from math import inf
 from typing import Any, Literal
 from uuid import UUID
 
-from ming.middle.calendar import next_month, previous_month
+from pydantic import Field
+from pydantic_ai import Agent, PromptedOutput, RunContext
+
 from ming.middle.court import Court
+from ming.middle.declaration import StrictModel
 from ming.middle.reading import in_month
+from ming.middle.records import Materials, read_records
+from ming.middle.rules import fail
 from ming.middle.view import EntityView
 from ming.month_steps.desk import Desk, Matter
 
 
-EVENTS = ("decreed", "deliberation", "ruled", "endorsed", "worked", "handled", "unhandled")
-
-
-type Kind = Literal["ruling", "night", "old"]
-
-
-@dataclass
-class Task:
-    decree: EntityView
-    kind: Kind
-    # The ledger event that made it due; tasks are worked in this order.
-    position: int
-    # Whatever happens to it, the emperor is told.
-    owed: bool
-    matter: Matter | None
-    verdict: dict[str, Any] | None
-    recent: list[str]
-    # Last month came and went without anyone taking it up.
-    unhandled: bool = False
-
-    @property
-    def secret(self) -> bool:
-        return self.decree.data["secret"]
-
-    @property
-    def refused(self) -> bool:
-        """The court turned it back, so it is not in force."""
-        return self.verdict is not None and self.verdict["verdict"] != "准"
-
-
-@dataclass
-class Agenda:
-    closing: dict[str, Any]
-    # All it was drawn up from: the month's decrees and every older one still open.
-    decrees: list[EntityView]
-    tasks: list[Task]
-    # Decrees the outer court has still to review, with the autograph that sends one back.
-    unreviewed: list[tuple[EntityView, dict[str, Any] | None]]
-    # Where the first ruling the court is still reviewing stands; nothing due after it, nor an old decree touching it, goes ahead of it.
-    held: float = inf
-
-    def ready(self, passed: Collection[UUID]) -> list[Task]:
-        """The next call: one ruling or night decree with the old ones that follow it, or the old ones due before any."""
-        due = sorted((t for t in self.tasks if t.position < self.held and t.decree.id not in passed),
-                     key=lambda t: (t.position, t.kind == "old"))
-        return due[:1] + list(takewhile(lambda t: t.kind == "old", due[1:]))
-
-    def worked(self, passed: Collection[UUID]) -> bool:
-        """Every ruling and every old decree has been worked; the nights may still go on."""
-        return self.held == inf and all(t.decree.id in passed for t in self.tasks if t.kind != "night")
-
-
 class History:
-    """One decree's own events, latest of each kind."""
-
     def __init__(self, events: list[dict[str, Any]]) -> None:
         self.events = events
 
     def latest(self, kind: str, date: dict[str, Any]) -> dict[str, Any] | None:
         return next((e for e in reversed(self.events) if e["kind"] == kind and in_month(e["detail"], date)), None)
 
-    def kind(self, date: dict[str, Any]) -> Kind:
-        """Ruled on the desk that month, issued at night in it, or older than either."""
-        return "ruling" if self.latest("ruled", date) else "night" if self.latest("decreed", date) else "old"
+
+@dataclass
+class Task:
+    entity: EntityView
+    kind: Literal["御批", "夜旨", "事务", "天下事"]
+    matter: Matter | None = None
+    verdict: dict[str, Any] | None = None
+    backing: dict[str, Any] | None = None
+
+    @property
+    def secret(self) -> bool:
+        return bool(self.entity.data.get("secret"))
+
+    def outline(self) -> dict[str, Any]:
+        data = self.entity.data
+        return {"id": str(self.entity.id), "kind": self.kind, "secret": self.secret,
+                "text": data.get("text", self.entity.key),
+                **({"verdict": self.verdict["verdict"]} if self.verdict else {}),
+                **({"about": self.matter.about} if self.matter else {})}
+
+    def material(self) -> dict[str, Any]:
+        matter = self.matter
+        return {
+            **self.outline(),
+            **({"handler": self.entity.data["handler"]} if self.secret else {}),
+            **({"petitions": [
+                {"signer": p.detail["signer"], "text": p.detail["text"],
+                 "answer": {k: matter.answers[p.detail["id"]][k] for k in ("title", "note")}}
+                for p in matter.petitions
+            ]} if matter else {}),
+            **({"verdict": self.verdict} if self.verdict else {}),
+            **({"endorsed": self.backing} if self.backing else {}),
+        }
 
 
-def agenda(court: Court, desk: Desk) -> Agenda:
-    """Rulings and night decrees of the desk's month, and every older decree still open."""
-    decrees = court.read.month_decrees(desk.date)
-    result = Agenda(desk.date, decrees, [], [])
-    events = court.read.decree_events([d.id for d in decrees], EVENTS)
-    old: list[tuple[EntityView, History]] = []
+def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
+    done = {f.entity_id for f in desk.facts["worked"]}
+    decrees = [d for d in court.read.month_decrees(closing.date) if d.id not in done]
+    events = court.read.decree_events([d.id for d in decrees], ("decreed", "ruled", "deliberation", "endorsed"))
+    due: list[tuple[int, Task]] = []
     for decree in decrees:
         history = History(events[decree.id])
-        if history.latest("worked", next_month(desk.date)):
-            continue
-        kind, ruled = history.kind(desk.date), history.latest("ruled", desk.date)
-        verdict, backing = (history.latest(kind, desk.date) for kind in ("deliberation", "endorsed"))
-        if kind == "old":
-            old.append((decree, history))
-            continue
-        decision = backing["detail"]["decision_key"] if backing else None
-        reviewed = verdict is not None and verdict["detail"]["decision_key"] == decision
-        needs_review = decision is not None if ruled else bool(decree.data.get("deliberator"))
-        if needs_review and not reviewed:
-            result.unreviewed.append((decree, {
-                "endorsed": backing["detail"],
-                "reconsider": next(e["detail"] for e in history.events if e["kind"] == "deliberation"),
-            } if backing else None))
-            if ruled:
-                result.held = min(result.held, ruled["position"])
-            continue
-        start = ruled or (verdict if needs_review else history.latest("decreed", desk.date))
+        ruled, issued, verdict, backing = (history.latest(kind, closing.date) for kind in ("ruled", "decreed", "deliberation", "endorsed"))
+        start = ruled or issued
         assert start is not None
-        result.tasks.append(Task(
-            decree, kind, start["position"], True,
-            desk.matters[ruled["detail"]["matter_id"]] if ruled else None,
-            verdict["detail"] if verdict and needs_review else None, [],
-        ))
-    result.tasks.extend(old_tasks(court, desk, old, {
-        event["detail"]["matter_id"]: event["position"]
-        for rows in events.values() for event in rows if event["kind"] == "ruled" and in_month(event["detail"], desk.date)
-    }))
-    return result
+        task = Task(decree, "御批" if ruled else "夜旨", closing.matters[ruled["detail"]["matter_id"]] if ruled else None)
+        if backing:
+            task.backing = backing["detail"]
+            task.verdict = next(e["detail"] for e in history.events if e["kind"] == "deliberation")
+        if verdict:
+            task.verdict = verdict["detail"]
+        due.append((start["position"], task))
+    return [task for _, task in sorted(due)]
 
 
-def old_tasks(
-    court: Court, desk: Desk, old: list[tuple[EntityView, History]], ruled: dict[str, int],
-) -> list[Task]:
-    """An old decree touching a matter on the desk waits for it, and follows it."""
-    if not old:
-        return []
-    start = court.read.position(kind=("petition", "desk"), date=desk.date)
-    links = court.read.links([decree for decree, _ in old]) if desk.matters else {}
-    about = {m.id: {(kind, key) for kind, key in m.about} for m in desk.matters.values()}
-    months = (previous_month(desk.date), desk.date)
-    tasks: list[Task] = []
-    for decree, history in old:
-        linked = set(links.get(decree.id, {}).values())
-        related = [m for m in desk.matters.values() if m.decree_id == str(decree.id) or about[m.id] & linked]
-        if any(m.id not in ruled for m in related):
-            continue
-        unhandled = history.latest("unhandled", desk.date) is not None
-        tasks.append(Task(
-            decree, "old", max([start, *(ruled[m.id] for m in related)]), decree.data["secret"] or unhandled, None, None,
-            [e["detail"]["text"] for e in history.events
-             if e["kind"] == "handled" and any(in_month(e["detail"], month) for month in months)], unhandled,
-        ))
-    return tasks
+class Order(StrictModel):
+    id: UUID
+    after: list[UUID] = Field(default_factory=list[UUID], description="本线共用财源、正职、御定次序或因果相依，须先交成的前项 ID。")
+
+
+class FrontPlan(StrictModel):
+    fronts: list[list[Order]]
+    activity: str = Field(default="", description="另有皇帝未过问而须推演的天下事，写题纲并把 world_id 排入相应线；没有留空。")
+
+
+@dataclass
+class Planning(Materials):
+    items: dict[UUID, Task]
+    world_id: UUID | None
+
+
+planner = Agent(
+    name="front_plan", deps_type=Planning, tools=[read_records], output_type=PromptedOutput(FrontPlan), retries=1,
+    instructions="按 items 的稳定 id 排出有序战线，每件恰好一次。同战区、同事务因果相关、可能同争紧张库款（含未定金额）、同争正职或有御定先后的一起顺序办，按旨意和题纲先后列明 after。无关的分线并行。不替外廷改判。天下事仅有实际要办的才列，按牵涉归线；无 world_id 不另列。只规划，不办理，必要时 read_records 查账。",
+)
+
+
+@planner.output_validator
+def ordered(ctx: RunContext[Planning], plan: FrontPlan) -> FrontPlan:
+    expected = set(ctx.deps.items)
+    if plan.activity.strip() and ctx.deps.world_id:
+        expected.add(ctx.deps.world_id)
+    ids = [item.id for front in plan.fronts for item in front]
+    if Counter(ids) != Counter(expected) or bool(plan.activity.strip()) != (ctx.deps.world_id in ids):
+        fail("fronts", list(map(str, ids)), list(map(str, expected)), "每件一次，不添不漏，天下事有题才排。")
+    for front in plan.fronts:
+        earlier: set[UUID] = set()
+        for item in front:
+            if not earlier.issuperset(item.after):
+                fail("after", list(map(str, item.after)), list(map(str, earlier)), "相依同线，前项排在前面。")
+            earlier.add(item.id)
+    return plan

@@ -90,16 +90,11 @@ FUNDED_AFFAIRS = ENTITY_ROWS.where(
 )
 
 
-def decree_event(*kinds: str) -> Select[Any]:
-    return select(F.position).where(F.entity_id == E.id, F.kind.in_(kinds)).correlate(E.id.table)
-
-
 def month_decrees(date: Item) -> Select[Any]:
-    """Decrees in force and unfinished, and those decided or issued in this month."""
-    return ENTITY_ROWS.where(E.kind == "decree", or_(
-        decree_event("decreed", "deliberation", "ruled").where(facts_in_month(date)).exists(),
-        ~decree_event("completed").exists() & or_(E.data["secret"].as_boolean(), decree_event("landed").exists()),
-    ))
+    """Only orders issued or explicitly ruled upon before the advance."""
+    end = select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
+    return ENTITY_ROWS.where(E.kind == "decree", E.id.in_(select(F.entity_id).where(
+        F.kind.in_(("decreed", "ruled")), facts_in_month(date), F.position < end)))
 
 
 def public_decree(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = E) -> ColumnElement[bool]:

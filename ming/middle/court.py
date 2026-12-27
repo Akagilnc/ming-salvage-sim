@@ -31,18 +31,16 @@ from ming.middle.translate import check, translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
-    def __init__(self, db_path: Path, *, log: logging.Logger | None = None) -> None:
+    def __init__(self, db_path: Path) -> None:
         if not db_path.is_file():
             raise FileNotFoundError(db_path)
         self.db_path = db_path
         self.error_path = db_path.with_suffix(".errors.log")
-        self.log = log or logging.getLogger(f"ming.{db_path.stem}")
-        # A side copy writes to its own game's log.
-        self._log_handler = None if log else logging.FileHandler(self.error_path, encoding="utf-8")
-        if self._log_handler:
-            self.log.addHandler(self._log_handler)
-            self.log.setLevel(logging.INFO)
-            self.log.propagate = False
+        self.log = logging.getLogger(f"ming.{db_path.stem}")
+        self._log_handler = logging.FileHandler(self.error_path, encoding="utf-8")
+        self.log.addHandler(self._log_handler)
+        self.log.setLevel(logging.INFO)
+        self.log.propagate = False
         self._ledger = Ledger(db_path)
         self.read = Records(self._ledger)
 
@@ -229,35 +227,21 @@ class Court:
         self._ledger.commit(list(result.targets.values()))
 
     def propose(
-        self, declaration: Declaration, decrees: Sequence[UUID], calendar: UUID,
-    ) -> tuple[Declaration, Translation, list[Item]]:
+        self, declaration: Declaration, item: EntityView, calendar: UUID,
+    ) -> tuple[Translation, list[Item]]:
         """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
-        declaration = declaration.model_copy(deep=True)
-        rows = {row["id"]: row for row in self._ledger.entities(entity_id=list(decrees))} if decrees else {}
-        numbered = [rows[decree] for decree in decrees]
+        numbered = [item.model_dump()] if item.kind == "decree" else []
         check(self._ledger, declaration, numbered)
-        work = prepare(self._ledger, declaration, calendar, numbered)
-        return declaration, work, outcome(self._ledger, work)
+        work = prepare(self._ledger, declaration, calendar, numbered, item.id)
+        return work, outcome(work)
 
-    def land_item(self, work: Translation, notes: Sequence[tuple[UUID | tuple[str, str], str, Item]]) -> None:
-        """Land a proposal together with the words told of it, as one commit."""
-        targets = {entity.id: entity for entity in work.targets.values()}
-        for target, kind, detail in notes:
-            entity = targets.get(target) or self._ledger.get(target) if isinstance(target, UUID) else (
-                work.targets.get(target) or find_entity(self._ledger, *target))
-            assert entity is not None
-            targets[entity.id] = work.targets[entity.kind, entity.key] = entity
-            if entity is work.owner:
-                work.owner_events.append((kind, {**detail, "date": work.date}, None))
-            else:
-                entity.record(kind, "", {**detail, "date": work.date})
+    def land_item(self, work: Translation, item: EntityView, kind: str, detail: Item) -> None:
+        """Land one checked item and its business result in the same commit."""
+        pair = item.kind, item.key
+        entity = work.targets.get(pair) or self._ledger.get(item.id)
+        work.targets[pair] = entity
+        entity.record(kind, "", {**detail, "date": work.date})
         self._commit(work)
-
-    def side(self, directory: Path) -> "Court":
-        """Another ledger file with everything recorded so far, for work not yet shown (ADR 0167)."""
-        path = directory / f"{uuid4()}.sqlite"
-        self._ledger.backup(path)
-        return Court(path, log=self.log)
 
     def returned_petitions(self) -> tuple[FactView, ...]:
         return tuple(FactView(**f) for f in self._ledger.read(queries.returned_petitions()))
@@ -270,6 +254,5 @@ class Court:
 
     def close(self) -> None:
         self._ledger.close()
-        if self._log_handler:
-            self.log.removeHandler(self._log_handler)
-            self._log_handler.close()
+        self.log.removeHandler(self._log_handler)
+        self._log_handler.close()

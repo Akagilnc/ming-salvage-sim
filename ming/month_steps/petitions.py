@@ -32,6 +32,8 @@ def stood(decree: EntityView, history: History, date: dict[str, Any]) -> dict[st
     found: dict[str, Any] = {"text": decree.data["text"]}
     if decree.data["deliberator"] and (issued or verdict):
         found["verdict"] = verdict["detail"]["verdict"] if verdict else ""
+    if ruled:
+        found["title"] = ruled["detail"]["title"]
     if ruled and not issued:
         found["ruling"] = DELIBERATION_OPTIONS[ruled["detail"]["disposition"]].model_dump()
     return found

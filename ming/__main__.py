@@ -114,20 +114,14 @@ async def conversation(court: Court, settings: Configuration) -> None:
             )
     finally:
         await game.drain()
-        game.month.close()
 
 
 async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model)
-    try:
-        state = await game.command(
-            args.command,
-            {"petition": str(args.petition), "option": args.option}
-            if args.command == "choose"
-            else {},
-        )
-    finally:
-        game.month.close()
+    state = await game.command(
+        args.command,
+        {"petition": str(args.petition), "option": args.option} if args.command == "choose" else {},
+    )
     print(
         json.dumps(
             {"date": state["date"], "petitions": state["petitions"]}, ensure_ascii=False

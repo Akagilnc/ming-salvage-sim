@@ -15,6 +15,7 @@ from starlette.testclient import TestClient
 
 from ming.__main__ import main
 from ming.audience import Audience, scene
+from ming.month_steps.agenda import planner
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.matters import Matters
 from ming.month_steps.rumour import Rumour
@@ -27,12 +28,12 @@ from ming.middle.court import Court
 from ming.middle.opening import CONTENT, build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
-from tests.desk_models import decree, matter, matters, ordered, works, worlds
+from tests.desk_models import decree, matter, matters, ordered, works, worlds, planned, echoed, request as given
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
 CALLS = {agent.name: agent for agent in (
-    scene, Audience.translation, Deliberations.agent, Works.agent, Matters.agent,
+    scene, Audience.translation, Deliberations.agent, planner, Works.agent, Matters.agent,
     Voices.agent, World.agent, Secrets.agent, Rumour.agent, Echoes.agent,
 )}
 HISTORY_ACTIONS = {
@@ -68,6 +69,8 @@ def recorded_steps(case=None, start=0):
         replies = StepOverrides(stack)
         for name, text in RECORDED_REPLIES.items():
             replies[name] = TestModel(call_tools=[], custom_output_text=text)
+        replies["front_plan"] = replaying(lambda messages: planned(given(messages)))
+        replies["echo"] = replaying(lambda messages: echoed(given(messages)))
         replies["work"], replies["world"] = works().model(), worlds().model()
         if case is not None:
             case = json.loads((RECORDED / f"night_{case}.json").read_text())

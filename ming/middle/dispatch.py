@@ -59,7 +59,7 @@ def check_decree_links(out: Declaration, count: int) -> None:
             ref = item.decree
             path = f"{label}[{i}].decree"
             if (ref is None and (isinstance(item, DecreeEvent) or item.discovered)) or (ref is not None and not 0 <= ref < count):
-                fail(path, ref, f"0 到 {count - 1} 的旨意编号" if count else "没有旨意可归", "填所属旨意的编号：办旨意时是它在输入 items 里的 item，转译整夜时是它在本份 decrees 里的下标；重交整份。")
+                fail(path, ref, f"0 到 {count - 1} 的旨意编号" if count else "没有旨意可归", "办本件时省略编号；转译整夜时填所属旨意在本份 decrees 里的下标。")
 
 
 def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView) -> str:
@@ -100,7 +100,7 @@ def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
 
 
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, decrees: Sequence[Item] = (),
+    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, decrees: Sequence[Item] = (), item: UUID | None = None,
 ) -> Translation:
     """The caller's decrees are the ones the declaration numbers; a night numbers its own."""
     owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
@@ -140,7 +140,7 @@ def prepare(
         detail: dict[str, object],
         changes: dict[str, object] | None = None,
     ) -> None:
-        detail = {"origin_ref": str(owner.id), "date": work.date, **fact_origin, **detail}
+        detail = {"origin_ref": str(item or owner.id), "date": work.date, **fact_origin, **detail}
         # The intervening declaration commit must see a clean owner aggregate.
         if entity is owner:
             work.owner_events.append((kind, detail, changes))

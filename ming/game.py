@@ -88,7 +88,6 @@ class Game:
         )
 
     def close(self) -> None:
-        self.month.close()
         self.court.close()
 
     def show_desk(self, desk: Desk | None = None, *, date: dict[str, Any] | None = None, delay: bool = False) -> None:
