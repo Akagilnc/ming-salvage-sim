@@ -40,6 +40,7 @@ def main() -> None:
     args = parser.parse_args()
     with socket.socket() as listener:
         try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(("127.0.0.1", args.port))
         except OSError as error:
             if error.errno != errno.EADDRINUSE:

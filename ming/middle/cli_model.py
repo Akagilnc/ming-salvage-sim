@@ -313,12 +313,17 @@ class GrokEvents:
                 f"grok exited {code}\n{stderr}\n"
                 f"{json.dumps(self.error or self.terminal, ensure_ascii=False)}"
             )
-            if (code == 1 and self.error is not None and self.terminal is self.error
-                    and self.error.get("message") == (
+            if code == 1 and self.error is not None and self.terminal is self.error:
+                message = self.error.get("message")
+                missing = f"No session found with ID: {self.session_id}"
+                if isinstance(message, str) and (
+                    message == missing or message.startswith(f"{missing}.")
+                    or message == (
                         f"No saved copy of session {self.session_id} was found remotely. "
                         "Check the id, or run `grok --resume` to pick a session."
-                    )):
-                raise SessionNotFound(failure)
+                    )
+                ):
+                    raise SessionNotFound(failure)
             return failure
         return None
 
