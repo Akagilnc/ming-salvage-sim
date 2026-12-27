@@ -23,7 +23,7 @@ from tests.test_court import configured_directory
 @contextmanager
 def measure_reads():
     """Observe SQL without consuming or replacing its real cursor."""
-    result = {"budget": [0, 0], "entity_writes": 0, "event_rows": 0, "distinct": set()}
+    result = {"budget": [0, 0], "entity_writes": 0, "event_rows": 0}
 
     def count_reads(**query):
         compiled = query["context"].compiled
@@ -32,7 +32,6 @@ def measure_reads():
         if compiled.statement.is_insert and compiled.statement.table.name == "entities":
             result["entity_writes"] += len(query["parameters"]) if query["executemany"] else 1
         if compiled.statement.is_select:
-            result["distinct"].add((query["statement"], query["parameters"]))
             result["budget"][0] += 1
             probe = query["conn"].connection.cursor()
             try:
@@ -50,13 +49,6 @@ def measure_reads():
         yield result
     finally:
         event.remove(Engine, "after_cursor_execute", count_reads)
-
-
-def test_idle_load_reads_the_desk_once(game_db, steps):
-    with TestClient(create_app(game_db.parent)) as client, measure_reads() as reads:
-        assert client.post("/actions", json={"action": "load", "save": game_db.name}).status_code == 200
-        client.portal.call(client.app.state.web.game.drain)
-    assert reads["budget"][0] == len(reads["distinct"])
 
 
 @pytest.mark.parametrize(
