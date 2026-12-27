@@ -70,9 +70,9 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             assert {tuple(i.people) for i in model_invocations[name]} == {("郭允厚",), ("黄立极",)}
             assert not any(i.exclude_secrets for i in model_invocations[name])
         elif name == "petition":
-            assert sorted(str(i) for i in model_invocations[name]) == sorted(
-                str(Officials(people=[person], exclude_secrets=True)) for person in ("王体乾", "黄立极")
-                for _ in range(len(model_invocations[name]) // 2))
+            assert sorted(model_invocations[name], key=lambda i: i.people) == [
+                Officials(people=[person], exclude_secrets=True, drafting={"id": "world", "year": 1627, "month": 11})
+                for person in ("王体乾", "黄立极") for _ in range(len(model_invocations[name]) // 2)]
         else:
             assert all(identity == expected[name] for identity in model_invocations[name])
         identity = model_invocations[name][0]

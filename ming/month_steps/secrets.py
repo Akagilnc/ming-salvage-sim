@@ -11,25 +11,10 @@ from ming.middle.court import Court
 from ming.middle.concepts import HANDLER, PEOPLE, SECRET
 from ming.middle.invoke import ask, gather_or_raise
 from ming.middle.records import Materials, read_records
-from ming.middle.view import EntityView, Officials, character_input
+from ming.middle.view import EntityView, Officials
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import came_of, prompt
-
-
-UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
-
-
-def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any], item: UUID) -> dict[str, Any]:
-    """The order, what this month's work on it did, and what its handler knows came of it."""
-    return {
-        "decree": character_input(decree.model_dump(mode="json")),
-        "item_id": str(item),
-        "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in came_of(court, identity, [item], date)],
-        "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
-            "audit", entity_id=decree.id, kind=("completed", "handled"), date=date, detail={"item_id": str(item)})],
-        **({"unhandled": True} if court.read.has_facts(item, "unhandled", date=date) else {}),
-    }
+from ming.month_steps.materials import UNHANDLED, errand, prompt
 
 
 class Secrets:

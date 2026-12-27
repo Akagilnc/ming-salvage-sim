@@ -2,13 +2,16 @@
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ming.ledger import Entity, Item, Ledger
 from ming.middle.appointments import incumbency_record
 from ming.middle.declaration import StrictModel
-from ming.middle.petitions import Petition, new_matter, written
+from ming.middle.petitions import Petition, new_matter
+
+type WritePetition = Callable[[Item, str, Petition], Item]
 
 CONTENT = Path(__file__).resolve().parents[2] / "content"
 
@@ -20,7 +23,7 @@ def opening_template() -> Path:
     return Path.home() / ".ming" / "opening.sqlite"
 
 
-def build_opening(content: Path = CONTENT, output: Path | None = None) -> Path:
+def build_opening(written: WritePetition, content: Path = CONTENT, output: Path | None = None) -> Path:
     """Always rebuild, publishing only a closed, complete SQLite file."""
     output = output if output is not None else opening_template()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -28,7 +31,7 @@ def build_opening(content: Path = CONTENT, output: Path | None = None) -> Path:
         path = Path(directory) / "opening.sqlite"
         ledger = Ledger(path)
         try:
-            import_opening(ledger, content)
+            import_opening(ledger, content, written)
         finally:
             ledger.close()
         path.replace(output)
@@ -66,7 +69,7 @@ REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
 }
 
 
-def import_opening(ledger: Ledger, content: Path) -> None:
+def import_opening(ledger: Ledger, content: Path, written: WritePetition) -> None:
     import networkx as nx
 
     entities: list[Entity] = []
@@ -125,7 +128,7 @@ def import_opening(ledger: Ledger, content: Path) -> None:
     entities.extend(Entity("dossier", name, path.name, data) for name, data in dossiers.items())
     calendar = next(entity for entity in entities if entity.kind == "calendar")
     record_news(content, calendar)
-    record_matters(content, calendar, {(entity.kind, entity.key): entity for entity in entities})
+    record_matters(content, calendar, {(entity.kind, entity.key): entity for entity in entities}, written)
     ledger.commit(entities)
 
 
@@ -150,7 +153,7 @@ class AuthoredMatter(StrictModel):
     petitions: list[AuthoredPetition]
 
 
-def record_matters(content: Path, calendar: Entity, entities: dict[tuple[str, str], Entity]) -> None:
+def record_matters(content: Path, calendar: Entity, entities: dict[tuple[str, str], Entity], written: WritePetition) -> None:
     """The three things the opening news leaves to the emperor lie on his first desk."""
     path = content / "opening.json"
     for record in json.loads(path.read_text())["matters"]:

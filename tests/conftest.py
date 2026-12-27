@@ -25,7 +25,8 @@ from ming.month_steps.echoes import Echoes
 from ming.month_steps.work import Works
 from ming.month_steps.world import World
 from ming.middle.court import Court
-from ming.middle.opening import CONTENT, build_opening
+from ming.middle.opening import CONTENT
+from ming.month_steps.petitions import build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
 from tests.desk_models import decree, matter, matters, ordered, works, worlds, planned, echoed, request as given

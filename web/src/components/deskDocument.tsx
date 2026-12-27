@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Desk, Matter, Petition } from '../types';
 import { MarkdownText } from './markdownText';
 
-// Everything the month lays before the emperor, in reading order (ADR 0167). A paper appears with its first line.
+// Everything the month lays before the emperor, in reading order (ADR 0167).
 export function DeskModal(props: {
   desk: Desk;
   settling: boolean;
@@ -39,7 +39,7 @@ export function DeskModal(props: {
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
-        {desk.matters.map(matter => <Paper key={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
+        {desk.matters.map(matter => <Paper key={matter.id} titled kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(desk.world)} />
@@ -56,8 +56,8 @@ function petitions(matter: Matter, props: { choosing: Set<string>; onChoose: (pe
   ]);
 }
 
-function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[] }) {
-  if (!props.entries.length && !props.late) return null;
+function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[]; titled?: boolean }) {
+  if (!props.titled && !props.entries.length && !props.late) return null;
   return <article className="decision-document">
     <div className="decision-head">
       <span className="decision-kicker">{props.kicker}</span>

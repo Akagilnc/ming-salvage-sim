@@ -44,13 +44,14 @@ MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
 
-# "open" reads the world without what secret decrees brought.
+# "open" excludes private knowledge and what secret decrees brought.
 PublicIdentity = Literal["emperor", "audit", "world", "open", "public"]
 
 
 class Officials(BaseModel):
     people: list[str]
     exclude_secrets: bool = False
+    drafting: Item | None = None
 
 
 Identity = PublicIdentity | Officials
@@ -119,6 +120,7 @@ def view_parameters(
     parameters: Item = {
         "read_people": identity.people if isinstance(identity, Officials) else [],
         "exclude_secrets": identity.exclude_secrets if isinstance(identity, Officials) else False,
+        "drafting": identity.drafting if isinstance(identity, Officials) else None,
         "read_kind": kind, "identity": identity_key(identity), "hidden_seats": set(),
         "known_decrees": [], "known_accounts": set(),
         "visible_changes": [], "hidden_changes": [],
@@ -337,8 +339,14 @@ ROLE, CHANGED = (func.json_each(fact.detail, "$.changes").table_valued("key") fo
 ENDORSED = func.replace(F.detail["decree_id"].as_string(), "-", "")
 SECRET_MATTER = F.detail["secret"].as_boolean().is_(True)
 APPOINTMENT = F.kind.in_(("appointed", "displaced"))
-DECREE_READERS = select(E.id, case((public_decree(), None), else_=known_people(READ_PEOPLE)).label("people")).where(
+# While drafting, an earlier ruling on this desk neither issues a new order for this reader
+# nor makes a previously private order public. Those already in the know still know it.
+DRAFTING = bindparam("drafting", type_=JSON(none_as_null=True))
+DECREE_READERS = select(E.id, case(
+    (public_decree(E, F.date.is_distinct_from(DRAFTING)), None), else_=known_people(READ_PEOPLE),
+).label("people")).where(
     E.kind == "decree", ~EXCLUDE_SECRETS | E.data["secret"].as_boolean().is_(False),
+    or_(DRAFTING.is_(None), ~select(F.position).where(F.entity_id == E.id, F.kind == "decreed", F.date == DRAFTING).exists()),
 )
 SECRET_DECREE = (ORIGIN.kind == "decree") & ORIGIN.data["secret"].as_boolean().is_(True)
 SECRET_ORIGIN = SECRET_DECREE & (ORIGIN.id == SOURCE)
@@ -474,7 +482,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         return literal("full")
     if identity in ("world", "open"):
         # A declaration turned down for good is kept for the audit alone (ADR 0165).
-        return case((or_(F.kind == "refused", *([OF_SECRET] if identity == "open" else [])), None), else_="full")
+        return case((or_(F.kind == "refused", *([PERSONAL, OF_SECRET] if identity == "open" else [])), None), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
@@ -580,6 +588,8 @@ def fact_sources(identity: Identity, *, cutoff: int | None) -> Select[Any]:
 
 
 def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = False) -> Select[Any]:
+    if isinstance(identity, Officials) and identity.drafting:
+        query = query.where(or_(F.kind.not_in(("petition", "choice", "endorsed")), F.date.is_distinct_from(DRAFTING)))
     query = with_exposure(query, FACT_EXPOSURE[identity_key(identity)])
     exposure = query.selected_columns.exposure
     link = case((exposure == "personal", F.affair_id)) if isinstance(identity, Officials) else literal(None)

@@ -40,7 +40,7 @@ class Month:
 
     def presentation(self, desk: Desk, *, pressed: bool) -> dict[str, Any]:
         if pressed and desk.filled:
-            desk = Desk(self.court, next_month(desk.date))
+            desk = Desk(self.court.read, next_month(desk.date))
         told = {f.entity_id for f in desk.facts["secret_report"]}
         handlers = {e.id: e.data["handler"] for e in self.court.read.entities("audit", ids=list(told))} if told else {}
         return {
@@ -78,13 +78,13 @@ class Month:
 
     async def advance(self, translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
         calendar = self.court.read.calendar()
-        desk = Desk(self.court, calendar.data)
+        desk = Desk(self.court.read, calendar.data)
         closing = desk.date if desk.filled else previous_month(desk.date)
         _, result = await gather_or_raise(self.tell(next_month(closing)), self.settle(calendar, closing, translated))
         return bool(result)
 
     async def tell(self, date: dict[str, Any]) -> None:
-        if Desk(self.court, date).rumour:
+        if Desk(self.court.read, date).rumour:
             return
         text = await self.rumour.write(date, self.watch("rumour"))
         capital = next(iter(self.court.read.named_entities([("region", CAPITAL_REGION)])))
@@ -100,8 +100,8 @@ class Month:
             calendar = self.court.read.calendar()
             self.shown(date=calendar.data)
         self.court.settle_journeys({**calendar.data, "day": DESK_DAY})
-        desk = Desk(self.court, calendar.data)
-        tasks = agenda(self.court, Desk(self.court, closing), desk)
+        desk = Desk(self.court.read, calendar.data)
+        tasks = agenda(self.court, Desk(self.court.read, closing), desk)
         await gather_or_raise(*(self.deliberations.review(task, closing, self.watch(f"echo:{task.entity.id}")) for task in tasks))
         work = Works(self.court, calendar, lambda: self.model)
         # A decree's worked row says nothing about a later world item in the same batch.
@@ -128,10 +128,10 @@ class Month:
         """Wait for physical work, not for the people writing its answers."""
         await gather_or_raise(*calls)
         self.court.settle_journeys({**date, "day": DESK_DAY})
-        desk = Desk(self.court, date)
+        desk = Desk(self.court.read, date)
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
-            desk = Desk(self.court, date)
+            desk = Desk(self.court.read, date)
             if desk.matters:
                 self.shown(desk)
         shown = partial(self.shown, date=date)

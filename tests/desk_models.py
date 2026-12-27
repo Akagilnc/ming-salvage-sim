@@ -56,9 +56,11 @@ def planned(given):
     return json.dumps({"fronts": [[{"id": i["id"], "after": []}] for i in given["items"]]})
 
 
-def echoed(given):
-    return json.dumps({"echoes": [{"entity_id": i["id"], "title": i.get("title", ""), "known": "public",
-                                  "line": "照办。", "detail": "详情。"} for i in given["items"]]})
+def echoed(given, *, together=False):
+    items = given["items"]
+    folded = [i["id"] for i in items[1:]] if together else []
+    return json.dumps({"echoes": [{"entity_id": i["id"], "folded": folded, "title": i.get("title", ""), "known": "public",
+                                  "line": "照办。", "detail": "详情。"} for i in (items[:1] if together else items)]})
 
 
 def works(*done: tuple[dict, dict]) -> ToolScript:

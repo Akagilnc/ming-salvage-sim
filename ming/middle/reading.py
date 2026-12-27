@@ -32,6 +32,9 @@ from ming.middle.view import (
 )
 
 
+CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
+
+
 class FactSelection(TypedDict, total=False):
     entity_id: UUID | list[UUID] | None
     kind: str | tuple[str, ...] | None
@@ -47,13 +50,14 @@ def decree_people(decree: EntityView) -> list[str]:
 
 
 class Records:
-    def __init__(self, ledger: Ledger) -> None:
+    def __init__(self, ledger: Ledger, retain_opening: Callable[["Records"], bool] | None = None) -> None:
         self._ledger = ledger
+        self._retain_opening = retain_opening
 
     def _opening(self, identity: Identity, *, snapshot: bool = False) -> Item | None:
         if identity != "emperor":
             return None
-        query = MONTH_OPEN_QUERY.where(F.date == E.data)
+        query = MONTH_OPEN_QUERY if self._retain_opening and self._retain_opening(self) else CURRENT_OPENING
         if snapshot:
             query = query.add_columns(F.detail)
         return next(iter(self._ledger.read(query)), None)
@@ -69,7 +73,7 @@ class Records:
 
     def opening_snapshot(self) -> tuple[EntityView, ...] | None:
         """Capture the emperor's entities only if no current opening exists; never write."""
-        if self._opening("emperor") is not None:
+        if self._ledger.read(CURRENT_OPENING):
             return None
         return tuple(entities(self._ledger, "emperor"))
 
@@ -154,7 +158,7 @@ class Records:
         keys = list(dict.fromkeys(key)) if isinstance(key, list) else [key] if key is not None else None
         selection = {k: v for k, v in {"kind": kind, "keys": keys, "date": date}.items() if v is not None}
         with self._ledger.reading(replay) as ledger:
-            reader = Records(ledger)
+            reader = Records(ledger, self._retain_opening)
             return reader._material(identity, selection)
 
     def _material(self, identity: Identity, selection: Item) -> Item:
@@ -278,6 +282,14 @@ class Records:
         """The month's own events in the order they were recorded."""
         return tuple(FactView(**row) for row in self._ledger.facts(
             kind=kinds, date=date, query=FACT_ROWS.order_by(None).order_by(F.position)))
+
+    def item_facts(self, identity: Identity, item: UUID, months: Sequence[Item]) -> tuple[FactView, ...]:
+        """An affair's own history and the results of this item, not siblings of the same order."""
+        return project_facts(self._ledger, identity, FACT_ROWS.where(
+            F.kind.in_(("changed", "received", "reported", "secret_report")),
+            or_(F.detail["item_id"].as_string() == str(item), (E.kind == "affair") & (F.entity_id == item), F.affair_id == item.hex),
+            or_(*(facts_in_month(month) for month in months)),
+        ))
 
     def recent(
         self, identity: Identity, ids: list[UUID], months: Sequence[Item],

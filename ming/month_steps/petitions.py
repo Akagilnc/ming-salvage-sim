@@ -1,20 +1,35 @@
 """Fixed petition options and what the emperor's answer records (ADR 0167: an answer is a decree)."""
 
+from functools import partial
 from typing import Any
 from uuid import UUID
 
 from ming.middle.court import Court, Entity
-from ming.middle.petitions import HELD, PetitionOption
+from ming.middle import opening
+from ming.middle.petitions import Petition, PetitionOption, petition_detail
 from ming.middle.view import EntityView, FactView
 from ming.month_steps.desk import Matter
 
 
+RETURNED = PetitionOption(title="发回改票", note="发回原案，由在职者改票；改好的奏疏下月再呈。")
+HELD = PetitionOption(title="留中", note="压下不颁，也不发回；此事就此答过，不自动再议，大臣日后可自行再上疏。")
 DELIBERATION_OPTIONS = {
     "forced": PetitionOption(title="强颁", note="不顾外廷封驳，以中旨强行颁出；颁出即付皇威，相关派系、阶级各有反应。"),
     "withdrawn": PetitionOption(title="收回", note="收回此道旨意，不颁不议；收回本身不另付代价。"),
     "held": HELD,
     "endorsed": PetitionOption(title="御笔强推", note="皇帝亲署御笔手敕担名，发外廷复议，下月见分晓：准则办理，驳则抗旨不颁，不再呈请。"),
 }
+
+
+def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str, Any]:
+    """His own petition, with the way to put it off that the game always adds last."""
+    disposition, shelved = ("held", HELD) if matter["secret"] else ("returned", RETURNED)
+    return petition_detail(matter, signer, petition.text, [o.model_dump() for o in (*petition.options, shelved)]) | {
+        "dispositions": [None] * len(petition.options) + [disposition],
+    }
+
+
+build_opening = partial(opening.build_opening, written)
 
 
 def deliberation_options(decree: EntityView, verdict: str) -> list[str]:
@@ -55,7 +70,10 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
     if matter.source == "deliberation":
         assert matter.decree_id is not None
         events = [("ruled", ruled)]
-        if decided == "endorsed":
+        if decided == "forced":
+            decree = court.read.entities("audit", ids=[petition.entity_id])[0]
+            events.extend(court.read.in_force(decree, date, approved=False, forced=True))
+        elif decided == "endorsed":
             backing = {"endorser": "御笔", "form": "御笔手敕", "decision_key": {k: choice[k] for k in ("petition_id", "option")}}
             events.append(("endorsed", {**backing, "date": date}))
         court.record(UUID(matter.decree_id), events, related=related)

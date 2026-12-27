@@ -11,14 +11,13 @@ from ming.middle.calendar import previous_month
 from ming.middle.concepts import ACTING, HANDLER, SECRET
 from ming.middle.court import Court
 from ming.middle.invoke import ask, gather_or_raise
-from ming.middle.petitions import Petition, written
+from ming.middle.petitions import Petition
 from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk, Matter
-from ming.month_steps.materials import desk_day, prompt
-from ming.month_steps.petitions import stood
-from ming.month_steps.secrets import UNHANDLED, errand
+from ming.month_steps.materials import UNHANDLED, desk_day, errand, prompt
+from ming.month_steps.petitions import stood, written
 
 
 class Voices:
@@ -48,7 +47,7 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
 
         async def one(matter: Matter, signer: str) -> None:
             # Only his own errand's request may speak of a secret.
-            identity = Officials(people=[signer], exclude_secrets=not matter.secret)
+            identity = Officials(people=[signer], exclude_secrets=not matter.secret, drafting=desk.date)
             context: dict[str, Any] = {"matter_id": matter.id, "title": matter.title, "public_decrees": public}
             if original := returned.get(matter.revises.get(signer)):
                 context["original"] = [{k: original[k] for k in ("signer", "text", "options")}]

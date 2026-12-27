@@ -314,9 +314,8 @@ def monthly_payment(
     prior = current_paid(target.data, date)
     remaining = max(0, due - prior)
     policy = active_policy(target.data, date)
-    paid = min(
-        max(0, due * (1 - policy.defer) - prior), account.data["taels"] / WAN
-    )
+    payable = max(0, due * (1 - policy.defer) - prior)
+    paid = min(payable, account.data["taels"] / WAN)
     detail: Item = {
         "date": date,
         "category": category,
@@ -326,6 +325,7 @@ def monthly_payment(
         "prior_paid": prior,
         "paid": paid,
         "unpaid": remaining - paid,
+        "limit_reason": "balance" if paid < payable else "policy" if payable < remaining else None,
         "unit": "万两",
     }
     return detail, {"taels": max(0, account.data["taels"] - paid * WAN)}, {

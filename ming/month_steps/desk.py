@@ -6,7 +6,7 @@ from typing import Any, Self
 from uuid import UUID
 
 from ming.middle.calendar import previous_month
-from ming.middle.court import Court
+from ming.middle.reading import Records
 from ming.middle.view import FactView
 
 
@@ -58,10 +58,10 @@ def petition_view(petition: FactView) -> dict[str, Any]:
 
 
 class Desk:
-    def __init__(self, court: Court, date: dict[str, Any]) -> None:
+    def __init__(self, read: Records, date: dict[str, Any]) -> None:
         self.date = date
         self.facts: dict[str, list[FactView]] = defaultdict(list)
-        for row in court.read.month_facts(date, KINDS):
+        for row in read.month_facts(date, KINDS):
             self.facts[row.kind].append(row)
         self.matters: dict[str, Matter] = {}
         for fact in self.facts["matter"]:
@@ -72,11 +72,16 @@ class Desk:
         for choice in self.facts["choice"]:
             self.matters[choice.detail["matter_id"]].answers[choice.detail["petition_id"]] = choice.detail
         # Only a month opened by a press has a desk to fill; the opening month comes with its own.
-        self.opened = court.read.has_facts(None, "advanced", date=previous_month(date))
+        self.opened = read.has_facts(None, "advanced", date=previous_month(date))
 
     @classmethod
-    def current(cls, court: Court) -> Self:
-        return cls(court, court.read.calendar().data)
+    def current(cls, read: Records) -> Self:
+        return cls(read, read.calendar().data)
+
+    @classmethod
+    def retain_opening(cls, read: Records) -> bool:
+        desk = cls.current(read)
+        return desk.opened and not desk.closed
 
     def section(self, name: str) -> list[FactView]:
         return [f for f in self.facts["desk"] if f.detail["section"] == name]

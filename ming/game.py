@@ -94,7 +94,7 @@ class Game:
         """Push the month /state would show; that a call is late is told only to a player waiting for it."""
         if self.emit is None:
             return
-        desk = desk or (Desk(self.court, date) if date else Desk.current(self.court))
+        desk = desk or (Desk(self.court.read, date) if date else Desk.current(self.court.read))
         items = self.court.interactions(desk.date) if desk.filled else {}
         pressed = self.month_item(items.get("month"), desk) is not None
         if pressed or not delay:
@@ -126,7 +126,7 @@ class Game:
         """Synchronous action materials; never carried into scheduled work."""
         calendar = self.court.read.calendar() if calendar is None else calendar
         items = self.court.interactions(calendar.data)
-        desk = Desk(self.court, calendar.data)
+        desk = Desk(self.court.read, calendar.data)
         if full_night:
             night = next(iter(self.court.nights()), None)
         elif night is None and "say" in items:
@@ -204,7 +204,9 @@ class Game:
         if facts.failures:
             return
         self.resume(facts, running)
-        self.start_background()
+        pending = facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights()
+        if pending:
+            self.start_background()
 
     def resume(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
         if facts.failures or self.busy():
@@ -284,7 +286,7 @@ class Game:
 
     def choose(self, payload: dict[str, Any], facts: ActionFacts | None = None) -> dict[str, Any]:
         calendar = facts.calendar if facts else self.court.read.calendar()
-        desk = facts.desk if facts else Desk(self.court, calendar.data)
+        desk = facts.desk if facts else Desk(self.court.read, calendar.data)
         try:
             standing = self.month.choose(desk, str(UUID(str(payload["petition"]))), payload["option"])
         except (ValueError, KeyError) as error:

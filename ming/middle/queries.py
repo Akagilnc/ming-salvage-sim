@@ -96,15 +96,22 @@ def advance(date: Item) -> ColumnElement[int]:
 
 def active_affairs(closing: Item) -> Select[Any]:
     """Existence and last status at the advance, even after interrupted work changed either."""
-    before = select(F.position).where(F.entity_id == E.id, F.position < advance(closing)).correlate(E.id.table)
+    end = advance(closing)
+    before = select(F.position).where(F.entity_id == E.id, F.position < end).correlate(E.id.table)
     status = F.detail["changes"]["status"].as_string()
     latest = before.where(F.kind == "changed", status.is_not(None)).order_by(F.position.desc()).limit(1)
-    last_work = before.where(F.kind == "worked").with_only_columns(func.max(F.position)).scalar_subquery()
-    latest_close = before.where(F.kind == "changed", status == "往事", facts_in_month(closing)).with_only_columns(
+    # A later item on the same front can close this affair after its own work, before the joint echo.
+    closed = before.where(F.kind == "changed", status == "往事", facts_in_month(closing)).with_only_columns(
         func.max(F.position)).scalar_subquery()
+    folded = func.json_each(F.detail["folded"]).table_valued("value")
+    covered = select(func.max(F.position)).where(facts_in_month(closing), F.position < end, or_(
+        and_(F.kind == "desk", F.detail["section"].as_string() == "echo", or_(
+            F.entity_id == E.id, E.id.in_(select(func.replace(folded.c.value, "-", "")).correlate(F.position.table)))),
+        and_(F.kind.in_(("secret_report", "matter")), func.replace(F.detail["item_id"].as_string(), "-", "") == E.id),
+    )).correlate(E.id.table)
     return ENTITY_ROWS.where(E.kind == "affair", or_(E.source != "", before.exists()), or_(
         latest.with_only_columns(status).scalar_subquery().is_distinct_from("往事"),
-        latest_close > func.coalesce(last_work, 0),
+        closed > func.coalesce(covered.scalar_subquery(), 0),
     ))
 
 
@@ -115,12 +122,14 @@ def month_decrees(date: Item) -> Select[Any]:
         F.kind.in_(("decreed", "ruled")), facts_in_month(date), F.position < end)))
 
 
-def public_decree(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = E) -> ColumnElement[bool]:
+def public_decree(
+    entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = E, *conditions: ColumnElement[bool],
+) -> ColumnElement[bool]:
     return and_(
         entity.kind == "decree",
         entity.data["secret"].as_boolean().is_(False),
         select(F.position)
-        .where(F.entity_id == entity.id, F.kind == "landed")
+        .where(F.entity_id == entity.id, F.kind == "landed", *conditions)
         .correlate(entity.id.table)
         .exists(),
     )

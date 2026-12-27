@@ -12,9 +12,10 @@ from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.records import Materials
 from ming.middle.rules import fail, owned
-from ming.middle.view import FactView, Identity, Officials, character_input
+from ming.middle.view import EntityView, Identity, Officials, character_input
 
 
+UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
 PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
 # The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
 DESK_DAY = 20
@@ -63,18 +64,30 @@ def desk_day(date: dict[str, Any]) -> str:
     return f"{date['year']}年{date['month']}月{DESK_DAY}日"
 
 
-def came_of(
-    court: Court, identity: Identity, items: Iterable[UUID], date: dict[str, Any],
-) -> tuple[FactView, ...]:
-    """What one month's work on these decrees did, as far as this reader knows."""
-    return court.read.facts(
-        identity, kind=("changed", "received", "reported"), date=date, detail={"item_id": list(map(str, items))})
+def recent_months(date: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    closing = previous_month(date)
+    return previous_month(closing), closing, date
+
+
+def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any], item: UUID) -> dict[str, Any]:
+    """Only this assignment, its products and the handler's own recent knowledge."""
+    inputs = {
+        "decree": decree.model_dump(mode="json"), "item_id": str(item),
+        "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.item_facts(
+            identity, item, recent_months(date))],
+        "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
+            "audit", entity_id=decree.id, kind=("completed", "handled"), date=date, detail={"item_id": str(item)})],
+        **({"unhandled": True} if court.read.has_facts(item, "unhandled", date=date) else {}),
+    }
+    if item != decree.id:
+        affair, = court.read.entities("audit", kind="affair", ids=[item])
+        inputs["affair"] = {"key": affair.key, **{k: affair.data[k] for k in ("text", "status") if k in affair.data}}
+    return inputs
 
 
 def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identity: Identity = "world") -> dict[str, Any]:
     """Current state and recent facts of what a call is about, up to the limit; the rest by name."""
-    closing = previous_month(date)
-    entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), (previous_month(closing), closing, date))
+    entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), recent_months(date))
     return {"state": [{
         "kind": entity.kind, "key": entity.key,
         "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},

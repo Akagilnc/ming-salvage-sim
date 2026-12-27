@@ -11,8 +11,10 @@ from uuid import UUID
 from ming.game import Action, ActionName, Game, InvalidAction
 from ming.middle.invoke import Configuration, Settings
 from ming.middle.court import Court
-from ming.middle.opening import CONTENT, build_opening
+from ming.middle.opening import CONTENT
 from ming.middle.view import PublicIdentity
+from ming.month_steps.desk import Desk
+from ming.month_steps.petitions import build_opening
 
 
 def parser() -> argparse.ArgumentParser:
@@ -141,9 +143,9 @@ def main(argv: list[str] | None = None) -> None:
         "month_model": {key: getattr(args, f"month_{key}") for key in Settings.model_fields},
     })
     court = (
-        Court.new_game(args.directory)
+        Court.new_game(args.directory, retain_opening=Desk.retain_opening)
         if args.command == "new"
-        else Court(args.db)
+        else Court(args.db, retain_opening=Desk.retain_opening)
     )
     try:
         if args.command in {"month", "choose"}:

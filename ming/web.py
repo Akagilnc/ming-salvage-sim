@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from ming.game import Action as PlayerAction, ActionName, Game, InvalidAction
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration, REQUIRED_SETTINGS, missing_settings
+from ming.month_steps.desk import Desk
 
 
 class Save(TypedDict):
@@ -129,11 +130,11 @@ class Web:
         else:
             if action == "new":
                 try:
-                    court = Court.new_game(self.directory)
+                    court = Court.new_game(self.directory, retain_opening=Desk.retain_opening)
                 except FileNotFoundError as error:
                     raise HTTPException(503, str(error)) from error
             else:
-                court = Court(self.directory / save)
+                court = Court(self.directory / save, retain_opening=Desk.retain_opening)
             game = Game(court, model, month_model=model.month_model)
         self.menu()
         self.game = game

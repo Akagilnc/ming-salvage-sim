@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from shutil import copyfileobj
 from uuid import UUID, uuid4
@@ -32,7 +32,7 @@ from ming.middle.translate import check, translate
 from ming.middle.view import EntityView, FactView, character_input
 
 class Court:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, retain_opening: Callable[[Records], bool] | None = None) -> None:
         if not db_path.is_file():
             raise FileNotFoundError(db_path)
         self.db_path = db_path
@@ -43,11 +43,11 @@ class Court:
         self.log.setLevel(logging.INFO)
         self.log.propagate = False
         self._ledger = Ledger(db_path)
-        self.read = Records(self._ledger)
+        self.read = Records(self._ledger, retain_opening)
 
     @classmethod
     def new_game(
-        cls, directory: Path, template: Path | None = None
+        cls, directory: Path, template: Path | None = None, *, retain_opening: Callable[[Records], bool] | None = None
     ) -> "Court":
         template = template if template is not None else opening_template()
         try:
@@ -61,7 +61,7 @@ class Court:
             path = directory / f"{uuid4()}.sqlite"
             with path.open("xb") as destination:
                 copyfileobj(source, destination)
-        return cls(path)
+        return cls(path, retain_opening=retain_opening)
 
     def create_night(self, date: Item) -> NightView:
         night = Entity(
@@ -161,13 +161,13 @@ class Court:
         }
 
     def settle(self, calendar: EntityView, following: Item) -> None:
-        """Ordinary answers already stand. Only forced edicts need marks before review."""
-        forced = self.read.facts("audit", kind="ruled", date=calendar.data, detail={"disposition": "forced"})
-        for decree in self.read.entities("audit", ids=[f.entity_id for f in forced]):
-            if marks := self.read.in_force(decree, calendar.data, approved=False, forced=True):
-                self.record(decree.id, marks)
+        """Rulings already stand. Night secrets take effect with the advance, without review."""
         self.settle_accounts(calendar)
-        self.record(calendar.id, [("advanced", {"date": calendar.data})], following)
+        orders = self.read.facts("audit", kind="decreed", date=calendar.data, detail={"secret": True})
+        self.record(calendar.id, [("advanced", {"date": calendar.data})], following, related=[
+            (FactView(entity_id=f.entity_id, kind="landed", emperor_words="", detail={"date": calendar.data}), None)
+            for f in orders if f.detail["night_id"]
+        ])
 
     def settle_accounts(self, calendar: EntityView) -> None:
         if self.read.has_facts(calendar.id, "month_accounts", date=calendar.data):

@@ -27,10 +27,6 @@ class Petition(StrictModel):
     )
 
 
-RETURNED = PetitionOption(title="发回改票", note="发回原案，由在职者改票；改好的奏疏下月再呈。")
-HELD = PetitionOption(title="留中", note="压下不颁，也不发回；此事就此答过，不自动再议，大臣日后可自行再上疏。")
-
-
 def new_matter(title: str, signers: list[str], source: str) -> dict[str, Any]:
     return {"id": str(uuid4()), "title": title, "signers": list(dict.fromkeys(signers)), "about": [], "source": source,
             "secret": False, "decree_id": None, "revises": {}}
@@ -41,12 +37,4 @@ def petition_detail(matter: dict[str, Any], signer: str, text: str, options: lis
         "id": str(uuid4()), "matter_id": matter["id"], "title": matter["title"], "about": matter["about"],
         "secret": matter["secret"], "signer": signer, "text": text, "options": options,
         "revision_of": matter["revises"].get(signer),
-    }
-
-
-def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str, Any]:
-    """His own petition, with the way to put it off that the game always adds last."""
-    disposition, shelved = ("held", HELD) if matter["secret"] else ("returned", RETURNED)
-    return petition_detail(matter, signer, petition.text, [o.model_dump() for o in (*petition.options, shelved)]) | {
-        "dispositions": [None] * len(petition.options) + [disposition],
     }
