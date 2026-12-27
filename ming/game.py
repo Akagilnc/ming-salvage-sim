@@ -276,10 +276,11 @@ class Game:
         else:
             self.active = task
         state = None
-        if immediate or (self.emit is not None and action == "say"):
+        if immediate or (self.emit is not None and (action == "say" or (action == "month" and retry is not None))):
             # Only this interaction changed before handing control to the task.
             facts.interactions[action] = item
-            failures = tuple(i for i in facts.failures if i["action"] != action)
+            cleared = {action, "translation"} if action == "month" and retry is not None else {action}
+            failures = tuple(i for i in facts.failures if i["action"] not in cleared)
             state = self.presentation(facts._replace(failures=failures))
             self.notify("state", state)
         return (None if immediate else task), state

@@ -110,8 +110,11 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
             client.post("/actions", json={"action": action}).raise_for_status()
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
-        # Whoever is due by the day the emperor sits down again is there; nobody else is expected this month.
-        assert news.inputs[0]["arrivals"] == []
+        # Whoever is due by the day the emperor sits down again is there and reported to the desk brief.
+        assert sorted(
+            (a["person"], a["destination"], (a["date"]["year"], a["date"]["month"], a["date"]["day"]))
+            for a in news.inputs[0]["arrivals"]
+        ) == sorted((name, dest, expected) for name, dest, _, _, _, expected in cases if expected[0] == 1627)
         result = {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"}
         for name, destination, _, _, _, expected in cases:
             if expected[0] == 1627:
