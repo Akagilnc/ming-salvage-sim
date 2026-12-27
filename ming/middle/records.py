@@ -39,7 +39,7 @@ class Materials:
     def query(self, asked: Asked) -> dict[str, object]:
         kind, key, date, scope = asked
         if kind == "material":
-            if not isinstance(key, str) or key not in self.omitted or date or scope.read:
+            if not isinstance(key, str) or not self.omitted or key not in self.omitted or date or scope.read:
                 return {"status": "invalid_scope"}
             rows = self.omitted[key]
             cursor = RecordCursor.model_validate(scope.after.model_dump() if scope.after else {})

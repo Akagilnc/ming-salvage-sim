@@ -35,7 +35,7 @@ export function DeskModal(props: {
       <article className="state-document modal-scroll" aria-label="奏疏列表" aria-busy={props.settling}>
         {props.notice}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
-        <Paper kicker={kicker} title="旨意回音" late={late('echo', 'reports')} entries={[
+        <Paper kicker={kicker} title="旨意回音" late={late('front_plan', 'work', 'echo', 'reports')} entries={[
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />

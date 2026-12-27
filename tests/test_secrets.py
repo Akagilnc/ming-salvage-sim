@@ -90,6 +90,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             field: [item for page in group for item in page.get(field, [])]
             for field, value in group[0].items() if isinstance(value, list)
         }} for label, group in pages.items()}
+        assert responses["foreign-material"] == {"status": "invalid_scope"}
         if name != "petition":
             assert ("dossier" in responses["person"]["entities"][0]["data"]) == (
                 isinstance(identity, Officials) and "王体乾" in identity.people
@@ -202,6 +203,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
                   for label, args in (record_queries(
                       returned["account"].get("catalogue", []) + returned["army"].get("catalogue", [])
                   ) if name in READERS else {}).items()),
+                ToolCallPart("read_records", {"kind": "material", "key": "items:0"}, tool_call_id="foreign-material"),
                 ToolCallPart("read_records", {"kind": "incumbency", "key": "户部尚书"}, tool_call_id="office"),
                 *([] if name == "petition" else [
                     ToolCallPart("read_records", {"kind": "person", "key": "王体乾"}, tool_call_id="person"),
