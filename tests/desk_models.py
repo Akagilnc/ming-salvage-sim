@@ -25,6 +25,7 @@ class ToolScript:
         self.rounds = rounds
         self.inputs: list[dict] = []
         self.results: list[list[dict]] = []
+        self._capture = False
 
     def model(self) -> FunctionModel:
         return FunctionModel(self.reply, stream_function=self.stream)
@@ -41,7 +42,8 @@ class ToolScript:
             return ModelResponse(parts=[TextPart(script)])
         if turn < len(script):
             return ModelResponse(parts=[ToolCallPart(name, args) for name, args in script[turn]])
-        self.results.append(returns(messages))
+        if not self._capture:
+            self.results.append(returns(messages))
         return ModelResponse(parts=[TextPart("完")])
 
     async def stream(self, messages, info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:

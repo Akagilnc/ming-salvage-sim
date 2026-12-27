@@ -354,7 +354,7 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     def rounds(given):
         items = given["items"]
         return [[("declare", {"items": [{"id": i["id"], "declaration": pay(100) if turn and i["text"] == "着户部拨银。" else declaration}
-                                       for i in items]})] for turn, declaration in enumerate((*bad, bad[-1]))]
+                                       for i in items]})] for turn, declaration in enumerate(bad)]
 
     script = ToolScript(rounds)
     steps["work"], steps["world"], steps["echo"] = script.model(), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", {})).model(), answering(answers := [])
@@ -367,10 +367,9 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     ledger = audit(game_db)
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [100]
     first = {k: v for r in script.results for k, v in r[0].items()}
-    second = {k: v for r in script.results for k, v in r[1].items()}
-    third = {k: v for r in script.results for k, v in r[2].items()}
-    undone = [(first[key], result, third[key]) for key, result in second.items() if isinstance(result, dict) and result.get("unhandled")]
-    assert [["next" in result for result in results] for results in undone] == [[True, False, False]] * 3
+    second = {k: v for r in script.results if len(r) > 1 for k, v in r[1].items()}
+    undone = [(first[key], result) for key, result in second.items() if isinstance(result, dict) and result.get("unhandled")]
+    assert [["next" in result for result in results] for results in undone] == [[True, False]] * 3
     assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
         "declaration.facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
     assert not [e for e in ledger["entities"] if e["key"] == "三边总制"]
@@ -492,7 +491,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
                 cases[case["item_id"]] = case["affair"]["key"]
                 previous = [f["entity_id"] for f in case["facts"] if f["detail"].get("date", {}).get("month") == 11]
                 assert previous == ([case["item_id"]] if case["affair"]["key"] == "核田" else [])
-        assert cases == {i["id"]: i["key"] for i in [g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])][-1]["items"] if i["kind"] == "事务" and i["secret"]}
+        assert cases == {i["id"]: i["key"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] if i["kind"] == "事务" and i["secret"]}
 
     if not ask:
         assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
@@ -502,7 +501,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
         player.night(decree("着魏忠贤守陵。", ["魏忠贤"]))
         desk = player.press()["desk"]
         assert [r["decree_id"] for r in desk["reports"]] == [secrets[0]] * 2
-        assert {r["item_id"] for r in desk["reports"]} == {i["id"] for i in [g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])][-1]["items"] if i["secret"]}
+        assert {r["item_id"] for r in desk["reports"]} == {i["id"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] if i["secret"]}
         assert {ctx["item_id"] for m in briefed if "item_id" in (ctx := request([m])["context"])} == {
             *secrets, *(r["item_id"] for r in desk["reports"])}
         check_cases()
@@ -533,13 +532,10 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     steps["matters"] = matters()
     assert player.press()["failure"] is None
     assert_open(answers, work, player)
-    assert {i["source_item"]: (i["matter_id"], i["handler"]) for i in [
-        g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])
-    ][-1]["items"] if i.get("decree_id") == secrets[0]} == {
+    assert {i["source_item"]: (i["matter_id"], i["handler"]) for g in work.inputs if g["today"] == work.inputs[-1]["today"]
+            for i in g["items"] if i.get("decree_id") == secrets[0]} == {
         item: (matter_id, "李若琏") for item, matter_id in ruled.items()}
-    assert {p["id"] for i in [
-        g for g in work.inputs if any(x["kind"] != "天下事" for x in g["items"])
-    ][-1]["items"] for p in i.get("petitions", [])} == {
+    assert {p["id"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] for p in i.get("petitions", [])} == {
         p["id"] for m in desk["matters"] for p in m["petitions"]}
 
 

@@ -28,7 +28,7 @@ from ming.middle.opening import CONTENT
 from ming.month_steps.petitions import build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
-from tests.desk_models import decree, matter, matters, ordered, works, worlds, echoed
+from tests.desk_models import ToolScript, decree, matter, matters, ordered, works, worlds, echoed
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
@@ -60,6 +60,23 @@ class StepOverrides(UserDict):
 
     def __setitem__(self, name, model):
         self.stack.enter_context(CALLS[name].override(model=model))
+        if name == "work" and isinstance(script := getattr(getattr(model, "function", None), "__self__", None), ToolScript):
+            tool = next(t.tools["declare"] for t in Works.agent.toolsets if hasattr(t, "tools") and "declare" in t.tools)
+            original = tool.function_schema.function
+            recorded: dict[int, list[dict]] = {}
+            script._capture = True
+
+            async def spy(ctx, items):
+                result = await original(ctx, items)
+                key = id(ctx.deps)
+                if key not in recorded:
+                    recorded[key] = []
+                    script.results.append(recorded[key])
+                recorded[key].append(result)
+                return result
+
+            patch = self.stack.enter_context(pytest.MonkeyPatch.context())
+            patch.setattr(tool.function_schema, "function", spy)
         super().__setitem__(name, model)
 
 

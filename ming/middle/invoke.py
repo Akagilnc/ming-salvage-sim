@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast, overload
 
 from httpx2 import NetworkError, RemoteProtocolError, TimeoutException
 from openai import APIConnectionError
@@ -123,11 +123,27 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
             send(event.delta.content_delta)
 
 
+@overload
 async def invoke(
     agent: Agent[D, T], prompt: str | dict[str, Any],
     *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
-    **kwargs: Any,
-) -> AgentRunResult[T]:
+    done: None = None, **kwargs: Any,
+) -> AgentRunResult[T]: ...
+
+
+@overload
+async def invoke(
+    agent: Agent[D, T], prompt: str | dict[str, Any],
+    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
+    done: Callable[[], bool], **kwargs: Any,
+) -> AgentRunResult[T] | None: ...
+
+
+async def invoke(
+    agent: Agent[D, T], prompt: str | dict[str, Any],
+    *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
+    done: Callable[[], bool] | None = None, **kwargs: Any,
+) -> AgentRunResult[T] | None:
     with ExitStack() as resources:
         if isinstance(model, CliHost):
             session_id = kwargs.get("conversation_id")
@@ -150,6 +166,8 @@ async def invoke(
             watched = isinstance(deps, Materials) and deps.watch is not None
             stream = on_delta is not None or (watched and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
             async for node in run:
+                if done is not None and Agent.is_model_request_node(node) and done():
+                    return None
                 if stream and Agent.is_model_request_node(node):
                     async with node.stream(run.ctx) as events:
                         await stream_text(on_delta, deps, events)

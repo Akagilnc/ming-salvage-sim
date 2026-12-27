@@ -10,7 +10,7 @@ from ming.middle.view import EntityView
 from ming.month_steps.desk import Desk, Matter
 
 CENTRAL_REGIONS = frozenset(("北直隶",))
-MAX_FRONT = 6
+MAX_FRONT = 4
 
 
 @dataclass

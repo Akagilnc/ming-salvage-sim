@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Sequence
-from dataclasses import asdict
 from typing import Any, cast
 
 from sqlalchemy import JSON, func, true, type_coerce
@@ -45,13 +44,59 @@ APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（�
 升转新实职即离原任；旨里写明兼领、仍管或以原官出任的才保留旧职。没有这类写明时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
-# The writable fields and value shapes, for every call that writes a declaration.
-FIELD_TABLE: Item = {
-    "field_schemas": {schema.__name__: schema.model_json_schema() for schema in dict.fromkeys(FIELD_SCHEMAS.values())},
-    "allowed_fields": {
-        kind: {field: asdict(rule) for field, rule in rules.items()} for kind, rules in FIELDS_BY_KIND.items()
-    },
+_RULE_FIELDS = {
+    ("person", "location"), ("person", "travel_speed"), ("person", "status"),
+    ("person", "identity_description"), ("army", "payment_policy"),
+    ("building", "output_metric"), ("office", "multiple"),
 }
+_RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
+
+
+def _strip_titles(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: _strip_titles(v) for k, v in cast(dict[str, Any], node).items() if k != "title"}
+    if isinstance(node, list):
+        return [_strip_titles(item) for item in cast(list[Any], node)]
+    return node
+
+
+def _compact_fields() -> Item:
+    schemas = {schema.__name__: _strip_titles(schema.model_json_schema())
+               for schema in dict.fromkeys(FIELD_SCHEMAS.values())}
+    allowed: dict[str, Any] = {}
+    for kind, rules in FIELDS_BY_KIND.items():
+        if kind == "distance":
+            allowed[kind] = "只读里程表，勿改"
+            continue
+        detailed: dict[str, Any] = {}
+        plain: list[str] = []
+        for field, rule in rules.items():
+            is_ruled = (
+                rule.mode != "value" or rule.bounds is not None or rule.numeric
+                or kind in _RULE_KINDS or (kind, field) in _RULE_FIELDS
+            )
+            if is_ruled:
+                tags: list[str] = []
+                if rule.mode == "delta":
+                    tags.append("delta")
+                if rule.unit not in ("无单位",):
+                    tags.append(rule.unit)
+                if rule.bounds is not None:
+                    tags.append(f"{rule.bounds[0]:g}..{rule.bounds[1]:g}")
+                prefix = f"[{'/'.join(tags)}] " if tags else ""
+                detailed[field] = prefix + rule.meaning
+            elif rule.unit not in ("无单位", "量表点，原样记新值"):
+                plain.append(f"{field}({rule.unit})")
+            else:
+                plain.append(field)
+        if plain:
+            detailed["_other"] = plain
+        allowed[kind] = detailed
+    return {"field_schemas": schemas, "allowed_fields": allowed}
+
+
+# The writable fields and value shapes, for every call that writes a declaration.
+FIELD_TABLE: Item = _compact_fields()
 
 INSTRUCTIONS = """你是御前召对的转译官。退朝后通读整夜已落账的全部轮次，一夜只交一次声明。
 decrees 只记成了的旨意，含义见成旨。
