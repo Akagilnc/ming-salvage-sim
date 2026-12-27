@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models import ModelRequestParameters
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import FunctionModel
 
 from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
@@ -81,7 +81,7 @@ def player(game_db, steps):
 def worked(script: ToolScript) -> list[tuple[str, str | None]]:
     """What each call began with: its kind and, for a ruling, whose petition was answered."""
     return [(given["items"][0]["kind"], next((p["signer"] for p in given["items"][0].get("petitions", ())), None))
-            for given in script.inputs if given["items"][0]["kind"] != "旧旨"]
+            for given in script.inputs]
 
 
 def answering(seen: list[dict], tools: list | None = None, read: list | None = None) -> FunctionModel:
@@ -339,6 +339,14 @@ NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "cr
 MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create": False, "text": "奉旨。"}]}
 
 
+def with_activity(messages):
+    given = request(messages)
+    line = [{"id": i["id"]} for i in given["items"]]
+    if given["world_id"]:
+        line.append({"id": given["world_id"]})
+    return json.dumps({"fronts": [line], "activity": "沈阳" if given["world_id"] else ""})
+
+
 @pytest.mark.parametrize("bad", [(NOT_ALLOWED, NOT_ALLOWED), (MALFORMED, MALFORMED), (MALFORMED, NOT_ALLOWED)],
                          ids=["not allowed", "malformed", "one of each"])
 def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, bad):
@@ -348,8 +356,7 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
                                        for i in items]})] for turn, declaration in enumerate((*bad, bad[-1]))]
 
     script = ToolScript(rounds)
-    steps["front_plan"] = replaying(lambda messages: json.dumps({"activity": "沈阳", "fronts": [[
-        *({"id": i["id"]} for i in request(messages)["items"]), {"id": request(messages)["world_id"]}]]}))
+    steps["front_plan"] = replaying(with_activity)
     steps["work"], steps["world"], steps["echo"] = script.model(), worlds(("沈阳无事。", {}), ("王嘉胤聚众。", {})).model(), answering(answers := [])
     player.night(decree("着设三边总制。"), decree("暗查三边。", handler="李若琏"), decree("着户部拨银。"))
     state = player.press()
@@ -527,25 +534,6 @@ class Silent(Exception):
     pass
 
 
-def failing(script: ToolScript, tool: str) -> FunctionModel:
-    """The script, losing its host the first time it would call this tool."""
-    left = [True]
-
-    def reply(messages, info):
-        out = script.reply(messages, info)
-        if left[0] and any(isinstance(p, ToolCallPart) and p.tool_name == tool for p in out.parts):
-            left[0] = False
-            raise Silent("host lost")
-        return out
-
-    async def stream(messages, info):
-        for index, part in enumerate(reply(messages, info).parts):
-            yield part.content if isinstance(part, TextPart) else {
-                index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
-
-    return FunctionModel(reply, stream_function=stream)
-
-
 def lost_once(model) -> FunctionModel:
     """The host goes away before the first reply; the next one is the fixture's own."""
     first = iter([True])
@@ -561,7 +549,7 @@ def lost_once(model) -> FunctionModel:
     return FunctionModel(stream_function=stream)
 
 
-STAGES = ["settlement", "item", "matters", "petition", "world", "waiting", "report"]
+STAGES = ["settlement", "front_plan", "item", "activity", "matters", "petition", "world", "echo", "report"]
 
 
 @pytest.mark.parametrize("broken", [(stage, close) for close in (False, True) for stage in STAGES],
@@ -570,21 +558,27 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     stage, close = broken
     steps["matters"] = matters(
         matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
-    steps["work"] = works(("着户部拨银", pay(300000))).model()
-    lines = ["沈阳有调马的动静。", "王嘉胤聚众。"]
-    # Two rounds of news, the second on its own; what is already up is not told again.
-    news = ToolScript(lambda given: [
-        *([("tell", {"item": i, "line": line, "known": "public"})] for i, line in enumerate(lines) if line not in given["already"]),
-        [("waiting", {"line": "无人求见。"})]])
-    steps["world"] = failing(news, {"world": "tell"}.get(stage, "waiting")) if stage in ("world", "waiting") else news.model()
-    if stage in ("matters", "petition", "report"):
+    work = works(("着户部拨银", pay(300000)), ("沈阳", pay(3)))
+    steps["work"], steps["front_plan"] = work.model(), replaying(with_activity)
+    steps["world"] = worlds(("沈阳有调马的动静。", {}), ("王嘉胤聚众。", {})).model()
+    if stage == "item":
+        def disconnect(messages):
+            first, second, activity = request(messages)["items"]
+            if response := returns(messages):
+                assert response[0][first["id"]]["recorded"] and response[0][activity["id"]]["recorded"]
+                assert "next" in response[0][second["id"]]
+                return Silent("host lost")
+            return ModelResponse(parts=[ToolCallPart("declare", {"items": [
+                {"id": first["id"], "declaration": pay(300000)}, {"id": second["id"], "declaration": MALFORMED},
+                {"id": activity["id"], "declaration": pay(3)}]})])
+        steps["work"] = replaying(disconnect)
+    if stage in ("matters", "petition", "report", "front_plan", "world", "echo"):
         name = {"report": "secret_report"}.get(stage, stage)
         steps[name] = lost_once(steps[name])
     player.night(decree("着户部拨银。"), decree("暗查魏忠贤产业。", handler="李若琏"))
     player.settle()
     triggers = {"settlement": "NEW.kind='month_accounts'",
-                # The second item: the first is already before the emperor.
-                "item": "NEW.kind='worked' AND (SELECT count(*) FROM facts WHERE kind='worked')=1"}
+                "activity": "NEW.kind='world_activity'"}
     if stage in triggers:
         with sqlite3.connect(game_db) as connection:
             connection.execute(f"CREATE TRIGGER broken BEFORE INSERT ON facts WHEN {triggers[stage]} "
@@ -593,8 +587,13 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     assert stopped["failure"] is not None and stopped["face"] == "month"
     assert (stopped["date"]["month"] == 10) == (stage == "settlement")
     shown = stopped["desk"]
+    assert not shown["filled"]
+    if stage not in triggers:
+        assert stopped["failure"]["payload"]["type"] == "Silent"
     with sqlite3.connect(game_db) as connection:
         connection.execute("DROP TRIGGER IF EXISTS broken")
+    if stage == "item":
+        steps["work"] = work.model()
     if close:
         assert player.reopen()["desk"] == shown
     assert player.act("retry") == 204
@@ -607,8 +606,12 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     assert [len(done["desk"][k]) for k in ("echoes", "reports", "matters", "world", "waiting")] == [1, 1, 2, 2, 1]
     assert [p["signer"] for m in done["desk"]["matters"] for p in m["petitions"]] == ["毕自严", "黄立极"]
     ledger = audit(game_db)
-    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000]
-    assert len(kinds(ledger, "month_accounts")) == len(kinds(ledger, "advanced")) == 1
+    assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000, 3]
+    assert [len(kinds(ledger, k)) for k in ("month_accounts", "advanced", "deliberation", "world_activity", "matters_set")] == [1] * 5
+    if stage in ("item", "activity"):
+        assert [i["kind"] for i in work.inputs[-1]["items"]] == (["夜旨"] if stage == "item" else ["天下事"])
+    elif stage != "front_plan":
+        assert len(work.inputs) == 1
 
 
 @contextmanager
@@ -684,27 +687,37 @@ def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, s
     asked, told = [], asyncio.Event()
 
     async def review(messages):
-        slow = "甲" in request(messages)["context"]["decree"]["data"]["text"]
+        items = request(messages)["items"]
+        slow = len(items) == 1
         asked.append(slow)
         if slow and asked.count(True) == 1:
             await silence(monkeypatch)
         if slow:
             await told.wait()
-        else:
-            while asked.count(True) < 2:
-                await asyncio.sleep(0)
-        return ACCEPTED
+            if asked.count(True) == 2:
+                raise Silent("host lost")
+            return echoed(request(messages))
+        while asked.count(True) < 2:
+            await asyncio.sleep(0)
+        return json.dumps({"echoes": [{"entity_id": items[0]["id"], "folded": [items[1]["id"]],
+                                      "title": "合报", "known": "public", "line": "照办。", "detail": "详情。"}]})
 
-    steps["deliberation"] = replaying(review)
-    player.act("open")
-    steps["NightDeclaration"] = replaying([json.dumps({"facts": [], "decrees": [decree("甲旨。"), decree("乙旨。")]}, ensure_ascii=False)])
+    steps["echo"] = replaying(review)
+    steps["front_plan"] = replaying(lambda messages: json.dumps({"fronts": [
+        [{"id": i["id"]} for i in group] for group in (request(messages)["items"][:1], request(messages)["items"][1:])]}))
+    player.night(decree("甲旨。"), decree("乙旨。"), decree("丙旨。"))
     with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
-        player.act("say", words="就这样颁。")
-        player.act("dismiss")
-        player.press()
-    slow = next(e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["text"] == "甲旨。")
+        stopped = player.press()
+    slow, fast, folded = (e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree")
     first = next(e["data"] for e in seen if e["event"] == "desk" and e["data"]["echoes"])
-    assert (first["delayed"], [e["decree_id"] == slow for e in first["echoes"]]) == ([f"echo:{slow}"], [False])
+    assert (first["delayed"], [e["decree_id"] for e in first["echoes"]]) == ([f"echo:{slow}"], [fast])
+    assert not stopped["desk"]["filled"] and stopped["failure"]["payload"]["type"] == "Silent"
+    assert player.reopen()["desk"] == stopped["desk"]
+    assert player.act("retry") == 204
+    finished = player.settle()["desk"]
+    assert finished["filled"] and [e["decree_id"] for e in finished["echoes"]] == [fast, slow]
+    assert [f["detail"]["folded"] for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "echo"] == [[], [folded]]
+    assert asked.count(False) == 1 and asked.count(True) == 3
 
 
 @pytest.mark.parametrize("pressed", [False, True])

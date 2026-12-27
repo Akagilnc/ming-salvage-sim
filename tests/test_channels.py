@@ -934,12 +934,12 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     assert calls
-    # The output contract the host receives accepts a matter with its signers and refuses one without.
+    # Planning is the first structured call; the host must require an id on each order.
     schemas = [Draft202012Validator(json.loads(args[args.index("--json-schema") + 1]))
-               for args, info in calls if info["agent"] == "matters" and "--json-schema" in args]
+               for args, info in calls if info["agent"] == "front_plan" and "--json-schema" in args]
     assert schemas or backend != "grok"
-    assert [tuple(schema.is_valid({"matters": [case]}) for case in (
-        matter("边饷", ["黄立极"]), {"title": "边饷", "about": []})) for schema in schemas] == [(True, False)] * len(schemas)
+    assert [tuple(schema.is_valid({"fronts": [[case]]}) for case in (
+        {"id": "2762e403-e6a6-417c-9297-6907b2fe4842"}, {"after": []})) for schema in schemas] == [(True, False)] * len(schemas)
     for args, _ in calls:
         assert args[0] == ("claude" if backend == "claude-cli" else backend)
         assert args[args.index("--model") + 1] == "unknown-native"

@@ -474,15 +474,13 @@ def test_http_reopens_committed_action_gaps(game_db, case, audit, steps):
                 assert state["night"]["result"] == "unhandled"
                 assert stage != "product" or not model_invocations["scene"]
             elif stage == "product" and action != "month":
-                # Only the next month's rumour is written ahead, off the ledger.
-                assert set(model_invocations) <= {"rumour"}
+                assert not model_invocations
                 assert after == before
 
 
 @pytest.mark.parametrize("case", [
     (500, 1, 1, "matters"), (500, 3, 2, "matters"), (429, 1, 0, "matters"),
-    # The rumour is first tried ahead of the press, unseen; the press then asks for it again.
-    (500, 6, 4, "rumour"), (500, 3, 2, "petition"),
+    (500, 3, 2, "rumour"), (500, 3, 2, "petition"),
     ("structure", 2, 0, "matters"), ("name", 2, 0, "matters"), ("nobody", 2, 0, "matters"),
     ("blank", 2, 0, "petition"), ("unnoted", 2, 0, "petition"),
 ])

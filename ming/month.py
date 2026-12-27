@@ -104,8 +104,9 @@ class Month:
         tasks = agenda(self.court, Desk(self.court, closing), desk)
         await gather_or_raise(*(self.deliberations.review(task, closing, self.watch(f"echo:{task.entity.id}")) for task in tasks))
         work = Works(self.court, calendar, lambda: self.model)
-        fronts = await work.plan(tasks, not desk.facts["world_activity"], self.watch("front_plan")) if tasks or (
-            not desk.facts["matters_set"] and not desk.facts["worked"] and not desk.facts["world_activity"]) else []
+        # A decree's worked row says nothing about a later world item in the same batch.
+        activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
+        fronts = await work.plan(tasks, activity, self.watch("front_plan")) if tasks or activity else []
         calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
             self.bring(calendar.data, calls),

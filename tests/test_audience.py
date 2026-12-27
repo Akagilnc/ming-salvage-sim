@@ -539,12 +539,13 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
         # The ledger lands exactly what the replayed declaration declared.
         assert decree["data"]["endorsements"] == declared
-        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
+        assert not received
         for endorsement in (e for e in declared if e["endorser"] != "御笔"):
             assert [f["detail"]["decree_id"] for f in ledger["facts"]
                     if f["kind"] == "endorsed" and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["key"] == endorsement["endorser"])] == [decree["id"]]
         assert state["petitions"] == []
         client.post("/actions", json={"action": "month"}).raise_for_status()
+        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
         if case == "held":
             state = client.get("/state").json()["game"]
             assert state["petitions"][0]["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held")]
