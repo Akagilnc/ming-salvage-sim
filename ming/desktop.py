@@ -40,9 +40,15 @@ def main() -> None:
     args = parser.parse_args()
     with socket.socket() as listener:
         try:
+            option = (
+                getattr(socket, "SO_EXCLUSIVEADDRUSE")
+                if sys.platform == "win32"
+                else socket.SO_REUSEADDR
+            )
+            listener.setsockopt(socket.SOL_SOCKET, option, 1)
             listener.bind(("127.0.0.1", args.port))
         except OSError as error:
-            if error.errno != errno.EADDRINUSE:
+            if error.errno != errno.EADDRINUSE and not (sys.platform == "win32" and getattr(error, "winerror", None) == 10013):
                 raise
             listener.bind(("127.0.0.1", 0))
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
