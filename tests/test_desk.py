@@ -813,11 +813,15 @@ def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps,
     assert len(calls) == (2 if pressed else 1)
 
 
-def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit):
+@pytest.mark.parametrize("interim", [False, True])
+def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interim):
     steps["deliberation"] = replaying([REJECTED])
+    balances = []
+
     def rounds(given):
         if given["items"][0]["kind"] == "天下事":
             return works().rounds(given)
+        balances.append(stock(audit(game_db), "国库"))
         decree_id = next(i["id"] for i in given["items"] if i["kind"] == "夜旨")
         return [
             [("declare", {"items": [{"id": i["id"], "declaration": pay(100) if i["id"] == decree_id else {"facts": []}}
@@ -826,10 +830,12 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit):
         ]
     work = ToolScript(rounds)
     steps["work"] = work.model()
-    player.night(decree("着户部拨银，黄立极议处。", ["黄立极"]))
+    player.night(decree("着户部拨银，黄立极议处。", ["黄立极"], interim=interim))
     state = player.press()
     assert state["failure"] is None
-    assert not kinds(audit(game_db), "received")
+    ledger = audit(game_db)
+    assert not kinds(ledger, "received")
+    assert len(balances) >= 2 and len(set(balances)) == 1
     refusal = next(r for batch in work.results for r in batch[0].values() if "refused" in r)["refused"]
     assert (refusal[0]["field"] if isinstance(refusal, list) else refusal["field"]) == "facts"
 
@@ -878,3 +884,25 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
     assert army_order.entity.id in liaodong
     loan_front = next(f for f in fronts if affairs["太仓借还内帑"].id in f)
     assert loan_order.entity.id in loan_front
+
+
+def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
+    from ming.month_steps.agenda import MAX_FRONT, Task, partition_fronts
+    from ming.month_steps.desk import Matter
+
+    court = player.client.app.state.web.game.court
+    player.night(
+        decree("山海关补饷"), decree("山海关换防"),
+        facts=[fact("affair", f"辽东军务{i}", create=True, theater="辽东") for i in range(MAX_FRONT - 1)],
+    )
+    player.settle()
+    orders = [
+        Task(e, "御批", matter=Matter(id=str(e.id), title=e.key, signers=[], source="title",
+                                    secret=False, about=[["army", "山海关守军"]]))
+        for e in court.read.entities("world", kind="decree")
+    ]
+    affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key.startswith("辽东军务")]
+    tasks = [orders[0], *affairs, orders[1]]
+    fronts = partition_fronts(court, tasks, court.read.calendar(), False)
+    assert sorted(map(len, fronts)) == [1, MAX_FRONT]
+    assert any(orders[0].entity.id in front and orders[1].entity.id in front for front in fronts)

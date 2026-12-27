@@ -58,7 +58,7 @@ class Bench(Materials):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
             declaration = item.declaration
             forced = bool(task.matter and any(a.get("disposition") == "forced" for a in task.matter.answers.values()))
-            if task.verdict and task.verdict["verdict"] != "准" and not forced and not entity.data.get("interim") and declaration.facts:
+            if task.verdict and task.verdict["verdict"] != "准" and not forced and declaration.facts:
                 fail("facts", [fact.model_dump() for fact in declaration.facts], [], "外廷已驳且未颁行，不得执行，facts 须交空列表。")
             if task.origin or entity.kind == "decree":
                 for part in (*declaration.facts, *declaration.decree_events):

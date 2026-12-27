@@ -132,7 +132,7 @@ def _task_anchor(
 def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]]]) -> list[dict[UUID, Task]]:
     if len(group) <= MAX_FRONT:
         return [{t.entity.id: t for t in group}]
-    # Keep tasks sharing a linked affair or account together when splitting oversized buckets.
+    # Keep tasks sharing a linked affair, account, or army together when splitting oversized buckets.
     parent = {t.entity.id: t.entity.id for t in group}
 
     def find(node: UUID) -> UUID:
@@ -143,7 +143,7 @@ def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]
 
     owners: dict[tuple[str, str], UUID] = {}
     for task in group:
-        refs = {pair for pair in _task_pairs(task, links[task.entity.id]) if pair[0] in ("affair", "account")}
+        refs = {pair for pair in _task_pairs(task, links[task.entity.id]) if pair[0] in ("affair", "account", "army")}
         if task.kind == "事务":
             refs.add(("affair", task.entity.key))
         for ref in refs:
