@@ -73,10 +73,10 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
              判词落账同时记该判词决定的生效结果（与既有强颁共用同一生效规则；强颁不是强推）；
              仅初驳成 source="deliberation" 待裁（题目由议处官模型写完整单行，账本只记），强推复议再驳则抗旨不颁、不再请裁，只回结果
          2b. 纯代码 `partition_fronts` 分线（零模型调用，无 `FrontPlan` / `Order` / `after` / `blocked_by`）
-             同直连活跃 `affair` 或同 `theater` / 非京畿 `region` 的事项归同一战线（中枢／无战区事项归 `court` 线），每线封顶 `MAX_FRONT=6`；
+             同直连活跃 `affair` 或同 `theater` / 非京畿 `region` 的事项归同一战线（中枢／无战区事项归 `court` 线），每线封顶 `MAX_FRONT=4`；
              无关联战线并行推演，`天下事`（`world_activity`）独立并行开线；
              极罕见并行撞库时由 SQLite 事务与账本硬封顶保证绝不透支（`balance >= 0`）并如实回报 `limit_reason`。
-             各线经批量 `declare` 逐项校验并按**单个业务项**原子直落真账（物理事实 + worked + 公开请裁提案依据）；未交项安静留在 `pending` 不受惩戒拒收，由 `@Works.agent.output_validator` (`all_declared`) 兜底交齐。
+             各线经批量 `declare` 逐项校验并按**单个业务项**原子直落真账（物理事实 + worked + 公开请裁提案依据）；未交项安静留在 `pending` 不受惩戒拒收，待 `pending` 清空即立刻收口，不再多发一轮空转文字回合。
              一完成本线未落回音的已办项即把公开项按 `≤4` 件切片并行启动 `EchoBatch`（identity="open"，统一 read_records(open) 读真账）并立即 shown()
        Step 3（全局汇合后的并行收口）
          待全部战线办完 → 从真账读取各线已落账的公开请裁提案依据 + standing + returned_petitions
@@ -97,12 +97,13 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
    - **2b 纯代码 `partition_fronts` 分线与物理兜底（守 P6）**：
      - 实测真模型 `real-s0` 显示 `FrontPlan` 把 22 件业务保守并成 `[16, 2, 2, 1, 1]`，导致单条 16 件巨线卡 168–225 秒且自身再花 29 秒调用开销。现删去 `FrontPlan`、`Order`、`after`、`blocked_by`，改用纯 Python `partition_fronts`：
        - 同直连活跃 `affair` 的事项归同组；其余按 `theater` 或非京畿主 `region`（排除 `CENTRAL_REGIONS=("北直隶",)`）归组；中枢／无战区事项与无战区 `affair` 统一归 `court` 组；
-       - 单线封顶 `MAX_FRONT = 6`（超额切分不拆单项）；`天下事`（`world_activity`）在 `activity=True` 时作为独立并行线，避免与旨意互卡，并保证断线续跑时即便 `tasks` 已空仍能补办。
+       - 单线封顶 `MAX_FRONT = 4`（超额切分不拆单项，与 `EchoBatch` `≤4` 切片对齐）；`天下事`（`world_activity`）在 `activity=True` 时作为独立并行线，避免与旨意互卡，并保证断线续跑时即便 `tasks` 已空仍能补办。
      - **物理兜底**：SQLite 事务与账本物理封顶保证绝不透支（`balance >= 0`）并如实返回 `limit_reason`；不重办／不重付由单个业务项的 `worked` 与已落账事实保证。
      - **先聚焦主流程（happy path）**：不另设排他写权表、锁表、依赖图或迟报等待栅栏。
    - **批量 `declare` 与逐项原子落账／非惩戒式分批（守 ADR 0165）**：
      - 每线工具为 `read_records`（`world`）+ `Tool(declare, sequential=True)`（接收批声明，按序校验，**每通过一个业务项即把该项物理事实 + `worked`/结果 + 公开请裁提案依据原子落入真账**，后项立刻可见前项真实扣款与封顶结果）。
-     - **分批交付不惩戒**：`declare` 只校验并返回本次提交各项的结果（无 `remaining` 混合键），未提及的事项安静留在 `bench.pending`，由 `@Works.agent.output_validator`（`all_declared`）保证交齐。
+     - **分批交付不惩戒，交齐即收口**：`declare` 只校验并返回本次提交各项的结果（无 `remaining` 混合键），未提及的事项安静留在 `bench.pending`，由 `@Works.agent.output_validator`（`all_declared`）保证交齐；一旦 `bench.pending` 清空即通过 `invoke(..., done=...)` 直接结束本线运行，免去交齐后再重发整段上下文换回“已入账”。
+     - **字段说明精简（不减校验）**：`FIELD_TABLE` 保留全量校验规则与 4 个嵌套 schema（剥离冗余 `title`、`distance` 只读说明），把普通透传字段压为字段名清单，单轮字符由 22,704 压至 6,406（-71.8%）。
      - **能识别批与项即逐项走唯一声明校验**；连批本身都不可识别才按该次调用失败处理。单件最多改交一次，用尽落 `refused` / `unhandled` 并继续其余项；**已封顶是成功，不重扣**；结构重交与沉默重来不叠成无限预算。
    - **直落即并行切片写回音（按未覆盖业务项）**：每条战线 `declare` 收口后，立即把本线已落账（`worked`）且尚无 `echo`（`entity_id` 或 `folded`）覆盖的公开业务项按 `≤4` 件切片，并行启动 `EchoBatch`（`identity="open"`）。`EchoBatch` **直收完整 `landed` 结果，并仍可通过统一 `read_records(open)` 按需查真账**（已砍掉 `bounded()` / `MATERIAL=40,000` / `omitted` / `kind="material"` / `kind="landed"` / `Answers.missing` 虚拟分页），严格看不到密件。回音落账后立即 `shown()` 推屏。
    - **密级边界**：战线推演看全账（`world`），但密令／密事后果只挂本旨／本密事，禁夹入公开事务或公开题目；密令若须皇帝决断，经 `ask` 单行题目单独成 `secret=True` 的待裁。
@@ -124,7 +125,7 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
    |---|---|---|---|---|
    | `Rumour` | `public` | 当日日期与公开目录 | `read_records` | 沉默 20s×4；1 次逻辑调用／月 |
    | 外廷议处（2a） | `Officials([deliberator])` | 本旨全文与背书（及强推复议说明） | `read_records` | 沉默 20s×4；按当月带议处人新明旨与御笔强推复议数并行 |
-   | 战线推演（2b） | `world` | 由纯代码 `partition_fronts` 切出的本线未办新旨／在办事务（`≤6` 件，或独立 `天下事` 线）、本线实体（含合查 `remaining_taels`）、到达、近三月事实 | `read_records`、`declare` | 批内单件改交一次（ADR 0165）；按独立战线数并行 |
+   | 战线推演（2b） | `world` | 由纯代码 `partition_fronts` 切出的本线未办新旨／在办事务（`≤4` 件，或独立 `天下事` 线）、本线实体（含合查 `remaining_taels`）、到达、近三月事实 | `read_records`、`declare` | 批内单件改交一次（ADR 0165）；按独立战线数并行，`pending` 清空即收口 |
    | `EchoBatch` | `open` | 按 `≤4` 件并行切片的本线公开已落旨意／事务、完整 `landed` 结果与本线公开实体（近三月） | `read_records` | 沉默 20s×4；按战线与切片并行，落账即推屏 |
    | 公开待裁汇总 | `open` | 真账上的各线公开提案依据、必列来源清单（严禁含密 `ask`） | `read_records` | 沉默 20s×4；1 次逻辑调用／月，随公开提案数增长 |
    | `WorldBrief` | `open` | `on_desk` 公开题、`arrivals`、`in_capital`、公开 `world_activity` | `read_records` | 沉默 20s×4；1 次逻辑调用／月 |
