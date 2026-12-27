@@ -44,6 +44,8 @@ from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ModelSettings
 
+from ming.middle.watch import touch
+
 GROK_MAX_OUTPUT = 256 * 1024 * 1024
 # Compat scans are the CLI's own switches. User MCP under ~/.grok has no
 # switch that does not rewrite that file, so it stays; the trust list is the
@@ -215,6 +217,7 @@ async def stream_process[T](
                 assert proc.stdout is not None
                 message: dict[str, Any] | None = None
                 async for line in proc.stdout:
+                    touch()
                     message = cast(dict[str, Any], json.loads(line))
                     for text in observer.observe(message):
                         yield text

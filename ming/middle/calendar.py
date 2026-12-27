@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import Select
+from sqlalchemy import Select, tuple_
 
 from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
@@ -16,10 +16,18 @@ def calendar_row(ledger: Ledger) -> Item:
 
 
 def journeys_due(date: Item) -> Select[Any]:
-    """Stored journeys due this month, shared by the draft read and settlement."""
+    """All journeys due through the requested day, including the tail of the previous month."""
     return ENTITY_ROWS.where(
         E.kind == "person",
         E.data["transit_to"].as_string() != "",
-        E.data["arrival_date"]["year"].as_integer() == date["year"],
-        E.data["arrival_date"]["month"].as_integer() == date["month"],
+        tuple_(*(E.data["arrival_date"][key].as_integer() for key in ("year", "month", "day")))
+        <= (date["year"], date["month"], date.get("day", 30)),
     )
+
+
+def next_month(date: Item) -> Item:
+    return {"year": date["year"] + (date["month"] == 12), "month": date["month"] % 12 + 1}
+
+
+def previous_month(date: Item) -> Item:
+    return {"year": date["year"] - (date["month"] == 1), "month": (date["month"] - 2) % 12 + 1}

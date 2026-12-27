@@ -31,7 +31,7 @@ class FiscalEnd(StrictModel):
 class MonthlyFunding(StrictModel):
     amount: float = Field(strict=True, allow_inf_nan=False, description="每月从出款库付出的正数专款，两数；零为停拨。")
     account: str = Field(description="出款账户的账本正名。")
-    until: FiscalEnd | None = Field(default=None, description="止于此月（含）；过期不再应付，无止期一直付。")
+    until: FiscalEnd | None = Field(default=None, description="止于此月（含）；过期不再应付，无止期一直付。旨文写几个月、几批或总数的，从头一笔那个月数起；写明止于某月的，照那个月。")
 
 
 class PaymentPolicy(StrictModel):
@@ -88,7 +88,7 @@ DecreeRef = Annotated[
     int | None,
     Field(
         default=None,
-        description="来源旨意：整夜本份 decrees 的零基下标；月末输入 decrees 的零基下标，无所属旨意省略。旧明发旨只列 id、kind、key、data.secret，全文与经办记录用 read_records 按 kind、key 查询；它的后续后果仍填该旨下标。",
+        description="来源旨意的编号，从 0 起：转译整夜时是它在本份 decrees 里的下标，分线办理一律省略，所属旨意由本件 id 决定。",
     ),
 ]
 
@@ -149,7 +149,7 @@ class Endorsement(StrictModel):
 
 class Decree(StrictModel):
     text: str = Field(description="定稿全文，原样保留；含义见成旨。")
-    origin: Literal["emperor", "minister"] = Field(description="旨意来历，见字段表 decree.origin。")
+    origin: Literal["emperor", "minister"] = Field(description="旨意来历：emperor 为皇帝所下，minister 为大臣所请。")
     secret: bool = Field(
         description="布尔值，含义见密令。"
     )

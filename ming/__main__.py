@@ -11,8 +11,10 @@ from uuid import UUID
 from ming.game import Action, ActionName, Game, InvalidAction
 from ming.middle.invoke import Configuration, Settings
 from ming.middle.court import Court
-from ming.middle.opening import CONTENT, build_opening
+from ming.middle.opening import CONTENT
 from ming.middle.view import PublicIdentity
+from ming.month_steps.desk import Desk
+from ming.month_steps.petitions import build_opening
 
 
 def parser() -> argparse.ArgumentParser:
@@ -95,8 +97,9 @@ async def conversation(court: Court, settings: Configuration) -> None:
                     {
                         "scene": scene,
                         "night": state["night"],
+                        # Every other action has been waited for, so with none pending it is the month still finishing.
                         "month_running": state["running"]
-                        and state["pending"]["action"] == "month",
+                        and (state["pending"] is None or state["pending"]["action"] == "month"),
                         "month_error": {
                             key: failure["payload"][key]
                             for key in ("type", "message", "log")
@@ -104,6 +107,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                         if failure
                         else None,
                         "petitions": state["petitions"],
+                        "desk": state["desk"],
                         "date": state["date"],
                     },
                     ensure_ascii=False,
@@ -118,9 +122,7 @@ async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model)
     state = await game.command(
         args.command,
-        {"petition": str(args.petition), "option": args.option}
-        if args.command == "choose"
-        else {},
+        {"petition": str(args.petition), "option": args.option} if args.command == "choose" else {},
     )
     print(
         json.dumps(
@@ -141,9 +143,9 @@ def main(argv: list[str] | None = None) -> None:
         "month_model": {key: getattr(args, f"month_{key}") for key in Settings.model_fields},
     })
     court = (
-        Court.new_game(args.directory)
+        Court.new_game(args.directory, retain_opening=Desk.retain_opening)
         if args.command == "new"
-        else Court(args.db)
+        else Court(args.db, retain_opening=Desk.retain_opening)
     )
     try:
         if args.command in {"month", "choose"}:

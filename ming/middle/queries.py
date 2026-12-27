@@ -4,7 +4,7 @@ Ledger executes selections; it has no night, inbox, identity or workflow modes.
 """
 
 from typing import Any
-from sqlalchemy import JSON, Select, and_, case, false, func, or_, select, true, tuple_, type_coerce
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.sql.base import ReadOnlyColumnCollection
 from sqlalchemy.sql.elements import ColumnElement, KeyedColumnElement
 from ming.ledger import (
@@ -17,8 +17,6 @@ from ming.ledger import (
     facts_in_month,
 )
 from ming.middle.appointments import APPOINTMENT_ROLES
-
-CALENDAR = select(E.data).where(E.kind == "calendar").correlate(None).scalar_subquery()
 
 NIGHT_RESULT = (
     select(F.kind)
@@ -39,45 +37,19 @@ CURRENT_APPOINTMENT = select(APPOINTMENT.id).where(
           for role in APPOINTMENT_ROLES
           for members in [func.json_each(APPOINTMENT.data[role]).table_valued("value")])),
 ).correlate(E.id.table)
-IN_OFFICE = CURRENT_APPOINTMENT.exists()
 
 
-def available_on(
-    date: Item | None, facts: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = F,
-) -> ColumnElement[bool]:
-    """Identity visibility follows each petition's recorded availability."""
-    if not date:
-        return true()
-    return or_(
-        facts.kind != "petition",
-        tuple_(
-            func.coalesce(facts.detail["available"]["year"].as_integer(), date["year"]),
-            func.coalesce(facts.detail["available"]["month"].as_integer(), date["month"]),
-        )
-        <= tuple_(date["year"], date["month"]),
-    )
+def matching_details(column: ColumnElement[Any], detail: Item) -> tuple[ColumnElement[bool], ...]:
+    return tuple(column[field].as_string().in_(values if isinstance(values, list) else [values])
+                 for field, values in detail.items())
 
 
-def matching_details(column: ColumnElement[Any], detail: Item, exclude: Item | None = None) -> tuple[ColumnElement[bool], ...]:
-    matches = tuple(column[field].as_string().in_(values if isinstance(values, list) else [values])
-                    for field, values in detail.items())
-    return (*matches, ~and_(*matching_details(column, exclude))) if exclude else matches
-
-
-def unmatched(kind: str, response: str, link: tuple[str, str]) -> ColumnElement[bool]:
-    answer = F.position.table.alias("answer").c
-    return and_(F.kind == kind, F.detail[link[0]].as_string().is_not(None), ~select(answer.position).where(
-        answer.kind == response,
-        answer.detail[link[1]].as_string() == F.detail[link[0]].as_string(),
-    ).exists())
-
-
-def returned_petitions(visible_on: Item | None = None) -> Select[Any]:
+def returned_petitions() -> Select[Any]:
     choice = F.position.table.alias().c
     revision = F.position.table.alias().c
     return FACT_ROWS.where(
         F.kind == "petition",
-        F.detail["source"].as_string() == "urgent",
+        F.detail["secret"].as_boolean().is_(False),
         select(choice.position)
         .where(
             choice.kind == "choice",
@@ -88,7 +60,6 @@ def returned_petitions(visible_on: Item | None = None) -> Select[Any]:
         ~select(revision.position)
         .where(
             revision.kind == "petition",
-            available_on(visible_on, revision),
             revision.detail["revision_of"].as_string() == F.detail["id"].as_string(),
         )
         .exists(),
@@ -114,50 +85,51 @@ def interactions(date: Item) -> Select[Any]:
     )
 
 
-def decrees_with(kind: str, date: Item | ColumnElement[Any]) -> Select[Any]:
-    return ENTITY_ROWS.where(
-        E.kind == "decree",
-        select(F.position)
-        .where(
-            F.entity_id == E.id,
-            F.kind == kind,
-            F.date == date,
-        )
-        .exists(),
-    )
-
-
 FUNDED_AFFAIRS = ENTITY_ROWS.where(
     E.kind == "affair", E.data["monthly_funding"]["account"].as_string().is_not(None)
 )
 
 
-def without_events(kind: str, data: Item, event: str, date: Item | ColumnElement[Any]) -> Select[Any]:
-    query = ENTITY_ROWS.where(E.kind == kind, ~select(F.position).where(
-        F.entity_id == E.id, F.kind == event, F.date != date,
-    ).exists())
-    for field, value in data.items():
-        query = query.where(E.data[field].as_string() == value)
-    return query
+def advance(date: Item) -> ColumnElement[int]:
+    return select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
 
 
-def landing_rows(date: Item | ColumnElement[Any], *, include_history: bool = True) -> Select[Any]:
-    """One source set and order for complete materials, landing and reference counts."""
-    errand = E.id.in_(without_events("decree", {"secret": True}, "completed", date).with_only_columns(E.id).order_by(None)).label("errand")
-    deliberated = E.id.in_(decrees_with("deliberation", date).with_only_columns(E.id).order_by(None)).label("deliberated")
-    # History rows only number decree references: public by definition, bodies unread.
-    data = type_coerce(case((or_(errand, deliberated), E.data), else_='{"secret": false}'), JSON).label("data")
-    return ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key, E.source, data, errand, deliberated).where(or_(
-        errand, deliberated, public_decree() if include_history else false(),
-    )).order_by(None).order_by(case((errand, 0), (deliberated, 1), else_=2), ENTITY_ORDER)
+def active_affairs(closing: Item) -> Select[Any]:
+    """Existence and last status at the advance, even after interrupted work changed either."""
+    end = advance(closing)
+    before = select(F.position).where(F.entity_id == E.id, F.position < end).correlate(E.id.table)
+    status = F.detail["changes"]["status"].as_string()
+    latest = before.where(F.kind == "changed", status.is_not(None)).order_by(F.position.desc()).limit(1)
+    # A later item on the same front can close this affair after its own work, before the joint echo.
+    closed = before.where(F.kind == "changed", status == "往事", facts_in_month(closing)).with_only_columns(
+        func.max(F.position)).scalar_subquery()
+    folded = func.json_each(F.detail["folded"]).table_valued("value")
+    covered = select(func.max(F.position)).where(facts_in_month(closing), F.position < end, or_(
+        and_(F.kind == "desk", F.detail["section"].as_string() == "echo", or_(
+            F.entity_id == E.id, E.id.in_(select(func.replace(folded.c.value, "-", "")).correlate(F.position.table)))),
+        and_(F.kind.in_(("secret_report", "matter")), func.replace(F.detail["item_id"].as_string(), "-", "") == E.id),
+    )).correlate(E.id.table)
+    return ENTITY_ROWS.where(E.kind == "affair", or_(E.source != "", before.exists()), or_(
+        latest.with_only_columns(status).scalar_subquery().is_distinct_from("往事"),
+        closed > func.coalesce(covered.scalar_subquery(), 0),
+    ))
 
 
-def public_decree(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = E) -> ColumnElement[bool]:
+def month_decrees(date: Item) -> Select[Any]:
+    """Only orders issued or explicitly ruled upon before the advance."""
+    end = advance(date)
+    return ENTITY_ROWS.where(E.kind == "decree", E.id.in_(select(F.entity_id).where(
+        F.kind.in_(("decreed", "ruled")), facts_in_month(date), F.position < end)))
+
+
+def public_decree(
+    entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]] = E, *conditions: ColumnElement[bool],
+) -> ColumnElement[bool]:
     return and_(
         entity.kind == "decree",
         entity.data["secret"].as_boolean().is_(False),
         select(F.position)
-        .where(F.entity_id == entity.id, F.kind == "landed")
+        .where(F.entity_id == entity.id, F.kind == "landed", *conditions)
         .correlate(entity.id.table)
         .exists(),
     )

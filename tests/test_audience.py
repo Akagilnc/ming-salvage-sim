@@ -209,11 +209,6 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         shown_orders = [e for e in records if e["kind"] == "decree"]
         assert {e["data"]["origin"] for e in shown_orders} == {"御旨"}
         assert {e["data"]["origin"] for e in orders} == {"emperor"}
-        if recording == "approved":
-            steps["Declaration"] = replaying([json.dumps({"facts": [{
-                "entity_type": "decree", "entity": orders[0]["key"], "create": False,
-                "changes": [{"field": "people", "value": []}], "text": "",
-            }]})])
         assert all(e["data"]["night_id"] == first["id"] for e in orders)
         assert all(e["data"].get("secret") is False for e in orders)
         assert all(e["data"]["turn"] == {"approved": 4, "new_office": 2}[recording] for e in orders)
@@ -245,8 +240,6 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         assert client.get("/state").json()["game"]["date"]["month"] == 11
         ledger = audit(tmp_path / save)
         assert {f["entity_id"] for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] in {e["id"] for e in orders}} == {e["id"] for e in orders}
-        if recording == "approved":
-            assert next(e["data"]["people"] for e in ledger["entities"] if e["id"] == orders[0]["id"]) == []
         client.post("/actions", json={"action": "open"})
         second = client.get("/state").json()["game"]["night"]
         assert first["id"] != second["id"]
@@ -312,7 +305,7 @@ def run_scene_tools_night(client, case, received, translated, multi):
     assert received[0].parts[1].part_kind == "system-prompt"
     material = json.loads(received[0].parts[1].content)
     assert isinstance(material["imperial_prestige"], str)
-    assert material["gazette"] == court.read.entities("audit", kind="gazette")[0].data["text"]
+    assert set(material["news"]) == {e["line"] for e in game["desk"]["world"]}
     assert court.nights()[0].result == "translated"
     assert _declaration_prompt(translated)["turns"] == [t.model_dump(mode="json") for t in court.nights()[0].turns]
     first, second = sorted(
@@ -537,7 +530,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
             if case == "source":
                 client.post("/actions", json={"action": "month"}).raise_for_status()
                 state = client.get("/state").json()["game"]
-                assert (state["face"], state["failure"], state["unhandled_monthly"], state["date"]["month"]) == ("desk", None, [], 11)
+                assert (state["face"], state["failure"], state["date"]["month"]) == ("desk", None, 11)
             client.post("/actions", json={"action": "open"}).raise_for_status()
             assert client.get("/state").json()["game"]["night"]["turns"] == []
             return
@@ -546,12 +539,13 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         decree = next(e for e in ledger["entities"] if e["kind"] == "decree")
         # The ledger lands exactly what the replayed declaration declared.
         assert decree["data"]["endorsements"] == declared
-        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
+        assert not received
         for endorsement in (e for e in declared if e["endorser"] != "御笔"):
             assert [f["detail"]["decree_id"] for f in ledger["facts"]
                     if f["kind"] == "endorsed" and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["key"] == endorsement["endorser"])] == [decree["id"]]
         assert state["petitions"] == []
         client.post("/actions", json={"action": "month"}).raise_for_status()
+        assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
         if case == "held":
             state = client.get("/state").json()["game"]
             assert state["petitions"][0]["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held")]

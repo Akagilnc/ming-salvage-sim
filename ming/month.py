@@ -1,172 +1,155 @@
-"""Month user: fill the first missing durable product on one monthly timeline."""
+"""One real ledger from the press until the desk is filled (ADR 0167)."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 from uuid import UUID
 
 from pydantic_ai.models import Model
 
+from ming.middle.calendar import next_month, previous_month
 from ming.middle.court import Court
-from ming.middle.invoke import TextUpdate, gather_or_raise
-from ming.middle.view import EntityView, FactView
+from ming.middle.invoke import gather_or_raise
+from ming.middle.rules import CAPITAL_REGION
+from ming.middle.view import EntityView
+from ming.middle.watch import Watch
+from ming.month_steps.agenda import agenda, partition_fronts
 from ming.month_steps.deliberation import Deliberations
-from ming.month_steps.simulation import Simulations
-from ming.month_steps.petitions import choice
-from ming.month_steps.landing import Landing
-from ming.month_steps.gazette import Gazette
-from ming.month_steps.sources import Sources
+from ming.month_steps.desk import Desk
+from ming.month_steps.echoes import Echoes
+from ming.month_steps.materials import DESK_DAY
+from ming.month_steps.matters import Matters
+from ming.month_steps.petitions import answer
+from ming.month_steps.rumour import Rumour
 from ming.month_steps.secrets import Secrets
-from ming.month_steps.products import record_product
-from ming.month_steps.materials import PETITION_OFFICES, month_petitions, next_month, pending_pushes
+from ming.month_steps.voices import Voices
+from ming.month_steps.work import Works
+from ming.month_steps.world import World
 
 
 class Month:
-    def __init__(
-        self, court: Court,
-        on_delta: Callable[[TextUpdate], None] | None = None,
-    ) -> None:
-        self.court = court
+    def __init__(self, court: Court, shown: Callable[..., None]) -> None:
+        self.court, self.shown = court, shown
         self.model: Model
         model = lambda: self.model
-        self.deliberations = Deliberations(court, model)
-        self.simulations = Simulations(court, model)
-        self.writing: asyncio.Task[dict[str, Any]] | None = None
-        self.landing = Landing(court, model)
-        self.gazette = Gazette(court, model, on_delta)
-        self.sources = Sources(court, model)
-        self.secrets = Secrets(court, model)
-        self.lock = asyncio.Lock()
+        self.deliberations, self.secrets = Deliberations(court, model), Secrets(court, model)
+        self.matters, self.voices = Matters(court, model), Voices(court, model)
+        self.world, self.rumour, self.echoes = World(court, model), Rumour(court, model), Echoes(court, model)
+        self.delayed: set[str] = set()
 
-    def opened(self, calendar: EntityView) -> bool:
-        return self.court.read.has_facts(calendar.id, "month_open", date=calendar.data)
-
-    def open(self, calendar: EntityView) -> None:
-        snapshot = self.court.read.opening_snapshot()
-        if snapshot is not None:
-            record_product(self.court, calendar.id, "month_open", {
-                "date": calendar.data,
-                "entities": [e.model_dump(mode="json") for e in snapshot],
-            })
-
-    @staticmethod
-    def choices(items: dict[str, dict[str, Any]]) -> dict[str, int]:
-        return {i["payload"]["petition"]: i["payload"]["option"] for i in items.values() if i["action"] == "choose"}
-
-    def waiting(self, calendar: EntityView, choices: dict[str, int]) -> bool:
-        return self.court.read.has_facts(None, **month_petitions(calendar.data, choices))
-
-    def pending(self, calendar: EntityView, choices: dict[str, int]) -> list[dict[str, Any]]:
-        pending = [f.detail for f in self.court.read.facts("audit", **month_petitions(calendar.data, choices))]
-        return [{k: v for k, v in p.items() if k != "date"} for p in sorted(pending, key=lambda p: p["ordinal"])]
-
-    def validate(self, payload: dict[str, Any], calendar: EntityView) -> None:
-        if not 0 <= payload["option"] < self.court.read.petition_option_count(calendar.data, payload["petition"]):
-            raise ValueError("not a petition option")
-        # The writer can have returned before its awaiting caller gets CPU to commit.
-        if (self.writing is not None and self.writing.done() and not self.writing.cancelling()
-                or self.court.read.has_facts(calendar.id, "month_final", date=calendar.data)):
-            raise ValueError("month already written")
-
-    def revise(self) -> None:
-        if self.writing is not None and not self.writing.cancelling():
-            self.writing.cancel()
-
-    def presentation(self, calendar: EntityView) -> dict[str, Any]:
-        """Additional desk material for the web snapshot."""
-        returned = self.court.returned_petitions(visible_on=calendar.data)
-        awaiting_drafter = bool(returned) and not self.court.read.office_holders(PETITION_OFFICES)
-        previous = {"year": calendar.data["year"] - (calendar.data["month"] == 1),
-                    "month": (calendar.data["month"] - 2) % 12 + 1}
+    def presentation(self, desk: Desk, *, pressed: bool) -> dict[str, Any]:
+        if pressed and desk.filled:
+            desk = Desk(self.court.read, next_month(desk.date))
+        told = {f.entity_id for f in desk.facts["secret_report"]}
+        handlers = {e.id: e.data["handler"] for e in self.court.read.entities("audit", ids=list(told))} if told else {}
         return {
-            "unhandled_monthly": [{"entity_id": str(entity_id)} for entity_id in self.court.read.fact_ids(
-                "audit", "unhandled", date=previous, has="monthly",
-            )],
-            "returned_petitions": [{"petition": f.detail, "awaiting_drafter": awaiting_drafter} for f in returned],
+            "date": desk.date,
+            "rumour": desk.rumour.detail["text"] if desk.rumour else None,
+            "echoes": [{"decree_id": str(f.entity_id), **{k: f.detail[k] for k in ("title", "line", "detail")}}
+                       for f in desk.section("echo")],
+            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handlers[f.entity_id], "text": f.detail["text"]}
+                        for f in desk.facts["secret_report"]],
+            "matters": [m.presentation() for m in desk.matters.values()],
+            **{name: [{"line": f.detail["line"]} for f in desk.section(name)] for name in ("world", "waiting")},
+            "delayed": sorted(self.delayed) if pressed else [],
+            "filled": desk.filled and not pressed, "closed": desk.closed and not pressed,
         }
 
-    async def draft(self, calendar: EntityView, *, speculative: bool) -> None:
-        if speculative and self.opened(calendar):
+    def choose(self, desk: Desk, petition_id: str, option: int) -> bool:
+        """Rule on one petition; an answer once given stands, and no other is taken."""
+        found = desk.find(petition_id)
+        if found is None or not 0 <= option < len(found[1].detail["options"]):
+            raise ValueError("not a petition option")
+        matter, petition = found
+        if petition_id in matter.answers:
+            return False
+        answer(self.court, matter, petition, option)
+        return True
+
+    def open(self, calendar: EntityView, press: dict[str, Any]) -> None:
+        """Freeze the ordinary view in the same commit that accepts the press."""
+        events = [("interaction", press)]
+        if (snapshot := self.court.read.opening_snapshot()) is not None:
+            events.append(("month_open", {
+                "date": calendar.data, "entities": [e.model_dump(mode="json") for e in snapshot],
+            }))
+        self.court.record(calendar.id, events)
+
+    async def advance(self, translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
+        calendar = self.court.read.calendar()
+        desk = Desk(self.court.read, calendar.data)
+        closing = desk.date if desk.filled else previous_month(desk.date)
+        _, result = await gather_or_raise(self.tell(next_month(closing)), self.settle(calendar, closing, translated))
+        return bool(result)
+
+    async def tell(self, date: dict[str, Any]) -> None:
+        if Desk(self.court.read, date).rumour:
             return
-        public = self.court.read.public_decrees(calendar.data)
-        decrees = [(d, None) for d in public] + list(pending_pushes(self.court, calendar.data))
-        known = {f.entity_id: f.detail for f in self.court.read.facts(
-            "audit", entity_id=[d.id for d, _ in decrees], kind="deliberation", date=calendar.data,
-        )}
+        text = await self.rumour.write(date, self.watch("rumour"))
+        capital = next(iter(self.court.read.named_entities([("region", CAPITAL_REGION)])))
+        self.court.record(capital, [("reported", {"section": "rumour", "text": text, "audience": "public", "date": date})])
+        self.shown()
 
-        async def timeline() -> None:
-            # Only deliberation waits for a night batch already in flight.
-            waiting = self.lock.locked()
-            async with self.lock:
-                if waiting:
-                    known.update({f.entity_id: f.detail for f in self.court.read.facts(
-                        "audit", entity_id=[d.id for d, _ in decrees if d.id not in known], kind="deliberation", date=calendar.data,
-                    )})
-                verdicts = await self.deliberations.run(decrees, calendar.data, known)
-            if not speculative and not self.court.read.has_facts(calendar.id, "month_draft", date=calendar.data):
-                await self.simulations.draft(list(zip(public, verdicts[:len(public)], strict=True)), calendar)
-
-        if speculative:
-            await timeline()
-            return
-        await gather_or_raise(timeline(), self.sources.run(calendar, [
-            {"id": str(d.id), "text": d.data["text"], "verdict": known.get(d.id, {}).get("verdict")} for d in public
-        ]))
-
-    async def finalize(self, calendar: EntityView, draft: dict[str, Any], petitions: tuple[FactView, ...]) -> dict[str, Any]:
-        date = calendar.data
-        output = draft
-        related: list[tuple[FactView, dict[str, Any] | None]] = []
-        while petitions:
-            options = self.choices(self.court.interactions(date))
-            choices = [choice(p.detail, options[p.detail["id"]]) for p in petitions]
-            task = self.writing = asyncio.create_task(self.simulations.final(calendar, draft, petitions, choices))
-            try:
-                output = await task
-            except asyncio.CancelledError:
-                parent = asyncio.current_task()
-                if parent is None or parent.cancelling() or not task.cancelling():
-                    raise
-                continue
-            finally:
-                self.writing = None
-            if task.cancelling():
-                continue
-            for petition, decision in zip(petitions, choices, strict=True):
-                related.append((FactView(entity_id=petition.entity_id, kind="choice", emperor_words="", detail=decision), None))
-                if decision["disposition"] == "endorsed":
-                    key = {k: decision[k] for k in ("petition_id", "option")}
-                    backing = {"endorser": "御笔", "form": "御笔手敕", "decision_key": key}
-                    related.append((FactView(entity_id=petition.entity_id, kind="endorsed", emperor_words="",
-                                             detail={**backing, "date": date}), {"endorsements": [backing]}))
-            break
-        self.court.record(calendar.id, [("month_final", {"output": output, "date": date})], related=related)
-        return output
-
-    async def advance(self, calendar: EntityView) -> None:
-        self.open(calendar)
-        date = calendar.data
-        final = None
-        if not self.court.read.has_facts(calendar.id, "month_final", date=date):
-            published = self.court.read.facts("audit", **month_petitions(date))
-            if not published:
-                await self.draft(calendar, speculative=False)
-                products = self.court.read.facts("audit", kind=("urgent", "impeachment", "month_draft"), date=date)
-                # Partial products are private. Publication itself is one ledger commit.
-                petitions = [(FactView(entity_id=UUID(p["entity_id"]), kind="petition", emperor_words="",
-                                       detail={**p, "date": date}), None) for f in products for p in f.detail["petitions"]]
-                if petitions:
-                    self.court.record(calendar.id, [], related=petitions)
-                    return
-                draft = next(f.detail["output"] for f in products if f.kind == "month_draft")
-            else:
-                draft = self.court.read.month_output(calendar, "month_draft")
-            final = await self.finalize(calendar, draft, published)
-        await self.landing.run(calendar, final)
-        self.court.settle_accounts(calendar)
-        self.court.settle_journeys(date)
+    async def settle(self, calendar: EntityView, closing: dict[str, Any], translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
+        if calendar.data == closing:
+            ready = await translated(calendar=calendar)
+            if ready is None:
+                return False
+            self.court.settle(ready, next_month(closing))
+            calendar = self.court.read.calendar()
+            self.shown(date=calendar.data)
+        self.court.settle_journeys({**calendar.data, "day": DESK_DAY})
+        desk = Desk(self.court.read, calendar.data)
+        tasks = agenda(self.court, Desk(self.court.read, closing), desk)
+        await gather_or_raise(*(self.deliberations.review(task, closing, self.watch(f"echo:{task.entity.id}")) for task in tasks))
+        work = Works(self.court, calendar, lambda: self.model)
+        # A decree's worked row says nothing about a later world item in the same batch.
+        activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
+        fronts = partition_fronts(self.court, tasks, calendar, activity)
+        calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
-            self.gazette.run(calendar),
-            self.secrets.report(self.court.read.without_events("decree", {"secret": True}, "completed", date), date),
+            self.bring(calendar.data, calls),
+            self.answer(calendar.data, desk.unanswered),
+            *(self.answer(calendar.data, set(front), call) for front, call in zip(fronts, calls)),
         )
-        self.court.record(calendar.id, [("advanced", {"date": date})], next_month(date))
+        return True
+
+    async def answer(self, date: dict[str, Any], items: set[UUID], call: asyncio.Task[None] | None = None) -> None:
+        if call:
+            await call
+        # Newly planned items were not previously worked. Only a resumed batch needs the desk's coverage check.
+        worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
+        if worked:
+            chunks = [worked[i:i + 4] for i in range(0, len(worked), 4)]
+            async def write_chunk(chunk: tuple[Any, ...]) -> None:
+                await self.echoes.write(date, chunk, self.watch(f"echo:{min(f.entity_id for f in chunk)}"))
+                self.shown(date=date)
+            await gather_or_raise(*(write_chunk(chunk) for chunk in chunks))
+
+    async def bring(self, date: dict[str, Any], calls: list[asyncio.Task[None]]) -> None:
+        """Wait for physical work, not for the people writing its answers."""
+        await gather_or_raise(*calls)
+        self.court.settle_journeys({**date, "day": DESK_DAY})
+        desk = Desk(self.court.read, date)
+        if not desk.facts["matters_set"]:
+            await self.matters.run(desk, self.watch("matters"))
+            desk = Desk(self.court.read, date)
+            if desk.matters:
+                self.shown(desk)
+        shown = partial(self.shown, date=date)
+        await gather_or_raise(self.voices.run(desk, shown, self.watch), self.world.run(desk, shown, self.watch("world")),
+                              self.secrets.run(desk, shown, self.watch))
+
+    def watch(self, slot: str, *, armed: bool = True) -> Watch:
+        def stalled() -> None:
+            if slot not in self.delayed:
+                self.delayed.add(slot)
+                self.shown(delay=True)
+
+        def ended() -> None:
+            if slot in self.delayed:
+                self.delayed.remove(slot)
+                self.shown(delay=True)
+
+        return Watch(stalled, ended=ended, armed=armed)

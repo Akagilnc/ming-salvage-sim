@@ -92,16 +92,6 @@
   cursor: default;
 }
 
-.right-drawer-section-title {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--gold-soft, #8a6820);
-  letter-spacing: 0.06em;
-  padding: 8px 2px 3px;
-  border-bottom: 1px solid rgba(180, 140, 60, 0.18);
-  margin-bottom: 2px;
-}
-
 .right-drawer-minister-row {
   display: flex;
   align-items: center;

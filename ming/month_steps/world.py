@@ -1,0 +1,54 @@
+"""A read-only brief of the world beyond the emperor's orders."""
+
+from collections.abc import Callable
+from typing import Any
+
+from pydantic_ai import Agent, PromptedOutput
+from pydantic_ai.models import Model
+
+from ming.middle.court import Court
+from ming.middle.declaration import StrictModel
+from ming.middle.invoke import ask
+from ming.middle.records import Materials, read_records
+from ming.middle.watch import Watch
+from ming.month_steps.bench import FIGURES, WORDS, Known, Line
+from ming.month_steps.desk import Desk
+from ming.month_steps.materials import desk_day, encode_inputs
+
+
+class News(StrictModel):
+    line: Line
+    known: Known
+
+
+class WorldBrief(StrictModel):
+    world: list[News]
+    waiting: Line
+
+
+class World:
+    agent = Agent(
+        name="world", deps_type=Materials, output_type=PromptedOutput(WorldBrief), retries=1, tools=[read_records],
+        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。只据公开实况，缺的用 read_records 查。waiting 写今夜谁求见、为什么，只从 in_capital 在京行动自由的人里出；无人求见也交。" + WORDS + FIGURES,
+    )
+
+    def __init__(self, court: Court, model: Callable[[], Model]) -> None:
+        self.court, self.model = court, model
+
+    async def run(self, desk: Desk, announce: Callable[[], None], watch: Watch) -> None:
+        if desk.section("waiting"):
+            return
+        deps = Materials(self.court, "open")
+        activity = desk.facts["world_activity"]
+        results = self.court.read.open_results([f.entity_id for f in activity], desk.date) if activity else {}
+        output = await ask(self.agent, encode_inputs({
+            "today": desk_day(desk.date), "on_desk": [{"id": m.id, "title": m.title} for m in desk.matters.values() if not m.secret],
+            "world_activity": [{"id": str(f.entity_id), **f.detail, "landed": results.get(f.entity_id, [])} for f in activity],
+            "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
+        }), deps, self.model(), watch)
+        rows: list[dict[str, Any]] = [
+            *({"section": "world", "line": news.line, "audience": news.known} for news in output.world),
+            {"section": "waiting", "line": output.waiting},
+        ]
+        self.court.record(("calendar", "world"), [("desk", {**row, "text": row["line"], "date": desk.date}) for row in rows])
+        announce()

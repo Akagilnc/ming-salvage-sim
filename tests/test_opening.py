@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle.court import Court
 from ming.web import create_app
+from tests.desk_models import choose_all
 from tests.test_court import configured_directory
 from tests.test_read_budget import measure_reads
 
@@ -21,6 +22,7 @@ CONTENT = Path(__file__).parents[1] / "content"
 def assert_first_night_opens(path: Path) -> None:
     with TestClient(create_app(configured_directory(path.parent))) as client:
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
+        choose_all(client)
         client.post("/actions", json={"action": "open"}).raise_for_status()
         assert client.get("/state").json()["game"]["night"]["closed"] is False
 
@@ -92,13 +94,12 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert expected["山东"]["北直隶 / 京师"] == 900
     dossiers = json.loads((CONTENT / "minister_dossiers.json").read_text())
     assert {e["key"]: e["data"] for e in entities if e["kind"] == "dossier"} == dossiers
-    assert [e["key"] for e in entities if e["kind"] == "gazette"] == ["opening"]
     offices = {e["key"]: e["data"] for e in entities if e["kind"] == "office"}
     assert offices["巡抚"]["multiple"] is False
     assert offices["内阁大学士"]["multiple"] is True
     assert {offices[name]["external"] for name in ("巡抚", "知府", "卫指挥使")} == {True}
     assert {offices[name]["external"] for name in ("户部尚书", "南京户部尚书", "内阁大学士")} == {False}
-    assert {e["kind"] for e in visible} == {"person", "calendar", "gazette", "incumbency"}
+    assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency"}
     shown = {e["key"]: e["data"] for e in visible if e["kind"] == "person"}
     assert shown.keys() == {e["key"] for e in entities if e["kind"] == "person"}
     visible_fields = {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
@@ -131,7 +132,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert {person["location"] for person in people.values()} <= {
         e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}
     assert {name: people[name]["location"] for name in ("黄立极", "孙承宗", "张凤翼", "吴甡")} == {
-        "黄立极": "京师", "孙承宗": "安州高阳县", "张凤翼": "北直隶真定府", "吴甡": "",
+        "黄立极": "京师", "孙承宗": "安州高阳县", "张凤翼": "北直隶真定府", "吴甡": "京师",
     }
     assert shown["来宗道"]["appointments"] == [{"office": "礼部尚书", "territory": "", "holders": ["来宗道"], "acting": [], "role": "holders"}]
     assert [e["data"]["holders"] for e in entities if e["kind"] == "incumbency" and e["data"]["office"] == "礼部尚书"] == [["来宗道"]]
@@ -144,7 +145,9 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert shown["卢象升"]["appointments"] == [{"office": "知府", "territory": "北直隶大名府", "holders": ["卢象升"], "acting": [], "role": "holders"}]
     assert not any({"office", "office_type", "office_region", "appointments"} & e["data"].keys() for e in entities if e["kind"] == "person")
     court = Court(path)
-    assert court.read.facts("audit") == ()
+    # What the capital knew when he came to the throne stands as last month's news.
+    assert {(f.detail["section"], f.detail["audience"]) for f in court.read.facts("audit", kind="desk")} == {("world", "public")}
+    assert {f.kind for f in court.read.facts("audit")} == {"desk", "matter", "petition"}
     assert audit(path, replay=True) == audit(path)
     court.close()
     assert_first_night_opens(path)
@@ -168,6 +171,10 @@ def test_cli_new_games_never_overwrite_and_missing_game_is_not_created(
     assert after["entities"] == saved["entities"]
     assert after["facts"] == saved["facts"]
     assert len(after["entities"]) > len(first["entities"])
+    for petition in (f for f in after["facts"] if f["kind"] == "petition"):
+        main(["choose", "--db", first["db"], "--backend", "claude-cli",
+              "--petition", petition["detail"]["id"], "--option", "0"])
+    capsys.readouterr()
     main(
         ["month", "--db", first["db"], "--backend", "claude-cli"]
     )
@@ -258,7 +265,8 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
             ) == 1627
 
 
-@pytest.mark.parametrize("broken", ["json", "identity", "missing"])
+@pytest.mark.usefixtures("steps")
+@pytest.mark.parametrize("broken", ["json", "identity", "missing", "signer", "account"])
 def test_bad_opening_data_leaves_no_partial_world(
     tmp_path: Path, broken: str, monkeypatch, opening_template_db: Path, audit,
 ) -> None:
@@ -282,6 +290,14 @@ def test_bad_opening_data_leaves_no_partial_world(
         shutil.copyfile(file, content / file.name)
     if broken == "json":
         (content / "armies.json").write_text("{")
+    elif broken in ("signer", "account"):
+        path = content / "opening.json"
+        data = json.loads(path.read_text())
+        if broken == "signer":
+            data["matters"][0]["petitions"][0]["signer"] = "无此人"
+        else:
+            data["matters"][0]["about"].append(["account", "无此库"])
+        path.write_text(json.dumps(data))
     else:
         path = content / "characters.json"
         data = json.loads(path.read_text())

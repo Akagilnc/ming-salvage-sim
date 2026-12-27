@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Sequence
-from dataclasses import asdict
 from typing import Any, cast
 
 from sqlalchemy import JSON, func, true, type_coerce
@@ -37,7 +36,6 @@ from ming.middle.dispatch import (
     SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
 )
 from ming.middle.records import TranslationMaterials, read_records
-from ming.middle.reading import LandingSource
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND
 
@@ -46,15 +44,69 @@ APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（�
 升转新实职即离原任；旨里写明兼领、仍管或以原官出任的才保留旧职。没有这类写明时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
+_RULE_FIELDS = {
+    ("person", "location"), ("person", "travel_speed"), ("person", "status"),
+    ("person", "identity_description"), ("army", "payment_policy"),
+    ("building", "output_metric"), ("office", "multiple"),
+}
+_RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
+
+
+def _strip_titles(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {k: _strip_titles(v) for k, v in cast(dict[str, Any], node).items() if k != "title"}
+    if isinstance(node, list):
+        return [_strip_titles(item) for item in cast(list[Any], node)]
+    return node
+
+
+def _compact_fields() -> Item:
+    schemas = {schema.__name__: _strip_titles(schema.model_json_schema())
+               for schema in dict.fromkeys(FIELD_SCHEMAS.values())}
+    allowed: dict[str, Any] = {}
+    for kind, rules in FIELDS_BY_KIND.items():
+        if kind == "distance":
+            allowed[kind] = "只读里程表，勿改"
+            continue
+        detailed: dict[str, Any] = {}
+        plain: list[str] = []
+        for field, rule in rules.items():
+            is_ruled = (
+                rule.mode != "value" or rule.bounds is not None or rule.numeric
+                or kind in _RULE_KINDS or (kind, field) in _RULE_FIELDS
+            )
+            if is_ruled:
+                tags: list[str] = []
+                if rule.mode == "delta":
+                    tags.append("delta")
+                if rule.unit not in ("无单位",):
+                    tags.append(rule.unit)
+                if rule.bounds is not None:
+                    tags.append(f"{rule.bounds[0]:g}..{rule.bounds[1]:g}")
+                prefix = f"[{'/'.join(tags)}] " if tags else ""
+                detailed[field] = prefix + rule.meaning
+            elif rule.unit not in ("无单位", "量表点，原样记新值"):
+                plain.append(f"{field}({rule.unit})")
+            else:
+                plain.append(field)
+        if plain:
+            detailed["_other"] = plain
+        allowed[kind] = detailed
+    return {"field_schemas": schemas, "allowed_fields": allowed}
+
+
+# The writable fields and value shapes, for every call that writes a declaration.
+FIELD_TABLE: Item = _compact_fields()
+
 INSTRUCTIONS = """你是御前召对的转译官。退朝后通读整夜已落账的全部轮次，一夜只交一次声明。
 decrees 只记成了的旨意，含义见成旨。
 text 保留圣旨定稿全文，不改写、不摘要。origin、people、endorsements、interim 按字段说明填写。
-旨意按字段声明 secret 与成旨 turn，记背书与 interim；不带交办或拨款载荷，不预先执行待月末办理的后果。
+旨意按字段声明 secret 与成旨 turn，记背书与 interim；不带交办或拨款载荷，不预先执行退朝后才办的后果。
 当场已经发生的事实用 facts：哪个实体、是否新建、字段变更列表、一段文字。不分类，不设动作枚举。
-只记今夜新发生的实况，不把邸报旧事、档案履历或大臣奏报中的说法当成今夜已经发生的事实。
+只记今夜新发生的实况，不把上月旧闻、档案履历或大臣奏报中的说法当成今夜已经发生的事实。
 是待执行旨意还是当场实况，照整夜戏文判断；未认可的拟旨不能当成已经执行的事实。
 名字用账本正名或所列别名。
-戏文已经宣布任命生效、受命者当场领受的，记在任记录；赴任、查账、造炮等尚待办理，不等于已经生效的任命也要等到月末。尚未获准的任命不提前记。
+戏文已经宣布任命生效、受命者当场领受的，记在任记录；赴任、查账、造炮等尚待办理，不等于已经生效的任命也留待办成时再记。尚未获准的任命不提前记。
 人在外地也可以当场起复或任职；除首辅须在任阁臣外，不以在任与否限制任命，location 不因此改变。新建实体明确 create=true，已有实体用 false。
 无字段变化可以只记文字；对象模型之外的伤情等记入所涉实体履历，不长新字段。
 在场进出归场景名单工具，退朝归场景退朝工具；不声明进出、退朝、说话人分段、可闻性或御前主角。
@@ -67,7 +119,7 @@ text 保留圣旨定稿全文，不改写、不摘要。origin、people、endors
 CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "incumbency"}
 
 
-def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) -> None:
+def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> None:
     fields = FIELDS_BY_KIND
     for i, fact in enumerate(out.facts):
         path = f"facts[{i}]"
@@ -89,7 +141,7 @@ def check(ledger: Ledger, out: Declaration, sources: Sequence[LandingSource]) ->
         if fact.create and not fact.entity.strip():
             fail(path + ".entity", fact.entity, "非空白的新实体名", "新建实体须填写名字，补上 entity，重交整份。")
         check_changes(fact, i)
-    check_decree_links(out, len(sources))
+    check_decree_links(out, len(decrees))
     for i, fact in enumerate(out.facts):
         if fact.entity_type == "incumbency":
             check_appointment(ledger, out, i)
@@ -227,12 +279,9 @@ def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
 
 
 def check_references(out: Declaration, ledger: Ledger) -> None:
-    people: list[tuple[str, list[str]]] = []
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}].value"
-            if (fact.entity_type, change.field) == ("decree", "people"):
-                people.append((path, change.value))
             kind = REFERENCES.get((fact.entity_type, change.field))
             if isinstance(kind, tuple):
                 change.value = require_location(ledger, (kind, change.value), path, out.facts)
@@ -244,27 +293,20 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             "按 expected 类别用 read_records 查正名或参考候选填写 entity，重交整份。确无该实体不得换成另一实体。", out.facts,
         )
     if isinstance(out, NightDeclaration):
-        people.extend((f"decrees[{i}].people", decree.people) for i, decree in enumerate(out.decrees))
-    for path, members in people:
-        for i, person in enumerate(members):
-            members[i] = require_reference(ledger, ("person", person), f"{path}[{i}]", MEMBER_ACTION, out.facts)
+        for i, decree in enumerate(out.decrees):
+            for j, person in enumerate(decree.people):
+                decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION, out.facts)
 
 
-def declaration_agent(
-    output_type: type[Declaration],
-    instructions: str,
-) -> Agent[TranslationMaterials, Translation]:
-    def accept(ctx: RunContext[TranslationMaterials], out: Declaration):
+def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translation]:
+    def accept(ctx: RunContext[TranslationMaterials], out: NightDeclaration):
         ledger = ctx.deps.ledger
-        check(ledger, out, ctx.deps.sources)
-        return prepare(ledger, out, ctx.deps.source, ctx.deps.sources)
-
-    # The same output function accepts this call's specific declaration schema.
-    accept.__annotations__["out"] = output_type
+        check(ledger, out)
+        return prepare(ledger, out, ctx.deps.source)
 
     agent = Agent(
         tools=[read_records],
-        name=output_type.__name__,
+        name=NightDeclaration.__name__,
         deps_type=TranslationMaterials,
         output_type=PromptedOutput(accept),
         instructions=instructions + "\n" + APPOINTMENT_RULES + "\n输入 catalogue 是根目录；需要核对官名、地名、别名、所属衙门或员额时，用 read_records 带类 office、territory 或正名查询；空参查根目录，按目录下钻，next 续页，字段的 read 续取长文本。",
@@ -283,11 +325,7 @@ async def translate(
     inputs = json.dumps(
         {
             "catalogue": materials.court.read.query(materials.identity),
-            "field_schemas": {schema.__name__: schema.model_json_schema() for schema in dict.fromkeys(FIELD_SCHEMAS.values())},
-            "allowed_fields": {
-                kind: {field: asdict(rule) for field, rule in rules.items()}
-                for kind, rules in FIELDS_BY_KIND.items()
-            },
+            **FIELD_TABLE,
         },
         ensure_ascii=False,
     )
