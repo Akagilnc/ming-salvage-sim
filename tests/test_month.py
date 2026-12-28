@@ -11,8 +11,11 @@ import pytest
 from pydantic_ai import ModelRetry
 from starlette.testclient import TestClient
 
+from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.view import Officials
+from ming.month_steps.agenda import world_front
+from ming.month_steps.bench import Bench
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
 from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
@@ -86,6 +89,58 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
         "gross": gross, "arrears_loss": gross * .45, "transit_loss": 0,
         "central_loss": gross * .55 * .05, "amount": gross * .55 * .95,
     })
+
+
+@pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
+def test_settled_deficit_reaches_world_work_and_brief(player, steps):
+    court = player.client.app.state.web.game.court
+    for army in ("关宁军 / 宁锦防线", "山海关守军"):
+        court.record(("army", army), [("changed", {})], {"payment_policy": {"defer": 1}})
+    work, world = works(), worlds()
+    steps["work"], steps["world"] = work.model(), world.model()
+    assert player.press()["failure"] is None
+    pressure = world.inputs[0]["fiscal_pressure"]
+    assert work.inputs[0]["fiscal_pressure"] == pressure
+    assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
+    unpaid = pressure["unpaid_last_month_wan"]
+    assert unpaid["军饷"] == 17.48
+    assert unpaid["官俸_base"] == round(SALARY_SHORTFALL - 17.48, 2)
+    assert "宫廷_base" not in unpaid
+    armies = pressure["army_arrears"]
+    assert armies[0] == {"army": "关宁军 / 宁锦防线", "arrears_wan": 74.4, "arrears_months": 5.2}
+    assert {"army": "山海关守军", "arrears_wan": 9.08, "arrears_months": 2.9} in armies
+
+
+@pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)
+def test_terminal_front_stops_later_work_and_reaches_command(player, steps):
+    ending = {"ending": "边军哗变入关", "title": "宁锦兵变", "epitaph": "关宁久欠，士卒弃守，清兵遂陷京师。"}
+    work = works(({"kind": "夜旨"}, {"facts": [fact("world", "天下", game_over=ending)]}))
+    steps["work"] = work.model()
+    game = player.client.app.state.web.game
+    state = player.client.portal.call(game.command, "month", {})
+    assert state["game_over"] == ending
+    assert len(work.inputs) == 1
+    read = game.court.read
+    calendar = read.calendar()
+    assert not read.facts("audit", kind="desk", detail={"section": "echo"}, date=calendar.data)
+    before = read.entities("audit", kind="army", key="京营")
+    bench = Bench(game.court, "world", calendar.id, world_front(calendar))
+    row = {"id": str(calendar.id), "declaration": {"facts": [fact("army", "京营", morale=1)]}}
+    assert bench.propose(bench.pending[calendar.id], [row]) == {"recorded": False, "game_over": True}
+    assert not bench.pending
+    assert read.entities("audit", kind="army", key="京营") == before
+
+
+@pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
+def test_open_arrears_exclude_secret_grants(player, steps):
+    player.night(decree("暗查魏宅。", handler="李若琏"))
+    grant = fact("affair", "暗查魏宅", "按月支给。", True, monthly_funding={"amount": 500000, "account": "国库"})
+    steps["work"] = works(({"secret": True}, {"facts": [grant]})).model()
+    assert player.press()["failure"] is None
+    read = player.client.app.state.web.game.court.read
+    date = next_month(read.calendar().data)
+    assert read.arrears_summary(date, "audit")["unpaid_last_month_wan"]["暗查魏宅"] == 50
+    assert "暗查魏宅" not in read.arrears_summary(date, "open")["unpaid_last_month_wan"]
 
 
 def test_transit_loss_applies_after_arrears_before_taicang(game_db):

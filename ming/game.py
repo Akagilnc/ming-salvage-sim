@@ -53,6 +53,7 @@ class ActionFacts(NamedTuple):
     night: NightHeader | None
     interactions: dict[str, Any]
     desk: Desk
+    game_over: dict[str, Any] | None
     pending_nights: tuple[UUID, ...] | None
     failures: tuple[dict[str, Any], ...]
     # The last turn that failed on the closed desk night, whoever closed it: reported, never retried (ADR 0158, 2026-12-07).
@@ -153,11 +154,12 @@ class Game:
         )
         said = failed.get("say")
         reported = said if (said and night and night.closed and said["payload"]["night_id"] == str(night.id)) else None
-        if month := self.month_item(items.get("month"), desk):
+        game_over = self.court.read.game_over()
+        if game_over is None and (month := self.month_item(items.get("month"), desk)):
             pending["month"] = month
         failures = tuple(sorted((failed[key] for key in pending if key in failed),
                                 key=lambda i: i["action"] == "translation"))
-        return ActionFacts(calendar, night, pending, desk, pending_nights, failures, reported)
+        return ActionFacts(calendar, night, pending, desk, game_over, pending_nights, failures, reported)
 
     @staticmethod
     def month_item(item: dict[str, Any] | None, desk: Desk) -> dict[str, Any] | None:
@@ -176,6 +178,8 @@ class Game:
         return "month" in facts.interactions or not facts.desk.closed
 
     def face(self, facts: ActionFacts) -> str:
+        if facts.game_over is not None:
+            return "desk"
         if facts.night and not facts.night.closed:
             return "audience"
         # A month settles only from a press on (ADR 0167); the opening desk waits for its rulings unpressed.
@@ -202,7 +206,8 @@ class Game:
             "petitions": [petition_view(p) for p in facts.desk.pending],
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             # The same answer an action gets: a step still finishing takes no other.
-            "running": failure is None and (pending is not None or self.busy()),
+            "game_over": facts.game_over,
+            "running": facts.game_over is None and failure is None and (pending is not None or self.busy()),
             "failure": failure, "pending": pending,
         }
         if self.emit is not None:
@@ -210,7 +215,7 @@ class Game:
         return state
 
     def reopen(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
-        if facts.failures:
+        if facts.game_over is not None or facts.failures:
             return
         self.resume(facts, running)
         pending = facts.pending_nights if facts.pending_nights is not None else self.court.pending_nights()
@@ -218,7 +223,7 @@ class Game:
             self.start_background()
 
     def resume(self, facts: ActionFacts, running: tuple[dict[str, Any], ...] | None = None) -> None:
-        if facts.failures or self.busy():
+        if facts.game_over is not None or facts.failures or self.busy():
             return
         if running is None:
             running = self.running(facts.interactions)
@@ -238,10 +243,14 @@ class Game:
         await self.drain()
         facts = self.actions()
         return {"date": facts.calendar.data, "petitions": [petition_view(p) for p in facts.desk.pending],
-                "failure": next(iter(facts.failures), None)}
+                "game_over": facts.game_over, "failure": next(iter(facts.failures), None)}
 
     def busy(self) -> bool:
         return self.active is not None and not self.active.done()
+
+    def require_playing(self) -> None:
+        if self.court.read.game_over() is not None:
+            raise InvalidAction("大明国祚已终，请重开一局或回主菜单", 409)
 
     def start(
         self,
@@ -252,11 +261,12 @@ class Game:
         facts: ActionFacts | None = None,
         return_state: bool = False,
     ) -> tuple[asyncio.Task[Any] | None, dict[str, Any] | None]:
+        if action == "choose":
+            return None, self.choose(payload or {}, facts)
+        self.require_playing()
         payload = dict(payload or {})
         if action in {"open", "dismiss"}:
             return None, self.night_action(action, return_state=return_state)
-        if action == "choose":
-            return None, self.choose(payload)
         if self.busy():
             raise InvalidAction("这一步还在进行")
         blank = action == "say" and not payload.get("words", "").strip()
@@ -310,6 +320,7 @@ class Game:
         return state
 
     def choose(self, payload: dict[str, Any], facts: ActionFacts | None = None) -> dict[str, Any]:
+        self.require_playing()
         calendar = facts.calendar if facts else self.court.read.calendar()
         desk = facts.desk if facts else Desk(self.court.read, calendar.data)
         try:

@@ -29,7 +29,7 @@ class WorldBrief(StrictModel):
 class World:
     agent = Agent(
         name="world", deps_type=Materials, output_type=PromptedOutput(WorldBrief), retries=1, tools=[read_records],
-        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。着重报本月新进展，前月旧况未变的不复述。句首要有变化，不逐条套用「某官报：」。只据公开实况，缺的用 read_records 查。waiting 用内侍口吻禀明今夜谁求见、为什么，waiting_people 非空时须逐一禀报这些官员在殿外候见，不得报无人；名单为空时只从 in_capital 中选在京行动自由者，无人也须禀明。" + WORDS + FIGURES,
+        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。着重报本月新进展，前月旧况未变的不复述。若 fiscal_pressure 显示上月欠付或各军累欠严重，在简报中以奏报口吻反映实情，不用系统用语。句首要有变化，不逐条套用「某官报：」。只据公开实况，缺的用 read_records 查。waiting 用内侍口吻禀明今夜谁求见、为什么，waiting_people 非空时须逐一禀报这些官员在殿外候见，不得报无人；名单为空时只从 in_capital 中选在京行动自由者，无人也须禀明。" + WORDS + FIGURES,
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -45,6 +45,7 @@ class World:
             "today": desk_day(desk.date), "on_desk": [{"id": m.id, "title": m.title} for m in desk.matters.values() if not m.secret],
             "world_activity": [{"id": str(f.entity_id), **f.detail, "landed": results.get(f.entity_id, [])} for f in activity],
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
+            "fiscal_pressure": self.court.read.arrears_summary(desk.date, "open"),
             "waiting_people": self.court.read.waiting_audience(),
         }), deps, self.model(), watch)
         rows: list[dict[str, Any]] = [

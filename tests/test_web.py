@@ -24,9 +24,10 @@ from sqlalchemy.orm import Session
 from ming.middle.court import Court
 from ming.middle.invoke import Configuration
 from ming.web import create_app
-from tests.desk_models import choose_all, matter, matters
+from tests.desk_models import choose_all, matter, matters, works
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
-from tests.test_court import configured_directory, reopening, replaying
+from tests.test_court import configured_directory, fact, reopening, replaying
+from tests.test_desk import Player
 
 
 def state_updates(events: asyncio.Queue) -> list[dict]:
@@ -392,6 +393,22 @@ def counted(steps):
     for name, model in list(steps.items()):
         steps[name] = CountedModel(model, name, invocations)
     return invocations
+
+
+def test_world_collapse_stops_the_month_and_survives_reload(game_db, steps):
+    ending = {"ending": "边军哗变入关", "title": "宁锦兵变·清兵入关", "epitaph": "关宁久欠，士卒弃守，清兵遂陷京师。"}
+    steps["work"] = works(({"kind": "天下事"}, {"facts": [fact("world", "天下", game_over=ending)]})).model()
+    calls = counted(steps)
+    with reopening(game_db.parent) as open_client:
+        game = Player(open_client, game_db, steps)
+        for advance in (game.press, game.reopen):
+            state = advance()
+            assert state["game_over"] == ending
+            assert (state["running"], state["face"], state["pending"], state["failure"]) == (False, "desk", None, None)
+            for action in ("month", "open", "say", "choose", "dismiss", "retry", "discard"):
+                assert game.act(action) == 409
+        assert len(calls["work"]) == 1
+        assert not any(calls[name] for name in ("matters", "petition", "world", "secret_report"))
 
 
 def committed(db, product, action, snapshots, session):

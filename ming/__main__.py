@@ -110,6 +110,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
                         "petitions": state["petitions"],
                         "desk": state["desk"],
                         "date": state["date"],
+                        "game_over": state["game_over"],
                     },
                     ensure_ascii=False,
                 ),

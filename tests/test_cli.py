@@ -119,7 +119,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert set(rows[0]) == {"night"}
-    assert all(set(row) == {"scene", "night", "month_running", "month_error", "petitions", "desk", "date"} for row in rows[1:])
+    assert all(set(row) == {"scene", "night", "month_running", "month_error", "petitions", "desk", "date", "game_over"} for row in rows[1:])
     assert (rows[5]["month_error"], rows[5]["month_running"], rows[5]["petitions"]) == (None, False, [])
     assert rows[5]["night"]["closed"] is True
     assert [turn["emperor_words"] for turn in rows[5]["night"]["turns"]] == [INVALID_RECORDING["emperor_words"]]

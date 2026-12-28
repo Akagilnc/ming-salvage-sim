@@ -24,6 +24,8 @@ class Works:
         tools=[read_records, Tool(declare, sequential=True)],
         instructions="""你推演真实世界，办本线 items，从 since 推到 today。调用 declare 交 declaration（尽量一次交齐本线全部 items，也可分批交）；每件全部改动一份 declaration，只归本件，decree 留空。返回 recorded 已直落实账，不重复；有 next 的只改交该件即可，未交件不会受损。无变动也交 facts 空表。缺材料用 read_records。
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，密件在 ask 写单行题目；常务有司自办留空。items 含天下事时，若欠饷、流民饥荒、阉党专权、借帑未还、边警等公开危机尚未解决，在天下事的 proposal 中列出一至两件须皇帝决断的具体取舍。
+fiscal_pressure 显示太仓见底或军饷、官俸持续累欠时，依局势沿三线分三档递进，不原地踏步：①边军哗变入关，关宁、蓟镇、山海关等累欠严重，索饷请愿→哗变弃防→皇太极率清兵破关直抵京师；②军队哗变造反，京营、宣大、东江等长期无饷，闹饷→营啸杀将倒戈→兵变逼宫；③流民破京入宫，陕灾未解，陕西流民起、陕边官军无饷不战→破州县席卷中原→直入皇宫。
+危急时先在 proposal 呈递红急请裁，留最后挽救机会。唯有前月已告警仍无力挽回、政权彻底覆灭时，才在 world 写 game_over 定格终局。
 petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；根据 answer.disposition 判定处置，held 留中、withdrawn 收回、returned 发回改票的原拟不办，null 为普通票拟。verdict 驳的没有颁行，不执行；强颁则照办。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明 theater 战区或 region 主地区。事务 remaining_taels 是专款实余（两），只读，从本案给散不再扣库。同线旨与案相涉只做一次，各按本件记明。completed 只结本旨，事务平息记往事，波澜再起记在办；结案不转余银、不停拨。密件后果只归本件，不混入公开事务、提案或天下事。""" + DECLARING,
     )
 
@@ -46,12 +48,15 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         links = self.court.read.links([t.entity for t in tasks if t.kind != "天下事"])
         about = self.court.read.named_entities((kind, key) for t in tasks if t.matter for kind, key in t.matter.about)
         ids = [*(a.id for a in affairs), *(entity for found in links.values() for entity in found), *about]
-        result = await invoke(self.agent, encode_inputs({
+        inputs = {
             "today": desk_day(date), "since": desk_day(previous_month(date)),
             "items": [task.material() | ({"remaining_taels": balances[task.entity.key]} if task.kind == "事务" else {}) for task in tasks],
             "linked": linked_state(self.court, ids, date),
             "arrivals": self.court.read.arrivals("world", date),
-        }), deps=bench, model=self.model(), done=lambda: not bench.pending)
+        }
+        if any(t.kind == "天下事" for t in tasks):
+            inputs["fiscal_pressure"] = self.court.read.arrears_summary(date)
+        result = await invoke(self.agent, encode_inputs(inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
         if result is not None:
             self.court.log.info("model output: %s", result.output)
 

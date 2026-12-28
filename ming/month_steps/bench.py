@@ -66,6 +66,9 @@ class Bench(Materials):
     refused: set[UUID] = field(default_factory=set[UUID])
 
     def propose(self, task: Task, rows: list[Any]) -> dict[str, Any]:
+        if self.court.read.game_over() is not None:
+            self.pending.clear()
+            return {"recorded": False, "game_over": True}
         entity = task.entity
         raw = rows[0] if len(rows) == 1 else rows
         try:

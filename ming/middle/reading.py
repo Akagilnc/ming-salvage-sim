@@ -19,6 +19,7 @@ from ming.middle.appointments import (
 from ming.middle.calendar import CAPITAL, calendar_row, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.dispatch import affair_funds
+from ming.middle.fiscal import WAN, payable_army
 from ming.middle.night import known_people
 from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
@@ -84,6 +85,32 @@ class Records:
             account.key: account.data["taels"]
             for account in self.entities("open", kind="account")
             if account.key in ("国库", "内库") and "taels" in account.data
+        }
+
+    def game_over(self) -> Item | None:
+        data = self.entities("audit", kind="world")[0].data.get("game_over")
+        return dict(cast(Item, data)) if isinstance(data, dict) else None
+
+    def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
+        previous = previous_month(date)
+        treasury = list(self.named_entities([("account", "国库")]))
+        unpaid: defaultdict[str, float] = defaultdict(float)
+        for payment in self.facts(identity, entity_id=treasury, kind="monthly_payment", date=previous):
+            detail = payment.detail
+            if detail["unpaid"] > 0:
+                unpaid[detail["category"]] += detail["unpaid"]
+        armies: list[Item] = []
+        for army in sorted(self.entities(identity, kind="army"), key=lambda e: e.data.get("arrears", 0), reverse=True):
+            data = army.data
+            arrears = data.get("arrears", 0)
+            if payable_army(data) and arrears > 0:
+                monthly = data.get("manpower", 0) * data["salary_rate"] / WAN
+                armies.append({"army": army.key, "arrears_wan": round(arrears, 2),
+                               "arrears_months": round(arrears / monthly, 1) if monthly > 0 else None})
+        return {
+            "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
+            "unpaid_last_month_wan": {k: amount for k, v in unpaid.items() if (amount := round(v, 2))},
+            "army_arrears": armies,
         }
 
     def calendar(self) -> EntityView:
