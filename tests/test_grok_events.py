@@ -8,6 +8,14 @@ SESSION_ID = "96d3b872-93c1-41ce-b925-8036f6c9ee35"
 MISSING = f"No session found with ID: {SESSION_ID}"
 
 
+def test_text_chunks_are_emitted_once() -> None:
+    events = GrokEvents(SESSION_ID)
+    for chunk in ('{"facts":', '[]}'):
+        assert list(events.observe({"type": "text", "data": chunk})) == [chunk]
+    assert list(events.observe({"type": "end", "structuredOutput": {"facts": []}})) == []
+    assert events.failure(0, "") is None
+
+
 @pytest.mark.parametrize("message", [
     f"No saved copy of session {SESSION_ID} was found remotely. "
     "Check the id, or run `grok --resume` to pick a session.",
