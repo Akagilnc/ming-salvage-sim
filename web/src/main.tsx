@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
 import { DeskModal } from './components/deskDocument';
@@ -29,7 +29,15 @@ function Stream(props: {
     const controller = new AbortController();
     void fetchEventSource('/stream', {
       fetch: request, signal: controller.signal, openWhenHidden: true,
+      async onopen(response) {
+        const contentType = response.headers.get('content-type');
+        if (!response.ok || !contentType?.startsWith(EventStreamContentType)) {
+          throw new Error(`Expected content-type to be ${EventStreamContentType}, Actual: ${contentType}`);
+        }
+        onError('');
+      },
       onmessage({ event, data }) {
+        onError('');
         if (event === 'state') {
           const value = JSON.parse(data) as Snapshot;
           setDelta(value.game?.running ? value.game.live.delta ?? '' : '');
@@ -93,7 +101,6 @@ export function App() {
         setChoosing(new Set());
       } else if (before?.game?.face !== 'month' && value.game?.face === 'month') setPanel('petitions');
       previous.current = value;
-      setStreamError('');
       // Apply stream state in arrival order; a later hall event must not be
       // overwritten when this state's slower records request finishes.
       setSnapshot(value);

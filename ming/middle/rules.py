@@ -274,8 +274,6 @@ def field_values(
         actual["taels"] = amount
     for field, value in actual.items():
         rule = FIELDS[fact.entity_type, field]
-        if rule.mode == "delta" and field != "taels":
-            value += data.get(field, 0)
         if rule.bounds is not None:
             value = min(rule.bounds[1], max(rule.bounds[0], value))
         actual[field] = value

@@ -8,7 +8,8 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     allowed = FIELD_TABLE["allowed_fields"]
     region = allowed["region"]
     other = "_other(交新值，不交增减)"
-    assert region["public_support"].startswith("[delta/")
+    assert region["public_support"].startswith("[新值/")
+    assert allowed["account"]["taels"].startswith("[delta/")
     assert "_other" not in region
     assert "unrest" in region[other]
     assert allowed["army"]["firearm_equipment"].startswith("[新值/")
