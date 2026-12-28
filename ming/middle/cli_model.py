@@ -143,8 +143,18 @@ async def court_server(
             await finish_teardown(serving)
 
 
+def prior_turns(messages: list[ModelMessage]) -> str:
+    lines = [
+        part.content for message in messages[:-1] for part in message.parts
+        if isinstance(part, (UserPromptPart, TextPart)) and isinstance(part.content, str) and part.content.strip()
+    ]
+    if not lines:
+        return ""
+    return "\n\n## 本夜前文（已成对话，接续此前情景与在场诸人）\n" + "\n".join(lines)
+
+
 def cli_input(messages: list[ModelMessage], instructions: str | None) -> tuple[str, bytes]:
-    """Only the current request goes to a host; history belongs to its session."""
+    """Keep the current request separate from the opening instructions."""
     system = [part.content for message in messages if isinstance(message, ModelRequest)
               for part in message.parts if isinstance(part, SystemPromptPart)]
     if instructions:
@@ -416,6 +426,7 @@ def write_pi_mcp(directory: Path, url: str) -> None:
 
 class CliHost(Model):
     host = "cli"
+    _history = ""
 
     def __init__(
         self, name: str = "", tools: Sequence[Tool[Any]] = (), *, effort: str = "", session_id: str = ""
@@ -438,6 +449,8 @@ class CliHost(Model):
         # Only an existing identity needs a resume attempt; Pi opens-or-creates.
         resume = [[*argv, "--resume", self.session_id]] if self.session_id and self.host != "pi" else []
         self.session_id = self.session_id or str(uuid4())
+        if self.host != "pi":
+            instructions += self._history
         opening = [*argv, "--session-id", self.session_id,
                    "--system-prompt-override" if self.host == "grok" else "--system-prompt", instructions]
         return [*resume, opening]
@@ -461,6 +474,7 @@ class CliHost(Model):
     ) -> AsyncGenerator[StreamedResponse]:
         _, parameters = self.prepare_request(model_settings, model_request_parameters)
         instructions, content = cli_input(messages, get_instructions(messages, parameters))
+        self._history = prior_turns(messages)
         async with aclosing(self._stream(instructions, content, parameters)) as parts:
             yield HostStreamedResponse(parameters, self.model_name, parts)
 
@@ -639,6 +653,9 @@ class PiCliModel(CliHost):
     ) -> AsyncGenerator[str | TextPart]:
         directory = self.directory or Path.home() / ".ming" / "pi" / self.session_id
         config = directory / ".pi"
+        seeded = config / "seeded"
+        if not seeded.exists():
+            instructions += self._history
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text(json.dumps({
             "compaction": {"enabled": False},
@@ -660,3 +677,4 @@ class PiCliModel(CliHost):
                 ) as parts:
                     async for part in parts:
                         yield part
+        seeded.touch()

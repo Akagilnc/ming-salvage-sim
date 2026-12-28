@@ -17,6 +17,7 @@ from pydantic_ai.messages import (
 from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
 
+from ming.audience import speech
 from ming.middle.calendar import CAPITAL
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
@@ -299,8 +300,9 @@ def run_scene_tools_night(client, case, received, translated, multi):
         game = client.get("/state").json()["game"]
         assert game["failure"] is None
         assert set(game["night"]["hall"]) == hall
+        assert game["night"]["turns"][-1]["emperor_words"] == turn["emperor_words"]
         assert next(part.content for message in reversed(received)
-                    for part in message.parts if part.part_kind == "user-prompt") == turn["emperor_words"]
+                    for part in message.parts if part.part_kind == "user-prompt") == speech(turn["emperor_words"])
     assert received[0].parts[0].part_kind == "system-prompt"
     assert received[0].parts[1].part_kind == "system-prompt"
     material = json.loads(received[0].parts[1].content)

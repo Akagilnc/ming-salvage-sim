@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
@@ -26,6 +26,10 @@ from ming.middle.opening import CONTENT
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials
 from ming.middle.watch import Watch
+
+
+def speech(text: str) -> str:
+    return f"皇帝口谕：「{text}」"
 
 
 class Audience:
@@ -63,7 +67,7 @@ class Audience:
         self, items: dict[str, Any], night: NightHeader | None, *, pending_nights: tuple[UUID, ...], show_turns: bool,
     ) -> tuple[dict[str, Any], NightHeader | None]:
         pending: dict[str, Any] = {}
-        if item := items.get("say"):
+        if (item := items.get("say")) and item["status"] != "discarded":
             payload = item["payload"]
             if night and not night.closed and str(night.id) == payload["night_id"]:
                 if show_turns:
@@ -135,15 +139,17 @@ class Audience:
         history: list[ModelMessage] = [self._system]
         for turn in night.turns:
             history.extend([
-                ModelRequest(parts=[UserPromptPart(turn.emperor_words)]),
+                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words))]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
+        count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
+        session = uuid5(self.night_id, f"discard:{count}") if count else self.night_id
         self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
-                words,
-                deps=self, model=self.model, conversation_id=str(self.night_id),
+                speech(words),
+                deps=self, model=self.model, conversation_id=str(session),
                 message_history=history,
                 on_delta=on_delta,
             )

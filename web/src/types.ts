@@ -20,7 +20,7 @@ export interface Night {
   date: { year: number; month: number };
   setting: { time_of_day: string; location: string } | null;
 }
-export interface Interaction { action: string; status: string; payload: { words?: string; log?: string; message?: string; type?: string } }
+export interface Interaction { action: string; status: string; payload: { words?: string; turn_id?: string; log?: string; message?: string; type?: string } }
 export interface PetitionOption { title: string; note: string }
 export interface Petition { id: string; text: string; options: PetitionOption[]; signer?: string | null; revision_of?: string | null; choice: number | null }
 export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[] }
@@ -58,9 +58,10 @@ export interface Snapshot {
   };
 }
 export interface Action {
-  action: 'new' | 'load' | 'continue' | 'menu' | 'settings' | 'open' | 'say' | 'dismiss' | 'month' | 'choose' | 'retry';
+  action: 'new' | 'load' | 'continue' | 'menu' | 'settings' | 'open' | 'say' | 'dismiss' | 'month' | 'choose' | 'retry' | 'discard';
   save?: string;
   words?: string;
+  turn_id?: string;
   petition?: string;
   option?: number;
   settings?: Configuration;

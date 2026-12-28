@@ -27,6 +27,7 @@ class Save(TypedDict):
 
 class Action(PlayerAction[ActionName | Literal["new", "load", "continue", "menu", "settings"]]):
     save: str = ""
+    turn_id: str | None = None
     settings: Configuration | None = None
 
 
@@ -192,7 +193,9 @@ class Web:
         try:
             task, _ = self.game.start(
                 action.action,
-                action.model_dump(mode="json", include={"words", "petition", "option"}),
+                action.model_dump(
+                    mode="json", include={"turn_id"} if action.action == "discard" else {"words", "petition", "option"},
+                ),
             )
         except InvalidAction as error:
             raise HTTPException(error.status, str(error)) from error

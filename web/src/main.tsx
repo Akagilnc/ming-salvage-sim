@@ -112,14 +112,14 @@ export function App() {
   } : value);
   const onDesk = (desk: Desk) => setSnapshot(value => value?.game ? { ...value, game: { ...value.game, desk } } : value);
 
-  async function action(value: Action) {
+  async function action(value: Action): Promise<boolean> {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
     setError('');
     const petition = value.action === 'choose' ? value.petition : undefined;
     if (petition) {
-      if (choosing.has(petition)) return;
+      if (choosing.has(petition)) return false;
       setChoosing(current => new Set(current).add(petition));
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
@@ -127,15 +127,16 @@ export function App() {
     const night = value.action === 'dismiss' ? previous.current?.game?.night?.id ?? null : null;
     if (value.action === 'dismiss') {
       // One 散夜 per night: a repeated click joins the request already sent for it.
-      if (night !== null && dismissed.current === night) return;
+      if (night !== null && dismissed.current === night) return false;
       dismissed.current = night;
     }
     try {
       const result = await act(value);
       if (navigating) shared = result.navigation ?? shared;
-      if (owner !== navigation.current || (previous.current?.navigation ?? 0) > shared) return;
+      if (owner !== navigation.current || (previous.current?.navigation ?? 0) > shared) return false;
       if (value.action === 'open') follow.current = true;
       if (value.action === 'settings') setPanel(null);
+      return true;
     } catch (reason) {
       // A 散夜 that never took effect leaves the night to whoever closes it next.
       if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
@@ -143,10 +144,12 @@ export function App() {
         setChoosing(current => new Set([...current].filter(id => id !== petition)));
       }
       if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
+      return false;
     }
     finally {
-      if (owner !== navigation.current || previous.current?.navigation !== shared) return;
-      if (!petition && value.action !== 'dismiss') setBusy(false);
+      if (owner === navigation.current && previous.current?.navigation === shared && !petition && value.action !== 'dismiss') {
+        setBusy(false);
+      }
     }
   }
 
@@ -182,10 +185,17 @@ export function App() {
   const toggle = (name: Panel) => () => setPanel(panel === name ? null : name);
   const mainMenu = () => void action({ action: 'menu' });
   const retry = () => void action({ action: 'retry' });
+  async function discard() {
+    const failure = game.failure;
+    if (failure?.action !== 'say') return;
+    const words = failure.payload.words;
+    const ok = await action({ action: 'discard', turn_id: failure.payload.turn_id });
+    if (ok && words) setInput(current => current || words);
+  }
   const closePanel = () => setPanel(null);
   const onChoose = (petition: string, option: number) => void action({ action: 'choose', petition, option });
   const rows = <>
-    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} form={form} />}
+    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} onDiscard={() => void discard()} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
     <RequestNote streamError={streamError} error={error} form={form} />
   </>;

@@ -13,7 +13,7 @@ from ming.audience import Audience
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
-from ming.middle.view import EntityView
+from ming.middle.view import EntityView, FactView
 from ming.middle.night import NightHeader, NightView
 from ming.month import Month
 from ming.month_steps.desk import Desk, petition_view
@@ -31,7 +31,7 @@ class InvalidAction(ValueError):
         self.status = status
 
 
-type ActionName = Literal["open", "say", "dismiss", "month", "choose", "retry"]
+type ActionName = Literal["open", "say", "dismiss", "month", "choose", "retry", "discard"]
 
 
 class Action[Name](BaseModel):
@@ -115,6 +115,12 @@ class Game:
         item = {"key": action, "action": action, "status": status, "payload": payload, "date": calendar.data}
         if action == "month" and status == "accepted" and payload["date"] == calendar.data:
             self.month.open(calendar, item)
+        elif action == "say" and status == "discarded" and payload.get("turn_id"):
+            discarded = FactView(
+                entity_id=UUID(payload["night_id"]), kind="discarded_turn",
+                emperor_words="", detail={"turn_id": payload["turn_id"]},
+            )
+            self.court.record(calendar.id, [("interaction", item)], related=[(discarded, None)])
         else:
             self.court.record(calendar.id, [("interaction", item)])
         return item
@@ -251,8 +257,9 @@ class Game:
         if self.busy():
             raise InvalidAction("这一步还在进行")
         blank = action == "say" and not payload.get("words", "").strip()
-        if facts is None:
-            facts = self.actions(screen=None if blank else action)
+        facts = facts or self.actions(screen=None if blank else action)
+        if action == "discard":
+            return None, self.discard(facts, payload)
         immediate = return_state and action == "month"
         if action == "month" and not facts.failures and self.blocked(facts):
             raise InvalidAction("案头的事还没批完，不能过月")
@@ -284,6 +291,20 @@ class Game:
             state = self.presentation(facts._replace(failures=failures))
             self.notify("state", state)
         return (None if immediate else task), state
+
+    def discard(self, facts: ActionFacts, payload: dict[str, Any]) -> dict[str, Any]:
+        failed_say = next((i for i in facts.failures if i["action"] == "say"), None)
+        if failed_say is None:
+            raise InvalidAction("没有可放弃的发言")
+        turn_id = payload.get("turn_id")
+        if turn_id is not None and turn_id != failed_say["payload"].get("turn_id"):
+            raise InvalidAction("当前失败发言已变更，请刷新后再试")
+        self.interaction("say", "discarded", dict(failed_say["payload"]), calendar=facts.calendar)
+        facts.interactions.pop("say")
+        failures = tuple(i for i in facts.failures if i["action"] != "say")
+        state = self.presentation(facts._replace(failures=failures, reported=None))
+        self.notify("state", state)
+        return state
 
     def choose(self, payload: dict[str, Any], facts: ActionFacts | None = None) -> dict[str, Any]:
         calendar = facts.calendar if facts else self.court.read.calendar()

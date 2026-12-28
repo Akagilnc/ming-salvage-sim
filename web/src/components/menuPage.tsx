@@ -40,7 +40,7 @@ function currentBackend(settings: Settings): string {
 }
 
 export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
-  snapshot: Snapshot; onAction: (action: Action) => Promise<void>; busy: boolean; alert: React.ReactNode;
+  snapshot: Snapshot; onAction: (action: Action) => void; busy: boolean; alert: React.ReactNode;
   panel: Panel; setPanel: (panel: Panel) => void;
 }) {
   function enter(action: 'new' | 'continue' | 'load', save?: string) {
