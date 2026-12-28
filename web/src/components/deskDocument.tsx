@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Desk, Entity, Matter, Petition } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
@@ -68,14 +68,19 @@ export function DeskModal(props: DeskModalProps) {
 
 function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean }) {
   const rumour = Boolean(desk.rumour);
-  const replies = desk.echoes.length > 0 || desk.reports.length > 0;
-  const done = rumour && !echoLate && desk.matters.length > 0;
-  const stage2 = done ? 'done' : rumour || echoLate || replies ? 'active' : 'pending';
+  const replyCount = desk.echoes.length + desk.reports.length;
+  const petitionCount = desk.matters.reduce((sum, m) => sum + m.petitions.length, 0);
+  const states = { done: '（已完成）', active: '（进行中）', pending: '（待开始）' };
+  const stage = (state: keyof typeof states, label: string) => (
+    <li className={`settling-stage ${state}`}>{label}<span className="sr-only">{states[state]}</span></li>
+  );
   return <div className="decision-document settling-progress" role="status">
     <ol>
-      <li className={`settling-stage ${rumour ? 'done' : 'active'}`}>1. 京中见闻</li>
-      <li className={`settling-stage ${stage2}`}>2. 旨意回音</li>
-      <li className={`settling-stage ${done ? 'active' : 'pending'}`}>3. 呈递新疏</li>
+      {stage(rumour ? 'done' : 'active', '1. 京中见闻')}
+      {stage(rumour || echoLate || replyCount > 0 ? 'active' : 'pending',
+        '2. 旨意回音' + (replyCount > 0 ? `（已呈 ${replyCount} 条）` : ''))}
+      {stage(petitionCount > 0 ? 'active' : 'pending',
+        '3. 呈递新疏' + (petitionCount > 0 ? `（已呈 ${petitionCount} 件）` : ''))}
     </ol>
     <p>正在推演本月朝局与各地奏报，通常需数分钟，内容将陆续呈上，请勿刷新。</p>
   </div>;
@@ -108,10 +113,14 @@ function Paper(props: { kicker: string; title: string; late: boolean; entries: R
 }
 
 function Entry(props: { label?: string; text: string; detail?: string }) {
+  const [expanded, setExpanded] = useState(true);
   return <div className="decision-document-section">
     {props.label && <span className="decision-section-label">{props.label}</span>}
     <MarkdownText glossary>{props.text}</MarkdownText>
-    {props.detail && <details open><summary>详情</summary><MarkdownText glossary>{props.detail}</MarkdownText></details>}
+    {props.detail && <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>详情</summary>
+      <MarkdownText glossary>{props.detail}</MarkdownText>
+    </details>}
   </div>;
 }
 

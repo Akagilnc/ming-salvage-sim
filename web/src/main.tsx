@@ -82,7 +82,7 @@ function recentSituations(book: Records, people: Entity[], desk: Desk) {
   const matters = desk.matters.map(matter => ({ id: `matter-${matter.id}`, name: matter.title }));
   const situations = new Map<string, { id: string; name: string }>();
   const wei = people.find(person => person.key === '魏忠贤');
-  if (wei && wei.data.status !== '已故' && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
+  if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
     situations.set('朝堂不稳', { id: 'court-instability', name: '朝堂不稳' });
   }
   for (const item of [...affairs, ...matters]) {
