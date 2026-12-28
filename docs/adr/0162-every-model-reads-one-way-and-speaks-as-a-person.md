@@ -42,3 +42,7 @@ Status: accepted（2026-10-25 北极星终验逐条过后 owner grill 定：`e96
 ## 2026-11-08 补：入殿结果附带被宣者档案（#2008）
 
 召对改殿上名单成功时，被宣且在殿者的档案经本读口随结果交付，见 [0155](0155-v2-single-scene-llm-with-complete-perspectives.md)「2026-11-08 补：入殿结果附带被宣者档案」；读口与可见范围不变。
+
+## 2026-12-28 补：非银两量表统一改为新值覆盖（PR #2119）
+
+上文「皇威、民心、满意度等量表字段改交带正负号的增减，与钱粮一致」不再适用。真机实测表明，同一实体内混用新值（如 `region.unrest`、`army.morale`）与增减（如 `region.public_support`）会导致模型反复写反（曾把陕西动乱 `78` 覆盖为 `2`，又把陕西民心 `32` 误加 `30` 成 `62`）。自 PR #2119 起，`world.imperial_prestige`、`world.public_support`、`region.public_support`、`faction.satisfaction`、`class.satisfaction`、`power.satisfaction` 六个量表字段统一改为 `mode="value"`（交 `0–100` 新值，引擎按范围夹紧），与其余量表一致；全系统仅 `account.taels` 与 `affair.taels` 保留 `delta`（银两流水）。权威表见 `ming/middle/fields.py`。
