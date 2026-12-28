@@ -32,10 +32,12 @@ class Month:
     def __init__(self, court: Court, shown: Callable[..., None]) -> None:
         self.court, self.shown = court, shown
         self.model: Model
+        self.light_model: Model | None = None
         model = lambda: self.model
+        light = lambda: self.light_model if self.light_model is not None else self.model
         self.deliberations, self.secrets = Deliberations(court, model), Secrets(court, model)
-        self.matters, self.voices = Matters(court, model), Voices(court, model)
-        self.world, self.rumour, self.echoes = World(court, model), Rumour(court, model), Echoes(court, model)
+        self.matters, self.voices = Matters(court, light), Voices(court, model)
+        self.world, self.rumour, self.echoes = World(court, light), Rumour(court, light), Echoes(court, light)
         self.delayed: set[str] = set()
 
     def presentation(self, desk: Desk, *, pressed: bool) -> dict[str, Any]:
@@ -103,11 +105,15 @@ class Month:
         self.court.settle_journeys({**calendar.data, "day": DESK_DAY})
         desk = Desk(self.court.read, calendar.data)
         tasks = agenda(self.court, Desk(self.court.read, closing), desk)
-        await gather_or_raise(*(self.deliberations.review(task, closing, self.watch(f"echo:{task.entity.id}")) for task in tasks))
+        prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
+        # Reviews read the live ledger and must not see this month's work.
+        await gather_or_raise(*(self.deliberations.review(
+            task, closing, self.watch(f"echo:{task.entity.id}"), prestige=prestige,
+        ) for task in tasks))
+        fronts = partition_fronts(self.court, tasks)
         work = Works(self.court, calendar, lambda: self.model)
         # A decree's worked row says nothing about a later world item in the same batch.
         activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
-        fronts = partition_fronts(self.court, tasks)
         calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
             self.bring(calendar, calls, work, activity),

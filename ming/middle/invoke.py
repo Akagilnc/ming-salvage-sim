@@ -54,8 +54,9 @@ class Settings(BaseModel):
 
 class Configuration(Settings):
     month_model: Settings | None = None
+    light_model: Settings | None = None
 
-    @field_validator("month_model", mode="before")
+    @field_validator("month_model", "light_model", mode="before")
     @classmethod
     def complete_channel(cls, value: Any) -> Any:
         if not value:

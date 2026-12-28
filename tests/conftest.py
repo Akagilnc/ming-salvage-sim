@@ -28,7 +28,7 @@ from ming.middle.opening import CONTENT
 from ming.month_steps.petitions import build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
-from tests.desk_models import ToolScript, decree, matter, matters, ordered, works, worlds, echoed
+from tests.desk_models import WORLD_PROPOSAL, ToolScript, decree, matter, matters, ordered, works, worlds, echoed
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
@@ -87,7 +87,7 @@ def recorded_steps(case=None, start=0):
         for name, text in RECORDED_REPLIES.items():
             replies[name] = TestModel(call_tools=[], custom_output_text=text)
         replies["echo"] = replaying(lambda messages: echoed(json.loads(messages[0].parts[0].content)))
-        replies["work"], replies["world"] = works().model(), worlds().model()
+        replies["work"], replies["world"] = works(WORLD_PROPOSAL).model(), worlds().model()
         if case is not None:
             case = json.loads((RECORDED / f"night_{case}.json").read_text())
             replies["scene"] = replaying(

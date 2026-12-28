@@ -8,15 +8,17 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
 }) {
   const [value, setValue] = React.useState(initial);
   return <form className="settings" onSubmit={event => { event.preventDefault(); onSave(value); }}>
-    {(['main', 'month'] as const).map(slot => {
-      const channel = slot === 'main' ? value : value.month_model ?? { backend: '', interface: 'responses', model: '', base_url: '', api_key: '', effort: '' };
-      const update = (patch: Partial<Settings>) => setValue(slot === 'main' ? { ...value, ...patch } : { ...value, month_model: { ...channel, ...patch } });
+    {(['main', 'month', 'light'] as const).map(slot => {
+      const key = slot === 'light' ? 'light_model' : 'month_model';
+      const channel = slot === 'main' ? value : value[key] ?? { backend: '', interface: 'responses', model: '', base_url: '', api_key: '', effort: '' };
+      const update = (patch: Partial<Settings>) => setValue(slot === 'main' ? { ...value, ...patch } : { ...value, [key]: { ...channel, ...patch } });
       const required = requiredSettings[channel.backend] ?? [];
       return <fieldset key={slot}>
-        <legend>{slot === 'main' ? '主模型' : '过月模型'}</legend>
-        {slot === 'month' && <p className="menu-hint">不填或没填全时，过月整段沿用主模型。</p>}
+        <legend>{slot === 'main' ? '主模型' : slot === 'month' ? '过月模型' : '过月轻环节模型'}</legend>
+        {slot === 'month' && <p className="menu-hint">不填或没填全时，过月模型沿用主模型。</p>}
+        {slot === 'light' && <p className="menu-hint">用于京中见闻、旨意回音、排案头、天下事等整理环节；不填或没填全时沿用过月模型（推荐同模型 low 档）。</p>}
         <label>后端<select value={channel.backend} onChange={event => update({ backend: event.target.value as Settings['backend'] })}>
-          {slot === 'month' && <option value="">沿用主模型</option>}
+          {slot !== 'main' && <option value="">{slot === 'month' ? '沿用主模型' : '沿用过月模型'}</option>}
           <option value="api">OpenAI 兼容 API</option><option value="claude-cli">Claude 命令行宿主</option><option value="codex">Codex 订阅</option><option value="grok">Grok 订阅</option><option value="pi">Pi 订阅</option>
         </select></label>
         <label>{labels.model}{required.includes('model') && '（必填）'}<input required={slot === 'main' && required.includes('model')} value={channel.model} onChange={event => update({ model: event.target.value })} /></label>

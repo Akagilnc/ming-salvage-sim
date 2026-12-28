@@ -43,12 +43,13 @@ def parser() -> argparse.ArgumentParser:
             "--identity", choices=get_args(PublicIdentity), default="emperor"
         )
     for sub in (new, read, audience, month, choose):
-        for prefix in ("", "month-"):
+        for prefix in ("", "month-", "light-"):
             sub.add_argument(
                 f"--{prefix}backend",
                 choices=get_args(Settings.model_fields["backend"].annotation) + (("",) if prefix else ()),
                 default="claude-cli" if not prefix else "",
-                help=("Month channel falls back to the main channel unless complete"
+                help=("Light channel falls back to the month channel unless complete" if prefix == "light-"
+                      else "Month channel falls back to the main channel unless complete"
                       if prefix else "Main channel for audience and night translation"),
             )
             sub.add_argument(
@@ -64,7 +65,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 async def conversation(court: Court, settings: Configuration) -> None:
-    game = Game(court, settings, month_model=settings.month_model)
+    game = Game(court, settings, month_model=settings.month_model, light_model=settings.light_model)
     facts = game.actions()
     game.reopen(facts)
     if game.busy() or game.background:
@@ -119,7 +120,7 @@ async def conversation(court: Court, settings: Configuration) -> None:
 
 
 async def month_action(court: Court, args: argparse.Namespace) -> None:
-    game = Game(court, args.settings, month_model=args.settings.month_model)
+    game = Game(court, args.settings, month_model=args.settings.month_model, light_model=args.settings.light_model)
     state = await game.command(
         args.command,
         {"petition": str(args.petition), "option": args.option} if args.command == "choose" else {},
@@ -140,7 +141,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     args.settings = Configuration.model_validate({
         **{key: getattr(args, key) for key in Settings.model_fields},
-        "month_model": {key: getattr(args, f"month_{key}") for key in Settings.model_fields},
+        **{f"{slot}_model": {key: getattr(args, f"{slot}_{key}") for key in Settings.model_fields}
+           for slot in ("month", "light")},
     })
     court = (
         Court.new_game(args.directory, retain_opening=Desk.retain_opening)

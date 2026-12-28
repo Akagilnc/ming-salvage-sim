@@ -66,6 +66,7 @@ class Game:
         model: Settings,
         *,
         month_model: Settings | None = None,
+        light_model: Settings | None = None,
     ) -> None:
         self.court = court
         self.emit: Callable[[dict[str, Any]], None] | None = None
@@ -73,19 +74,20 @@ class Game:
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
         self.month = Month(court, self.show_desk)
         self.audience.watch = self.month.watch("echo:night", armed=False)
-        self.configure(model, month_model=month_model)
+        self.configure(model, month_model=month_model, light_model=light_model)
         self.active: asyncio.Task[Any] | None = None
         self.background: set[asyncio.Task[Any]] = set()
         self.translation: asyncio.Task[Any] | None = None
 
     def configure(
-        self, model: Settings, *, month_model: Settings | None = None,
+        self, model: Settings, *, month_model: Settings | None = None, light_model: Settings | None = None,
     ) -> None:
         self.audience.model = configured_model(model)
         self.month.model = (
             configured_model(month_model)
             if month_model is not None else self.audience.model
         )
+        self.month.light_model = configured_model(light_model) if light_model is not None else None
 
     def close(self) -> None:
         self.court.close()

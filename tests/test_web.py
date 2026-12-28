@@ -554,3 +554,28 @@ def test_treasury_stays_at_opening_balance_until_desk_closes(game_db: Path, step
         closed = client.get("/state").json()["game"]
         assert closed["desk"]["closed"]
         assert closed["treasury"] == settled
+
+
+@pytest.mark.parametrize("game_db", ["secret_night"], indirect=True)
+@pytest.mark.parametrize("light", ["light", "", None])
+def test_light_channel_routes_month_calls(game_db, monkeypatch, light):
+    from tests.test_channels import codex_response, install_codex, open_game, play_month
+
+    requests = []
+    install_codex(monkeypatch, partial(codex_response, requests=requests))
+    api = {"backend": "api", "base_url": "https://recording.test/v1", "api_key": "test"}
+    settings = {**api, "model": "main", "month_model": {**api, "model": "month"}}
+    with TestClient(create_app(game_db.parent)) as client:
+        open_game(client, settings, game_db)
+        if light is not None:
+            settings["light_model"] = {**api, "model": light, "effort": "low"}
+            client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
+        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        state = play_month(client)
+    assert state["game"]["failure"] is None
+    assert state["settings"]["light_model"] == (settings["light_model"] | {"interface": "responses"} if light else None)
+    assert {(r.extensions["run"][0], json.loads(r.content)["model"]) for r in requests} == {
+        *((name, light or "month") for name in ("rumour", "echo", "matters", "world")),
+        *((name, "month") for name in ("deliberation", "work", "petition", "secret_report")),
+    }

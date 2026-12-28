@@ -37,7 +37,7 @@ export interface Desk {
   closed: boolean;
 }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
-export interface Configuration extends Settings { month_model: Settings | null }
+export interface Configuration extends Settings { month_model: Settings | null; light_model?: Settings | null }
 export interface Snapshot {
   navigation: number;
   saves: { name: string; saved_at: number }[];

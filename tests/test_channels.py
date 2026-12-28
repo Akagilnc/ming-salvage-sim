@@ -127,7 +127,9 @@ def recorded_stream(binary: str, name: str) -> bytes | None:
 def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
     if not isinstance(deps, Bench):
         return []
-    return [("declare", {"items": [{"id": str(key), "declaration": {"facts": []}} for key in deps.pending]})]
+    return [("declare", {"items": [
+        {"id": str(key), "declaration": {"facts": []}, "proposal": "边饷请裁。" if task.kind == "天下事" else ""}
+        for key, task in deps.pending.items()]})]
 
 
 def reply_for(name):

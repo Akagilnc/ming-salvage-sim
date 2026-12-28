@@ -8,6 +8,8 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from tests.recorded import RECORDED
 
+WORLD_PROPOSAL = ({"kind": "天下事"}, {"facts": [], "proposal": "边饷请裁。"})
+
 
 def request(messages) -> dict:
     """The call's own input."""

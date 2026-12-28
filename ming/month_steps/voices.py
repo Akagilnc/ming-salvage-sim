@@ -16,14 +16,14 @@ from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk, Matter
-from ming.month_steps.materials import UNHANDLED, desk_day, errand, prompt
+from ming.month_steps.materials import UNHANDLED, desk_day, errand, linked_state, prompt
 from ming.month_steps.petitions import stood, written
 
 
 class Voices:
     agent = Agent(
         name="petition", output_type=PromptedOutput(Petition), deps_type=Materials, tools=[read_records], retries=1,
-        instructions="""你演上奏的官员，只演输入里 speakers 这一个人。今天是输入的 today。title 是眼前等皇帝定的一件事，你为它上一疏。按输入 catalogue 用 read_records 查你本人所知的材料，一次可以点名多个，查够就写；照你本人的所知、立场和利害说话，不知道的就说不知道。奏报口吻，人物才具、操守以言行呈现。
+        instructions="""你演上奏的官员，只演输入里 speakers 这一个人。今天是输入的 today。title 是眼前等皇帝定的一件事，你为它上一疏。按输入 catalogue 用 read_records 查你本人所知的材料，一次可以点名多个，查够就写；照你本人的所知、立场和利害说话，不知道的就说不知道。context.linked 已附本案牵涉实体的当前实况与近期纪事，够用就直接起草，缺的再用 read_records 查。奏报口吻，人物才具、操守以言行呈现。
 正文二百字内，先说主张，再说缘由。options 是你请皇帝批的处置，一到三个，都是真正可行的办法：title 一句处置，用人的写明是谁，拨银的写明哪个库、多少两；note 一行，批了会怎么办、付什么代价。
 public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁定的封驳件：verdict 是外廷议处的结果，准是颁行，驳与中旨亦不可颁是没有颁行，空的是尚未议完；ruling 是外廷封驳之后皇帝对这道旨的处置；两样都没有的是御批，不经议处。知旨不等于已经执行；已经裁定的事不再请裁，留中的日后可以再上疏。
 输入有 original 的，是你奉旨改票：原案皇帝不取，另拟办法，不复述原案。输入有 errand 的，是你承办的密令，这一疏就是给皇帝的密报：先说办到哪一步，再说要他拿主意的事。
@@ -54,7 +54,7 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
             if matter.secret:
                 assert matter.decree_id is not None
                 context["errand"] = errand(self.court, decrees[matter.decree_id], identity, desk.date, UUID(matter.item_id or matter.decree_id))
-            detail = await self.write(matter, identity, context, desk.date, watch(f"petition:{matter.id}:{signer}"))
+            detail = await self.write(matter, identity, context, watch(f"petition:{matter.id}:{signer}"))
             self.court.record(ids[signer], [("petition", detail)])
             written()
 
@@ -67,8 +67,13 @@ public_decrees 是上月皇帝新下的全部明旨与御批，和他上月裁�
         return [{"id": str(decree.id), **stood(decree, events[decree.id])} for decree in decrees]
 
     async def write(
-        self, matter: Matter, identity: Officials, context: dict[str, Any], date: dict[str, Any], watch: Watch,
+        self, matter: Matter, identity: Officials, context: dict[str, Any], watch: Watch,
     ) -> dict[str, Any]:
+        date = identity.drafting
+        assert date is not None
+        about_ids = self.court.read.named_entities((kind, key) for kind, key in matter.about)
+        if about_ids:
+            context["linked"] = linked_state(self.court, about_ids, date, identity)
         inputs = {**prompt(self.court, identity, context, date=date), "today": desk_day(date)}
         petition = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         return {**written(
