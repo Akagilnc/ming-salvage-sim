@@ -28,6 +28,8 @@ export function DeskModal(props: DeskModalProps) {
   // A delayed call is named after its section, then the paper or decree it is for.
   const late = (...slots: string[]) => desk.delayed.some(call => slots.some(slot => call === slot || call.startsWith(`${slot}:`)));
   const echoLate = late('work', 'echo', 'reports');
+  const summary = desk.world.filter(entry => entry.line.startsWith('【御览提要】'));
+  const worldEntries = desk.world.filter(entry => !entry.line.startsWith('【御览提要】'));
   const lines = (section: { line: string }[]) => section.map(({ line }, index) => <Entry key={index} text={line} />);
   return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="奏疏">
     <div className="fullscreen-scrim" onClick={props.onClose} />
@@ -46,6 +48,8 @@ export function DeskModal(props: DeskModalProps) {
       <article key={date} className="state-document modal-scroll" aria-label="奏疏列表" aria-busy={props.settling}>
         {props.notice}
         {props.settling && props.running && <SettlingProgress desk={desk} echoLate={echoLate} />}
+        {summary.length > 0 && <Paper kicker={kicker} title="御览提要" late={false}
+          entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={echoLate} entries={[
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
@@ -55,7 +59,7 @@ export function DeskModal(props: DeskModalProps) {
         {desk.matters.map(matter => <Paper key={matter.id} titled kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
-        <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(desk.world)} />
+        <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
           <strong>案头奏疏已批毕</strong>
           <button type="button" disabled={props.acting} onClick={props.onOpenAudience}>召对</button>
