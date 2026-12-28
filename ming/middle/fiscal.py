@@ -240,8 +240,8 @@ class Accounts:
     def revenues(self) -> None:
         regions = [e for e in self.rows if e.kind == "region"]
         remitting = [r for r in regions if remitting_region(r.data)]
-        central_human = self.config["central_taicang_human_loss_rate"].data["value"]
-        central_sink = self.config["central_taicang_sink_loss_rate"].data["value"]
+        central_human = max(0.0, self.config["central_taicang_human_loss_rate"].data["value"])
+        central_sink = max(0.0, self.config["central_taicang_sink_loss_rate"].data["value"])
         central_loss = min(1.0, max(0.0, (central_human + central_sink) / 100))
         for region in remitting:
             fiscal = region.data.get("fiscal", {})
