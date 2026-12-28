@@ -16,13 +16,19 @@ def test_discard_failed_say(player, steps, rephrase):
     assert player.act("open") == 204
     night = player.state["night"]
     assert player.act("say", words="宣诸臣") == 204
-    assert player.state["failure"]["action"] == "say"
+    failure = player.state["failure"]
+    assert failure["action"] == "say"
     blocked = player.client.post("/actions", json={"action": "say", "words": "宣王承恩"})
     assert (blocked.status_code, blocked.text) == (409, "请重试未完成的动作")
 
+    stale = player.client.post("/actions", json={"action": "discard", "turn_id": "stale"})
+    assert (stale.status_code, stale.text) == (409, "当前失败发言已变更，请刷新后再试")
+    assert player.state["failure"] == failure
+
     events = asyncio.Queue()
     player.client.app.state.web.listeners.add(events)
-    assert player.act("discard") == 204
+    payload = {"turn_id": failure["payload"]["turn_id"]} if rephrase else {}
+    assert player.act("discard", **payload) == 204
     state = state_updates(events)[-1]["game"]
     assert state["failure"] is state["pending"] is state["reported"] is None
     assert not state["running"]

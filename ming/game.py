@@ -253,7 +253,7 @@ class Game:
         blank = action == "say" and not payload.get("words", "").strip()
         facts = facts or self.actions(screen=None if blank else action)
         if action == "discard":
-            return None, self.discard(facts)
+            return None, self.discard(facts, payload)
         immediate = return_state and action == "month"
         if action == "month" and not facts.failures and self.blocked(facts):
             raise InvalidAction("案头的事还没批完，不能过月")
@@ -286,10 +286,13 @@ class Game:
             self.notify("state", state)
         return (None if immediate else task), state
 
-    def discard(self, facts: ActionFacts) -> dict[str, Any]:
+    def discard(self, facts: ActionFacts, payload: dict[str, Any]) -> dict[str, Any]:
         failed_say = next((i for i in facts.failures if i["action"] == "say"), None)
         if failed_say is None:
             raise InvalidAction("没有可放弃的发言")
+        turn_id = payload.get("turn_id")
+        if turn_id is not None and turn_id != failed_say["payload"].get("turn_id"):
+            raise InvalidAction("当前失败发言已变更，请刷新后再试")
         self.interaction("say", "discarded", dict(failed_say["payload"]), calendar=facts.calendar)
         facts.interactions.pop("say")
         failures = tuple(i for i in facts.failures if i["action"] != "say")

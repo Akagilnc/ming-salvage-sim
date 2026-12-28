@@ -183,8 +183,10 @@ export function App() {
   const mainMenu = () => void action({ action: 'menu' });
   const retry = () => void action({ action: 'retry' });
   const discard = () => {
-    if (!input && game.failure?.payload.words) setInput(game.failure.payload.words);
-    void action({ action: 'discard' });
+    const failure = game.failure;
+    if (failure?.action !== 'say') return;
+    if (!input && failure.payload.words) setInput(failure.payload.words);
+    void action({ action: 'discard', turn_id: failure.payload.turn_id });
   };
   const closePanel = () => setPanel(null);
   const onChoose = (petition: string, option: number) => void action({ action: 'choose', petition, option });
