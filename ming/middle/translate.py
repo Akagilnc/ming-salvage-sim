@@ -79,6 +79,8 @@ def _compact_fields() -> Item:
                 tags: list[str] = []
                 if rule.mode == "delta":
                     tags.append("delta")
+                elif rule.numeric:
+                    tags.append("新值")
                 if rule.unit not in ("无单位",):
                     tags.append(rule.unit)
                 if rule.bounds is not None:
@@ -90,7 +92,7 @@ def _compact_fields() -> Item:
             else:
                 plain.append(field)
         if plain:
-            detailed["_other"] = plain
+            detailed["_other(交新值，不交增减)"] = plain
         allowed[kind] = detailed
     return {"field_schemas": schemas, "allowed_fields": allowed}
 
