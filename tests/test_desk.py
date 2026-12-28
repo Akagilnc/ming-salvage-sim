@@ -718,7 +718,7 @@ async def silence(monkeypatch) -> None:
     await asyncio.Event().wait()
 
 
-@pytest.mark.parametrize("silences", [1, 4])
+@pytest.mark.parametrize("silences", [1, 3])
 def test_a_silent_call_alone_is_started_again(player, steps, monkeypatch, silences):
     steps["matters"] = matters(matter("关宁欠饷", ["毕自严", "黄立极"], ("army", ARMY)), months=1)
     asked = []
@@ -741,9 +741,9 @@ def test_a_silent_call_alone_is_started_again(player, steps, monkeypatch, silenc
     # What is up is the whole desk, and until the step is over the page says no other can begin.
     assert {k: v for k, v in desks[-1].items() if k != "delayed"} == {k: v for k, v in state["desk"].items() if k != "delayed"}
     assert all(running) and not state["running"]
-    assert (asked.count("毕自严"), asked.count("黄立极")) == (min(silences + 1, 4), 1)
+    assert (asked.count("毕自严"), asked.count("黄立极")) == (min(silences + 1, 3), 1)
     assert [len(state["desk"][k]) for k in ("world", "waiting")] == [0, 1]
-    if silences == 4:
+    if silences == 3:
         assert state["failure"]["payload"]["type"] == "TimeoutError"
         player.act("retry")
         state = player.settle()

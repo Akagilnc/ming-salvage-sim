@@ -5,8 +5,8 @@ from collections.abc import Awaitable, Callable
 
 from pydantic_ai._run_context import get_current_run_context
 
-SILENCE = 20
-ATTEMPTS = 4
+SILENCE = 60
+ATTEMPTS = 3
 
 
 def touch() -> None:
