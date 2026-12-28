@@ -15,7 +15,7 @@ from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
-from tests.desk_models import ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
+from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES
 from tests.test_court import fact, reopening, replaying
 
@@ -103,11 +103,11 @@ def stock(ledger: dict, key: str = "内库") -> float:
 
 
 def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, steps, game_db, audit):
-    steps["matters"] = matters(matter("关宁欠饷", ["毕自严", "崔呈秀"], ("army", ARMY)), months=1)
+    steps["matters"] = matters(matter("关宁欠饷", ["毕自严", "崔呈秀"], ("army", ARMY), ("person", "黄立极")), months=1)
     voices = []
     steps["petition"] = replaying(lambda messages: voices.append(request(messages)) or json.dumps(
         {"text": "臣谨奏。", "options": [{"title": RETURNED.title, "note": "由户部办。"}, {"title": "缓议", "note": "下月再议。"}]}))
-    work = works(({"kind": "御批"}, pay(300000)))
+    work = works(WORLD_PROPOSAL, ({"kind": "御批"}, pay(300000)))
     steps["work"] = work.model()
     world = worlds(("沈阳有调马的动静。", {}))
     steps["world"] = world.model()
@@ -119,6 +119,10 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     # Each petitioner speaks for himself alone.
     assert {given["speakers"][0]["key"] for given in voices} == {"毕自严", "崔呈秀"}
     assert all(len(given["speakers"]) == 1 for given in voices)
+    # The person is visible to both signers. The army record requires an explicit catalogue lookup.
+    for given in voices:
+        linked, = given["context"]["linked"]["state"]
+        assert linked["key"] == "黄立极" and "dossier" not in linked["data"]
     # An unanswered petition keeps the emperor at his desk, after a restart as well.
     for _ in range(2):
         before = audit(game_db)
@@ -287,7 +291,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
     steps["deliberation"] = replaying([json.dumps({**json.loads(REJECTED), "title": "题\n由"}), REJECTED,
                                       ACCEPTED if second == "准" else REJECTED], identities=identities)
     order = decree("着户部拨银，黄立极议处。", ["黄立极"])
-    work = works()
+    work = works(WORLD_PROPOSAL)
     steps["work"], steps["echo"], steps["matters"] = work.model(), answering(answers := []), matters(matter("边饷", ["毕自严"]))
     player.night(order, decree("暗查黄立极。", ["黄立极"], handler="李若琏"))
     player.settle()
@@ -319,7 +323,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
     steps["petition"] = replaying([RECORDED_REPLIES["petition"]], written)
     if disposition == "forced":
         overwrite = {"facts": [fact("decree", refused["key"], text="另旨")]}
-        work.rounds = lambda given: works(({}, overwrite)).rounds(given) + works().rounds(given)
+        work.rounds = lambda given: works(WORLD_PROPOSAL, ({}, overwrite)).rounds(given) + works(WORLD_PROPOSAL).rounds(given)
     desk = player.press()["desk"]
     # Whoever writes next knows how the emperor disposed of it, and what a second review said.
     assert [(row["ruling"], row.get("verdict")) for row in request(written)["context"]["public_decrees"]
@@ -622,7 +626,7 @@ STAGES = ["settlement", "item", "activity", "matters", "petition", "world", "ech
 def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audit, stage):
     steps["matters"] = matters(
         matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
-    work = works(({"secret": False, "kind": "夜旨"}, pay(300000)), ({"kind": "天下事"}, pay(3)))
+    work = works(({"secret": False, "kind": "夜旨"}, pay(300000)), ({"kind": "天下事"}, {**pay(3), "proposal": "内库支应与安抚朝臣请裁。"}))
     steps["work"] = work.model()
     steps["world"] = worlds(("沈阳有调马的动静。", {}), ("王嘉胤聚众。", {})).model()
     if stage == "item":

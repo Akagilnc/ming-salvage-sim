@@ -199,7 +199,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         if index != 0 or not shared:
             # The money the fund has given out is scene news; whatever is ordered of the fund is done by those who work the decree.
             given_out = index == 2 and case == "defer"
-            work = ordered({"facts": [] if given_out else declaration["facts"]})
+            work = ordered({"facts": [] if given_out else declaration["facts"], "proposal": name if case == "resume" else ""})
             steps["work"] = work.model()
             player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
                          facts=declaration["facts"] if given_out else ())

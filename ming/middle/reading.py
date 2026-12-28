@@ -306,7 +306,10 @@ class Records:
                 F.entity_id.in_(ids), F.kind.in_(("changed", "reported", "handled", "completed", "arrived", "departed")),
                 F.detail["text"].as_string() != "", or_(*(facts_in_month(month) for month in months)),
             )):
-                texts[fact.entity_id].append(f"{fact.detail['date']['month']}月：{fact.detail['text']}")
+                date: Item = fact.detail.get("date") or {}
+                month = date.get("month")
+                text = fact.detail["text"]
+                texts[fact.entity_id].append(f"{month}月：{text}" if month is not None else text)
         return self.entities(identity, ids=ids), texts
 
     def decree_events(self, decrees: list[UUID], date: Item) -> dict[UUID, dict[str, Item]]:

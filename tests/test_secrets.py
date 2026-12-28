@@ -15,7 +15,7 @@ from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import record_results, reopening, replaying
 from tests.conftest import CALLS
-from tests.desk_models import matter, matters, works, echoed, request
+from tests.desk_models import WORLD_PROPOSAL, matter, matters, works, echoed, request
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
@@ -173,7 +173,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         ]}),
         "matters": json.dumps({"matters": [matter("陕西饥荒", ["黄立极", "王体乾"], ("person", "洪承畴"))]}),
     }
-    scripts = {"work": works(({"secret": False, "kind": "夜旨"}, {"facts": [], "reports": [{
+    scripts = {"work": works(WORLD_PROPOSAL, ({"secret": False, "kind": "夜旨"}, {"facts": [], "reports": [{
         "entity_type": "incumbency", "entity": "户部尚书", "text": report, "audience": "official",
     }]}))}
     continuations = {}
@@ -263,6 +263,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         client.post("/actions", json={"action": "month"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         # Both readers need the affairs landed by the first month.
+        steps["work"] = works(WORLD_PROPOSAL).model()
         steps["matters"] = matters(matter("陕西赈务", [witness]))
         for step in ("petition", "scene"):
             script = [ModelResponse(parts=[ToolCallPart("read_records", args, tool_call_id=label) for label, args in queries.items()])]

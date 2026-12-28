@@ -1,5 +1,6 @@
 """Medium: a month's accounts, levies and declarations through HTTP, read through the CLI."""
 
+import asyncio
 import json
 import sqlite3
 from pathlib import Path
@@ -9,9 +10,12 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials
 from ming.web import create_app
-from tests.desk_models import choose_all, nightly, recorded_declarations, works
+from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works
 from tests.recorded import RECORDED
-from tests.test_court import reopening, replaying, retried
+from tests.test_court import fact, reopening, replaying, retried
+from tests.test_desk import ACCEPTED, REJECTED, player
+
+__all__ = ["player"]
 
 GUOKU_ORDER = [
     "军饷",
@@ -413,7 +417,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
                     if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})),
             ))
             steps["work"] = works().model() if len(outcomes) == 2 else works(({"kind": "御批"}, declaration)).model()
-    assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy], [], []]
+    assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy]]
     # Nothing moves until the answer is worked; the next assessment levies by it.
     assert [outcome for outcome, _ in outcomes] == [None, reason, reason]
     assert outcomes[-1][1] == pytest.approx(levied)
@@ -635,3 +639,54 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
                 assert failure["expected"] == {"catalogue": "account"}
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
+
+
+def test_standing_refusal_needs_no_new_matters_call(player, steps, audit):
+    calls = []
+    steps["work"] = works().model()
+    steps["deliberation"] = replaying([REJECTED])
+    steps["matters"] = replaying([], calls)
+    player.night(decree("请拨边饷。"))
+    state = player.press()
+    assert state["failure"] is None and not calls
+    assert [p["signer"] for p in state["petitions"]] == ["黄立极"]
+    assert [f["detail"]["date"] for f in audit(player.save)["facts"] if f["kind"] == "matters_set"
+            and f["detail"]["date"] == state["date"]] == [state["date"]]
+
+
+def test_recent_keeps_public_report_text_when_officials_cannot_see_date(player):
+    court = player.client.app.state.web.game.court
+    date = court.read.calendar().data
+    report = {"date": date, "audience": "public", "text": "边饷已发。"}
+    person = court.record(("person", "毕自严"), [("reported", report)])
+    officials = Officials(people=["黄立极"])
+    assert court.read.facts(officials, entity_id=person.id, kind="reported")[-1].detail == {"text": report["text"]}
+    assert court.read.recent(officials, [person.id], [date])[1][person.id] == [report["text"]]
+    assert court.read.recent("audit", [person.id], [date])[1][person.id] == [f"{date['month']}月：{report['text']}"]
+
+
+def test_parallel_deliberations_finish_before_any_front_works(player, steps):
+    reviewing = asyncio.Barrier(2)
+    work = works()
+    records = player.client.app.state.web.game.court.read
+    observed = {}
+
+    async def review(messages):
+        assert "毕自严" in {row["key"] for row in request(messages)["context"]["linked"]["state"]}
+        await asyncio.wait_for(reviewing.wait(), 5)
+        return ACCEPTED
+
+    async def declare(messages):
+        items = request(messages)["items"]
+        if len(messages) == 1:
+            observed[items[0]["kind"]] = len(records.facts("audit", kind="deliberation"))
+        for item in items:
+            if item["kind"] == "夜旨":
+                assert item["verdict"]["verdict"] == "准"
+        return work.reply(messages, None)
+
+    steps["deliberation"], steps["work"] = replaying(review), replaying(declare)
+    player.night(decree("毕自严核饷。", ["毕自严"]), decree("毕自严清查库银。", ["毕自严"]),
+                 facts=[fact("affair", "辽东军务", create=True, theater="辽东", status="在办")])
+    assert player.press()["failure"] is None
+    assert observed["事务"] == observed["夜旨"] == 2

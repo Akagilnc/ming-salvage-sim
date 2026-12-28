@@ -127,7 +127,7 @@ class Web:
         game = self.departed.pop(save, None)
         opening = game is None
         if game is not None:
-            game.configure(model, month_model=model.month_model)
+            game.configure(model, month_model=model.month_model, light_model=model.light_model)
         else:
             if action == "new":
                 try:
@@ -136,7 +136,7 @@ class Web:
                     raise HTTPException(503, str(error)) from error
             else:
                 court = Court(self.directory / save, retain_opening=Desk.retain_opening)
-            game = Game(court, model, month_model=model.month_model)
+            game = Game(court, model, month_model=model.month_model, light_model=model.light_model)
         self.menu()
         self.game = game
         game.emit = self.emit
@@ -214,7 +214,7 @@ class Web:
         path.write_text(action.settings.model_dump_json())
         self.configuration = action.settings
         if self.game is not None:
-            self.game.configure(action.settings, month_model=action.settings.month_model)
+            self.game.configure(action.settings, month_model=action.settings.month_model, light_model=action.settings.light_model)
         self.emit()
         return Response(status_code=204)
 

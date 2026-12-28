@@ -1,7 +1,7 @@
 """Fix what the emperor must rule on and who petitions about it; nobody's words are written here."""
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -105,14 +105,17 @@ class Matters:
                      for kind in ("worked", "world_activity") for f in desk.facts[kind]
                      if not f.detail["secret"] and f.detail["proposal"]]
         due = self.court.read.levies_due(desk.date)
-        deps = Docket(self.court, "open", {e["entity"] for e in due})
-        output = await ask(self.agent, encode_inputs({
-            "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
-            "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
-        }), deps, self.model(), watch)
+        new_matters: Sequence[NewMatter] = ()
+        if proposals or due:
+            deps = Docket(self.court, "open", {e["entity"] for e in due})
+            output = await ask(self.agent, encode_inputs({
+                "today": desk_day(desk.date), "proposals": proposals, "fiscal_events": due,
+                "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
+            }), deps, self.model(), watch)
+            new_matters = output.matters
         matters: list[dict[str, Any]] = [*standing, *self.asked(desk), *({
             **new_matter(m.title, m.signers, "title"), "about": [[a.entity_type, a.entity] for a in m.about],
-        } for m in output.matters)]
+        } for m in new_matters)]
         related: list[tuple[FactView, None]] = []
         for matter in matters:
             if opened := matter.pop("petition", None):
