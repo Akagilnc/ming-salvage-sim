@@ -690,3 +690,12 @@ def test_parallel_deliberations_finish_before_any_front_works(player, steps):
                  facts=[fact("affair", "辽东军务", create=True, theater="辽东", status="在办")])
     assert player.press()["failure"] is None
     assert observed["事务"] == observed["夜旨"] == 2
+
+
+def test_rumour_receives_only_public_closing_decrees(player, steps):
+    seen = []
+    steps["rumour"] = replaying(lambda m: seen.append(request(m)) or "户部正忙着办饷。")
+    player.night(decree("着户部拨发边饷。"), decree("暗查侵饷。", handler="李若琏"))
+    player.settle()
+    player.press()
+    assert seen[0]["context"]["recent_decrees"] == ["着户部拨发边饷。"]

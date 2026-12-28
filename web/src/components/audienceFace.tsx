@@ -123,7 +123,7 @@ export function AudienceFace(props: {
   follow: RefObject<boolean>;
 }) {
   const scroll = React.useRef<HTMLDivElement>(null);
-  const liveBlocks = sceneBlocks(props.live);
+  const liveBlocks = sceneBlocks(props.live, true);
   const speaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';

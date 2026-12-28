@@ -138,6 +138,14 @@ def opening_node(tmp_path_factory, variant=None):
         # The month before, so the levies due in the variant's first month reach its desk.
         opening["calendar"][0].update(year=variant - 1, month=12)
     (content / "opening.json").write_text(json.dumps(opening))
+    # Synthetic baseline buildings for recorded fiscal-replay tests; production content/buildings.json omits them.
+    buildings = json.loads((content / "buildings.json").read_text())
+    buildings["buildings"].extend([
+        {"id": "royal_gold_mine", "region_id": "beizhili", "name": "皇家天佑金矿", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "国库", "output_amount": 800},
+        {"id": "imperial_bank", "region_id": "beizhili", "name": "大明中央银行", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "内库", "output_amount": 300},
+        {"id": "imperial_airlines", "region_id": "beizhili", "name": "帝国航空", "category": "交通", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "皇威", "output_amount": 10},
+    ])
+    (content / "buildings.json").write_text(json.dumps(buildings, ensure_ascii=False))
     if variant == 1640:
         events = json.loads((content / "events.json").read_text())
         next(e for e in events if e["id"] == "jiao_levy_start_1637")[
