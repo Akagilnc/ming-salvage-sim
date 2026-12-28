@@ -1,8 +1,13 @@
+import asyncio
 import json
+from collections.abc import AsyncIterator
 
 import pytest
+from pydantic_ai.messages import TextPart
+from pydantic_ai.models import ModelRequestParameters
 
-from ming.middle.cli_model import GrokEvents, SessionNotFound
+from ming.middle.cli_model import GrokEvents, HostStreamedResponse, HostText, SessionNotFound
+from ming.middle.invoke import TextUpdate, stream_text
 
 SESSION_ID = "96d3b872-93c1-41ce-b925-8036f6c9ee35"
 MISSING = f"No session found with ID: {SESSION_ID}"
@@ -14,6 +19,38 @@ def test_text_chunks_are_emitted_once() -> None:
         assert list(events.observe({"type": "text", "data": chunk})) == [chunk]
     assert list(events.observe({"type": "end", "structuredOutput": {"facts": []}})) == []
     assert events.failure(0, "") is None
+
+
+def test_tool_calls_clear_only_pending_text() -> None:
+    events = GrokEvents(SESSION_ID)
+    tool = {"type": "tool_call"}
+    assert list(events.observe({"type": "text", "data": ""})) == []
+    assert list(events.observe(tool)) == []
+    assert list(events.observe({"type": "text", "data": "plan"})) == ["plan"]
+    assert list(events.observe(tool)) == [TextPart("")]
+    assert list(events.observe(tool)) == []
+    assert list(events.observe({"type": "text", "data": "answer"})) == ["answer"]
+
+
+def test_multiple_tool_rounds_leave_only_final_text() -> None:
+    async def parts() -> AsyncIterator[HostText]:
+        events = GrokEvents(SESSION_ID)
+        for message in (
+            {"type": "text", "data": "plan"},
+            {"type": "tool_call"},
+            {"type": "text", "data": "check"},
+            {"type": "tool_call"},
+            {"type": "text", "data": "final "},
+            {"type": "text", "data": "answer"},
+        ):
+            for item in events.observe(message):
+                yield item
+
+    response = HostStreamedResponse(ModelRequestParameters(), "grok", parts())
+    updates: list[TextUpdate] = []
+    asyncio.run(stream_text(updates.append, None, response))
+    assert updates == ["plan", {"replace": ""}, "check", {"replace": ""}, "final ", "answer"]
+    assert response.get().parts == [TextPart("final answer")]
 
 
 @pytest.mark.parametrize("message", [
