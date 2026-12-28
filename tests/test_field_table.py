@@ -1,6 +1,8 @@
 import json
 
 from ming.middle.declaration import Change
+from ming.middle.fiscal import levers
+from ming.middle.opening import CONTENT
 from ming.middle.translate import FIELD_TABLE
 
 
@@ -19,3 +21,9 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert "仅标 [delta] 的交带正负号增减" in description
     assert f"其余（含 {other}）一律交新值覆盖，勿交增减" in description
     assert len(json.dumps(FIELD_TABLE, ensure_ascii=False)) < 8000
+
+
+def test_taicang_decrees_can_reduce_human_but_not_natural_losses():
+    keys = levers(json.loads((CONTENT / "fiscal_config.json").read_text())["items"])
+    assert "central_taicang_human_loss_rate" in keys
+    assert "central_taicang_sink_loss_rate" not in keys

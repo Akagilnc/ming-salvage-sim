@@ -51,6 +51,7 @@ def levers(config: Sequence[Item]) -> list[str]:
     return [
         *(row["key"] for row in config if row["budget_role"] == "fixed"),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
+        "central_taicang_human_loss_rate",
         f"{ESTATE}_base",
         f"{ESTATE}_rate",
     ]
@@ -145,10 +146,15 @@ class Accounts:
     def income(
         self, source: EntityView, account: str, amount: float, category: str
     ) -> None:
+        self._record_income(source, account, amount, {"category": category})
+
+    def _record_income(
+        self, source: EntityView, account: str, amount: float, detail: Item
+    ) -> None:
         target = self.accounts[account]
         detail = {
+            **detail,
             "date": self.date,
-            "category": category,
             "source": source.key,
             "account": account,
             "amount": amount,
@@ -217,23 +223,43 @@ class Accounts:
                 {"fiscal": fiscal},
             )
 
+    def remittance(self, region: EntityView, p: Item, central_loss: float) -> None:
+        gross = p["起运定额"]
+        arrears_rate = min(1.0, max(0.0, p.get("逋赋率", 0)))
+        transit_rate = min(1.0, max(0.0, p.get("漂没率", 0)))
+        after_arrears = gross * (1 - arrears_rate)
+        after_transit = after_arrears * (1 - transit_rate)
+        net = after_transit * (1 - central_loss)
+        self._record_income(region, "国库", net, {
+            "category": "起运", "gross": gross,
+            "arrears_loss": gross - after_arrears,
+            "transit_loss": after_arrears - after_transit,
+            "central_loss": after_transit - net,
+        })
+
     def revenues(self) -> None:
-        for region in (
-            e for e in self.rows if e.kind == "region" and remitting_region(e.data)
-        ):
+        regions = [e for e in self.rows if e.kind == "region"]
+        remitting = [r for r in regions if remitting_region(r.data)]
+        central_human = max(0.0, self.config["central_taicang_human_loss_rate"].data["value"])
+        central_sink = max(0.0, self.config["central_taicang_sink_loss_rate"].data["value"])
+        central_loss = min(1.0, max(0.0, (central_human + central_sink) / 100))
+        for region in remitting:
             fiscal = region.data.get("fiscal", {})
             if settling(fiscal):
-                self.income(region, "国库", fiscal[SETTLEMENT]["p"]["起运定额"], "起运")
-            for field, category in REGION_TAXES.items():
-                if field in fiscal:
-                    self.income(
-                        region,
-                        "国库",
-                        fiscal[field]
-                        * self.config[category + "_rate"].data["value"]
-                        / 100,
-                        category,
-                    )
+                self.remittance(region, fiscal[SETTLEMENT]["p"], central_loss)
+
+        for field, category in REGION_TAXES.items():
+            total_weight = sum(r.data.get("fiscal", {}).get(field, 0) for r in regions)
+            if total_weight <= 0:
+                continue
+            base = self.config[f"{category}_base"].data["value"]
+            rate = self.config[f"{category}_rate"].data["value"]
+            for region in remitting:
+                weight = region.data.get("fiscal", {}).get(field, 0)
+                if weight > 0:
+                    amount = base * (weight / total_weight) * rate / 100
+                    self.income(region, "国库", amount, category)
+
         self.income(
             self.config[f"{ESTATE}_base"],
             "内库",

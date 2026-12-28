@@ -15,8 +15,8 @@ from ming.middle.court import Court
 from ming.middle.view import Officials
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
-from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works
-from tests.recorded import RECORDED
+from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
+from tests.recorded import OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_TREASURY, SALARY_SHORTFALL
 from tests.test_court import fact, reopening, replaying, retried
 from tests.test_desk import ACCEPTED, REJECTED, player
 
@@ -68,6 +68,51 @@ BORDER_ARMIES = [
 ]
 
 
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(game_db):
+    with closing(Court(game_db)) as court:
+        before = court.read.treasury(live=True)["国库"]
+        court.settle_accounts(court.read.calendar())
+        change = court.read.treasury(live=True)["国库"] - before
+        income = [f.detail for f in court.read.facts("audit", kind="monthly_income") if f.detail["account"] == "国库"]
+    assert change < 0
+    assert change == pytest.approx(OPENING_NET * 10_000)
+    for category, total in OPENING_TAXES.items():
+        assert sum(d["amount"] for d in income if d["category"] == category) == pytest.approx(total)
+    shaanxi = next(d for d in income if d["category"] == "起运" and d["source"] == "陕西")
+    assert shaanxi["unit"] == "万两"
+    gross = 2.1969011325
+    assert {k: shaanxi[k] for k in ("gross", "arrears_loss", "transit_loss", "central_loss", "amount")} == pytest.approx({
+        "gross": gross, "arrears_loss": gross * .45, "transit_loss": 0,
+        "central_loss": gross * .55 * .05, "amount": gross * .55 * .95,
+    })
+
+
+def test_transit_loss_applies_after_arrears_before_taicang(game_db):
+    with closing(Court(game_db)) as court:
+        region, = court.read.entities("audit", kind="region", key="陕西")
+        fiscal = region.data["fiscal"]
+        fiscal["settle"]["p"]["漂没率"] = .2
+        court.record(region.id, [("changed", {})], {"fiscal": fiscal})
+        court.settle_accounts(court.read.calendar())
+        receipt, = court.read.facts("audit", kind="monthly_income", detail={"category": "起运", "source": "陕西"})
+    shipped = receipt.detail["gross"] * .55
+    assert receipt.detail["transit_loss"] == pytest.approx(shipped * .2)
+    assert receipt.detail["amount"] == pytest.approx(shipped * .8 * .95)
+
+
+def test_world_receives_only_active_people_waiting_for_audience(player, steps):
+    court = player.client.app.state.web.game.court
+    assert court.read.waiting_audience() == []
+    for name, status, waiting in (("黄立极", "active", True), ("郭允厚", "active", False), ("张瑞图", "inactive", True)):
+        court.record(("person", name), [("changed", {})], {"status": status, "waiting_audience": waiting})
+    assert court.read.waiting_audience() == ["黄立极"]
+    world = worlds()
+    steps["world"] = world.model()
+    assert player.press()["failure"] is None
+    assert world.inputs[0]["waiting_people"] == ["黄立极"]
+
+
 @pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
 @pytest.mark.parametrize("payments", ["combined", "split"])
 def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, steps, audit) -> None:
@@ -99,7 +144,7 @@ def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, ste
     decree = next(e["id"] for e in ledger["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in state["desk"]["echoes"]] == [decree]
     assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == pytest.approx(
-        {"国库": 11940269.2869425 - 300000, "内库": 7657600, "节慎库": 630000, "常盈库": 1250000})
+        {"国库": REPLAY_TREASURY - 300000, "内库": 7657600, "节慎库": 630000, "常盈库": 1250000})
     transfers = [f["detail"] for f in ledger["facts"] if f["kind"] == "changed" and "taels" in f["detail"]["nominal"]]
     received = [f for f in ledger["facts"] if f["kind"] == "received"]
     assert [(t["nominal"]["taels"], t["actual"]["taels"], t["origin_ref"]) for t in transfers] == [
@@ -245,7 +290,7 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
         (
             "shortage",
             {
-                "salary_arrears": (992.97307130575, 1985.9461426115),
+                "salary_arrears": (SALARY_SHORTFALL, 2 * SALARY_SHORTFALL),
                 "dues": (66, 66),
                 "receipts": [
                     ("补欠", 5000000, 0, "balance"),

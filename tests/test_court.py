@@ -19,7 +19,7 @@ from starlette.testclient import TestClient
 from ming.web import create_app
 from ming.middle.view import Officials
 from tests.desk_models import nightly, recorded_declarations, works
-from tests.recorded import RECORDED, RECORDED_REPLIES
+from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 
 
 def feedback_payload(text: str):
@@ -436,7 +436,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         "fiscal_recorded": (
             ("fiscal", "工程_base", "value", 8, 8),
             ("fiscal", "工程_rate", "value", 3.5, 3.5),
-            ("account", "国库", "taels", 123456, pytest.approx(12110925.2869425)),
+            ("account", "国库", "taels", 123456, pytest.approx(REPLAY_TREASURY + 123456 + (5 - 8 * 0.035) * 10_000)),
         ),
         "scale_bounds": (
             ("region", "陕西", "public_support", 30, 30),
