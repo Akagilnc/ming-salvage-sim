@@ -13,7 +13,7 @@ from ming.audience import Audience
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
-from ming.middle.view import EntityView
+from ming.middle.view import EntityView, FactView
 from ming.middle.night import NightHeader, NightView
 from ming.month import Month
 from ming.month_steps.desk import Desk, petition_view
@@ -115,6 +115,12 @@ class Game:
         item = {"key": action, "action": action, "status": status, "payload": payload, "date": calendar.data}
         if action == "month" and status == "accepted" and payload["date"] == calendar.data:
             self.month.open(calendar, item)
+        elif action == "say" and status == "discarded" and payload.get("turn_id"):
+            discarded = FactView(
+                entity_id=UUID(payload["night_id"]), kind="discarded_turn",
+                emperor_words="", detail={"turn_id": payload["turn_id"]},
+            )
+            self.court.record(calendar.id, [("interaction", item)], related=[(discarded, None)])
         else:
             self.court.record(calendar.id, [("interaction", item)])
         return item

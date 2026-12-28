@@ -1,10 +1,13 @@
 """Failed speech and scene history through the player's HTTP actions."""
 
 import asyncio
+from unittest.mock import patch
+from uuid import UUID, uuid5
 
 import pytest
 from pydantic_ai.messages import UserPromptPart
 
+from ming import audience
 from tests.test_court import replaying
 from tests.test_desk import player as player
 from tests.test_web import state_updates
@@ -36,7 +39,9 @@ def test_discard_failed_say(player, steps, rephrase):
     assert player.state["pending"] is None
     assert player.act("discard") == 409
     if rephrase:
-        assert player.act("say", words="宣王承恩") == 204
+        with patch.object(audience, "invoke", wraps=audience.invoke) as invoke:
+            assert player.act("say", words="宣王承恩") == 204
+        assert UUID(invoke.call_args.kwargs["conversation_id"]) == uuid5(UUID(night["id"]), "discard:1")
         current = player.state["night"]
         assert current["id"] == night["id"]
         assert [turn["emperor_words"] for turn in current["turns"]] == ["宣王承恩"]

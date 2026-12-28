@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
@@ -142,12 +142,14 @@ class Audience:
                 ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words))]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
+        count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
+        session = uuid5(self.night_id, f"discard:{count}") if count else self.night_id
         self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
                 speech(words),
-                deps=self, model=self.model, conversation_id=str(self.night_id),
+                deps=self, model=self.model, conversation_id=str(session),
                 message_history=history,
                 on_delta=on_delta,
             )
