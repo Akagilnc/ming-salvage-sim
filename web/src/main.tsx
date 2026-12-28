@@ -250,7 +250,8 @@ export function App() {
   const onMonth = () => void action({ action: 'month' });
   const waitingLines = game.desk.waiting.map(w => w.line).join("\n");
   const waitingPeople = [...new Set(people.filter(({ data, key }) => data.waiting_audience === true
-    || (data.location === "京师" && (!data.status || data.status === "active")
+    || (data.waiting_audience !== false && !hall.includes(key)
+      && data.location === "京师" && (!data.status || data.status === "active")
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const furniture = <DeskFurniture
@@ -298,6 +299,7 @@ export function App() {
           <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.date.year, game.date.month)}
             {game.treasury?.国库 != null && ` · 太仓 ${formatTaels(game.treasury.国库)}`}
             {game.treasury?.内库 != null && ` · 内库 ${formatTaels(game.treasury.内库)}`}</p>
+          <RequestNote streamError={streamError} error={error} form="p-sysline" />
           <footer className="game-over-actions">
             <button className="primary-action" onClick={() => void action({ action: "new" })}>新开一局</button>
             <button className="secondary-action" onClick={mainMenu}>回主菜单</button>
