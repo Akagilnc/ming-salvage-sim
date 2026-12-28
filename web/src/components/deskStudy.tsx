@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Snapshot } from '../types';
+import { formatMingDate } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -35,7 +36,8 @@ export function DeskFurniture(props: {
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onTogglePetitions={props.onTogglePetitions} />
-    <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}>
+    <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}
+      title={`${props.year} 年 ${props.month} 月（${formatMingDate(props.year, props.month)}）`}>
       {props.year} 年 {props.month} 月
     </TopPlaque>
     <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库）" amount={props.treasury?.国库} />
@@ -65,7 +67,7 @@ function MenuButton(props: { onClick: () => void }) {
 }
 
 function formatTaels(amount: number): string {
-  if (Math.abs(amount) >= 10000) return `${Number((amount / 10000).toFixed(1))} 万两`;
+  if (Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
   return `${Math.round(amount)} 两`;
 }
 

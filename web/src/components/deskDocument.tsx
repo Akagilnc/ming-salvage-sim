@@ -21,9 +21,16 @@ interface DeskModalProps {
   onClose: () => void;
 }
 
+export function formatMingDate(year: number, month: number): string {
+  const era = year === 1627 ? '天启七年' : year === 1628 ? '崇祯元年'
+    : year > 1628 ? `崇祯${year - 1627}年` : `${year} 年`;
+  const months = ['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+  return `${era}${months[month]}月`;
+}
+
 export function DeskModal(props: DeskModalProps) {
   const desk = props.desk;
-  const date = `${desk.date.year} 年 ${desk.date.month} 月`;
+  const date = `${desk.date.year} 年 ${desk.date.month} 月 · ${formatMingDate(desk.date.year, desk.date.month)}`;
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.
   const late = (...slots: string[]) => desk.delayed.some(call => slots.some(slot => call === slot || call.startsWith(`${slot}:`)));
@@ -52,7 +59,8 @@ export function DeskModal(props: DeskModalProps) {
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={echoLate} entries={[
-          ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
+          ...desk.echoes.map((echo, index) => <Entry key={echo.decree_id} label={echo.title} text={echo.line}
+            detail={echo.detail} defaultOpen={index < 3} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
         <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
@@ -116,8 +124,8 @@ function Paper(props: { kicker: string; title: string; late: boolean; entries: R
   </article>;
 }
 
-function Entry(props: { label?: string; text: string; detail?: string }) {
-  const [expanded, setExpanded] = useState(true);
+function Entry(props: { label?: string; text: string; detail?: string; defaultOpen?: boolean }) {
+  const [expanded, setExpanded] = useState(props.defaultOpen ?? true);
   return <div className="decision-document-section">
     {props.label && <span className="decision-section-label">{props.label}</span>}
     <MarkdownText glossary>{props.text}</MarkdownText>
