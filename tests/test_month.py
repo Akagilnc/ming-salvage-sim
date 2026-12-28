@@ -88,6 +88,26 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
     })
 
 
+@pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
+def test_settled_deficit_reaches_world_work_and_brief(player, steps):
+    court = player.client.app.state.web.game.court
+    for army in ("关宁军 / 宁锦防线", "山海关守军"):
+        court.record(("army", army), [("changed", {})], {"payment_policy": {"defer": 1}})
+    work, world = works(), worlds()
+    steps["work"], steps["world"] = work.model(), world.model()
+    assert player.press()["failure"] is None
+    pressure = world.inputs[0]["fiscal_pressure"]
+    assert work.inputs[0]["fiscal_pressure"] == pressure
+    assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
+    unpaid = pressure["unpaid_last_month_wan"]
+    assert unpaid["军饷"] == 17.48
+    assert unpaid["官俸_base"] == round(SALARY_SHORTFALL - 17.48, 2)
+    assert "宫廷_base" not in unpaid
+    armies = pressure["army_arrears"]
+    assert armies[0] == {"army": "关宁军 / 宁锦防线", "arrears_wan": 74.4, "arrears_months": 5.2}
+    assert {"army": "山海关守军", "arrears_wan": 9.08, "arrears_months": 2.9} in armies
+
+
 def test_transit_loss_applies_after_arrears_before_taicang(game_db):
     with closing(Court(game_db)) as court:
         region, = court.read.entities("audit", kind="region", key="陕西")

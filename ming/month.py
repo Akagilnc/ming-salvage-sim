@@ -142,6 +142,9 @@ class Month:
         if activity:
             await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
             self.court.settle_journeys({**date, "day": DESK_DAY})
+        if self.court.read.game_over() is not None:
+            self.shown(date=date)
+            return
         desk = Desk(self.court.read, date)
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))

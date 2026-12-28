@@ -23,6 +23,12 @@ class EntityRef(StrictModel):
     entity: str
 
 
+class GameOver(StrictModel):
+    ending: Literal["边军哗变入关", "军队哗变造反", "流民破京入宫"]
+    title: str = Field(min_length=1, description="终局标题，十二字内，如「宁锦兵变·清兵入关」。")
+    epitaph: str = Field(min_length=1, description="史官盖棺定论，一百五十字内，写清大明倾覆经过与教训。")
+
+
 class FiscalEnd(StrictModel):
     year: int
     month: int = Field(ge=1, le=12)
@@ -60,6 +66,7 @@ class OfficeFlag(RootModel[StrictBool]):
 # Value shapes of particular fields, by entity kind and field. Translation input
 # and the check of what the model hands back both read this table.
 FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
+    ("world", "game_over"): GameOver,
     ("affair", "monthly_funding"): MonthlyFunding,
     ("affair", "payment_policy"): PaymentPolicy,
     ("army", "payment_policy"): PaymentPolicy,
