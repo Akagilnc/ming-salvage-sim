@@ -432,17 +432,18 @@ def assert_reform(
 def test_recorded_r2_reply_lands(game_db, steps, audit, case):
     received = []
     numeric_cases = {
-        "scale_recorded": (("region", "陕西", "public_support", -2, 30),),
+        "scale_recorded": (("region", "陕西", "public_support", -2, 0),),
         "fiscal_recorded": (
             ("fiscal", "工程_base", "value", 8, 8),
             ("fiscal", "工程_rate", "value", 3.5, 3.5),
             ("account", "国库", "taels", 123456, pytest.approx(12110925.2869425)),
         ),
         "scale_bounds": (
-            ("region", "河南", "public_support", 80, 100),
+            ("region", "陕西", "public_support", 30, 30),
+            ("region", "河南", "public_support", 110, 100),
             ("region", "山东", "public_support", -80, 0),
-            ("power", "蒙古", "satisfaction", -5, 35),
-            ("power", "大明", "satisfaction", 80, 100),
+            ("power", "蒙古", "satisfaction", -5, 0),
+            ("power", "大明", "satisfaction", 80, 80),
             ("power", "后金", "satisfaction", -50, 0),
         ),
         "scale_invalid": (("region", "河南", "public_support", "bad", 40),),

@@ -818,11 +818,13 @@ def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps,
 def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interim):
     steps["deliberation"] = replaying([REJECTED])
     balances = []
-    reactions = [fact("faction", "皇党", satisfaction=-3)] if interim else []
 
     def satisfaction():
         factions = player.client.app.state.web.game.court.read.entities("world", kind="faction")
         return next(e.data["satisfaction"] for e in factions if e.key == "皇党")
+
+    before = satisfaction()
+    reactions = [fact("faction", "皇党", satisfaction=before - 3)] if interim else []
 
     def rounds(given):
         if given["items"][0]["kind"] == "天下事":
@@ -837,7 +839,6 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interi
     work = ToolScript(rounds)
     steps["work"] = work.model()
     player.night(decree("着户部拨银，黄立极议处。", ["黄立极"], interim=interim))
-    before = satisfaction()
     state = player.press()
     assert state["failure"] is None
     assert satisfaction() == before - (3 if interim else 0)
