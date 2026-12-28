@@ -79,9 +79,31 @@
 .decision-option-label { font-size: 16px; font-weight: 600; color: #ffd98a; }
 
 .ming-term {
-  text-decoration: underline dotted rgba(118, 82, 29, 0.55);
+  text-decoration: underline dotted rgba(143, 29, 22, 0.58);
   text-underline-offset: 3px;
+  position: relative;
   cursor: help;
+}
+.ming-term:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(240px, 70vw);
+  white-space: normal;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: rgba(38, 25, 15, 0.95);
+  color: #f6e7c3;
+  font-size: 0.82rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 12;
 }
 .petition-signer-line {
   display: flex;
@@ -120,6 +142,12 @@
   align-items: center;
   justify-content: center;
   gap: 8px 16px;
+}
+.desk-complete {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  box-shadow: 0 -4px 12px rgba(45, 28, 12, 0.16), inset 0 0 0 5px rgba(92, 54, 20, 0.12);
 }
 .desk-complete button {
   padding: 6px 22px;

@@ -7,6 +7,8 @@ const terms: Record<string, string> = {
   内帑: '皇帝私库（内承运库），独立于户部国库之外。',
   太仓: '户部主库（国库），统筹军饷、官俸与各省解银。',
   起解: '地方收齐银粮后正式押运上缴朝廷。',
+  催科: '官府督催百姓按期缴纳赋税。',
+  解银: '地方将征收的税银押运送往京师或边镇。',
   逋赋: '各省州县历年拖欠未缴的赋税。',
   司礼监: '宫中最高太监衙门，掌管代批奏章与印信。',
   东厂: '由太监统领的特务侦缉机构。',
@@ -18,7 +20,7 @@ const pattern = new RegExp(`(${Object.keys(terms).sort((a, b) => b.length - a.le
 
 export function glossaryText(text: string) {
   return text.split(pattern).map((part, index) => index % 2
-    ? <abbr key={index} className="ming-term" title={terms[part]}>{part}</abbr>
+    ? <abbr key={index} className="ming-term" data-tip={terms[part]} aria-label={`${part}：${terms[part]}`}>{part}</abbr>
     : part);
 }
 
