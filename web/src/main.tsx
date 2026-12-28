@@ -79,7 +79,10 @@ function Stream(props: {
 function recentSituations(book: Records, people: Entity[], desk: Desk) {
   const affairs = book.entities.filter(entity => entity.kind === 'affair' && entity.data.status !== '往事')
     .map(entity => ({ id: entity.id, name: entity.key }));
-  const matters = desk.matters.map(matter => ({ id: `matter-${matter.id}`, name: matter.title }));
+  const matters = desk.matters
+    .filter(({ petitions }) => petitions.some(p => p.choice === null)
+      || !petitions.some(p => p.choice !== null && p.options[p.choice]?.title === '留中'))
+    .map(matter => ({ id: `matter-${matter.id}`, name: matter.title }));
   const situations = new Map<string, { id: string; name: string }>();
   const wei = people.find(person => person.key === '魏忠贤');
   if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
@@ -276,6 +279,7 @@ export function App() {
     {top === 'face' ? rows : null}
     {closedScroll ? <AudienceClosed onLeave={() => setLingering(null)} /> : <AudienceComposer
       input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
+      dismissDisabled={acting} waitingPeople={waitingPeople.filter(name => !hall.includes(name))}
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />}
   </>;
   return <Stream {...stream}>{delta => {

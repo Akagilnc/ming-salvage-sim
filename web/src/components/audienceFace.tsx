@@ -74,6 +74,8 @@ export function AudienceComposer(props: {
   input: string;
   composerDisabled: boolean;
   sendDisabled: boolean;
+  dismissDisabled: boolean;
+  waitingPeople: string[];
   onInput: (value: string) => void;
   onSay: (words: string) => void;
   onDismiss: () => void;
@@ -97,7 +99,10 @@ export function AudienceComposer(props: {
     </div>
     <div className="composer-actions">
       <button className="primary-action" disabled={props.sendDisabled}>奏</button>
-      <button type="button" className="secondary-action composer-retreat" onClick={props.onDismiss}>散夜</button>
+      {props.waitingPeople.map(name => <button key={name} type="button" className="secondary-action"
+        disabled={props.composerDisabled} onClick={() => props.onSay(`宣${name}入殿`)}>宣{name}入殿</button>)}
+      <button type="button" className="secondary-action composer-retreat" onClick={props.onDismiss}
+        disabled={props.dismissDisabled} title={props.dismissDisabled ? "大臣回话中，请稍候" : undefined}>散夜</button>
     </div>
   </form>;
 }
