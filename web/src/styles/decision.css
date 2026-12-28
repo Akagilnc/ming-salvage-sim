@@ -85,9 +85,7 @@
   position: relative;
   cursor: help;
 }
-.decision-option .ming-term { border-bottom-color: rgba(255, 217, 138, 0.65); }
-.ming-term:hover::after,
-.ming-term:focus-visible::after {
+.ming-term:hover::after {
   content: attr(data-tip);
   position: absolute;
   left: 50%;
