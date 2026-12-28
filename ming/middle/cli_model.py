@@ -653,7 +653,8 @@ class PiCliModel(CliHost):
     ) -> AsyncGenerator[str | TextPart]:
         directory = self.directory or Path.home() / ".ming" / "pi" / self.session_id
         config = directory / ".pi"
-        if not config.exists():
+        seeded = config / "seeded"
+        if not seeded.exists():
             instructions += self._history
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text(json.dumps({
@@ -676,3 +677,4 @@ class PiCliModel(CliHost):
                 ) as parts:
                     async for part in parts:
                         yield part
+        seeded.touch()

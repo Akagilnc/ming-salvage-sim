@@ -87,6 +87,8 @@ def test_discard_seeds_fresh_cli_session(game_db, monkeypatch, backend):
             assert "宣王承恩入殿" not in resume[resume.index("--system-prompt") + 1]
         act("discard")
         rotated = str(uuid5(UUID(night["id"]), "discard:1"))
+        if backend == "pi":
+            assert act("say", words="赐座")["failure"]["action"] == "say"
         calls = install_process(monkeypatch)
         spawn = asyncio.create_subprocess_exec
 
@@ -101,7 +103,10 @@ def test_discard_seeds_fresh_cli_session(game_db, monkeypatch, backend):
             return proc
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", missing_session)
-        assert act("say", words="赐座")["failure"] is None
+        if backend == "pi":
+            assert act("retry")["failure"] is None
+        else:
+            assert act("say", words="赐座")["failure"] is None
         args = calls[-1][0]
         assert args[args.index("--session-id") + 1] == rotated
         flag = "--system-prompt-override" if backend == "grok" else "--system-prompt"
@@ -109,3 +114,7 @@ def test_discard_seeds_fresh_cli_session(game_db, monkeypatch, backend):
         assert "皇帝口谕：「宣王承恩入殿」" in prompt
         assert night["turns"][0]["scene"] in prompt
         assert "杖责二十" not in prompt and "皇帝口谕：「赐座」" not in prompt
+        if backend == "pi":
+            assert act("say", words="奉茶")["failure"] is None
+            args = calls[-1][0]
+            assert "宣王承恩入殿" not in args[args.index(flag) + 1]
