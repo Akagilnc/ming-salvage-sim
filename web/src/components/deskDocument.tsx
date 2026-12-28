@@ -51,11 +51,11 @@ export function DeskModal(props: DeskModalProps) {
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} label={echo.title} text={echo.line} detail={echo.detail} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
+        <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
         {desk.matters.map(matter => <Paper key={matter.id} titled kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(desk.world)} />
-        <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
           <strong>案头奏疏已批毕</strong>
           <button type="button" disabled={props.acting} onClick={props.onOpenAudience}>召对</button>

@@ -27,29 +27,48 @@ export function personLine(person: Entity): string {
   ].filter(Boolean).join(' · ');
 }
 
-// The old appointment drawer: a name or office search above the list.
+const BLOCKED_STATUS = new Set(['身故', '已故', '亡故', '下狱', '禁锢']);
+
+function canSummon(person: Entity): boolean {
+  const { location, transit_to, status } = person.data;
+  const inCapital = !location || location === '京师';
+  return inCapital && !transit_to && !BLOCKED_STATUS.has(String(status ?? ''));
+}
+
+function unavailableReason(person: Entity): string {
+  const { transit_to, status, location } = person.data;
+  if (transit_to) return '在途';
+  return BLOCKED_STATUS.has(String(status ?? '')) ? String(status) : String(location ?? '不在京师');
+}
+
 function RosterList(props: {
   people: Entity[];
+  hall: string[];
   audience: boolean;
   busy: boolean;
   alert: ReactNode;
   onAction: (action: Action) => void;
 }) {
   const [query, setQuery] = React.useState('');
-  const rows = props.people.map(person => ({ person, line: officeLine(person) }))
-    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query));
+  const rows = props.people.map(person => ({
+    person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
+  }))
+    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query))
+    .sort((a, b) => Number(b.inHall || b.summonable) - Number(a.inHall || a.summonable));
   return <>
     <div className="right-drawer-search">
       <input className="right-drawer-search-input" placeholder="搜索姓名/职位…" value={query} onChange={event => setQuery(event.target.value)} />
     </div>
     {props.alert}
     <div className="right-drawer-list">
-      {rows.map(({ person, line }) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
+      {rows.map(({ person, line, inHall, summonable }) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
         <div className="right-drawer-minister-row">
           <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
           <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
         </div>
-        {props.audience && <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>}
+        {props.audience && (inHall || !summonable
+          ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
+          : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>)}
       </div>)}
       {query && !rows.length && <div className="empty-note">无匹配结果。</div>}
     </div>
@@ -88,6 +107,7 @@ export function RecordDrawer(props: {
   snapshot: Snapshot;
   book: Records;
   people: Entity[];
+  hall: string[];
   audience: boolean;
   busy: boolean;
   setPanel: (panel: Panel) => void;
@@ -103,7 +123,7 @@ export function RecordDrawer(props: {
         <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}><CloseMark size={16} /></button>
       </div>
       <div className="right-drawer-body">
-        {props.panel === 'roster' ? <RosterList people={props.people} audience={props.audience} busy={props.busy} alert={props.alert} onAction={props.onAction} /> : <>
+        {props.panel === 'roster' ? <RosterList people={props.people} hall={props.hall} audience={props.audience} busy={props.busy} alert={props.alert} onAction={props.onAction} /> : <>
           {props.alert}
           <div className="right-drawer-list">
             {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :

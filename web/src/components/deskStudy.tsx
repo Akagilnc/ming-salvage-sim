@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import type { Snapshot } from '../types';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -10,6 +11,8 @@ const CMD = {
 } as const;
 
 export function DeskFurniture(props: {
+  treasury: NonNullable<Snapshot['game']>['treasury'];
+  waitingNote: string;
   year: number;
   month: number;
   settling: boolean;
@@ -32,9 +35,14 @@ export function DeskFurniture(props: {
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onTogglePetitions={props.onTogglePetitions} />
-    <DatePlaque year={props.year} month={props.month} yearTag={props.settling} />
+    <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}>
+      {props.year} 年 {props.month} 月
+    </TopPlaque>
+    <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="50.9%" label="内库" title="内库账面存银（内承运库）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
-    <WoodPlaque label="召对" title="召对：传召臣工面议" ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
+    <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
+      ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
     <WoodPlaque label="名册" title="名册：查看在朝官吏" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
@@ -56,11 +64,23 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-function DatePlaque(props: { year: number; month: number; yearTag: boolean }) {
-  return <div className="hud2-slot hud2-year" style={{ left: '25.0%', top: '8.1%' }}>
+function formatTaels(amount: number): string {
+  if (Math.abs(amount) >= 10000) return `${Number((amount / 10000).toFixed(1))} 万两`;
+  return `${Math.round(amount)} 两`;
+}
+
+function TreasuryPlaque(props: { left: string; label: string; title: string; amount: number | undefined }) {
+  const { amount, ...plaque } = props;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+  return <TopPlaque {...plaque}>{formatTaels(amount)}</TopPlaque>;
+}
+
+function TopPlaque(props: { left: string; label: ReactNode; title?: string; children: ReactNode }) {
+  return <div className={`hud2-slot hud2-year${props.title ? ' hud2-treasury' : ''}`}
+    style={{ left: props.left, top: '8.1%' }} title={props.title}>
     <span className="hud2-block">
-      <span className="hud2-lab">大明{props.yearTag ? <span className="p-year-tag">核账</span> : null}</span>
-      <span className="hud2-val">{props.year} 年 {props.month} 月</span>
+      <span className="hud2-lab">{props.label}</span>
+      <span className="hud2-val">{props.children}</span>
     </span>
   </div>;
 }
@@ -76,11 +96,15 @@ function deskControlState(props: { closed?: boolean; ready?: boolean }) {
   return props.closed ? ' settlement-closed' : props.ready ? ' ready' : '';
 }
 
-function WoodPlaque(props: { label: string; title: string; top: string; active?: boolean; disabled?: boolean; closed?: boolean; ready?: boolean; onClick: () => void }) {
+function WoodPlaque(props: { label: string; title: string; top: string; waitingNote?: string; active?: boolean; disabled?: boolean; closed?: boolean; ready?: boolean; onClick: () => void }) {
+  const title = props.waitingNote ? `${props.title}｜候见：${props.waitingNote}` : props.title;
   const active = props.active ? ' active' : '';
   const state = deskControlState(props);
   return <button type="button" className={`hud2-slot hud2-nav${active}${state}`} style={{ left: '90.4%', top: props.top }}
-    title={props.title} aria-label={props.title} disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
+    title={title} aria-label={title} disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>
+    {props.label}
+    {props.waitingNote && <span className="hud2-nav-badge" aria-hidden="true">候</span>}
+  </button>;
 }
 
 function DeskCommand(props: {
