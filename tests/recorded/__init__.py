@@ -5,6 +5,14 @@ import json
 from functools import cache
 from pathlib import Path
 
+# 万两. The replay fixture adds an 800 万 gold mine to the production opening.
+OPENING_TAXES = {"起运": 67.59041006065274, "盐税": 23, "商税": 7 * 75 / 77}
+OPENING_INCOME = sum(OPENING_TAXES.values()) + 24.72
+ARMY_PAY = 66.53
+OPENING_NET = OPENING_INCOME - ARMY_PAY - 25 - 66 - 5 - 5 - 32
+REPLAY_TREASURY = (320 + OPENING_NET + 800) * 10_000
+SALARY_SHORTFALL = 2000 - (OPENING_INCOME + 800 - ARMY_PAY)
+
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())
 INVALID_NIGHT = INVALID_RECORDING["cases"]["missing_fields"]

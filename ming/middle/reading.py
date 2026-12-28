@@ -236,6 +236,14 @@ class Records:
             E.data["status"].as_string() == "active")
         return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
 
+    def waiting_audience(self) -> list[str]:
+        people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
+            E.kind == "person",
+            E.data["waiting_audience"].as_boolean().is_(True),
+            E.data["status"].as_string() == "active",
+        )
+        return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
+
     def levies_due(self, date: Item) -> list[Item]:
         due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
             E.data["category"].as_string() == "fiscal_levy",

@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from tests.desk_models import decree, ordered
-from tests.recorded import RECORDED, RECORDED_REPLIES
+from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying, retried
 from tests.test_desk import player
 from tests.test_month import GUOKU_ORDER
@@ -235,7 +235,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             assert [(f["detail"]["actual"], rows["army", "关宁军 / 宁锦防线"]["arrears"])
                     for f in ledger["facts"] if f["kind"] == "received"] == ([(250000, 35)] if case == "defer" and index == 2 else [])
             if index == 0 and account == "国库":
-                assert rows[("account", "国库")]["taels"] == pytest.approx(11690269.2869425 if case in {"factor", "defer"} else 11440269.2869425)
+                assert rows[("account", "国库")]["taels"] == pytest.approx(REPLAY_TREASURY - expected[0][0][1] * 10_000)
         assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]
         assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
         recipient = {"entity_type": "affair", "entity": name}
