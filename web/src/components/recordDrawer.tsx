@@ -50,9 +50,11 @@ function RosterList(props: {
   onAction: (action: Action) => void;
 }) {
   const [query, setQuery] = React.useState('');
-  const rows = props.people.map(person => ({
-    person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
-  }))
+  const rows = props.people
+    .filter(person => !String(person.data.identity_description ?? '').includes('尚未出生'))
+    .map(person => ({
+      person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
+    }))
     .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query))
     .sort((a, b) => Number(b.inHall || b.summonable) - Number(a.inHall || a.summonable));
   return <>
