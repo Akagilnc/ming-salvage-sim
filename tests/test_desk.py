@@ -628,8 +628,7 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     if stage == "item":
         def disconnect(messages):
             items = request(messages)["items"]
-            if items[0]["kind"] == "天下事":
-                return works(({"kind": "天下事"}, pay(3))).reply(messages, None)
+            assert items[0]["kind"] == "夜旨"
             if response := returns(messages):
                 first, second = items[0]["id"], items[1]["id"]
                 assert response[0][first]["recorded"] and "next" in response[0][second]
@@ -675,8 +674,10 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
     ledger = audit(game_db)
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000, 3]
     assert [len(kinds(ledger, k)) for k in ("month_accounts", "advanced", "deliberation", "world_activity", "matters_set")] == [1] * 5
-    if stage in ("item", "activity"):
-        assert [i["kind"] for i in work.inputs[-1]["items"]] == (["夜旨"] if stage == "item" else ["天下事"])
+    if stage == "item":
+        assert [[i["kind"] for i in batch["items"]] for batch in work.inputs] == [["夜旨"], ["天下事"]]
+    elif stage == "activity":
+        assert [i["kind"] for i in work.inputs[-1]["items"]] == ["天下事"]
     else:
         assert len(work.inputs) == 2
 
@@ -769,7 +770,7 @@ def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, s
         return echoed({"items": items}, together=True)
 
     steps["echo"] = replaying(review)
-    monkeypatch.setattr("ming.month.partition_fronts", lambda court, tasks, cal, act: [
+    monkeypatch.setattr("ming.month.partition_fronts", lambda court, tasks: [
         {t.entity.id: t for t in group} for group in (tasks[:1], tasks[1:]) if group])
     player.night(decree("甲旨。"), decree("乙旨。"), decree("丙旨。"))
     with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
@@ -847,6 +848,31 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interi
     assert (refusal[0]["field"] if isinstance(refusal, list) else refusal["field"]) == "facts"
 
 
+def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, audit, monkeypatch):
+    from ming.month_steps.work import Works
+
+    run = Works.run
+    events_seen = []
+
+    async def observe(self, front, watch):
+        kind = next(iter(front.values())).kind
+        if kind == "夜旨":
+            events_seen.append(("start", stock(audit(game_db))))
+            await asyncio.sleep(0.05)
+        if kind == "天下事":
+            events_seen.append(("world", stock(audit(game_db))))
+        await run(self, front, watch)
+        if kind == "夜旨":
+            events_seen.append(("landed", stock(audit(game_db))))
+
+    monkeypatch.setattr(Works, "run", observe)
+    steps["work"] = works(({"kind": "夜旨"}, pay(100))).model()
+    player.night(decree("着户部拨银百两入内库。"))
+    assert player.press()["failure"] is None
+    before = events_seen[0][1]
+    assert events_seen == [("start", before), ("landed", before + 100), ("world", before + 100)]
+
+
 def test_rumour_receives_last_month_rumour(player, steps):
     seen = []
     steps["rumour"] = replaying(lambda m: seen.append(request(m)) or f"第{len(seen)}月风声。")
@@ -868,7 +894,7 @@ def test_partition_fronts_handles_persisted_list(player, field):
     affair = next(e for e in court.read.entities("world", kind="affair") if e.key == "跨区军务")
     assert affair.data[field] == areas
     task = Task(affair, "事务")
-    assert partition_fronts(court, [task], court.read.calendar(), False) == [{affair.id: task}]
+    assert partition_fronts(court, [task]) == [{affair.id: task}]
 
 
 def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
@@ -876,7 +902,6 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
     from ming.month_steps.desk import Matter
 
     court = player.client.app.state.web.game.court
-    cal = court.read.calendar()
     player.night(
         decree("甲案"), decree("乙案"), decree("丙案"), decree("丁案"),
         facts=[
@@ -900,7 +925,7 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
         for i, e in enumerate(court.read.entities("world", kind="person")[:3])
     ]
     tasks = [Task(affairs["辽东各镇欠饷清查"], "事务"), army_order, Task(affairs["太仓借还内帑"], "事务"), loan_order, *other_decrees, *extra]
-    fronts = partition_fronts(court, tasks, cal, False)
+    fronts = partition_fronts(court, tasks)
     liaodong = next(f for f in fronts if affairs["辽东各镇欠饷清查"].id in f)
     assert army_order.entity.id in liaodong
     loan_front = next(f for f in fronts if affairs["太仓借还内帑"].id in f)
@@ -924,6 +949,6 @@ def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     ]
     affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key.startswith("辽东军务")]
     tasks = [orders[0], *affairs, orders[1]]
-    fronts = partition_fronts(court, tasks, court.read.calendar(), False)
+    fronts = partition_fronts(court, tasks)
     assert sorted(map(len, fronts)) == [1, MAX_FRONT]
     assert any(orders[0].entity.id in front and orders[1].entity.id in front for front in fronts)

@@ -174,9 +174,11 @@ def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]
     return packed
 
 
-def partition_fronts(
-    court: Court, tasks: list[Task], calendar: EntityView, activity: bool,
-) -> list[dict[UUID, Task]]:
+def world_front(calendar: EntityView) -> dict[UUID, Task]:
+    return {calendar.id: Task(calendar.model_copy(update={"data": {"text": "推演本月皇帝未过问的天下事。"}}), "天下事")}
+
+
+def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
     """Group causally linked affairs/theaters together in pure code; run unrelated fronts in parallel."""
     fronts: list[dict[UUID, Task]] = []
     if tasks:
@@ -204,7 +206,4 @@ def partition_fronts(
             buckets[key].append(task)
         for group in buckets.values():
             fronts.extend(_pack_fronts(group, links))
-    if activity:
-        world = Task(calendar.model_copy(update={"data": {"text": "推演本月皇帝未过问的天下事。"}}), "天下事")
-        fronts.append({calendar.id: world})
     return fronts
