@@ -27,6 +27,12 @@ function Stream(props: {
   const onError = React.useEffectEvent(props.onError);
   React.useEffect(() => {
     const controller = new AbortController();
+    let timer: number | undefined;
+    function connected() {
+      window.clearTimeout(timer);
+      timer = undefined;
+      onError('');
+    }
     void fetchEventSource('/stream', {
       fetch: request, signal: controller.signal, openWhenHidden: true,
       async onopen(response) {
@@ -34,10 +40,10 @@ function Stream(props: {
         if (!response.ok || !contentType?.startsWith(EventStreamContentType)) {
           throw new Error(`Expected content-type to be ${EventStreamContentType}, Actual: ${contentType}`);
         }
-        onError('');
+        connected();
       },
       onmessage({ event, data }) {
-        onError('');
+        connected();
         if (event === 'state') {
           const value = JSON.parse(data) as Snapshot;
           setDelta(value.game?.running ? value.game.live.delta ?? '' : '');
@@ -53,9 +59,19 @@ function Stream(props: {
         }
       },
       onclose() { throw new Error(disconnected); }, // Reconnect on EOF, as EventSource did.
-      onerror(reason: Error) { onError(reason.message); },
+      onerror() {
+        if (timer === undefined) {
+          timer = window.setTimeout(() => {
+            timer = undefined;
+            onError(disconnected);
+          }, 3000);
+        }
+      },
     });
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
   return props.children(delta);
 }
