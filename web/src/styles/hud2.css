@@ -136,13 +136,16 @@
   text-align: left;
 }
 
-/* 右侧竖排导航单字 */
+/* 右侧竖排导航 */
 .hud2-nav {
   font-size: 2.2cqh;
   font-weight: 700;
   color: #ecd9a8;
-  width: 3cqh;
-  height: 3cqh;
+  writing-mode: vertical-rl;
+  width: auto;
+  height: auto;
+  padding: 0.35cqh 0.25cqh;
+  letter-spacing: 0.15em;
   transform: translate(-50%, -50%);
   /* Above .hud2-cmd (z-index:6): 拟诏 hitbox used to swallow「后」clicks */
   z-index: 8;
@@ -204,3 +207,32 @@
 }
 .hud2-cmd-caption b { font-size: 1.8cqh; }
 .hud2-cmd-caption small { font-size: 1.3cqh; color: #c9b48a; margin-top: 0.2em; }
+
+.hud2-nav.ready {
+  color: #fff3c8;
+  text-shadow: 0 0 8px rgba(255, 200, 96, 0.78), 0 1px 2px rgba(0, 0, 0, 0.9);
+  border-radius: 4px;
+  box-shadow: 0 0 1cqh rgba(255, 190, 80, 0.42);
+}
+.hud2-cmd.ready .hud2-cmd-img {
+  filter: drop-shadow(0 0 0.75cqh rgba(255, 196, 90, 0.65)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+.hud2-cmd-caption.ready b {
+  color: #fff3c8;
+  text-shadow: 0 0 8px rgba(255, 200, 96, 0.75), 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hud2-nav.ready,
+  .hud2-cmd-caption.ready b {
+    animation: hud2-ready-text 2.6s ease-in-out infinite alternate;
+  }
+  .hud2-cmd.ready .hud2-cmd-img {
+    animation: hud2-ready-scroll 2.6s ease-in-out infinite alternate;
+  }
+  @keyframes hud2-ready-text {
+    to { text-shadow: 0 0 11px rgba(255, 200, 96, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9); }
+  }
+  @keyframes hud2-ready-scroll {
+    to { filter: drop-shadow(0 0 1cqh rgba(255, 196, 90, 0.82)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55)); }
+  }
+}

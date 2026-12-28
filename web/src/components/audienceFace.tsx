@@ -61,11 +61,11 @@ export function AudienceHeader(props: {
   return <header className="modal-header">
     <div className="modal-title"><div><span>{props.year} 年 {props.month} 月</span></div></div>
     <div className="modal-header-actions">
-      <button type="button" onClick={props.onMenu}>回主菜单</button>
       <button type="button" onClick={props.onRoster}>名册</button>
       <button type="button" onClick={props.onOrders}>案头</button>
       <button type="button" onClick={props.onHistory}>起居录</button>
       <button type="button" onClick={props.onSettings}>设置</button>
+      <button type="button" className="header-menu-btn" onClick={props.onMenu}>回主菜单</button>
     </div>
   </header>;
 }

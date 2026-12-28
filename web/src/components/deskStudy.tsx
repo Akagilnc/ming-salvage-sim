@@ -14,7 +14,7 @@ export function DeskFurniture(props: {
   month: number;
   settling: boolean;
   deskClosed: boolean;
-  affairs: { id: string; name: string }[];
+  situations: { id: string; name: string }[];
   nightUnhandled: boolean;
   audienceDisabled: boolean;
   rosterOpen: boolean;
@@ -27,17 +27,18 @@ export function DeskFurniture(props: {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
+  const ready = props.deskClosed && !props.settling;
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
-    <SituationScroll affairs={props.affairs} nightUnhandled={props.nightUnhandled} />
+    <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onTogglePetitions={props.onTogglePetitions} />
     <DatePlaque year={props.year} month={props.month} yearTag={props.settling} />
     <MenuButton onClick={props.onToggleMenu} />
-    <WoodPlaque label="政" top="19.3%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
-    <WoodPlaque label="吏" top="27.5%" active={props.rosterOpen} onClick={props.onToggleRoster} />
+    <WoodPlaque label="召对" title="召对：传召臣工面议" ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
+    <WoodPlaque label="名册" title="名册：查看在朝官吏" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-    <DeskCommand spec={CMD.过月} caption="过月" sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
+    <DeskCommand spec={CMD.过月} caption="过月" ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
   </>;
 }
 
@@ -71,11 +72,15 @@ export function WaitingSlip() {
   </div>;
 }
 
-function WoodPlaque(props: { label: string; top: string; active?: boolean; disabled?: boolean; closed?: boolean; onClick: () => void }) {
+function deskControlState(props: { closed?: boolean; ready?: boolean }) {
+  return props.closed ? ' settlement-closed' : props.ready ? ' ready' : '';
+}
+
+function WoodPlaque(props: { label: string; title: string; top: string; active?: boolean; disabled?: boolean; closed?: boolean; ready?: boolean; onClick: () => void }) {
   const active = props.active ? ' active' : '';
-  const closed = props.closed ? ' settlement-closed' : '';
-  return <button type="button" className={`hud2-slot hud2-nav${active}${closed}`} style={{ left: '90.4%', top: props.top }}
-    disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
+  const state = deskControlState(props);
+  return <button type="button" className={`hud2-slot hud2-nav${active}${state}`} style={{ left: '90.4%', top: props.top }}
+    title={props.title} aria-label={props.title} disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>{props.label}</button>;
 }
 
 function DeskCommand(props: {
@@ -85,16 +90,17 @@ function DeskCommand(props: {
   badge?: number;
   disabled?: boolean;
   closed?: boolean;
+  ready?: boolean;
   onClick: () => void;
 }) {
   const name = `${props.caption}：${props.sub}`;
-  const closed = props.closed ? ' settlement-closed' : '';
+  const state = deskControlState(props);
   return <>
-    <button type="button" className={`hud2-cmd${closed}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-cmd${state}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <img className="hud2-cmd-img" src={`/ui/exact/cmd/${props.spec.image}.png`} alt="" />
       {props.badge ? <span className="hud2-cmd-badge">{props.badge}</span> : null}
     </button>
-    <button type="button" className={`hud2-slot hud2-cmd-caption${closed}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-slot hud2-cmd-caption${state}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <b>{props.caption}</b><small>{props.sub}</small>
     </button>
   </>;
@@ -117,25 +123,24 @@ function TerrainFrame() {
   </>;
 }
 
-// ADR 0158 2026-12-09: affair names in birth order, no value bars.
-function SituationScroll(props: { affairs: { id: string; name: string }[]; nightUnhandled: boolean }) {
+function SituationScroll(props: { situations: { id: string; name: string }[]; nightUnhandled: boolean; onTogglePetitions: () => void }) {
   return <div className="hud2-issue-quad" style={SCROLL_FRAME}>
     <aside className="situation-panel" aria-label="近期局势">
       <div className="situation-group">
         <div className="situation-group-title">近期局势</div>
         <div className="situation-list">
-          {props.affairs.map(affair => <SituationRow key={affair.id} name={affair.name} />)}
-          {props.nightUnhandled && <SituationRow name="接不住" />}
+          {props.situations.map(item => <SituationRow key={item.id} name={item.name} onClick={props.onTogglePetitions} />)}
+          {props.nightUnhandled && <SituationRow name="接不住" onClick={props.onTogglePetitions} />}
         </div>
       </div>
     </aside>
   </div>;
 }
 
-function SituationRow(props: { name: string }) {
-  return <div className="situation-row">
-    <div className="situation-row-head"><span className="situation-name">{props.name}</span></div>
-  </div>;
+function SituationRow(props: { name: string; onClick: () => void }) {
+  return <button type="button" className="situation-row" onClick={props.onClick}>
+    <span className="situation-row-head"><span className="situation-name">{props.name}</span></span>
+  </button>;
 }
 
 export function DeskMenu(props: {

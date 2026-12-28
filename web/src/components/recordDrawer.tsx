@@ -14,7 +14,7 @@ export function panelTitle(panel: Panel): string | null {
 }
 
 // The old roster row shows the office alone.
-function officeLine(person: Entity): string {
+export function officeLine(person: Entity): string {
   const appointments = (person.data.appointments ?? []) as { office: string; territory: string; role: string }[];
   return appointments.map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? '');
 }

@@ -77,3 +77,68 @@
 }
 
 .decision-option-label { font-size: 16px; font-weight: 600; color: #ffd98a; }
+
+.ming-term {
+  text-decoration: underline dotted rgba(118, 82, 29, 0.55);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.petition-signer-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 6px 0;
+}
+.petition-signer-office,
+.decision-document-section .petition-sibling-hint {
+  color: #76521d;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.petition-signer-line small {
+  color: #8f1d16;
+  border: 1px solid currentColor;
+  padding: 0 4px;
+}
+
+.desk-complete,
+.settling-progress { padding: 16px 20px; text-align: center; }
+.desk-complete,
+.settling-progress ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+}
+.desk-complete button {
+  padding: 6px 22px;
+  background: #822b20;
+  color: #fff2ce;
+  border: 1px solid #602016;
+  border-radius: 4px;
+}
+.desk-complete button:enabled:hover { background: #992f21; }
+.desk-complete button:disabled { opacity: 0.55; cursor: default; }
+.settling-progress ol { margin: 0; padding: 0; list-style: none; }
+.settling-progress p { margin: 8px 0 0; font-size: 0.9rem; font-weight: 400; }
+.settling-stage.pending { color: #77664f; font-weight: 400; }
+.settling-stage.done::before { content: '✓ '; }
+.settling-stage.active { color: #8f1d16; }
+.settling-stage.active::before {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settling-stage.active::before { animation: settling-dot 1.2s ease-in-out infinite alternate; }
+}
+@keyframes settling-dot {
+  to { opacity: 0.35; }
+}
