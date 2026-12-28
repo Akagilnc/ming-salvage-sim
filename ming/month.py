@@ -14,7 +14,7 @@ from ming.middle.invoke import gather_or_raise
 from ming.middle.rules import CAPITAL_REGION
 from ming.middle.view import EntityView
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import agenda, partition_fronts
+from ming.month_steps.agenda import agenda, partition_fronts, world_front
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
 from ming.month_steps.echoes import Echoes
@@ -106,10 +106,10 @@ class Month:
         work = Works(self.court, calendar, lambda: self.model)
         # A decree's worked row says nothing about a later world item in the same batch.
         activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
-        fronts = partition_fronts(self.court, tasks, calendar, activity)
+        fronts = partition_fronts(self.court, tasks)
         calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
-            self.bring(calendar.data, calls),
+            self.bring(calendar, calls, work, activity),
             self.answer(calendar.data, desk.unanswered),
             *(self.answer(calendar.data, set(front), call) for front, call in zip(fronts, calls)),
         )
@@ -127,10 +127,14 @@ class Month:
                 self.shown(date=date)
             await gather_or_raise(*(write_chunk(chunk) for chunk in chunks))
 
-    async def bring(self, date: dict[str, Any], calls: list[asyncio.Task[None]]) -> None:
+    async def bring(self, calendar: EntityView, calls: list[asyncio.Task[None]], work: Works, activity: bool) -> None:
         """Wait for physical work, not for the people writing its answers."""
+        date = calendar.data
         await gather_or_raise(*calls)
         self.court.settle_journeys({**date, "day": DESK_DAY})
+        if activity:
+            await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
+            self.court.settle_journeys({**date, "day": DESK_DAY})
         desk = Desk(self.court.read, date)
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
