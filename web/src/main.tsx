@@ -245,7 +245,10 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const onOpenAudience = () => void action({ action: 'open' });
   const onMonth = () => void action({ action: 'month' });
+  const waitingPeople = people.filter(person => person.data.waiting_audience === true).map(person => person.key);
+  const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const furniture = <DeskFurniture
+    treasury={game.treasury} waitingNote={waitingNote}
     year={game.date.year} month={game.date.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
@@ -256,7 +259,7 @@ export function App() {
   />;
   const recordDrawer = <RecordDrawer
     panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
-    audience={audience} busy={acting} setPanel={setPanel} onAction={action}
+    hall={hall} audience={audience} busy={acting} setPanel={setPanel} onAction={action}
   />;
   const deskMenu = panel === 'menu' ? <DeskMenu
     notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}

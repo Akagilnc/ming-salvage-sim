@@ -11,6 +11,11 @@
   pointer-events: none;
 }
 
+.hud2-stage .hud2-treasury {
+  cursor: default;
+  pointer-events: auto;
+}
+
 /* The terrain image used to be an SVG image filling the map tile. */
 .hud2-map-quad .map-terrain-image {
   position: absolute;
@@ -98,6 +103,13 @@ details.right-drawer-row {
 }
 .right-drawer-row details {
   width: 100%;
+}
+
+.roster-status-tag {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: #806748;
 }
 
 /* The roster line is the whole appointment string, longer than an old office title. */

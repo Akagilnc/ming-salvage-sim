@@ -64,6 +64,9 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         assert state_updates(events) == []
         first = client.post("/actions", json={"action": "new"}).json()["save"]
         assert [state["save"] for state in state_updates(events)] == [first]
+        treasury = client.get("/state").json()["game"]["treasury"]
+        assert set(treasury) == {"国库", "内库"}
+        assert all(type(amount) in (int, float) for amount in treasury.values())
         choose_all(client)
         client.portal.call(client.app.state.web.game.drain)
         state_updates(events)
@@ -531,3 +534,23 @@ def test_month_transport_retry_is_bounded_and_persistent(game_db: Path, case, st
         )] == [1] * 5
         assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == {
             e["key"]: e["data"]["taels"] for e in before["entities"] if e["kind"] == "account"}
+
+
+def test_treasury_stays_at_opening_balance_until_desk_closes(game_db: Path, steps, audit) -> None:
+    steps["matters"] = matters(matter("边饷", ["黄立极"]), months=1)
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        opening = client.get("/state").json()["game"]["treasury"]
+        client.post("/actions", json={"action": "month"}).raise_for_status()
+        client.portal.call(client.app.state.web.game.drain)
+        pending = client.get("/state").json()["game"]
+        assert pending["petitions"] and not pending["desk"]["closed"]
+        settled = {e["key"]: e["data"]["taels"] for e in audit(game_db)["entities"]
+                   if e["kind"] == "account" and e["key"] in opening}
+        assert settled != opening
+        assert pending["treasury"] == opening
+        choose_all(client)
+        client.portal.call(client.app.state.web.game.drain)
+        closed = client.get("/state").json()["game"]
+        assert closed["desk"]["closed"]
+        assert closed["treasury"] == settled

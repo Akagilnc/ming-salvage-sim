@@ -152,6 +152,20 @@
 }
 .hud2-nav.active { color: #fff0c0; text-shadow: 0 0 6px rgba(255, 210, 120, 0.8); }
 .hud2-nav:hover { color: #fff0c0; }
+.hud2-nav-badge {
+  position: absolute;
+  top: -0.6cqh;
+  right: -1.6cqh;
+  width: 1.8cqh;
+  border-radius: 50%;
+  background: #b63724;
+  color: #fff0c0;
+  writing-mode: horizontal-tb;
+  font-size: 1.3cqh;
+  line-height: 1.8cqh;
+  letter-spacing: 0;
+  text-align: center;
+}
 
 /* 底部命令物件：扣图填进木牌坑位 */
 .hud2-cmd {
