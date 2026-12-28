@@ -287,25 +287,21 @@ class ClaudeEvents:
 
 
 class GrokEvents:
-    def __init__(self, session_id: str, *, structured: bool = False) -> None:
+    def __init__(self, session_id: str) -> None:
         self.session_id = session_id
         self.terminal: dict[str, Any] | None = None
         self.error: dict[str, Any] | None = None
-        self.structured = structured
 
     def observe(self, message: dict[str, Any]) -> Iterator[str]:
         kind = message.get("type")
         data = message.get("data")
-        if kind == "text" and not self.structured and isinstance(data, str) and data:
+        if kind == "text" and isinstance(data, str) and data:
             yield data
         elif kind == "error":
             self.error = message
             self.terminal = message
         elif kind == "end":
             self.terminal = message
-            # Text also contains intermediate tool-turn replies; this is the native result.
-            if self.structured and "structuredOutput" in message:
-                yield json.dumps(message["structuredOutput"], ensure_ascii=False)
 
     def failure(self, code: int | None, stderr: str) -> str | None:
         if code or self.error is not None or self.terminal is None:
@@ -528,7 +524,7 @@ class ClaudeCliModel(CliHost):
 class GrokCliModel(CliHost):
     host = "grok"
 
-    def argv(self, prompt_path: str, parameters: ModelRequestParameters, instructions: str) -> list[list[str]]:
+    def argv(self, prompt_path: str, instructions: str) -> list[list[str]]:
         argv = [
             "grok",
             *(["--reasoning-effort", self.effort] if self.effort else []),
@@ -546,9 +542,6 @@ class GrokCliModel(CliHost):
         ]
         if self.cli_name:
             argv.extend(["--model", self.cli_name])
-        output = parameters.output_object
-        if output is not None:
-            argv.extend(["--json-schema", json.dumps(output.json_schema)])
         return self.commands(argv, instructions)
 
     async def _stream(
@@ -562,10 +555,9 @@ class GrokCliModel(CliHost):
         with host_path(NamedTemporaryFile(delete_on_close=False)) as prompt:
             prompt.write(content)
             prompt.close()
-            argv = self.argv(prompt.name, parameters, instructions)
             async with court_server(self.tools) as url, aclosing(stream_process(
-                argv, cwd=str(project), prompt=asyncio.subprocess.DEVNULL,
-                events=partial(GrokEvents, self.session_id, structured="--json-schema" in argv[0]), env=grok_env(url),
+                self.argv(prompt.name, instructions), cwd=str(project), prompt=asyncio.subprocess.DEVNULL,
+                events=partial(GrokEvents, self.session_id), env=grok_env(url),
             )) as parts:
                 async for text in parts:
                     yield text

@@ -156,6 +156,9 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
                 "type": "message_delta", "delta": {"stop_reason": "tool_use"},
             }}]
         events.append({"type": "result", "is_error": bool(error), "result": error or "".join(chunks)})
+    elif binary == "grok":
+        events = [{"type": "text", "data": chunk} for chunk in chunks]
+        events.append({"type": "error", "message": error} if error else {"type": "end"})
     else:
         # Semantic host errors and the month's own calls still await a native recording.
         events = [
@@ -479,7 +482,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert "--verbatim" in args
         assert "--always-approve" in args and "--no-subagents" in args
         assert "--json-schema" not in args
-        assert "decree_events" in json.loads(translation_args[translation_args.index("--json-schema") + 1])["properties"]
+        assert "--json-schema" not in translation_args
         env = scene_info["env"]
         assert isinstance(env, dict)
         assert all(env[key] == "0" for key in GROK_OFF)
