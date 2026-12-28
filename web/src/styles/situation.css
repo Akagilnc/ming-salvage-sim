@@ -35,6 +35,7 @@
 
 /* 局势行改 button，去默认样式 */
 .situation-row {
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
@@ -103,10 +104,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.situation-row {
-  position: relative;
 }
 
 .modal-header-actions {

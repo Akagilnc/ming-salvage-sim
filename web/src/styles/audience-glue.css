@@ -25,6 +25,11 @@
   background: rgba(252, 249, 240, 0.92);
   border: 1px solid rgba(0, 0, 0, 0.28);
 }
+.audience-face .modal-header-actions .header-menu-btn {
+  margin-left: 12px;
+  color: #655646;
+  background: rgba(252, 249, 240, 0.48);
+}
 .audience-face .modal-header-actions button:hover {
   background: rgba(255, 235, 190, 0.96);
 }

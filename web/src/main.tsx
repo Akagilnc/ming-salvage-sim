@@ -9,7 +9,7 @@ import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
 import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrollMessages';
-import type { Action, Desk, Panel, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Desk, Entity, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 // Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
@@ -74,6 +74,21 @@ function Stream(props: {
     };
   }, []);
   return props.children(delta);
+}
+
+function recentSituations(book: Records, people: Entity[], desk: Desk) {
+  const affairs = book.entities.filter(entity => entity.kind === 'affair' && entity.data.status !== '往事')
+    .map(entity => ({ id: entity.id, name: entity.key }));
+  const matters = desk.matters.map(matter => ({ id: `matter-${matter.id}`, name: matter.title }));
+  const situations = new Map<string, { id: string; name: string }>();
+  const wei = people.find(person => person.key === '魏忠贤');
+  if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
+    situations.set('朝堂不稳', { id: 'court-instability', name: '朝堂不稳' });
+  }
+  for (const item of [...affairs, ...matters]) {
+    if (!situations.has(item.name)) situations.set(item.name, item);
+  }
+  return [...situations.values()];
 }
 
 export function App() {
@@ -199,7 +214,7 @@ export function App() {
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
-  const affairs = book.entities.filter(entity => entity.kind === 'affair').map(entity => ({ id: entity.id, name: entity.key }));
+  const situations = recentSituations(book, people, game.desk);
   const drawerOpen = panelTitle(panel) !== null;
   const count = game.desk.matters.flatMap(matter => matter.petitions).filter(petition => petition.choice === null).length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
@@ -228,14 +243,16 @@ export function App() {
   const scenes = turns.map(turn => sceneBlocks(turn.scene));
   const said = <><Turns turns={turns} scenes={scenes} />{pending && <EmperorLine text={pending} />}</>;
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
+  const onOpenAudience = () => void action({ action: 'open' });
+  const onMonth = () => void action({ action: 'month' });
   const furniture = <DeskFurniture
     year={game.date.year} month={game.date.month}
-    settling={settling} deskClosed={deskClosed} affairs={affairs} nightUnhandled={night?.result === 'unhandled'}
+    settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
-    onToggleMenu={toggle('menu')} onOpenAudience={() => void action({ action: 'open' })} onToggleRoster={toggle('roster')}
+    onToggleMenu={toggle('menu')} onOpenAudience={onOpenAudience} onToggleRoster={toggle('roster')}
     onTogglePetitions={toggle('petitions')}
-    onToggleHistory={toggle('history')} onMonth={() => void action({ action: 'month' })}
+    onToggleHistory={toggle('history')} onMonth={onMonth}
   />;
   const recordDrawer = <RecordDrawer
     panel={panel} alert={top === 'drawer' ? notice : null} snapshot={snapshot} book={book} people={people}
@@ -245,7 +262,8 @@ export function App() {
     notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
-    desk={game.desk} settling={settling} count={count} choosing={choosing}
+    people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
+    desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}

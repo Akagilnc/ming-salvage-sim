@@ -1,7 +1,7 @@
 /* Glue for the desk face only. */
 
 /* styles.css `button` padding would cover the painted plaques. */
-.hud2-stage .hud2-slot {
+.hud2-stage .hud2-slot:not(.hud2-nav) {
   padding: 0;
 }
 
@@ -23,12 +23,6 @@
 /* .grand-map cursor was for panning. The desk map does not pan. */
 .hud2-map-quad .grand-map,
 .hud2-map-quad .grand-map:active {
-  cursor: default;
-}
-
-/* Unhandled rows are not buttons. .situation-row sets cursor:pointer. */
-.hud2-issue-quad .situation-row,
-.hud2-issue-quad .situation-row:hover {
   cursor: default;
 }
 
