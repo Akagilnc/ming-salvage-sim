@@ -47,6 +47,7 @@ export interface Snapshot {
   required_settings: Partial<Record<Settings['backend'], (keyof Settings)[]>>;
   game: null | {
     live: { delta?: string };
+    game_over?: { ending: string; title: string; epitaph: string } | null;
     treasury?: Partial<Record<"国库" | "内库", number>>;
     face: 'desk' | 'audience' | 'month';
     date: { year: number; month: number };

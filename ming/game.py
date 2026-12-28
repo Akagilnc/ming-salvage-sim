@@ -202,7 +202,9 @@ class Game:
         failure = next(iter(failures), None)
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
-            "treasury": self.court.read.treasury(live=facts.desk.filled and "month" not in interactions),
+            "treasury": self.court.read.treasury(
+                live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)
+            ),
             "petitions": [petition_view(p) for p in facts.desk.pending],
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             # The same answer an action gets: a step still finishing takes no other.

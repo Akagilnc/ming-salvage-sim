@@ -40,8 +40,8 @@ export function DeskFurniture(props: {
       title={`${props.year} 年 ${props.month} 月（${formatMingDate(props.year, props.month)}）`}>
       {props.year} 年 {props.month} 月
     </TopPlaque>
-    <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库）" amount={props.treasury?.国库} />
-    <TreasuryPlaque left="50.9%" label="内库" title="内库账面存银（内承运库）" amount={props.treasury?.内库} />
+    <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="50.9%" label="内库" title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
@@ -66,8 +66,8 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-function formatTaels(amount: number): string {
-  if (Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
+export function formatTaels(amount: number): string {
+  if (amount === 0 || Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
   return `${Math.round(amount)} 两`;
 }
 

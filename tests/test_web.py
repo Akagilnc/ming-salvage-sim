@@ -395,15 +395,17 @@ def counted(steps):
     return invocations
 
 
-def test_world_collapse_stops_the_month_and_survives_reload(game_db, steps):
+def test_game_over_stops_the_month_and_survives_reload(game_db, steps):
     ending = {"ending": "边军哗变入关", "title": "宁锦兵变·清兵入关", "epitaph": "关宁久欠，士卒弃守，清兵遂陷京师。"}
     steps["work"] = works(({"kind": "天下事"}, {"facts": [fact("world", "天下", game_over=ending)]})).model()
     calls = counted(steps)
     with reopening(game_db.parent) as open_client:
         game = Player(open_client, game_db, steps)
+        opening = game.state["treasury"]
         for advance in (game.press, game.reopen):
             state = advance()
             assert state["game_over"] == ending
+            assert state["treasury"] == game.client.app.state.web.game.court.read.treasury(live=True) != opening
             assert (state["running"], state["face"], state["pending"], state["failure"]) == (False, "desk", None, None)
             for action in ("month", "open", "say", "choose", "dismiss", "retry", "discard"):
                 assert game.act(action) == 409
