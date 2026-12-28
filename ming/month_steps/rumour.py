@@ -29,10 +29,11 @@ class Rumour:
     async def write(self, date: dict[str, Any], watch: Watch) -> str:
         closing = previous_month(date)
         prior = Desk(self.court.read, closing).rumour
+        public_ids = {d.id for d in self.court.read.entities("public", kind="decree")}
         decrees = [
             decree.data["text"]
             for decree in self.court.read.month_decrees(closing)
-            if not decree.data.get("secret")
+            if decree.id in public_ids
         ]
         context: dict[str, Any] = {}
         if prior:
