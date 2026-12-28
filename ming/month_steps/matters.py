@@ -129,18 +129,27 @@ class Matters:
         ], related=related)
 
 
-def _resolve_about(read: Records, rows: dict[tuple[str, str], str], about: EntityRef) -> tuple[str, str] | None:
+def _about_rows(read: Records, output: NewMatters) -> dict[tuple[str, str], str]:
+    kinds: dict[str, set[str]] = {}
+    for matter in output.matters:
+        for about in matter.about:
+            kinds.setdefault(about.entity_type, set()).add(about.entity)
+    return {(kind, spelling): row["key"] for kind, wanted in kinds.items()
+            for row in read.named("open", kind, sorted(wanted)) for spelling in row["matches"]}
+
+
+def _resolve_about(read: Records, rows: dict[tuple[str, str], str], about: EntityRef) -> tuple[tuple[str, str], ...]:
     kind, name = about.entity_type, about.entity
     if (key := rows.get((kind, name))) is not None:
-        return kind, key
+        return ((kind, key),)
     if kind in ("office", "incumbency"):
         return read.resolve_office("open", name)
     if kind in ("region", "territory"):
         alternate = "territory" if kind == "region" else "region"
         for row in read.named("open", alternate, [name]):
             if name in row["matches"]:
-                return alternate, row["key"]
-    return None
+                return ((alternate, row["key"]),)
+    return ()
 
 
 @Matters.agent.output_validator
@@ -148,20 +157,22 @@ def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
     read = ctx.deps.court.read
     known(ctx.deps.court, {
         f"matters[{i}].signers[{j}]": name for i, m in enumerate(output.matters) for j, name in enumerate(m.signers)})
-    kinds: dict[str, set[str]] = {}
-    for matter in output.matters:
-        for about in matter.about:
-            kinds.setdefault(about.entity_type, set()).add(about.entity)
-    rows = {(kind, spelling): row["key"] for kind, wanted in kinds.items()
-            for row in read.named("open", kind, sorted(wanted)) for spelling in row["matches"]}
-    for matter in output.matters:
+    rows = _about_rows(read, output)
+    missing: list[dict[str, Any]] = []
+    for i, matter in enumerate(output.matters):
         resolved: dict[tuple[str, str], EntityRef] = {}
-        for about in matter.about:
-            pair = _resolve_about(read, rows, about)
-            if pair is not None and pair not in resolved:
-                about.entity_type, about.entity = pair
-                resolved[pair] = about
+        for j, about in enumerate(matter.about):
+            pairs = _resolve_about(read, rows, about)
+            if not pairs:
+                missing.append({"field": f"matters[{i}].about[{j}]", "current": about.model_dump()})
+            for pair in pairs:
+                if pair not in resolved:
+                    resolved[pair] = EntityRef(entity_type=pair[0], entity=pair[1])
         matter.about = list(resolved.values())
+    if missing:
+        if len(missing) == 1:
+            fail(missing[0]["field"], missing[0]["current"], "账本里已有的实体", "用 read_records 查正名，或去掉这一个，重交整份。")
+        fail("matters.about", missing, "账本里已有的实体", "用 read_records 查正名，或去掉查不到的条目，重交整份。")
     listed = [a.entity for m in output.matters for a in m.about
               if a.entity_type == "historical_event" and a.entity in ctx.deps.levies]
     if Counter(listed) != Counter(ctx.deps.levies):
