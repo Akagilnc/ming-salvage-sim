@@ -289,13 +289,18 @@ class ClaudeEvents:
 class GrokEvents:
     def __init__(self, session_id: str) -> None:
         self.session_id = session_id
+        self.has_text = False
         self.terminal: dict[str, Any] | None = None
         self.error: dict[str, Any] | None = None
 
-    def observe(self, message: dict[str, Any]) -> Iterator[str]:
+    def observe(self, message: dict[str, Any]) -> Iterator[HostText]:
         kind = message.get("type")
         data = message.get("data")
-        if kind == "text" and isinstance(data, str) and data:
+        if kind == "tool_call" and self.has_text:
+            self.has_text = False
+            yield TextPart("")
+        elif kind == "text" and isinstance(data, str) and data:
+            self.has_text = True
             yield data
         elif kind == "error":
             self.error = message
@@ -546,7 +551,7 @@ class GrokCliModel(CliHost):
 
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
-    ) -> AsyncGenerator[str]:
+    ) -> AsyncGenerator[HostText]:
         project = Path.home() / ".ming" / "grok"
         config = project / ".grok" / "config.toml"
         if not config.is_file():
