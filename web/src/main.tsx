@@ -182,10 +182,14 @@ export function App() {
   const toggle = (name: Panel) => () => setPanel(panel === name ? null : name);
   const mainMenu = () => void action({ action: 'menu' });
   const retry = () => void action({ action: 'retry' });
+  const discard = () => {
+    if (!input && game.failure?.payload.words) setInput(game.failure.payload.words);
+    void action({ action: 'discard' });
+  };
   const closePanel = () => setPanel(null);
   const onChoose = (petition: string, option: number) => void action({ action: 'choose', petition, option });
   const rows = <>
-    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} form={form} />}
+    {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} onDiscard={discard} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
     <RequestNote streamError={streamError} error={error} form={form} />
   </>;

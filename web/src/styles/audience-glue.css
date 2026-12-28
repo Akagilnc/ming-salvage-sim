@@ -158,7 +158,7 @@
 .modal-bg-chat .chat-system-note.danger {
   background: rgba(185, 73, 55, 0.1);
 }
-.audience-face .chat-failure-note > span {
+.audience-face .chat-failure-note > :is(span, div) {
   min-width: 0;
   overflow-wrap: anywhere;
 }

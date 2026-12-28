@@ -28,6 +28,10 @@ from ming.middle.view import EntityView, Officials
 from ming.middle.watch import Watch
 
 
+def speech(text: str) -> str:
+    return f"皇帝口谕：「{text}」"
+
+
 class Audience:
     # Speakers read people and things as they would know them, not the ledger's figures.
     numeric = False
@@ -63,7 +67,7 @@ class Audience:
         self, items: dict[str, Any], night: NightHeader | None, *, pending_nights: tuple[UUID, ...], show_turns: bool,
     ) -> tuple[dict[str, Any], NightHeader | None]:
         pending: dict[str, Any] = {}
-        if item := items.get("say"):
+        if (item := items.get("say")) and item["status"] != "discarded":
             payload = item["payload"]
             if night and not night.closed and str(night.id) == payload["night_id"]:
                 if show_turns:
@@ -135,14 +139,14 @@ class Audience:
         history: list[ModelMessage] = [self._system]
         for turn in night.turns:
             history.extend([
-                ModelRequest(parts=[UserPromptPart(turn.emperor_words)]),
+                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words))]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
         self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
-                words,
+                speech(words),
                 deps=self, model=self.model, conversation_id=str(self.night_id),
                 message_history=history,
                 on_delta=on_delta,

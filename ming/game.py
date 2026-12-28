@@ -31,7 +31,7 @@ class InvalidAction(ValueError):
         self.status = status
 
 
-type ActionName = Literal["open", "say", "dismiss", "month", "choose", "retry"]
+type ActionName = Literal["open", "say", "dismiss", "month", "choose", "retry", "discard"]
 
 
 class Action[Name](BaseModel):
@@ -251,8 +251,9 @@ class Game:
         if self.busy():
             raise InvalidAction("这一步还在进行")
         blank = action == "say" and not payload.get("words", "").strip()
-        if facts is None:
-            facts = self.actions(screen=None if blank else action)
+        facts = facts or self.actions(screen=None if blank else action)
+        if action == "discard":
+            return None, self.discard(facts)
         immediate = return_state and action == "month"
         if action == "month" and not facts.failures and self.blocked(facts):
             raise InvalidAction("案头的事还没批完，不能过月")
@@ -284,6 +285,17 @@ class Game:
             state = self.presentation(facts._replace(failures=failures))
             self.notify("state", state)
         return (None if immediate else task), state
+
+    def discard(self, facts: ActionFacts) -> dict[str, Any]:
+        failed_say = next((i for i in facts.failures if i["action"] == "say"), None)
+        if failed_say is None:
+            raise InvalidAction("没有可放弃的发言")
+        self.interaction("say", "discarded", dict(failed_say["payload"]), calendar=facts.calendar)
+        facts.interactions.pop("say")
+        failures = tuple(i for i in facts.failures if i["action"] != "say")
+        state = self.presentation(facts._replace(failures=failures, reported=None))
+        self.notify("state", state)
+        return state
 
     def choose(self, payload: dict[str, Any], facts: ActionFacts | None = None) -> dict[str, Any]:
         calendar = facts.calendar if facts else self.court.read.calendar()

@@ -180,7 +180,7 @@ details.right-drawer-row {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.notice-slot .p-sysline > span {
+.notice-slot .p-sysline > :is(span, div) {
   min-width: 0;
 }
 /* The log path reads as the mock's small muted line, not as code. */
@@ -200,8 +200,7 @@ details.right-drawer-row {
   line-height: 1;
 }
 
-/* .modal-bg-state * paints every descendant #1a1410. The row text is the span and the code. */
-.modal-bg-state .p-sysline span,
-.modal-bg-state .p-sysline code {
+/* .modal-bg-state * paints every descendant #1a1410. Keep alerts and their details readable. */
+.modal-bg-state .p-sysline :is(span, div, details, summary, code) {
   color: #82291f;
 }
