@@ -45,7 +45,7 @@ class World:
             "today": desk_day(desk.date), "on_desk": [{"id": m.id, "title": m.title} for m in desk.matters.values() if not m.secret],
             "world_activity": [{"id": str(f.entity_id), **f.detail, "landed": results.get(f.entity_id, [])} for f in activity],
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
-            "fiscal_pressure": self.court.read.arrears_summary(desk.date),
+            "fiscal_pressure": self.court.read.arrears_summary(desk.date, "open"),
             "waiting_people": self.court.read.waiting_audience(),
         }), deps, self.model(), watch)
         rows: list[dict[str, Any]] = [

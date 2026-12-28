@@ -243,7 +243,7 @@ class Game:
         await self.drain()
         facts = self.actions()
         return {"date": facts.calendar.data, "petitions": [petition_view(p) for p in facts.desk.pending],
-                "failure": next(iter(facts.failures), None)}
+                "game_over": facts.game_over, "failure": next(iter(facts.failures), None)}
 
     def busy(self) -> bool:
         return self.active is not None and not self.active.done()

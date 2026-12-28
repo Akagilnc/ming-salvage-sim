@@ -91,16 +91,16 @@ class Records:
         data = self.entities("audit", kind="world")[0].data.get("game_over")
         return dict(cast(Item, data)) if isinstance(data, dict) else None
 
-    def arrears_summary(self, date: Item) -> Item:
+    def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
         previous = previous_month(date)
         treasury = list(self.named_entities([("account", "国库")]))
         unpaid: defaultdict[str, float] = defaultdict(float)
-        for payment in self.facts("audit", entity_id=treasury, kind="monthly_payment", date=previous):
+        for payment in self.facts(identity, entity_id=treasury, kind="monthly_payment", date=previous):
             detail = payment.detail
             if detail["unpaid"] > 0:
                 unpaid[detail["category"]] += detail["unpaid"]
         armies: list[Item] = []
-        for army in sorted(self.entities("audit", kind="army"), key=lambda e: e.data.get("arrears", 0), reverse=True):
+        for army in sorted(self.entities(identity, kind="army"), key=lambda e: e.data.get("arrears", 0), reverse=True):
             data = army.data
             arrears = data.get("arrears", 0)
             if payable_army(data) and arrears > 0:

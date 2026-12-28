@@ -125,6 +125,8 @@ class Month:
     async def answer(self, date: dict[str, Any], items: set[UUID], call: asyncio.Task[None] | None = None) -> None:
         if call:
             await call
+        if self.court.read.game_over() is not None:
+            return
         # Newly planned items were not previously worked. Only a resumed batch needs the desk's coverage check.
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
         if worked:
@@ -139,12 +141,15 @@ class Month:
         date = calendar.data
         await gather_or_raise(*calls)
         self.court.settle_journeys({**date, "day": DESK_DAY})
-        if activity:
-            await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
-            self.court.settle_journeys({**date, "day": DESK_DAY})
         if self.court.read.game_over() is not None:
             self.shown(date=date)
             return
+        if activity:
+            await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
+            self.court.settle_journeys({**date, "day": DESK_DAY})
+            if self.court.read.game_over() is not None:
+                self.shown(date=date)
+                return
         desk = Desk(self.court.read, date)
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
