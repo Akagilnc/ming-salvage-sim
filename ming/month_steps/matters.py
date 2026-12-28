@@ -15,6 +15,7 @@ from ming.middle.court import Court
 from ming.middle.declaration import EntityRef, StrictModel
 from ming.middle.invoke import ask
 from ming.middle.petitions import new_matter, petition_detail
+from ming.middle.reading import Records
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
@@ -128,6 +129,20 @@ class Matters:
         ], related=related)
 
 
+def _resolve_about(read: Records, rows: dict[tuple[str, str], str], about: EntityRef) -> tuple[str, str] | None:
+    kind, name = about.entity_type, about.entity
+    if (key := rows.get((kind, name))) is not None:
+        return kind, key
+    if kind in ("office", "incumbency"):
+        return read.resolve_office("open", name)
+    if kind in ("region", "territory"):
+        alternate = "territory" if kind == "region" else "region"
+        for row in read.named("open", alternate, [name]):
+            if name in row["matches"]:
+                return alternate, row["key"]
+    return None
+
+
 @Matters.agent.output_validator
 def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
     read = ctx.deps.court.read
@@ -139,13 +154,14 @@ def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
             kinds.setdefault(about.entity_type, set()).add(about.entity)
     rows = {(kind, spelling): row["key"] for kind, wanted in kinds.items()
             for row in read.named("open", kind, sorted(wanted)) for spelling in row["matches"]}
-    for i, matter in enumerate(output.matters):
-        for j, about in enumerate(matter.about):
-            key = rows.get((about.entity_type, about.entity))
-            if key is None:
-                fail(f"matters[{i}].about[{j}]", about.model_dump(), "账本里已有的实体",
-                     "用 read_records 查正名，或去掉这一个，重交整份。")
-            about.entity = key
+    for matter in output.matters:
+        resolved: dict[tuple[str, str], EntityRef] = {}
+        for about in matter.about:
+            pair = _resolve_about(read, rows, about)
+            if pair is not None and pair not in resolved:
+                about.entity_type, about.entity = pair
+                resolved[pair] = about
+        matter.about = list(resolved.values())
     listed = [a.entity for m in output.matters for a in m.about
               if a.entity_type == "historical_event" and a.entity in ctx.deps.levies]
     if Counter(listed) != Counter(ctx.deps.levies):

@@ -3,12 +3,17 @@
 import asyncio
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from pydantic_ai import ModelRetry
 from starlette.testclient import TestClient
 
+from ming.middle.court import Court
 from ming.middle.view import Officials
+from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
 from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works
 from tests.recorded import RECORDED
@@ -139,6 +144,39 @@ DEBT = {
     "payment_order": GUOKU_ORDER,
     "army_order": ARMY_ORDER,
 }
+
+
+def test_matter_references_resolve_visible_seats_and_places_in_order(game_db):
+    output = NewMatters.model_validate({"matters": [{
+        "title": "请补陕西巡抚", "signers": ["毕自严"], "about": [
+            {"entity_type": "office", "entity": "陕西巡抚"},
+            {"entity_type": "person", "entity": "查无此人"},
+            {"entity_type": "office", "entity": "北直隶保定六府巡抚"},
+            {"entity_type": "office", "entity": "巡抚"},
+            {"entity_type": "region", "entity": "北直隶保定六府"},
+            {"entity_type": "territory", "entity": "朝鲜"},
+            {"entity_type": "incumbency", "entity": "北直隶保定六府巡抚"},
+        ],
+    }]})
+    with closing(Court(game_db)) as court:
+        result = references(SimpleNamespace(deps=Docket(court, "open", set())), output)
+    assert [(a.entity_type, a.entity) for a in result.matters[0].about] == [
+        ("office", "巡抚"),
+        ("incumbency", '["巡抚", "北直隶保定六府"]'),
+        ("territory", "北直隶保定六府"),
+        ("region", "朝鲜"),
+    ]
+
+
+@pytest.mark.parametrize(("signer", "field"), [
+    ("查无此人", "matters[0].signers[0]"),
+    ("毕自严", "fiscal_events"),
+])
+def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer, field):
+    output = NewMatters.model_validate({"matters": [{"title": "议饷", "signers": [signer], "about": []}]})
+    with closing(Court(game_db)) as court, pytest.raises(ModelRetry) as error:
+        references(SimpleNamespace(deps=Docket(court, "open", {"辽饷升至一分二厘"})), output)
+    assert json.loads(str(error.value))["field"] == field
 
 
 @pytest.mark.parametrize(

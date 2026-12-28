@@ -102,6 +102,17 @@ class Records:
         visible = {row["id"] for row in self._ledger.scan(query, parameters)}
         return tuple(row for row in rows if row["id"] in visible)
 
+    def resolve_office(self, identity: Identity, name: str) -> tuple[str, str] | None:
+        pair = office_resolution(office_pairs(self._ledger, name))
+        if pair is None:
+            return None
+        seat_key = incumbency_record(pair, [])[0]
+        if self.named(identity, "incumbency", [seat_key]):
+            return "incumbency", seat_key
+        if self.named(identity, "office", [pair[0]]):
+            return "office", pair[0]
+        return None
+
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))
         return records[0] if isinstance(key, str) or len(key) == 1 else {"offices": records}
