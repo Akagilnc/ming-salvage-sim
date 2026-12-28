@@ -15,7 +15,9 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert "_other" not in region
     assert "unrest" in region[other]
     assert "game_over" in allowed["world"][other]
-    assert set(FIELD_TABLE["field_schemas"]["GameOver"]["required"]) == {"ending", "title", "epitaph"}
+    game_over = FIELD_TABLE["field_schemas"]["GameOver"]
+    assert set(game_over["required"]) == {"ending", "title", "epitaph"}
+    assert set(game_over["required"]) <= game_over["properties"].keys()
     assert allowed["army"]["firearm_equipment"].startswith("[新值/")
 
     description = Change.model_fields["value"].description

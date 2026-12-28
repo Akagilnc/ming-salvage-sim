@@ -54,7 +54,11 @@ _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "inc
 
 def _strip_titles(node: Any) -> Any:
     if isinstance(node, dict):
-        return {k: _strip_titles(v) for k, v in cast(dict[str, Any], node).items() if k != "title"}
+        return {
+            k: _strip_titles(v)
+            for k, v in cast(dict[str, Any], node).items()
+            if not (k == "title" and isinstance(v, str))
+        }
     if isinstance(node, list):
         return [_strip_titles(item) for item in cast(list[Any], node)]
     return node
