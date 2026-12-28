@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
-import { DeskModal } from './components/deskDocument';
-import { DeskFurniture, DeskMenu, WaitingSlip } from './components/deskStudy';
+import { DeskModal, formatMingDate } from './components/deskDocument';
+import { DeskFurniture, DeskMenu, formatTaels, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
@@ -248,7 +248,10 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const onOpenAudience = () => void action({ action: 'open' });
   const onMonth = () => void action({ action: 'month' });
-  const waitingPeople = people.filter(person => person.data.waiting_audience === true).map(person => person.key);
+  const waitingLines = game.desk.waiting.map(w => w.line).join("\n");
+  const waitingPeople = [...new Set(people.filter(({ data, key }) => data.waiting_audience === true
+    || (data.location === "京师" && (!data.status || data.status === "active")
+      && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const furniture = <DeskFurniture
     treasury={game.treasury} waitingNote={waitingNote}
@@ -283,9 +286,28 @@ export function App() {
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />}
   </>;
   return <Stream {...stream}>{delta => {
+    if (game.game_over) return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="终局">
+      <div className="fullscreen-scrim" />
+      <div className="fullscreen-modal modal-bg-state" style={{ display: 'flex', flexDirection: 'column' }}>
+        <article className="decision-document modal-scroll" style={{ margin: 'auto' }}>
+          <div className="decision-head">
+            <span className="decision-kicker">{game.game_over.ending}</span>
+            <h2 className="decision-title">{game.game_over.title}</h2>
+          </div>
+          <p className="decision-document-section">{game.game_over.epitaph}</p>
+          <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.date.year, game.date.month)}
+            {game.treasury?.国库 != null && ` · 太仓 ${formatTaels(game.treasury.国库)}`}
+            {game.treasury?.内库 != null && ` · 内库 ${formatTaels(game.treasury.内库)}`}</p>
+          <footer className="game-over-actions">
+            <button className="primary-action" onClick={() => void action({ action: "new" })}>新开一局</button>
+            <button className="secondary-action" onClick={mainMenu}>回主菜单</button>
+          </footer>
+        </article>
+      </div>
+    </section>;
     if (onScroll) return <AudienceFace
       header={header} hall={hallPane} said={said} foot={foot} drawer={recordDrawer}
-      live={audience ? delta : ''} names={hall} people={people}
+      live={audience ? delta : ''} waitingReply={audience && acting && !delta} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
     return <main className="game-shell">
       <div className="hud2-stage">

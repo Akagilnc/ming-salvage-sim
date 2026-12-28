@@ -30,6 +30,7 @@
 .decision-document .decision-option-hint { color: #70563c; font-weight: 400; font-size: 0.9rem; }
 
 .decision-head { margin-bottom: 8px; }
+.game-over-actions { display: flex; gap: 10px; justify-content: flex-end; }
 
 .decision-kicker {
   display: inline-block;

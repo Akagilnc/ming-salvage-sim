@@ -122,6 +122,7 @@ export function AudienceFace(props: {
   foot: ReactNode;
   drawer: ReactNode;
   live: string;
+  waitingReply?: boolean;
   names: string[];
   people: Entity[];
   finishedSpeaker: string;
@@ -151,6 +152,7 @@ export function AudienceFace(props: {
           }}>
             {props.said}
             {props.live && <Scene blocks={liveBlocks} streaming />}
+            {props.waitingReply && <p className="chat-system-note" role="status">臣工正在拟对中…</p>}
           </div>
           {props.foot}
         </section>
