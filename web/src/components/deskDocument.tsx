@@ -146,7 +146,7 @@ function OptionList(props: { petition: Petition; siblingApproved: boolean; choos
   const { options, choice } = props.petition;
   return <div className="decision-document-section">
     <span className="decision-section-label">{glossaryText('内阁票拟')}</span>
-    {props.siblingApproved && choice === null && <p className="petition-sibling-hint" role="note">本案已准他疏；若无意并行，可发回改票。</p>}
+    {props.siblingApproved && choice === null && <p className="petition-sibling-hint" role="note">本案已准他疏；再批将并行叠加（可能重复拨银），无意并行请发回改票。</p>}
     {choice !== null ? <MarkdownText glossary>{`已批：${options[choice].title}`}</MarkdownText> : <div className="decision-options">
       {options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
         <span className="decision-option-label"><MarkdownText glossary>{`拟批：${option.title}`}</MarkdownText></span>

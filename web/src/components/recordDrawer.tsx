@@ -55,23 +55,30 @@ function RosterList(props: {
     .map(person => ({
       person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
     }))
-    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query))
-    .sort((a, b) => Number(b.inHall || b.summonable) - Number(a.inHall || a.summonable));
+    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query));
+  const inCapital = rows.filter(r => r.inHall || r.summonable);
+  const others = rows.filter(r => !r.inHall && !r.summonable);
+  const grouped = inCapital.length > 0 && others.length > 0;
+  const renderRow = ({ person, line, inHall, summonable }: typeof rows[number]) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
+    <div className="right-drawer-minister-row">
+      <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
+      <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
+    </div>
+    {props.audience && (inHall || !summonable
+      ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
+      : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>)}
+  </div>;
+
   return <>
     <div className="right-drawer-search">
       <input className="right-drawer-search-input" placeholder="搜索姓名/职位…" value={query} onChange={event => setQuery(event.target.value)} />
     </div>
     {props.alert}
     <div className="right-drawer-list">
-      {rows.map(({ person, line, inHall, summonable }) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
-        <div className="right-drawer-minister-row">
-          <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
-          <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
-        </div>
-        {props.audience && (inHall || !summonable
-          ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
-          : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>)}
-      </div>)}
+      {grouped && <div className="roster-group-title">在京可召</div>}
+      {inCapital.map(renderRow)}
+      {grouped && <div className="roster-group-title">京外及暂不可召</div>}
+      {others.map(renderRow)}
       {query && !rows.length && <div className="empty-note">无匹配结果。</div>}
     </div>
   </>;

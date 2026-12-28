@@ -116,10 +116,10 @@ def active_affairs(closing: Item) -> Select[Any]:
 
 
 def month_decrees(date: Item) -> Select[Any]:
-    """Only orders issued or explicitly ruled upon before the advance."""
+    """Include orders already recorded when the rumour starts before the advance."""
     end = advance(date)
     return ENTITY_ROWS.where(E.kind == "decree", E.id.in_(select(F.entity_id).where(
-        F.kind.in_(("decreed", "ruled")), facts_in_month(date), F.position < end)))
+        F.kind.in_(("decreed", "ruled")), facts_in_month(date), or_(end.is_(None), F.position < end))))
 
 
 def public_decree(

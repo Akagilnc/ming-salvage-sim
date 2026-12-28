@@ -4,9 +4,11 @@ import type { Turn } from '../types';
 interface Block { speaker: string; text: string }
 
 // These are the explicit scene display markers, not inferred prose semantics.
-export function sceneBlocks(text: string): Block[] {
+export function sceneBlocks(text: string, streaming = false): Block[] {
   const blocks: Block[] = [];
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  for (const [index, line] of lines.entries()) {
+    if (streaming && index === lines.length - 1 && line.startsWith('【') && !line.includes('】')) continue;
     const end = line.startsWith('【') ? line.indexOf('】') : -1;
     if (end > 0) blocks.push({ speaker: line.slice(1, end), text: line.slice(end + 1) });
     else if (blocks.length) blocks[blocks.length - 1].text += '\n' + line;

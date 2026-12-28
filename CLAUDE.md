@@ -45,12 +45,12 @@
 ## LLM 后端（换模型时查，非每回合）
 - **工程坑（换 codex/claude 前必改）**：codex 必须 `--skip-git-repo-check` + 并发 `--ephemeral`，干净输出在 stdout（日志在 stderr）；claude 用 `MAX_THINKING_TOKENS`（~10k≈medium）代 gpt 的 reasoning_effort，`claude -p` 默认重思考会拖慢。
 
-## 金手指改动（本地实验，非上游原版）
-`content/buildings.json` 末尾加了 3 个建筑：皇家天佑金矿（国库 +800/月）、大明中央银行（内库 +300）、帝国航空（皇威 +10）。原理：建筑走真实月度流水，LLM 查账本认账；直接改国库余额会被大臣审计成「虚存」。**只对新开存档生效**（老档建筑已写进 DB）。
+## 金手指改动
+已从 `content/buildings.json` 移除皇家天佑金矿、大明中央银行和帝国航空。已有存档中的建筑不受影响。
 
 ## 规则
 
-- **本仓分支特例**：任何代码工作先开分支；**纯叙事文档可直改 main**；常驻例外 = `content/buildings.json` 金手指（见上文「金手指改动」节）。
+- **本仓分支规则**：任何代码工作先开分支，**纯叙事文档可直改 main**。上述金手指建筑移除后，`content/buildings.json` 不再享有常驻例外。
 - **`probe/tianmu-fiscal` 孤本分支勿删**（#72 squash 后 22 轮评审迭代史只活在该分支）。
 - 测试分级见本文件「## 测试分级」。
 

@@ -105,6 +105,15 @@ details.right-drawer-row {
   width: 100%;
 }
 
+.roster-group-title {
+  padding: 10px 12px 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #806748;
+  border-bottom: 1px solid #80674840;
+}
+
 .roster-status-tag {
   flex: 0 0 auto;
   white-space: nowrap;
