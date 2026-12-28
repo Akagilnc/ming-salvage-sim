@@ -73,6 +73,7 @@ class Month:
         if (snapshot := self.court.read.opening_snapshot()) is not None:
             events.append(("month_open", {
                 "date": calendar.data, "entities": [e.model_dump(mode="json") for e in snapshot],
+                "treasury": self.court.read.treasury(live=True),
             }))
         self.court.record(calendar.id, events)
 

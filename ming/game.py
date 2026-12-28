@@ -196,11 +196,7 @@ class Game:
         failure = next(iter(failures), None)
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
-            "treasury": {
-                account.key: account.data["taels"]
-                for account in self.court.read.entities("open", kind="account")
-                if account.key in ("国库", "内库") and "taels" in account.data
-            },
+            "treasury": self.court.read.treasury(),
             "petitions": [petition_view(p) for p in facts.desk.pending],
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             # The same answer an action gets: a step still finishing takes no other.

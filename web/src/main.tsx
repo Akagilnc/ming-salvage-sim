@@ -12,8 +12,6 @@ import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrol
 import type { Action, Desk, Entity, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
-const NO_WAITING = /(?:并无|无人|无臣僚|无臣工|无百官|无官|无一人|未见|未有|均无|无(?=候见|求见))[^。；，]{0,3}(?:候见|求见)/;
-
 // Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
 function Stream(props: {
   onState: (value: Snapshot) => void;
@@ -247,8 +245,8 @@ export function App() {
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
   const onOpenAudience = () => void action({ action: 'open' });
   const onMonth = () => void action({ action: 'month' });
-  const waitingLines = game.desk.waiting.filter(w => !NO_WAITING.test(w.line));
-  const waitingNote = waitingLines.map(w => w.line).join(' ');
+  const waitingPeople = people.filter(person => person.data.waiting_audience === true).map(person => person.key);
+  const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const furniture = <DeskFurniture
     treasury={game.treasury} waitingNote={waitingNote}
     year={game.date.year} month={game.date.month}

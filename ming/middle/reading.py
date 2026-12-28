@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
-from typing import Any, TypedDict, Unpack
+from typing import Any, TypedDict, Unpack, cast
 from uuid import UUID
 
 from sqlalchemy import Select, or_, select, tuple_
@@ -75,6 +75,16 @@ class Records:
         if self._ledger.read(CURRENT_OPENING):
             return None
         return tuple(entities(self._ledger, "emperor"))
+
+    def treasury(self, *, live: bool = False) -> dict[str, int | float]:
+        if not live and (opening := self._opening("emperor", snapshot=True)):
+            if isinstance(frozen := opening["detail"].get("treasury"), dict):
+                return dict(cast(dict[str, int | float], frozen))
+        return {
+            account.key: account.data["taels"]
+            for account in self.entities("open", kind="account")
+            if account.key in ("国库", "内库") and "taels" in account.data
+        }
 
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))
