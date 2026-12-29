@@ -14,7 +14,7 @@ from ming.month_steps.desk import Matter
 RETURNED = PetitionOption(title="发回改票", note="发回原案，由在职者改票；改好的奏疏下月再呈。")
 HELD = PetitionOption(title="留中", note="压下不颁，也不发回；此事就此答过，不自动再议，大臣日后可自行再上疏。")
 DELIBERATION_OPTIONS = {
-    "forced": PetitionOption(title="强颁", note="不顾外廷封驳，以中旨强行颁出；颁出即付皇威，相关派系、阶级各有反应。"),
+    "forced": PetitionOption(title="强颁", note="不顾外廷封驳，以中旨强行颁出；颁出即付皇威，朝野各派与士民各有反应。"),
     "withdrawn": PetitionOption(title="收回", note="收回此道旨意，不颁不议；收回本身不另付代价。"),
     "held": HELD,
     "endorsed": PetitionOption(title="御笔强推", note="皇帝亲署御笔手敕担名，发外廷复议，下月见分晓：准则办理，驳则抗旨不颁，不再呈请。"),

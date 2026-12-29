@@ -279,7 +279,7 @@ export function App() {
   const deskMenu = panel === 'menu' ? <DeskMenu
     notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
-  const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
+  const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal waitingPeople={waitingPeople}
     people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
     desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;

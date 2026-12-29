@@ -7,6 +7,7 @@ import { MarkdownText } from './markdownText';
 // Everything the month lays before the emperor, in reading order (ADR 0167).
 interface DeskModalProps {
   people: Entity[];
+  waitingPeople: string[];
   deskClosed: boolean;
   acting: boolean;
   onOpenAudience: () => void;
@@ -63,7 +64,8 @@ export function DeskModal(props: DeskModalProps) {
             detail={echo.detail} defaultOpen={index < 3} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
-        <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
+        <Paper kicker={kicker} title="候见" late={false} entries={props.waitingPeople.length === 0 && !props.settling
+          ? [<Entry key="empty" text="今夜殿外无臣僚候见。" />] : lines(desk.waiting)} />
         {desk.matters.map(matter => <Paper key={matter.id} titled kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />

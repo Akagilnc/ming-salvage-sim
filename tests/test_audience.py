@@ -19,10 +19,12 @@ from starlette.testclient import TestClient
 
 from ming.audience import speech
 from ming.middle.calendar import CAPITAL
+from ming.middle.court import Entity
 from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
+from tests.desk_models import decree
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, record_results, replaying, retried
 from tests.test_secrets import _declaration_prompt
@@ -323,6 +325,24 @@ def run_scene_tools_night(client, case, received, translated, multi):
             d.id for d in court.read.entities(Officials(people=[person]), kind="decree")
         } == known
     return court
+
+
+def test_scene_material_only_includes_public_decrees_from_this_month(game_db):
+    with TestClient(create_app(game_db.parent)) as client:
+        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
+        court = client.app.state.web.game.court
+        date = court.read.calendar().data
+        assert "decrees" not in court.scene_material()
+        for order, issued in (
+            (decree("密查库银。", handler="李若琏"), date),
+            (decree("旧旨。"), {**date, "year": date["year"] - 1}),
+            (decree(""), date),
+            (decree("准发边饷。"), date),
+        ):
+            court.record(Entity("decree", "", "", order), [
+                ("decreed", {**order, "date": issued}), ("landed", {"date": issued}),
+            ])
+        assert court.scene_material()["decrees"] == ["准发边饷。"]
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
