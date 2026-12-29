@@ -411,9 +411,3 @@ class Records:
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
         query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
         return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
-
-    def office_holders(self, offices: tuple[str, ...]) -> tuple[Item, ...]:
-        return self._ledger.read(ENTITY_ROWS.with_only_columns(E.key).where(
-            E.kind == "person",
-            queries.CURRENT_APPOINTMENT.where(queries.APPOINTMENT.data["office"].as_string().in_(offices)).exists(),
-        ))

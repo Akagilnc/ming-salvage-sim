@@ -21,7 +21,7 @@ from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk
-from ming.month_steps.materials import PETITION_OFFICES, desk_day, encode_inputs, known
+from ming.month_steps.materials import desk_day, encode_inputs, known
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, deliberation_options
 
 
@@ -83,13 +83,12 @@ class Matters:
         petitions = self.court.returned_petitions()
         if not petitions:
             return []
-        holders = [row["key"] for row in self.court.read.office_holders(PETITION_OFFICES)]
         active = {e.key for e in self.court.read.entities(
             "audit", kind="person", key=[p.detail["signer"] for p in petitions]) if e.data.get("status") in (None, "active")}
         for petition in petitions:
-            signer = petition.detail["signer"] if petition.detail["signer"] in active else next(iter(holders), None)
-            if signer is None:
-                continue  # Nobody can redraft it yet; it stays returned.
+            signer = petition.detail["signer"]
+            if signer not in active:
+                continue
             key = petition.detail["matter_id"]
             if key in matters and signer in matters[key]["revises"]:
                 key = petition.detail["id"]

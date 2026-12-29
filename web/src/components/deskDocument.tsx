@@ -101,7 +101,7 @@ function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean })
 function petitions(matter: Matter, props: DeskModalProps) {
   return matter.petitions.flatMap(petition => {
     const siblingApproved = matter.petitions.some(other => other.id !== petition.id
-      && other.choice !== null && other.options[other.choice]?.title !== '发回改票');
+      && other.choice !== null && !['发回改票', '留中'].includes(other.options[other.choice]?.title ?? ''));
     return [
       <PetitionCopy key={petition.id} petition={petition} people={props.people} />,
       <OptionList key={`${petition.id}-options`} petition={petition} siblingApproved={siblingApproved}
@@ -154,7 +154,7 @@ function OptionList(props: { petition: Petition; siblingApproved: boolean; choos
   const { options, choice } = props.petition;
   return <div className="decision-document-section">
     <span className="decision-section-label">{glossaryText('内阁票拟')}</span>
-    {props.siblingApproved && choice === null && <p className="petition-sibling-hint" role="note">本案已准他疏；再批将并行叠加（可能重复拨银），无意并行请发回改票。</p>}
+    {props.siblingApproved && choice === null && <p className="petition-sibling-hint" role="note">本案已准他疏；再批将并行叠加（可能重复拨银），无意并行请留中或发回改票。</p>}
     {choice !== null ? <MarkdownText glossary>{`已批：${options[choice].title}`}</MarkdownText> : <div className="decision-options">
       {options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
         <span className="decision-option-label"><MarkdownText glossary>{`拟批：${option.title}`}</MarkdownText></span>

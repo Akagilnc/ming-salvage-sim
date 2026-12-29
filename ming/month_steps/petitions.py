@@ -22,10 +22,12 @@ DELIBERATION_OPTIONS = {
 
 
 def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str, Any]:
-    """His own petition, with the way to put it off that the game always adds last."""
-    disposition, shelved = ("held", HELD) if matter["secret"] else ("returned", RETURNED)
-    return petition_detail(matter, signer, petition.text, [o.model_dump() for o in (*petition.options, shelved)]) | {
-        "dispositions": [None] * len(petition.options) + [disposition],
+    """Append the fixed choices in display order, keeping each disposition with its option."""
+    fixed = {} if matter["secret"] else {"returned": RETURNED}
+    fixed["held"] = HELD
+    options = [o.model_dump() for o in (*petition.options, *fixed.values())]
+    return petition_detail(matter, signer, petition.text, options) | {
+        "dispositions": [None] * len(petition.options) + list(fixed),
     }
 
 
@@ -54,7 +56,7 @@ def stood(decree: EntityView, history: dict[str, dict[str, Any]]) -> dict[str, A
 
 
 def answer(court: Court, matter: Matter, petition: FactView, option: int) -> None:
-    """Record one answer; the matter's last one also issues its decree, in the same commit."""
+    """Record one answer and, on the last answer, the matter's ruling in the same commit."""
     date = petition.detail["date"]
     chosen = petition.detail["options"][option]
     decided = petition.detail["dispositions"][option]
@@ -89,7 +91,10 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
     decree = Entity("decree", "", "", data)
     if matter.secret:
         ruled.update(origin_ref=matter.decree_id, source_item=matter.item_id)
-    else:
+    if all(a["disposition"] == "held" for a in answers.values()):
+        court.record(decree, [("ruled", ruled)], related=related)
+        return
+    if not matter.secret:
         for signatory in dict.fromkeys(p.entity_id for p in matter.petitions):
             related.append((FactView(entity_id=signatory, kind="decreed", emperor_words="",
                                      detail={"decree_id": str(decree.id), "date": date}), None))
