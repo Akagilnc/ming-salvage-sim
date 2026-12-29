@@ -40,7 +40,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("incumbency", "acting"): FieldRule("暂署完整人名名单；按戏文声明撤署时写空名单，含义见暂署。"),
     ("incumbency", "multiple"): FieldRule("仅改单地外官员额用此项，entity 写属地加官名；true 多员、false 一员。优先于官名通则，空缺也可单定，不改名单。"),
     ("world", "imperial_prestige"): FieldRule("皇威；交 0–100 新值，不交增减。", "量表点", "value", (0, 100), True),
-    ("world", "game_over"): FieldRule("国祚倾覆终局（见 GameOver）；唯有危局已告警仍无力挽回、政权彻底覆灭时才写，一经落账本局结束。"),
+    ("world", "game_over"): FieldRule("国祚倾覆终局（见 GameOver）；京师核心防线已破且未出逃迁都、也未挽回时立即写入，其余危局须先告警仍无力挽回才写，一经落账本局结束。"),
     ("world", "public_support"): FieldRule("天下民心；交 0–100 新值，不交增减。", "量表点", "value", (0, 100), True),
     ("faction", "satisfaction"): FieldRule("派系满意度；交 0–100 新值，不交增减。", "量表点", "value", (0, 100), True),
     ("class", "satisfaction"): FieldRule("地区阶级满意度；交 0–100 新值，不交增减。", "量表点", "value", (0, 100), True),
