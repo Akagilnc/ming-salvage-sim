@@ -2,6 +2,7 @@ from collections import Counter
 from contextlib import closing
 
 from ming.middle.court import Court
+from ming.middle.record_pages import RecordScope
 
 
 def test_emperor_roster(game_db):
@@ -17,7 +18,18 @@ def test_emperor_roster(game_db):
             assert shown["郭允厚"]["appointments"]
             assert "毕自严" in shown
             assert "福临" not in shown
-            result = court.read.query("emperor", "person", ["毕自严", "福临"])
+            page = court.read.query("emperor", "person")
+            keys = {row["key"] for row in page["catalogue"]}
+            while "next" in page:
+                scope = RecordScope(after=page["next"])
+                page = court.read.query("emperor", "person", options=(scope, False))
+                keys.update(row["key"] for row in page["catalogue"])
+            assert "毕自严" in keys
+            assert "福临" not in keys
+            assert court.read.query("emperor", "person", ["福临"]) == {"status": "not_found"}
+            mixed = court.read.query("emperor", "person", ["毕自严", "福临"])
+            assert mixed == court.read.query("emperor", "person", ["毕自严", "不存在的人"])
+            result = court.read.query("emperor", "person", ["毕自严"])
             assert [person["key"] for person in result["entities"]] == ["毕自严"]
             assert all(word not in p.data.get("identity_description", "") for p in people
                        for word in ("潜在", "尚未出生"))

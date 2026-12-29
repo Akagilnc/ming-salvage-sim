@@ -45,6 +45,7 @@ class RecordQuery:
         self.targets = ENTITY_ROWS
         self.numeric = numeric
         self.snapshot: Select[Any] | None = None
+        self.snapshot_ids: CTE | None = None
         if opening is not None:
             items = func.json_each(F.detail, "$.entities").table_valued("key", "value")
             columns = [type_coerce(func.replace(func.json_extract(items.c.value, "$.id"), "-", ""), E.id.type).label("id")]
@@ -53,6 +54,17 @@ class RecordQuery:
             self.snapshot = select(*columns).select_from(F.position.table.join(items, true())).where(
                 F.position == opening["position"],
             ).correlate(None)
+            snapshot = self.snapshot.selected_columns
+            self.snapshot = self.snapshot.where(emperor_roster_visible(snapshot.kind, snapshot.data))
+            self.snapshot_ids = self.snapshot.with_only_columns(snapshot.id).cte("snapshot_ids").prefix_with("MATERIALIZED")
+
+    def roster(self, query: Select[Any]) -> Select[Any]:
+        if self.identity != "emperor":
+            return query
+        query = query.where(emperor_roster_visible(E.kind, E.data))
+        if self.snapshot_ids is not None:
+            query = query.where(or_(E.kind != "person", E.id.in_(select(self.snapshot_ids))))
+        return query
 
     def eligible(self, kind: str | None, events: CTE, exposed: ColumnElement[bool] | None) -> ColumnElement[bool]:
         ids = select(events.c.entity_id)
@@ -64,7 +76,7 @@ class RecordQuery:
 
     def visible(self, kind: str | None, events: CTE, *, targets: Select[Any] | None = None, dated: bool = False) -> Select[Any]:
         query = with_exposure(self.targets if targets is None else targets, ENTITY_EXPOSURE[identity_key(self.identity)], visible_only=False)
-        return query.where(self.eligible(kind, events, None if dated else query.selected_columns.exposure.is_not(None)))
+        return self.roster(query).where(self.eligible(kind, events, None if dated else query.selected_columns.exposure.is_not(None)))
 
     def directory(self, kind: str | None, date: Item | None, scope: RecordScope) -> Select[Any]:
         facts = visible_facts(self.identity, self.facts, indexed=True)
@@ -145,11 +157,8 @@ class RecordQuery:
             (facts_in_month(date) if date else true()).label("in_month"),
         ).cte("events").prefix_with("MATERIALIZED")
         query = self.visible(kind, events, targets=selection)
-        exposure = query.selected_columns.exposure
-        if self.identity == "emperor" and self.snapshot is None:
-            exposure = case((emperor_roster_visible(E.kind, E.data), exposure)).label("exposure")
         visible = query.with_only_columns(
-            E.id, E.kind, E.key, ENTITY_ORDER.label("position"), exposure,
+            E.id, E.kind, E.key, ENTITY_ORDER.label("position"), query.selected_columns.exposure,
         ).order_by(None).cte("visible").prefix_with("MATERIALIZED").c
         resolved = resolved_keys(select(visible.key, matches.requested).where(visible.id == matches.id))
         targets = select(visible.id, visible.kind, visible.exposure, visible.position).where(
@@ -172,7 +181,7 @@ class RecordQuery:
             )
         parameters["read_kind"] = kind or "office"
         exposed = ENTITY_EXPOSURE[identity_key(self.identity)].is_not(None)
-        names = targets.with_only_columns(E.id, exposed.label("visible")).order_by(None).cte("names").prefix_with("MATERIALIZED").c
+        names = self.roster(targets).with_only_columns(E.id, exposed.label("visible")).order_by(None).cte("names").prefix_with("MATERIALIZED").c
         hidden = self.targets.where(E.id.in_(select(names.id).where(~names.visible)))
         events = visible_facts(self.identity, self.history(kind, hidden), indexed=True).cte()
         visible = self.targets.join(names.id.table, E.id == names.id).where(self.eligible(kind, events, names.visible))
@@ -238,11 +247,7 @@ class RecordQuery:
         if targets is None:
             return facts.order_by(event.entity_order, event.position)
         target = targets.c
-        allowed = target.exposure.is_not(None) if self.snapshot is None else target.id.in_(
-            self.snapshot.with_only_columns(self.snapshot.selected_columns.id).where(
-                emperor_roster_visible(self.snapshot.selected_columns.kind, self.snapshot.selected_columns.data),
-            ),
-        )
+        allowed = target.exposure.is_not(None) if self.snapshot_ids is None else target.id.in_(select(self.snapshot_ids))
         sources = [select(literal("entity").label("type"), target.id, literal(0).label("position"),
                           target.position.label("entity_order")).where(allowed)]
         ids = select(target.id)
