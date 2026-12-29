@@ -18,7 +18,7 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
-from ming.middle.fiscal import OUTPUT_METRICS, WAN, current_paid, has_obligation, obligation
+from ming.middle.fiscal import OUTPUT_METRICS, WAN, central_loss, current_paid, has_obligation, obligation
 from ming.middle.fields import FIELDS, FIELDS_BY_KIND
 from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
@@ -231,13 +231,16 @@ def money_amounts(
 ) -> tuple[Item, Item]:
     """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
     change = fact.changes[0]
-    source = projected[payer.kind, payer.key]
-    balance = source["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
+    balance = projected[payer.kind, payer.key]["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
     requested = Decimal(str(change.value))
     amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
+    rate = Decimal(0)
+    if payer.kind == "account" and payer.key == "国库" and recipient is not None and recipient[0] == "army":
+        rate = Decimal(str(central_loss("jingyun", projected)))
+    delivered = -amount * (Decimal(1) - rate)
     row = projected.get(recipient) if recipient else None
     if recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}:
         owes = has_obligation(change.purpose, recipient[0], row["data"])
@@ -248,19 +251,21 @@ def money_amounts(
             if limit not in row:
                 due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
                 row[limit] = Decimal(str(max(0, due))) * WAN
-            if -amount > row[limit]:
+            if delivered > row[limit]:
                 reason = "obligation"
-                amount = -row[limit]
-            row[limit] += amount
+                delivered = row[limit]
+                amount = -(row[limit] / (Decimal(1) - rate)) if rate < 1 else Decimal(0)
+            row[limit] -= delivered
             if owes and change.purpose == "当月饷":
-                receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior - float(amount) / WAN}
+                receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
             elif owes:
                 receipt["arrears"] = float(row[limit] / WAN)
     if payer.kind == "affair":
-        source["funds"] += amount
+        projected[payer.kind, payer.key]["funds"] += amount
     if row is not None and "funds" in row:
         row["funds"] -= amount
-    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason}, receipt
+    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
+            **({"received": float(delivered)} if rate > 0 else {})}, receipt
 
 
 def field_values(

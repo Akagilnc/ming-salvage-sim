@@ -1,6 +1,7 @@
 import json
 
 from ming.middle.declaration import Change
+from ming.middle.fields import FIELDS
 from ming.middle.fiscal import levers
 from ming.middle.opening import CONTENT
 from ming.middle.translate import FIELD_TABLE
@@ -8,6 +9,7 @@ from ming.middle.translate import FIELD_TABLE
 
 def test_field_table_distinguishes_deltas_from_new_values() -> None:
     allowed = FIELD_TABLE["allowed_fields"]
+    assert ("region", "embezzlement_rate") not in FIELDS
     region = allowed["region"]
     other = "_other(交新值，不交增减)"
     assert region["public_support"].startswith("[新值/")

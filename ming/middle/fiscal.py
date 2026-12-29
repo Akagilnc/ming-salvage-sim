@@ -47,7 +47,7 @@ def _average_health(regions: list[EntityView]) -> float:
     return sum(map(_region_health, regions)) / len(regions) if regions else 1.0
 
 
-def _central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
+def central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
     rates = (
         existing.get(("fiscal", f"central_{route}_{part}_loss_rate"), {}).get("data", {}).get("value", 0)
         for part in ("human", "sink")
@@ -250,7 +250,7 @@ class Accounts:
 
     def remittance(self, region: EntityView, p: Item, central_loss: float) -> None:
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.get("漂没率", 0))))
-        assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0)
+        assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0) + region.data.get("fiscal_surcharge", 0)
         collected = assessed * (1 - _arrears_rate(region, p))
         pool = min(collected, p["起运定额"])
         arrived = pool * (1 - transit_rate)
@@ -264,11 +264,11 @@ class Accounts:
     def revenues(self) -> None:
         regions = self.regions_by_key.values()
         remitting = [r for r in regions if remitting_region(r.data)]
-        central_loss = _central_loss("taicang", self.existing)
+        taicang_loss = central_loss("taicang", self.existing)
         for region in remitting:
             fiscal = region.data.get("fiscal", {})
             if settling(fiscal):
-                self.remittance(region, fiscal[SETTLEMENT]["p"], central_loss)
+                self.remittance(region, fiscal[SETTLEMENT]["p"], taicang_loss)
 
         for field, category in REGION_TAXES.items():
             total_weight = sum(r.data.get("fiscal", {}).get(field, 0) for r in regions)
@@ -380,7 +380,7 @@ def monthly_payment(
     paid = min(payable, account.data["taels"] / WAN)
     net_paid = paid
     if account.key == "国库" and target.kind == "army":
-        net_paid *= 1 - _central_loss("jingyun", existing)
+        net_paid *= 1 - central_loss("jingyun", existing)
     unpaid = remaining - net_paid
     detail: Item = {
         "date": date,

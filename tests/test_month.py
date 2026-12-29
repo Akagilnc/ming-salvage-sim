@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
+from ming.middle.outcome import figures
 from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
@@ -174,6 +175,18 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
         assert amounts.get(("建筑产出", building), 0) == pytest.approx(output * health)
 
 
+@pytest.mark.parametrize("surcharge", [0, 3])
+def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
+    with closing(Court(game_db)) as court:
+        court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": surcharge})
+        court.settle_accounts(court.read.calendar())
+        income = next(f.detail for f in court.read.facts("audit", kind="monthly_income")
+                      if f.detail["category"] == "起运" and f.detail["source"] == "陕西")
+    collected = (5.0563 + 2.1969011325 + surcharge) * .1
+    assert income["collected"] < income["gross"]
+    assert income["amount"] == pytest.approx(collected * .93 * .95)
+
+
 def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db):
     with closing(Court(game_db)) as court:
         court.record(("fiscal", "central_jingyun_human_loss_rate"), [("changed", {})], {"value": 8})
@@ -182,6 +195,9 @@ def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(ga
         payment, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
         assert court.read.treasury(live=True)["国库"] == pytest.approx(REPLAY_TREASURY)
     loss = 14.4 * (.08 + .02)
+    result = figures(payment.kind, army.key, payment.detail)
+    assert result["received"] == pytest.approx(14.4 - loss)
+    assert result["loss"] == pytest.approx(loss)
     assert payment.detail["paid"] == pytest.approx(14.4)
     assert payment.detail["loss"] == pytest.approx(loss)
     assert payment.detail["unpaid"] == pytest.approx(loss)
@@ -353,10 +369,10 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
             None,
             {
                 "recording": (RECORDED / "month_fiscal_policy.txt").read_text(),
-                "army_arrears": 40,
+                "army_arrears": 41.2,
                 "salary_arrears": (25, 25, 25, 25),
                 "dues": (33, 33, 33, 66),
-                "receipts": [("补欠", 200000, 200000, None)],
+                "receipts": [("补欠", 200000, 188000, None)],
                 "quota": 5.1969011325,
             },
         ),
@@ -369,8 +385,8 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
                 "receipts": [
                     ("补欠", 5000000, 600000, "obligation"),
                     ("当月饷", 5000000, 144000, "obligation"),
-                    ("犒赏", 50000, 50000, None),
-                    ("专项", 60000, 60000, None),
+                    ("犒赏", 50000, 47000, None),
+                    ("专项", 60000, 56400, None),
                 ],
                 "prior_paid": 14.4,
             },
@@ -392,7 +408,7 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
         ),
         pytest.param(None, {
             "recording": "shared_obligation", "army_arrears": 0,
-            "receipts": [("补欠", 500000, 500000, None), ("补欠", 500000, 100000, "obligation")],
+            "receipts": [("补欠", 500000, 470000, None), ("补欠", 500000, 130000, "obligation")],
         }, id="shared_obligation"),
         pytest.param(
             None,
@@ -519,6 +535,11 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 (r["purpose"], r["nominal"], r["actual"], r["limit_reason"])
                 for r in receipts
             ] == case["receipts"]
+            if case["prior_paid"]:
+                assert [-f["detail"]["actual"]["taels"] for f in ledger["facts"]
+                        if f["kind"] == "changed" and "taels" in f["detail"]["actual"]] == pytest.approx(
+                    [600000 / .94, 144000 / .94, 50000, 60000])
+                assert [r["loss"] for r in receipts] == pytest.approx([r["actual"] * .06 / .94 for r in receipts])
             army_payments = [
                 f["detail"]
                 for f in ledger["facts"]
