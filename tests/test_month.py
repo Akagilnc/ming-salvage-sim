@@ -20,7 +20,7 @@ from ming.month_steps.bench import Bench
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
 from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
-from tests.recorded import GARRISON_LOSS, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_INCOME, REPLAY_INNER_TREASURY, REPLAY_TREASURY, SALARY_SHORTFALL
+from tests.recorded import CENTRAL_PAY, GRANTS, OPENING_INCOME, GARRISON_LOSS, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_INCOME, REPLAY_INNER_TREASURY, REPLAY_TREASURY, SALARY_SHORTFALL
 from tests.test_court import fact, reopening, replaying, retried
 from tests.test_desk import ACCEPTED, REJECTED, player
 
@@ -35,41 +35,69 @@ GUOKU_ORDER = [
     "建筑维护_base",
 ]
 ARMY_ORDER = [
-    "京营",
-    "关宁军 / 宁锦防线",
-    "山海关守军",
-    "宣大边军",
-    "蓟镇兵",
-    "登莱兵与水师",
-    "东江镇",
-    "陕西边军",
-    "南京守备军",
-    "福建水师",
-    "广东水师",
-    "西南土司兵",
+    "京营", "关宁军 / 宁锦防线", "山海关守军", "宣大边军", "蓟镇兵", "登莱兵与水师",
+    "东江镇", "陕西边军", "南京守备军", "福建水师", "广东水师", "西南土司兵",
 ]
-BORDER_ORDER = [
-    "军饷",
-    "宗室禄米_base",
-    "官俸_base",
-    "赈灾_base",
-    "建筑维护_base",
-    "工程_base",
-]
+BORDER_ORDER = ["军饷", "宗室禄米_base", "官俸_base", "赈灾_base", "建筑维护_base", "工程_base"]
 BORDER_ARMIES = [
-    "关宁军 / 宁锦防线",
-    "宣大边军",
-    "蓟镇兵",
-    "山海关守军",
-    "陕西边军",
-    "登莱兵与水师",
-    "东江镇",
-    "京营",
-    "南京守备军",
-    "福建水师",
-    "广东水师",
-    "西南土司兵",
+    "关宁军 / 宁锦防线", "宣大边军", "蓟镇兵", "山海关守军", "陕西边军", "登莱兵与水师",
+    "东江镇", "京营", "南京守备军", "福建水师", "广东水师", "西南土司兵",
 ]
+
+
+@pytest.mark.parametrize("override", [{}, {"embezzlement_rate": 1}])
+def test_provincial_pay_and_store_survive_reopening(game_db, override):
+    with closing(Court(game_db)) as court:
+        if override:
+            court.record(("region", "陕西"), [("changed", {})], override)
+        court.settle_accounts(court.read.calendar())
+    with closing(Court(game_db)) as court:
+        regions = {r.key: r for r in court.read.entities("audit", kind="region", key=["陕西", "南直隶 / 南京"])}
+        stores = {key: r.data["fiscal"]["settle"]["st"]["省库库银"] for key, r in regions.items()}
+        army, = court.read.entities("audit", kind="army", key="陕西边军")
+        pay, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
+        grant, = court.read.facts("audit", kind="monthly_payment", entity_id=regions["陕西"].id, detail={"category": "京运补"})
+    net = 4 * .94 * (0 if override else .9)
+    available = (5.0563 + 2.1969011325) * .55 - 2.1969011325 + net
+    assert figures(grant.kind, "陕西", grant.detail)["received"] == pytest.approx(net)
+    assert grant.detail["net"] == pytest.approx(net)
+    assert grant.detail["jingyun_loss"] == pytest.approx(4 * .06)
+    assert grant.detail["embezzlement_loss"] == pytest.approx(4 * .94 - net)
+    assert pay.detail["account"] == "陕西" and pay.detail["limit_reason"] == "balance"
+    assert army.data["month_paid"]["amount"] == pytest.approx(available)
+    assert army.data["arrears"] == pytest.approx(25 + 5.88 - available)
+    assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": 35.9535 * .82 - 14.7235 - 3.45})
+
+
+def test_retention_moves_half_the_nanjing_quota_to_its_store(game_db):
+    key = "南直隶 / 南京"
+    with closing(Court(game_db)) as court:
+        court.record(("region", key), [("changed", {})], {"remittance_retention": .5})
+        court.settle_accounts(court.read.calendar())
+        region, = court.read.entities("audit", kind="region", key=key)
+        receipt, = court.read.facts("audit", kind="monthly_income", detail={"category": "起运", "source": key})
+        retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
+    pool = 14.7235 / 2
+    assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
+    assert retention.detail["retained"] == pytest.approx(35.9535 * .82 - pool)
+    assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45)
+
+
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_central_armies_precede_proportional_provincial_grants(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("account", "国库"), [("changed", {})],
+                     {"taels": 0, "payment_order": [*GUOKU_ORDER[1:3], "军饷", *GUOKU_ORDER[3:]]})
+        court.settle_accounts(court.read.calendar())
+        payments = court.read.facts("audit", kind="monthly_payment", entity_id=list(court.read.named_entities([("account", "国库")])))
+        grants = [f.detail for f in payments if f.detail["category"] == "京运补"]
+        assert 0 <= court.read.treasury(live=True)["国库"] < 1e-7
+        unpaid = court.read.arrears_summary(next_month(court.read.calendar().data))["unpaid_last_month_wan"]
+    k = (OPENING_INCOME - 25 - 66 - CENTRAL_PAY) / sum(GRANTS.values())
+    assert 0 < k < 1
+    assert unpaid["京运补"] == round(sum(GRANTS.values()) * (1 - k), 2)
+    assert {g["recipient"]: g["paid"] for g in grants} == pytest.approx({r: due * k for r, due in GRANTS.items()})
+    assert all(g["limit_reason"] == "balance" and g["unpaid"] == pytest.approx(g["due"] * (1 - k)) for g in grants)
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
@@ -104,8 +132,9 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     assert work.inputs[0]["fiscal_pressure"] == pressure
     assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
     unpaid = pressure["unpaid_last_month_wan"]
-    assert unpaid["军饷"] == round(17.48 + (66.53 - 17.48) * .06, 2)
-    assert unpaid["官俸_base"] == round(SALARY_SHORTFALL - 17.48, 2)
+    # Deferred 关宁、山海关, direct transport losses, then 陕西、福建、广东 shortfalls.
+    assert unpaid["军饷"] == 22.15
+    assert unpaid["官俸_base"] == round(SALARY_SHORTFALL - 14.4, 2)
     assert "宫廷_base" not in unpaid
     armies = pressure["army_arrears"]
     assert armies[0] == {"army": "关宁军 / 宁锦防线", "arrears_wan": 74.4, "arrears_months": 5.2}
@@ -162,6 +191,11 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
         for key in (capital, nanjing):
             court.record(("region", key), [("changed", {})], change)
         court.settle_accounts(court.read.calendar())
+        if not health:
+            army, = court.read.entities("audit", kind="army", key="京营")
+            pay, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
+            assert pay.detail["account"] == "国库"
+            assert not court.read.facts("audit", kind="monthly_payment", detail={"recipient": capital})
         amounts = {(f.detail["category"], f.detail["source"]): f.detail["amount"]
                    for f in court.read.facts("audit", kind="monthly_income")}
     assert amounts["皇庄", "皇庄_base"] == pytest.approx(20 * health)
@@ -501,7 +535,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 assert (ledger["failure"]["payload"]["type"], ledger["date"]["month"]) == ("IntegrityError", 10)
                 ledger = audit(game_db)
                 assert not [f for f in ledger["facts"] if f["kind"] in {
-                    "monthly_assessment", "monthly_income", "monthly_output", "monthly_payment", "month_accounts",
+                    "monthly_assessment", "monthly_retention", "monthly_income", "monthly_output", "monthly_payment", "month_accounts",
                 }]
                 assert audit(game_db, replay=True) == ledger
                 with sqlite3.connect(game_db) as connection:
@@ -581,7 +615,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             expected = [
                 name
                 for category in case["payment_order"]
-                for name in (case["army_order"] if category == "军饷" else (category,))
+                for name in (["关宁军 / 宁锦防线", "东江镇", "西南土司兵", *GRANTS] if category == "军饷" else [category])
             ]
             assert paid[-len(expected) :] == expected
             if case.get("building"):

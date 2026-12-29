@@ -92,10 +92,14 @@ class Records:
         return dict(cast(Item, data)) if isinstance(data, dict) else None
 
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
-        previous = previous_month(date)
-        treasury = list(self.named_entities([("account", "国库")]))
+        payments, _ = self._sources(identity, kind="monthly_payment", date=previous_month(date))
+        # Count only the payer's entry, including garrisons paid by their province.
+        payments = payments.where(
+            ((E.kind == "account") & (E.key == "国库"))
+            | ((E.kind == "region") & (F.detail["category"].as_string() == "军饷"))
+        )
         unpaid: defaultdict[str, float] = defaultdict(float)
-        for payment in self.facts(identity, entity_id=treasury, kind="monthly_payment", date=previous):
+        for payment in project_facts(self._ledger, identity, payments):
             detail = payment.detail
             if detail["unpaid"] > 0:
                 unpaid[detail["category"]] += detail["unpaid"]

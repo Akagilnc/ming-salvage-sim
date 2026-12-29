@@ -9,8 +9,9 @@ from ming.middle.translate import FIELD_TABLE
 
 def test_field_table_distinguishes_deltas_from_new_values() -> None:
     allowed = FIELD_TABLE["allowed_fields"]
-    assert ("region", "embezzlement_rate") not in FIELDS
     region = allowed["region"]
+    for field in ("remittance_retention", "embezzlement_rate"):
+        assert region[field] == "[新值/比例/0..1] " + FIELDS["region", field].meaning
     other = "_other(交新值，不交增减)"
     assert region["public_support"].startswith("[新值/")
     assert allowed["account"]["taels"].startswith("[delta/")

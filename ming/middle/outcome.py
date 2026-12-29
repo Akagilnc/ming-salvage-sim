@@ -41,7 +41,7 @@ def figures(kind: str, key: str, detail: Item) -> Item | None:
         return {field: detail[field] for field in JOURNEY}
     if kind == "monthly_payment" and detail["recipient"] == key:
         return {field: detail[field] for field in PAYMENT} | {
-            "received": detail["paid"] - detail.get("loss", 0),
+            "received": detail.get("net", detail["paid"] - detail.get("loss", 0)),
             **({"loss": detail["loss"]} if "loss" in detail else {}),
         }
     return {} if kind in ("handled", "completed") else None
