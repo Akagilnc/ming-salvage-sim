@@ -43,6 +43,7 @@ export function DeskFurniture(props: SituationProps & {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
+  const date = formatMingDate(props.year, props.month, 20);
   const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';
   const ready = props.deskClosed && !props.settling;
   return <>
@@ -50,8 +51,8 @@ export function DeskFurniture(props: SituationProps & {
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onJump={props.onJump} />
     <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}
-      title={`${props.year} 年 ${props.month} 月（${formatMingDate(props.year, props.month)}）`}>
-      {props.year} 年 {props.month} 月
+      title={`${props.year} 年 ${props.month} 月（${date}）`}>
+      {date}
     </TopPlaque>
     <TreasuryPlaque left="38.1%" account="国库" detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
     <TreasuryPlaque left="50.9%" account="内库" detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />

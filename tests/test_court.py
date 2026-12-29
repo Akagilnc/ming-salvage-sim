@@ -171,6 +171,7 @@ def reopening(directory):
 def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(game_db, steps, audit, acting):
     case = json.loads((RECORDED / "appointments.json").read_text())
     replacement = json.loads((RECORDED / "appointments_replace_aliases.json").read_text())
+    replacement["reply"] = replacement["reply"].replace("毕尚书", "南户部")
     if acting:
         case["parsed"] = json.loads(case["reply"])
         case["parsed"]["facts"].extend([
@@ -580,7 +581,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
                               ToolCallPart("read_records", {}, tool_call_id="empty"),
                               *(ToolCallPart("read_records", args, tool_call_id=label) for label, args in probes.items()),
                               *(ToolCallPart("read_records", {"key": key}, tool_call_id=f"names-{i}")
-                                for i, key in enumerate(["郭允厚", "郭尚书", "毕自严", "南户部", ["郭允厚", "毕自严"], ["郭尚书", "毕尚书"]])),
+                                for i, key in enumerate(["郭允厚", "郭尚书", "毕自严", "南户部", ["郭允厚", "毕自严"], ["郭尚书", "南户部"]])),
                               *(ToolCallPart("read_records", {"kind": "incumbency", "key": name}, tool_call_id=name)
                                 for name in dict.fromkeys(offices))]),
          '{"matters": []}'], received,

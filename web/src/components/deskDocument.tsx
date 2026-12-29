@@ -31,11 +31,12 @@ interface DeskModalProps {
   onClose: () => void;
 }
 
-export function formatMingDate(year: number, month: number): string {
+export function formatMingDate(year: number, month: number, day?: number): string {
   const era = year === 1627 ? '天启七年' : year === 1628 ? '崇祯元年'
     : year > 1628 ? `崇祯${year - 1627}年` : `${year} 年`;
   const months = ['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
-  return `${era}${months[month]}月`;
+  const suffix = day === undefined ? '' : day === 20 ? '廿日' : `${day}日`;
+  return `${era}${months[month]}月${suffix}`;
 }
 
 export function DeskModal(props: DeskModalProps) {
@@ -48,7 +49,7 @@ export function DeskModal(props: DeskModalProps) {
     node.classList.add('desk-highlight');
     return () => node.classList.remove('desk-highlight');
   }, [target]);
-  const date = `${desk.date.year} 年 ${desk.date.month} 月 · ${formatMingDate(desk.date.year, desk.date.month)}`;
+  const date = `${desk.date.year} 年 ${desk.date.month} 月 · ${formatMingDate(desk.date.year, desk.date.month, 20)}`;
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.
   const late = (...slots: string[]) => desk.delayed.some(call => slots.some(slot => call === slot || call.startsWith(`${slot}:`)));

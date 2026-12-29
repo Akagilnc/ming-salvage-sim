@@ -323,9 +323,9 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
 
 def configure_secret_order_retries(steps, case, handler, failure):
     declaration = json.loads(case["replies"][0])
-    declaration["decrees"][0]["people"] = ["毕自严", "王承恩"] if handler == "毕尚书" else ["王承恩"]
+    declaration["decrees"][0]["people"] = ["毕自严", "王承恩"] if handler == "南户部" else ["王承恩"]
     declaration["decrees"][0].pop("handler")
-    declaration["decrees"][0].update({} if handler == "毕尚书" else {"handler": "户部那位老先生"})
+    declaration["decrees"][0].update({} if handler == "南户部" else {"handler": "户部那位老先生"})
     invalid = json.dumps(declaration, ensure_ascii=False)
     declaration["decrees"][0]["handler"] = handler
     steps["scene"] = replaying([m for m in ModelMessagesTypeAdapter.validate_python(case["scene_responses"]) if isinstance(m, ModelResponse)])
@@ -333,13 +333,13 @@ def configure_secret_order_retries(steps, case, handler, failure):
 
 
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
-@pytest.mark.parametrize("handler,failure", [("毕尚书", None), ("徐光启", "report")], ids=["alias", "report-retry"])
+@pytest.mark.parametrize("handler,failure", [("南户部", None), ("徐光启", "report")], ids=["alias", "report-retry"])
 def test_secret_orders_keep_their_readers_and_monthly_products(
     game_db: Path, steps, audit, failure, handler
 ) -> None:
     case = json.loads((RECORDED / "night_secret.json").read_text())
     configure_secret_order_retries(steps, case, handler, failure)
-    handler = "毕自严" if handler == "毕尚书" else handler
+    handler = "毕自严" if handler == "南户部" else handler
     material = []
     declaration = recorded("month_secret_appointment.json" if failure is None else "month_journey_dates.json")
     work = works(({"secret": True}, declaration))

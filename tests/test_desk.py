@@ -210,12 +210,12 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     work.rounds = lambda given, once=work.rounds: once(given) * 2
     fast = asyncio.Event()
 
-    async def hold_last(messages):
-        if request(messages)["items"][0].get("matter_id") == ids[2]["matter_id"]:
-            await asyncio.wait_for(fast.wait(), 3)
-        return work.reply(messages, None)
+    async def hold_brief(messages):
+        await asyncio.wait_for(fast.wait(), 3)
+        return worlds().reply(messages, None)
 
-    steps["work"], steps["echo"] = replaying(hold_last), answering(answers, tools := [])
+    steps["world"] = replaying(hold_brief)
+    steps["work"], steps["echo"] = work.model(), answering(answers, tools := [])
     assert [{"title": m["title"], "petitions": [
         {"signer": p["signer"], "text": p["text"], "options": p["options"]} for p in m["petitions"]]} for m in desk["matters"]] == [
         {"title": m["title"], "petitions": [
@@ -863,26 +863,36 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interi
 def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, audit, monkeypatch):
     from ming.month_steps.work import Works
 
-    run = Works.run
+    court = player.client.app.state.web.game.court
+    run, settle = Works.run, court.settle_accounts
     events_seen = []
 
+    def accounts(*args, **kwargs):
+        assert stock(audit(game_db)) == before + 100
+        settle(*args, **kwargs)
+        events_seen.append("settled")
+
+    def echo(messages):
+        events_seen.append(("echo", len(request(messages)["items"])))
+        return echoed(request(messages))
+
     async def observe(self, front, watch):
-        kind = next(iter(front.values())).kind
-        if kind == "夜旨":
-            events_seen.append(("start", stock(audit(game_db))))
-            await asyncio.sleep(0.05)
-        if kind == "天下事":
+        task = next(iter(front.values()))
+        if task.kind == "天下事":
             events_seen.append(("world", stock(audit(game_db))))
         await run(self, front, watch)
-        if kind == "夜旨":
-            events_seen.append(("landed", stock(audit(game_db))))
+        events_seen.append("world_done" if task.kind == "天下事" else "landed")
 
     monkeypatch.setattr(Works, "run", observe)
-    steps["work"] = works(({"kind": "夜旨"}, pay(100))).model()
-    player.night(decree("着户部拨银百两入内库。"))
+    monkeypatch.setattr(court, "settle_accounts", accounts)
+    steps["echo"] = replaying(echo)
+    steps["work"] = works(({"text": "着户部拨银百两入内库。"}, pay(100))).model()
+    player.night(decree("着户部拨银百两入内库。"), *(decree(f"京营查饷第{i}队。", ["黄立极"]) for i in range(5)))
+    before = stock(audit(game_db))
     assert player.press()["failure"] is None
-    before = events_seen[0][1]
-    assert events_seen == [("start", before), ("landed", before + 100), ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
+    assert events_seen[:4] == ["landed", "landed", "settled", ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
+    assert events_seen[4] == "world_done"
+    assert sorted(events_seen[5:]) == [("echo", 1), ("echo", 5)]
 
 
 def test_rumour_receives_last_month_rumour(player, steps):
@@ -943,6 +953,13 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
     loan_front = next(f for f in fronts if affairs["太仓借还内帑"].id in f)
     assert loan_order.entity.id in loan_front
 
+    first, last = [
+        Task(t.entity, "御批", matter=Matter(id=str(t.entity.id), title="支银", signers=[], source="title",
+                                           secret=False, about=[["account", "国库"]]))
+        for t in other_decrees]
+    fronts = partition_fronts(court, [first, *extra, last])
+    assert any(first.entity.id in front and last.entity.id in front for front in fronts)
+
 
 def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     from ming.month_steps.agenda import MAX_FRONT, Task, partition_fronts
@@ -964,3 +981,20 @@ def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     fronts = partition_fronts(court, tasks)
     assert sorted(map(len, fronts)) == [1, MAX_FRONT]
     assert any(orders[0].entity.id in front and orders[1].entity.id in front for front in fronts)
+
+
+def test_night_orders_follow_armies_and_regions(player):
+    from ming.month_steps.agenda import Task, partition_fronts
+
+    court = player.client.app.state.web.game.court
+    player.night(decree("蓟镇换防"), decree("陕西赈灾"), decree("查核库银"), facts=[
+        fact("affair", "整军", create=True, theater="辽东", text="调蓟镇兵援辽"),
+        fact("affair", "赈济", create=True, region="陕西"),
+    ])
+    player.settle()
+    orders = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
+    affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key in {"整军", "赈济"}]
+    fronts = partition_fronts(court, orders + affairs)
+    assert {frozenset(t.outline()["text"] for t in f.values()) for f in fronts} == {
+        frozenset(["蓟镇换防", "整军"]), frozenset(["陕西赈灾", "赈济"]), frozenset(["查核库银"]),
+    }

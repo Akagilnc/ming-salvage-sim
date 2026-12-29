@@ -1,4 +1,4 @@
-"""Open answers cover exactly the unanswered items of one finished front chunk."""
+"""Open answers cover exactly the unanswered items of one finished front."""
 
 from collections import Counter
 from collections.abc import Callable
@@ -18,6 +18,7 @@ from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
+from ming.month_steps.agenda import Task
 from ming.month_steps.bench import FIGURES, UNDERWAY, WORDS, Known, Line
 from ming.month_steps.materials import desk_day, encode_inputs, linked_state
 from ming.month_steps.petitions import stood
@@ -39,6 +40,15 @@ class EchoBatch(StrictModel):
 @dataclass
 class Answers(Materials):
     ids: set[UUID]
+
+
+def batches(worked: tuple[FactView, ...], fronts: list[dict[UUID, Task]]) -> list[tuple[FactView, ...]]:
+    remaining = {f.entity_id: f for f in worked}
+    groups = [tuple(remaining.pop(key) for key in front if key in remaining) for front in fronts]
+    # A resumed item may no longer be in the agenda.
+    if remaining:
+        groups.append(tuple(remaining.values()))
+    return [group for group in groups if group]
 
 
 class Echoes:

@@ -169,7 +169,15 @@ class Court:
         if accounts:
             self.settle_accounts(calendar)
         orders = self.read.facts("audit", kind="decreed", date=calendar.data, detail={"secret": True})
-        self.record(calendar.id, [("advanced", {"date": calendar.data})], following, related=[
+        waiting = ENTITY_ROWS.with_only_columns(E.id).where(
+            E.kind == "person", E.data["waiting_audience"].as_boolean().is_(True),
+        )
+        expired = [
+            (FactView(entity_id=row["id"], kind="audience_expired", emperor_words="", detail={"date": calendar.data}),
+             {"waiting_audience": False})
+            for row in self._ledger.read(waiting)
+        ]
+        self.record(calendar.id, [("advanced", {"date": calendar.data})], following, related=expired + [
             (FactView(entity_id=f.entity_id, kind="landed", emperor_words="", detail={"date": calendar.data}), None)
             for f in orders if f.detail["night_id"]
         ])
