@@ -143,7 +143,7 @@ function petitions(matter: Matter, props: DeskModalProps) {
       choosing={props.choosePending || props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
   ]);
   if (papers.length > 1) entries.unshift(<div key="hint" className="matter-hint">
-    本案共 {papers.length} 疏并行，择一而准，余疏可留中
+    本案共 {papers.length} 疏并行，择一而准，余疏可留中。
     {holds.length > 0 && <button type="button" disabled={props.choosePending || holds.some(({ id }) => props.choosing.has(id))}
       onClick={async () => {
         for (const { id, option } of holds) {

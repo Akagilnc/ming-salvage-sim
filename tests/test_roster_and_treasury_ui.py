@@ -61,6 +61,10 @@ def test_treasury_breakdown(game_db):
         after = read.treasury()
         result = read.treasury_breakdown()
         assert result["date"] == calendar.data
+        assert any(f.detail["unpaid"] == pytest.approx(f.detail["loss"])
+                   for f in read.facts("audit", kind="monthly_payment", date=calendar.data)
+                   if f.detail["category"] == "军饷" and f.detail.get("loss", 0) > 0)
+        assert "军饷" not in result["国库"]["unpaid"]
         for name in ("国库", "内库"):
             account, = read.entities("audit", kind="account", key=name)
             assert result[name]["net"] == round((after[name] - before[name]) / 10000, 2)
@@ -95,7 +99,7 @@ def test_decree_precedes_routine_payments_and_reconciles_both_treasuries(player,
         account, = court.read.entities("audit", kind="account", key=name)
         unpaid = Counter()
         for payment in court.read.facts("audit", entity_id=account.id, kind="monthly_payment", date=closing_date):
-            unpaid[payment.detail["category"]] += payment.detail["unpaid"]
+            unpaid[payment.detail["category"]] += payment.detail["unpaid"] - payment.detail.get("loss", 0)
         assert result[name]["unpaid"] == {k: round(v, 2) for k, v in unpaid.items() if round(v, 2)}
         assert result[name]["unpaid"]
 

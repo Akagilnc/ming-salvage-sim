@@ -6,6 +6,7 @@ from typing import Any
 from pydantic_ai import Agent, PromptedOutput
 from pydantic_ai.models import Model
 
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import ask
@@ -29,7 +30,7 @@ class WorldBrief(StrictModel):
 class World:
     agent = Agent(
         name="world", deps_type=Materials, output_type=PromptedOutput(WorldBrief), retries=1, tools=[read_records],
-        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。着重报本月新进展，前月旧况未变的不复述。若 fiscal_pressure 显示上月欠付或各军累欠严重，在简报中以奏报口吻反映实情，不用系统用语。句首要有变化，不逐条套用「某官报：」。只据公开实况，缺的用 read_records 查。waiting 用内侍口吻禀明今夜谁求见、为什么，waiting_people 非空时须逐一禀报这些官员在殿外候见，不得报无人；名单为空时只从 in_capital 中选在京行动自由者，无人也须禀明。外廷臣工只称「陛下」或「皇上」，「皇爷」仅限内侍；自行选人时，除有新急务，勿再选上月已召见的 admitted_last_month 中人。" + TITLES + WORDS + FIGURES,
+        instructions="皇帝未过问的天下事，由该管的人具名简报，不重报回音，不越过 on_desk 代裁。着重报本月新进展，前月旧况未变的不复述。若 fiscal_pressure 显示上月欠付或各军累欠严重，在简报中以奏报口吻反映实情，不用系统用语。句首要有变化，不逐条套用「某官报：」。只据公开实况，缺的用 read_records 查。waiting 用内侍口吻禀明今夜谁求见、为什么，waiting_people 非空时须逐一禀报这些官员在殿外候见，不得报无人；名单为空时只从 in_capital 中选在京行动自由者，无人也须禀明。外廷臣工只称「陛下」或「皇上」，「皇爷」仅限内侍；自行选人时，除有新急务，勿再选上月已召见的 admitted_last_month 中人，也避开 waiting_last_month 中候见而未获召者。" + TITLES + WORDS + FIGURES,
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -47,6 +48,7 @@ class World:
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": self.court.read.in_capital(),
             "fiscal_pressure": self.court.read.arrears_summary(desk.date, "open"),
             "waiting_people": self.court.read.waiting_audience(),
+            "waiting_last_month": [f.detail["line"] for f in Desk(self.court.read, previous_month(desk.date)).section("waiting")],
             "admitted_last_month": self.court.read.admitted_last_month(desk.date),
         }), deps, self.model(), watch)
         rows: list[dict[str, Any]] = [
