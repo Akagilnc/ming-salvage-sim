@@ -144,7 +144,7 @@ def obligation(pair: tuple[str, str], existing: dict[tuple[str, str], Item]) -> 
 
 
 class Accounts:
-    def __init__(self, ledger: Ledger) -> None:
+    def __init__(self, ledger: Ledger, date: Item | None = None) -> None:
         self.ledger = ledger
         self.changed: dict[tuple[str, str], Entity] = {}
         self.rows = [
@@ -163,12 +163,13 @@ class Accounts:
             )]
         ]
         self.calendar = next(e for e in self.rows if e.kind == "calendar")
-        self.date = self.calendar.data
+        self.date = self.calendar.data if date is None else date
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
         self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
         self.buildings = [e for e in self.rows if e.kind == "building"]
         self.existing = {(e.kind, e.key): e.model_dump() for e in self.rows}
+        self.existing["calendar", "world"]["data"] = self.date
 
     def record(self, row: EntityView, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
@@ -447,9 +448,10 @@ class Accounts:
                     category = item
                     targets = [self.config[category]]
                 for target in targets:
-                    # A fund that started this month was paid, or put in arrears, as it landed.
-                    if target.kind != "affair" or not paid_in(target.data, self.date):
-                        self.pay(target, account, category)
+                    # Funds started before or after the advance already settled their first month on landing.
+                    if target.kind == "affair" and (paid_in(target.data, self.date) or paid_in(target.data, self.calendar.data)):
+                        continue
+                    self.pay(target, account, category)
 
     def pay(self, target: EntityView, account: EntityView, category: str) -> None:
         detail, spent, received = monthly_payment(target, account, category, self.existing)

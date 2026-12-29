@@ -453,7 +453,7 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
                     ("犒赏", 50000, 47000, None),
                     ("专项", 60000, 56400, None),
                 ],
-                "prior_paid": 14.4,
+                "prior_paid": 14.4, "interrupt": True,
             },
         ),
         (
@@ -551,7 +551,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             assert client.post("/actions", json={"action": "month"}).status_code == 204
             if case.get("interrupt") and index == 0:
                 ledger = client.get("/state").json()["game"]
-                assert (ledger["failure"]["payload"]["type"], ledger["date"]["month"]) == ("IntegrityError", 10)
+                assert (ledger["failure"]["payload"]["type"], ledger["date"]["month"]) == ("IntegrityError", 11)
                 ledger = audit(game_db)
                 assert not [f for f in ledger["facts"] if f["kind"] in {
                     "monthly_assessment", "monthly_retention", "monthly_income", "monthly_output", "monthly_payment", "month_accounts",

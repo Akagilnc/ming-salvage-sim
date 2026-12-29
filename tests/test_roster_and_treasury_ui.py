@@ -1,6 +1,11 @@
 from collections import Counter
 from contextlib import closing
 
+import pytest
+
+from tests.desk_models import decree, matter, matters, works
+from tests.test_court import replaying
+from tests.test_desk import REJECTED, pay, player
 from ming.middle.court import Court
 from ming.middle.record_pages import RecordScope
 
@@ -64,3 +69,48 @@ def test_treasury_breakdown(game_db):
                 for fact in read.facts("audit", entity_id=account.id, kind=kind, date=calendar.data):
                     amounts[fact.detail["category"]] += fact.detail[field]
                 assert result[name][side] == {k: round(v, 2) for k, v in amounts.items() if round(v, 2)}
+
+
+@pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
+def test_decree_precedes_routine_payments_and_reconciles_both_treasuries(player, steps):
+    court = player.client.app.state.web.game.court
+    court.record(("account", "国库"), [("changed", {})], {"taels": 280000})
+    before = court.read.treasury()
+    closing_date = court.read.calendar().data
+    steps["work"] = works(({"kind": "夜旨"}, pay(150000))).model()
+    player.night(decree("着户部拨国库银十五万两入内库应急。"))
+    state = player.press()
+    assert state["failure"] is None
+    receipt, = court.read.facts("audit", kind="received", date=state["date"])
+    assert receipt.detail["actual"] == 150000
+    result = state["treasury_detail"]
+    assert result["date"] == closing_date
+    monthly = ("month_accounts", "monthly_income", "monthly_payment", "monthly_output", "monthly_assessment", "monthly_retention")
+    facts = court.read.facts("audit", kind=monthly)
+    assert {f.kind for f in facts} == set(monthly)
+    assert all(f.detail["date"] == closing_date for f in facts)
+    assert result["国库"]["expense"]["御批拨款"] == result["内库"]["income"]["御批调入"] == 15
+    for name, balance in before.items():
+        assert result[name]["net"] == round((state["treasury"][name] - balance) / 10000, 2)
+        account, = court.read.entities("audit", kind="account", key=name)
+        unpaid = Counter()
+        for payment in court.read.facts("audit", entity_id=account.id, kind="monthly_payment", date=closing_date):
+            unpaid[payment.detail["category"]] += payment.detail["unpaid"]
+        assert result[name]["unpaid"] == {k: round(v, 2) for k, v in unpaid.items() if round(v, 2)}
+        assert result[name]["unpaid"]
+
+
+def test_reign_stats_count_petitions_and_forced_rulings_once(player, steps):
+    assert player.state["reign_stats"] is None
+    steps["deliberation"] = replaying([REJECTED])
+    steps["matters"] = matters(matter("边饷", ["毕自严", "崔呈秀", "郭允厚"]), months=1)
+    player.night(decree("着户部拨银，黄立极议处。", ["黄立极"]))
+    desk = player.press()["desk"]
+    for item in desk["matters"]:
+        for index, petition in enumerate(item["petitions"]):
+            # First option approves an ordinary petition or forces a rejected decree.
+            option = 0 if index == 0 else len(petition["options"]) - index
+            assert player.act("choose", petition=petition["id"], option=option) == 204
+    assert player.client.app.state.web.game.court.read.reign_stats() == {
+        "months": 2, "approved": 1, "held": 1, "returned": 1, "forced": 1, "audiences": 1,
+    }

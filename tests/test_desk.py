@@ -390,13 +390,15 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
 
 @pytest.mark.parametrize("repair", [True, False])
 def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, game_db, audit, repair):
+    draw = stock(audit(game_db), "节慎库") - 10
+
     def rounds(given):
         if given["items"][0]["kind"] == "天下事":
             return [[("declare", {"items": [{"id": given["items"][0]["id"], "declaration": {"facts": []}}]})]]
         opening, first, second, other = (i["id"] for i in given["items"])
         grant = pay(10)
         grant["facts"][0]["entity"] = "节慎库"
-        start = pay(629990)
+        start = pay(draw)
         start["facts"][0]["entity"] = "节慎库"
         # First call omits `second` and submits an invalid `first`; `second` stays cleanly in remaining.
         return [[("declare", {"items": [{"id": key, "declaration": d} for key, d in batch.items()]})] for batch in (
@@ -421,7 +423,7 @@ def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, 
         assert [row[0] for row in connection.execute("SELECT entity_id FROM facts WHERE kind='worked' ORDER BY position")] == [
             key.replace("-", "") for key in (opening, other, first, second)]
     assert [(f["detail"]["item_id"], f["detail"]["actual"]) for f in kinds(ledger, "received")] == [
-        (opening, 629990), (other, 7), *([(first, 10), (second, 0)] if repair else [(second, 10)])]
+        (opening, draw), (other, 7), *([(first, 10), (second, 0)] if repair else [(second, 10)])]
 
 
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])
@@ -657,7 +659,9 @@ def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audi
                                "BEGIN SELECT RAISE(ABORT, 'injected'); END")
     stopped = player.press()
     assert stopped["failure"] is not None and stopped["face"] == "month"
-    assert (stopped["date"]["month"] == 10) == (stage == "settlement")
+    assert stopped["date"]["month"] == 11
+    if stage == "settlement":
+        assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000]
     shown = stopped["desk"]
     assert not shown["filled"]
     if stage not in triggers:
@@ -878,7 +882,7 @@ def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, au
     player.night(decree("着户部拨银百两入内库。"))
     assert player.press()["failure"] is None
     before = events_seen[0][1]
-    assert events_seen == [("start", before), ("landed", before + 100), ("world", before + 100)]
+    assert events_seen == [("start", before), ("landed", before + 100), ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
 
 
 def test_rumour_receives_last_month_rumour(player, steps):

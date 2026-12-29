@@ -164,19 +164,22 @@ class Court:
             material["decrees"] = decrees
         return material
 
-    def settle(self, calendar: EntityView, following: Item) -> None:
+    def settle(self, calendar: EntityView, following: Item, *, accounts: bool = True) -> None:
         """Rulings already stand. Night secrets take effect with the advance, without review."""
-        self.settle_accounts(calendar)
+        if accounts:
+            self.settle_accounts(calendar)
         orders = self.read.facts("audit", kind="decreed", date=calendar.data, detail={"secret": True})
         self.record(calendar.id, [("advanced", {"date": calendar.data})], following, related=[
             (FactView(entity_id=f.entity_id, kind="landed", emperor_words="", detail={"date": calendar.data}), None)
             for f in orders if f.detail["night_id"]
         ])
 
-    def settle_accounts(self, calendar: EntityView) -> None:
-        if self.read.has_facts(calendar.id, "month_accounts", date=calendar.data):
+    def settle_accounts(self, calendar: EntityView, date: Item | None = None) -> None:
+        if date is None:
+            date = calendar.data
+        if self.read.has_facts(calendar.id, "month_accounts", date=date):
             return
-        accounts = Accounts(self._ledger)
+        accounts = Accounts(self._ledger, date)
         accounts.taxes()
         accounts.revenues()
         accounts.production()

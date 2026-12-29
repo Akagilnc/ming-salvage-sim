@@ -16,7 +16,7 @@ from ming.middle import queries
 from ming.middle.appointments import (
     ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
-from ming.middle.calendar import CAPITAL, calendar_row, previous_month
+from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.dispatch import affair_funds
 from ming.middle.fiscal import WAN, payable_army
@@ -96,19 +96,43 @@ class Records:
         category = F.detail["category"].as_string()
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
-        flows = FACT_ROWS.order_by(None).where(E.kind == "account", E.key.in_(TREASURIES)).with_only_columns(
+        accounts = FACT_ROWS.order_by(None).where(E.kind == "account", E.key.in_(TREASURIES))
+        flows = accounts.with_only_columns(
             E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
+            func.sum(F.detail["unpaid"].as_float()).filter(F.kind == "monthly_payment", F.detail["unpaid"].as_float() > 0).label("unpaid"),
         ).group_by(E.key, F.kind, category)
-        result: Item = {name: {"income": {}, "expense": {}, "net": 0.0} for name in TREASURIES}
+        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in TREASURIES}
         for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
             account = result[row["key"]]
-            income = row["kind"] == "monthly_income"
-            account["net"] += row["total"] if income else -row["total"]
-            if value := round(row["total"], 2):
-                account["income" if income else "expense"][row["category"]] = value
+            side = "income" if row["kind"] == "monthly_income" else "expense"
+            account[side][row["category"]] = row["total"]
+            if row["unpaid"]:
+                account["unpaid"][row["category"]] = row["unpaid"]
+        # Works lands after the advance. The payer records field deltas, the recipient a scalar.
+        movements = accounts.with_only_columns(E.key, F.kind, F.detail)
+        for row in self._ledger.facts(kind=("changed", "received"), date=next_month(date), query=movements):
+            actual = row["detail"].get("actual", {})
+            delta = (actual.get("taels", 0) if row["kind"] == "changed" else actual) / WAN
+            side, label = ("income", "御批调入") if delta > 0 else ("expense", "御批拨款")
+            entries = result[row["key"]][side]
+            entries[label] = entries.get(label, 0) + abs(delta)
         for account in result.values():
-            account["net"] = round(account["net"], 2)
+            net = sum(account["income"].values()) - sum(account["expense"].values())
+            for side, entries in account.items():
+                account[side] = {k: value for k, v in entries.items() if (value := round(v, 2))}
+            account["net"] = round(net, 2)
         return {"date": date, **result}
+
+    def reign_stats(self) -> Item:
+        disposition = F.detail["disposition"].as_string()
+        return self._ledger.read(select(
+            (func.count().filter(F.kind == "advanced") + 1).label("months"),
+            func.count().filter(F.kind == "choice", disposition.is_(None)).label("approved"),
+            func.count().filter(F.kind == "choice", disposition == "held").label("held"),
+            func.count().filter(F.kind == "choice", disposition == "returned").label("returned"),
+            func.count().filter(F.kind == "ruled", disposition == "forced").label("forced"),
+            select(func.count(E.id)).where(E.kind == "night").scalar_subquery().label("audiences"),
+        ).where(F.kind.in_(("advanced", "choice", "ruled"))))[0]
 
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")

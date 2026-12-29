@@ -192,10 +192,10 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
     if case == "resume":
         steps["matters"] = replaying([TimeoutError(), *[RECORDED_REPLIES["matters"]] * 3])
     # What each press pays, and for which month: the first as it lands, so the next press, closing that month, pays nothing.
-    # The press that starts a lapsed fund again has first closed a month with nothing due.
+    # A restarted fund lands before settlement. No payment is backdated to the lapsed month.
     expected = {"factor": [[(11, 25)], [], [(12, 50)]], "defer": [[(11, 25)], [], [(12, 50)]], "reduce": [[(11, 50)], [], [(12, 20)]],
-                "until": [[(11, 50)], [], [(12, 50)], [(1, 50)], [(2, 0), (3, 50)]],
-                "stop": [[(11, 50)], [], [(12, 0), (1, 50)]]}.get(case, [[(11, 50)], [], [(12, 50)]])
+                "until": [[(11, 50)], [], [(12, 50)], [(1, 50)], [(3, 50)]],
+                "stop": [[(11, 50)], [], [(1, 50)]]}.get(case, [[(11, 50)], [], [(12, 50)]])
     for index in range(len(expected)):
         # Session nodes run the first month from the opening through HTTP;
         # every branch asserts that same immutable result.
@@ -210,7 +210,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
             reported = [r for results in work.results for batch in results for result in batch.values() for r in result.get("result", ())]
             payments = [r for r in reported if r["event"] == "monthly_payment" and r["key"] == name]
-            assert [r["date"]["month"] for r in payments] == [month for month, _ in expected[index][index > 0:]]
+            assert [r["date"]["month"] for r in payments] == [month for month, _ in expected[index] if month == player.state["date"]["month"]]
             assert all(r["received"] == r["paid"] and r["limit_reason"] == {"shortage": "balance", "defer": "policy"}.get(case)
                        for r in payments)
             assert [abs(r["paid"]) for r in reported if r["key"] == "内库" and "paid" in r] == ([30] if case == "shortage" and index == 0 else [])
@@ -229,7 +229,9 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         if case == "shortage":
             assert payments[-1]["paid"] < payments[-1]["due"]
             # What the first payment fell short of stays in arrears; the press that closes its month does not make it up.
-            assert (rows[("account", "国库")]["taels"] == 0) == bool(expected[index])
+            # Only the later routine grant can drain the treasury after monthly income lands.
+            assert payments[0]["paid"] == pytest.approx((3200000 - 3100000 + 30 - 10000) / 10000)
+            assert (rows[("account", "国库")]["taels"] == 0) == (index == 2)
             assert all(f["detail"]["unpaid"] == f["detail"].get("loss", 0) for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["account"] == "国库" and f["detail"]["recipient"] != name)
         else:
             assert [p["paid"] for p in payments] == [paid for _, paid in sum(expected[:index + 1], [])]
