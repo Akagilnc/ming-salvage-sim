@@ -406,6 +406,7 @@ def test_game_over_stops_the_month_and_survives_reload(game_db, steps):
         for advance in (game.press, game.reopen):
             state = advance()
             assert state["game_over"] == ending
+            assert state["reign_stats"] == dict(months=2, approved=0, held=0, returned=0, forced=0, audiences=0)
             assert state["treasury"] == game.client.app.state.web.game.court.read.treasury(live=True) != opening
             assert (state["running"], state["face"], state["pending"], state["failure"]) == (False, "desk", None, None)
             for action in ("month", "open", "say", "choose", "dismiss", "retry", "discard"):
