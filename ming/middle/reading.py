@@ -89,7 +89,7 @@ class Records:
         }
 
     def treasury_breakdown(self) -> Item | None:
-        latest = self._ledger.read(select(F.date).where(F.kind == "month_accounts").order_by(F.position.desc()).limit(1))
+        latest = self._ledger.read(select(F.date, F.position).where(F.kind == "month_accounts").order_by(F.position.desc()).limit(2))
         if not latest:
             return None
         date = latest[0]["date"]
@@ -101,6 +101,9 @@ class Records:
             E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
             func.sum(F.detail["unpaid"].as_float()).filter(F.kind == "monthly_payment", F.detail["unpaid"].as_float() > 0).label("unpaid"),
         ).group_by(E.key, F.kind, category)
+        # The previous close already included payments that landed in this month.
+        if len(latest) > 1:
+            flows = flows.where(F.position > latest[1]["position"])
         result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in TREASURIES}
         for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
             account = result[row["key"]]
@@ -108,11 +111,14 @@ class Records:
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        # Works lands after the advance. The payer records field deltas, the recipient a scalar.
+        # Decrees land after the advance. Initial fund payments are already in 万两.
         movements = accounts.with_only_columns(E.key, F.kind, F.detail)
-        for row in self._ledger.facts(kind=("changed", "received"), date=next_month(date), query=movements):
-            actual = row["detail"].get("actual", {})
-            delta = (actual.get("taels", 0) if row["kind"] == "changed" else actual) / WAN
+        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), date=next_month(date), query=movements):
+            if row["kind"] == "monthly_payment":
+                delta = -row["detail"]["paid"]
+            else:
+                actual = row["detail"].get("actual", {})
+                delta = (actual.get("taels", 0) if row["kind"] == "changed" else actual) / WAN
             side, label = ("income", "御批调入") if delta > 0 else ("expense", "御批拨款")
             entries = result[row["key"]][side]
             entries[label] = entries.get(label, 0) + abs(delta)

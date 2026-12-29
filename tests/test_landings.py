@@ -168,6 +168,42 @@ def test_corrected_month_declarations_land(player, game_db, steps, audit, case):
     check(ledgers)
 
 
+def test_landing_army_pay_survives_previous_month_close(player, steps):
+    read = player.client.app.state.web.game.court.read
+    army = "关宁军 / 宁锦防线"
+    october = read.calendar().data
+    steps["work"] = ordered({"facts": [{
+        "entity_type": "account", "entity": "内库", "create": False, "text": "拨关宁军当月饷十四万四千两",
+        "changes": [{"field": "taels", "value": -144000, "purpose": "当月饷",
+                     "counterpart": {"entity_type": "army", "entity": army}}],
+    }]}).model()
+    player.night(decree("内库发关宁军当月饷。"))
+    state = player.press()
+    assert state["failure"] is None
+    november = state["date"]
+    assert (october["month"], november["month"]) == (10, 11)
+    target, = read.entities("audit", kind="army", key=army)
+    payment, = read.facts("audit", entity_id=target.id, kind="monthly_payment", date=october)
+    assert payment.detail["prior_paid"] == 0
+    assert payment.detail["paid"] == 14.4
+    assert target.data["arrears"] == pytest.approx(60 + GARRISON_LOSS)
+    assert target.data["month_paid"] == {"date": november, "amount": 14.4}
+
+    player.night()
+    assert player.press()["failure"] is None
+    payment, = read.facts("audit", entity_id=target.id, kind="monthly_payment", date=november)
+    assert payment.detail["prior_paid"] == 14.4
+    assert payment.detail["paid"] == payment.detail["unpaid"] == 0
+
+
+def press_and_reconcile(player, account):
+    before = player.state["treasury"][account]
+    state = player.press()
+    if state["failure"] is None:
+        detail = state["treasury_detail"][account]
+        assert detail["net"] == round((state["treasury"][account] - before) / 10000, 2)
+
+
 @pytest.mark.parametrize("case,game_db", [
     pytest.param((case, *FUNDED_AFFAIRS[0][:2]), FUNDED_AFFAIRS[0][2] if case in {"regular", "reduce", "stop", "reorder"} else "opening_db", id=case)
     for case in ("regular", "until", "factor", "defer", "reduce", "stop", "reorder", "shortage", "resume")
@@ -206,7 +242,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             steps["work"] = work.model()
             player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
                          facts=declaration["facts"] if given_out else ())
-            player.press()
+            press_and_reconcile(player, account)
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
             reported = [r for results in work.results for batch in results for result in batch.values() for r in result.get("result", ())]
             payments = [r for r in reported if r["event"] == "monthly_payment" and r["key"] == name]

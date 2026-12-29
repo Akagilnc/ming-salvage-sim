@@ -495,7 +495,13 @@ def _payment(
     }
     if paid > net_paid:
         detail["loss"] = paid - net_paid
-    return detail, {
-        "arrears": target.data.get("arrears", 0) + unpaid,
-        "month_paid": {"date": date, "amount": prior + net_paid},
-    }
+    return detail, _payment_credit(target.data, date, unpaid, prior + net_paid)
+
+
+def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:
+    received: Item = {"arrears": data.get("arrears", 0) + unpaid}
+    # A decree can already have paid the new month before the old one closes.
+    credited = data.get("month_paid", {}).get("date")
+    if not credited or (credited["year"], credited["month"]) <= (date["year"], date["month"]):
+        received["month_paid"] = {"date": date, "amount": amount}
+    return received
