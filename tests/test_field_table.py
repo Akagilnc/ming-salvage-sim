@@ -1,6 +1,7 @@
 import json
 
 from ming.middle.declaration import Change
+from ming.middle.fields import FIELDS
 from ming.middle.fiscal import levers
 from ming.middle.opening import CONTENT
 from ming.middle.translate import FIELD_TABLE
@@ -8,6 +9,7 @@ from ming.middle.translate import FIELD_TABLE
 
 def test_field_table_distinguishes_deltas_from_new_values() -> None:
     allowed = FIELD_TABLE["allowed_fields"]
+    assert ("region", "embezzlement_rate") not in FIELDS
     region = allowed["region"]
     other = "_other(交新值，不交增减)"
     assert region["public_support"].startswith("[新值/")
@@ -27,7 +29,8 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert len(json.dumps(FIELD_TABLE, ensure_ascii=False)) < 8000
 
 
-def test_taicang_decrees_can_reduce_human_but_not_natural_losses():
+def test_central_decrees_can_reduce_human_but_not_natural_losses():
     keys = levers(json.loads((CONTENT / "fiscal_config.json").read_text())["items"])
-    assert "central_taicang_human_loss_rate" in keys
-    assert "central_taicang_sink_loss_rate" not in keys
+    for route in ("taicang", "jingyun"):
+        assert f"central_{route}_human_loss_rate" in keys
+        assert f"central_{route}_sink_loss_rate" not in keys

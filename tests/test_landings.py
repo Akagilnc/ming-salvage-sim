@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from tests.desk_models import decree, ordered
-from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
+from tests.recorded import GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying, retried
 from tests.test_desk import player
 from tests.test_month import GUOKU_ORDER
@@ -60,11 +60,14 @@ def assert_relief(ledgers):
     ledger = ledgers[-1]
     names = {e["id"]: e["key"] for e in ledger["entities"]}
     relief, supply, follow_up, garrison = "陕西赈务", "关宁补饷", "续解关宁", "关宁军 / 宁锦防线"
-    assert [next(e["data"]["arrears"] for e in month["entities"] if e["key"] == garrison) for month in ledgers] == [60, 60, 40, 0]
+    assert [next(e["data"]["arrears"] for e in month["entities"] if e["key"] == garrison) for month in ledgers] == pytest.approx(
+        [60 + GARRISON_LOSS, 60 + 2 * GARRISON_LOSS, 40 + 3 * GARRISON_LOSS, 0])
     receipts = [(names[f["entity_id"]], f["detail"]) for f in ledger["facts"] if f["kind"] == "received"]
+    payoff = next(d["actual"] for name, d in receipts if name == garrison and d["source"] == follow_up and d["nominal"] == 300000)
+    assert payoff == pytest.approx((10 + 3 * GARRISON_LOSS) * 10_000, abs=1e-8)
     assert [(d["source"], d["purpose"], d["nominal"], d["actual"], d["limit_reason"]) for name, d in receipts if name == garrison] == [
         (supply, "补欠", 200000, 200000, None), (supply, "补欠", 400000, 300000, "balance"),
-        (follow_up, "补欠", 300000, 100000, "obligation"), (follow_up, "补欠", 1000, 0, "obligation"),
+        (follow_up, "补欠", 300000, payoff, "obligation"), (follow_up, "补欠", 1000, 0, "obligation"),
         (follow_up, "当月饷", 900000, 144000, "obligation"),
     ]
     assert sorted((d["source"], name, d["purpose"] or "", d["nominal"], d["actual"], d["limit_reason"] or "")
@@ -82,7 +85,7 @@ def assert_relief(ledgers):
         ("内库", -300000), ("国库", -550000), ("国库", -2000000),
         (relief, -90000), (relief, -60000), (relief, -50000), (relief, -100000),
         (supply, -20000), (supply, -30000), (supply, -200000), (supply, 0), (supply, -300000),
-        (follow_up, -100000), (follow_up, 0), (follow_up, -144000), (follow_up, -50000)])
+        (follow_up, -payoff), (follow_up, 0), (follow_up, -144000), (follow_up, -50000)])
 
 
 def assert_whereabouts(ledgers):
@@ -227,13 +230,13 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             assert payments[-1]["paid"] < payments[-1]["due"]
             # What the first payment fell short of stays in arrears; the press that closes its month does not make it up.
             assert (rows[("account", "国库")]["taels"] == 0) == bool(expected[index])
-            assert all(f["detail"]["unpaid"] == 0 for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["account"] == "国库" and f["detail"]["recipient"] != name)
+            assert all(f["detail"]["unpaid"] == f["detail"].get("loss", 0) for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["account"] == "国库" and f["detail"]["recipient"] != name)
         else:
             assert [p["paid"] for p in payments] == [paid for _, paid in sum(expected[:index + 1], [])]
             assert rows[("affair", name)]["arrears"] == (25 if case == "defer" else 0)
             # Only the prior 25万 payment is available, not arrears or this month's settlement.
             assert [(f["detail"]["actual"], rows["army", "关宁军 / 宁锦防线"]["arrears"])
-                    for f in ledger["facts"] if f["kind"] == "received"] == ([(250000, 35)] if case == "defer" and index == 2 else [])
+                    for f in ledger["facts"] if f["kind"] == "received"] == ([(250000, pytest.approx(35 + 3 * GARRISON_LOSS))] if case == "defer" and index == 2 else [])
             if index == 0 and account == "国库":
                 assert rows[("account", "国库")]["taels"] == pytest.approx(REPLAY_TREASURY - expected[0][0][1] * 10_000)
         assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]

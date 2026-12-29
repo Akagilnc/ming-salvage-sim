@@ -241,10 +241,10 @@ def calculated_values(
 ) -> tuple[FactValues, dict[tuple[str, str], Item]]:
     """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
     expenses: set[str] = set()
+    rates: set[str] = set()
     remittances: set[str] = set()
-    for report in result.reports:
-        if report.entity_type == "incumbency":
-            known("incumbency", report.entity)
+    for report in (r for r in result.reports if r.entity_type == "incumbency"):
+        known("incumbency", report.entity)
     for _, payment, fact in entries:
         entity = known(fact.entity_type, fact.entity)
         if payment:
@@ -255,9 +255,10 @@ def calculated_values(
                 recipient = known(change.counterpart.entity_type, change.counterpart.entity)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
                     expenses.add(recipient.key)
-    rates = {expense_rate(key) for key in expenses if key != "建筑维护_base"} - {
-        key for kind, key in existing if kind == "fiscal"
-    }
+                if entity.kind == "account" and entity.key == "国库" and recipient.kind == "army":
+                    rates.update(("central_jingyun_sink_rate", "central_jingyun_sink_loss_rate", "central_jingyun_human_loss_rate"))
+    rates.update(expense_rate(key) for key in expenses if key != "建筑维护_base")
+    rates -= {key for kind, key in existing if kind == "fiscal"}
     if rates:
         for row in ledger.entities(kind="fiscal", query=ENTITY_ROWS.where(E.key.in_(rates))):
             existing[row["kind"], row["key"]] = row
@@ -486,9 +487,11 @@ def record_receipts(
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
     if recipient.kind == "account":
         changes["taels"] = recipient.data["taels"] - amount
+    received = detail.get("received", -amount)
     record(recipient, "received", {
         "nominal": -change.value,
-        "actual": -amount,
+        "actual": received,
+        **({"loss": -amount - received} if -amount > received else {}),
         "source": fact.entity,
         "purpose": change.purpose,
         "limit_reason": detail["limit_reason"],
