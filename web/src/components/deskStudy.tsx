@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Snapshot, Treasury, TreasuryDetail } from '../types';
-import { formatMingDate } from './deskDocument';
+import { formatMingDate, formatTaels, type DeskTarget } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -11,7 +11,20 @@ const CMD = {
   过月: { image: '拟诏', box: { left: '76.5%', top: '76.5%', width: '11.5%', height: '18%' }, text: { left: '85.0%', top: '94.6%' } },
 } as const;
 
-export function DeskFurniture(props: {
+export interface Situation {
+  id: string;
+  name: string;
+  target?: DeskTarget;
+  note?: string;
+}
+
+interface SituationProps {
+  situations: Situation[];
+  nightUnhandled: boolean;
+  onJump: (target: DeskTarget) => void;
+}
+
+export function DeskFurniture(props: SituationProps & {
   treasury: NonNullable<Snapshot['game']>['treasury'];
   detail: TreasuryDetail | null;
   waitingNote: string;
@@ -19,8 +32,6 @@ export function DeskFurniture(props: {
   month: number;
   settling: boolean;
   deskClosed: boolean;
-  situations: { id: string; name: string }[];
-  nightUnhandled: boolean;
   audienceDisabled: boolean;
   rosterOpen: boolean;
   petitionCount: number;
@@ -37,7 +48,7 @@ export function DeskFurniture(props: {
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
-    <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onTogglePetitions={props.onTogglePetitions} />
+    <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onJump={props.onJump} />
     <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}
       title={`${props.year} 年 ${props.month} 月（${formatMingDate(props.year, props.month)}）`}>
       {props.year} 年 {props.month} 月
@@ -68,11 +79,6 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-export function formatTaels(amount: number): string {
-  if (Math.round(amount) === 0 || Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
-  return `${Math.round(amount)} 两`;
-}
-
 function TreasuryPlaque(props: {
   left: string; account: Treasury; title: string; amount?: number; detail: TreasuryDetail | null;
 }) {
@@ -82,26 +88,32 @@ function TreasuryPlaque(props: {
   const id = `ledger-${account}`;
   const ledger = detail?.[account];
   return <>
-    <TopPlaque left={props.left} label={label} title={props.title} target={id}>{formatTaels(amount)}</TopPlaque>
+    <TopPlaque left={props.left} label={label} title={props.title} target={id}>
+      <span className={account === '国库' && amount <= 0 ? 'treasury-warning' : undefined}>{formatTaels(amount)}</span>
+    </TopPlaque>
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
       {detail && ledger ? <>
         <p>{formatMingDate(detail.date.year, detail.date.month)} · 单位 万两</p>
         <LedgerItems label="收入" items={ledger.income} />
         <LedgerItems label="支出" items={ledger.expense} />
+        {ledger.unpaid && Object.keys(ledger.unpaid).length > 0 && <LedgerItems label="本月欠发" items={ledger.unpaid} />}
         <strong>净变动 <span>{ledger.net > 0 ? '+' : ''}{ledger.net.toFixed(2)}</span></strong>
       </> : <p>开局首月，尚未月结。</p>}
     </section>
   </>;
 }
 
+const ledgerLabels: Record<string, string> = { 建筑产出: '官业杂入', 建筑维护: '官署修缮' };
+
 function LedgerItems({ label, items }: { label: string; items: Record<string, number> }) {
   const rows = Object.entries(items);
   return <dl>
     <dt>{label}</dt>
-    {rows.length ? rows.map(([name, value]) =>
-      <dd key={name}>{name.endsWith('_base') ? name.slice(0, -5) : name}<span>{value.toFixed(2)}</span></dd>
-    ) : <dd>无</dd>}
+    {rows.length ? rows.map(([key, value]) => {
+      const name = key.endsWith('_base') ? key.slice(0, -5) : key;
+      return <dd key={key}>{ledgerLabels[name] ?? name}<span>{value.toFixed(2)}</span></dd>;
+    }) : <dd>无</dd>}
   </dl>;
 }
 
@@ -180,24 +192,26 @@ function TerrainFrame() {
   </>;
 }
 
-function SituationScroll(props: { situations: { id: string; name: string }[]; nightUnhandled: boolean; onTogglePetitions: () => void }) {
+function SituationScroll(props: SituationProps) {
   return <div className="hud2-issue-quad" style={SCROLL_FRAME}>
     <aside className="situation-panel" aria-label="近期局势">
       <div className="situation-group">
         <div className="situation-group-title">近期局势</div>
         <div className="situation-list">
-          {props.situations.map(item => <SituationRow key={item.id} name={item.name} onClick={props.onTogglePetitions} />)}
-          {props.nightUnhandled && <SituationRow name="接不住" onClick={props.onTogglePetitions} />}
+          {props.situations.map(item => <SituationRow key={item.id} item={item} onJump={props.onJump} />)}
+          {props.nightUnhandled && <SituationRow item={{ id: 'night', name: '接不住', note: '召对记录' }} onJump={props.onJump} />}
         </div>
       </div>
     </aside>
   </div>;
 }
 
-function SituationRow(props: { name: string; onClick: () => void }) {
-  return <button type="button" className="situation-row" onClick={props.onClick}>
-    <span className="situation-row-head"><span className="situation-name">{props.name}</span></span>
-  </button>;
+function SituationRow({ item, onJump }: { item: Situation; onJump: SituationProps['onJump'] }) {
+  const { target, name, note } = item;
+  const label = <span className="situation-row-head"><span className="situation-name" title={note || name}>{name}</span></span>;
+  return target
+    ? <button type="button" className="situation-row" onClick={() => onJump(target)}>{label}</button>
+    : <div className="situation-row" title={note}>{label}</div>;
 }
 
 export function DeskMenu(props: {

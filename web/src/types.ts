@@ -42,6 +42,7 @@ export type Treasury = "国库" | "内库";
 export type TreasuryDetail = { date: Desk["date"] } & Record<Treasury, {
   income: Record<string, number>;
   expense: Record<string, number>;
+  unpaid?: Record<string, number>;
   net: number;
 }>;
 export interface Snapshot {
@@ -53,6 +54,7 @@ export interface Snapshot {
   required_settings: Partial<Record<Settings['backend'], (keyof Settings)[]>>;
   game: null | {
     live: { delta?: string };
+    reign_stats?: { months: number; approved: number; held: number; returned: number; forced: number; audiences: number } | null;
     game_over?: { ending: string; title: string; epitaph: string } | null;
     treasury?: Partial<Record<Treasury, number>>;
     treasury_detail: TreasuryDetail | null;
