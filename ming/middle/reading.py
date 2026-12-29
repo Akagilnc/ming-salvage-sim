@@ -101,6 +101,8 @@ class Records:
         unpaid: defaultdict[str, float] = defaultdict(float)
         for payment in project_facts(self._ledger, identity, payments):
             detail = payment.detail
+            if identity == "open" and detail["unpaid"] <= detail.get("loss", 0) + 1e-6:
+                continue
             if detail["unpaid"] > 0:
                 unpaid[detail["category"]] += detail["unpaid"]
         armies: list[Item] = []
@@ -109,8 +111,12 @@ class Records:
             arrears = data.get("arrears", 0)
             if payable_army(data) and arrears > 0:
                 monthly = data.get("manpower", 0) * data["salary_rate"] / WAN
+                months = arrears / monthly if monthly > 0 else None
+                # Discard floating-point noise at one month before rounding for display.
+                if identity == "open" and (months is None or round(months, 12) < 1):
+                    continue
                 armies.append({"army": army.key, "arrears_wan": round(arrears, 2),
-                               "arrears_months": round(arrears / monthly, 1) if monthly > 0 else None})
+                               "arrears_months": round(months, 1) if months is not None else None})
         return {
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
             "unpaid_last_month_wan": {k: amount for k, v in unpaid.items() if (amount := round(v, 2))},
