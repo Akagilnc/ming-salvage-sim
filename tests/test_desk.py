@@ -16,7 +16,7 @@ from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
 from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
-from tests.recorded import RECORDED, RECORDED_REPLIES
+from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY
 from tests.test_court import fact, reopening, replaying
 
 ACCEPTED = RECORDED_REPLIES["deliberation"]
@@ -142,7 +142,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     prepared = player.settle()
     assert (prepared["face"], prepared["petitions"]) == ("desk", [])
     assert [e["data"]["month"] for e in player.client.get("/records").json()["entities"] if e["kind"] == "calendar"] == [11]
-    assert not [g for g in work.inputs if any(i["kind"] != "天下事" for i in g["items"])] and stock(audit(game_db)) == 7657600 and prepared["desk"]["echoes"] == []
+    assert not [g for g in work.inputs if any(i["kind"] != "天下事" for i in g["items"])] and stock(audit(game_db)) == pytest.approx(REPLAY_INNER_TREASURY, abs=1e-7) and prepared["desk"]["echoes"] == []
     answered = player.press()
     assert {p["id"]: p["answer"]["disposition"] for p in next(
         i for g in work.inputs for i in g["items"] if i["kind"] == "御批"

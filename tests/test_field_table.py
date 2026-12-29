@@ -27,7 +27,8 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert len(json.dumps(FIELD_TABLE, ensure_ascii=False)) < 8000
 
 
-def test_taicang_decrees_can_reduce_human_but_not_natural_losses():
+def test_central_decrees_can_reduce_human_but_not_natural_losses():
     keys = levers(json.loads((CONTENT / "fiscal_config.json").read_text())["items"])
-    assert "central_taicang_human_loss_rate" in keys
-    assert "central_taicang_sink_loss_rate" not in keys
+    for route in ("taicang", "jingyun"):
+        assert f"central_{route}_human_loss_rate" in keys
+        assert f"central_{route}_sink_loss_rate" not in keys

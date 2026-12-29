@@ -32,6 +32,29 @@ def settling(fiscal_keys: Container[str]) -> bool:
     return SETTLEMENT in fiscal_keys
 
 
+def _arrears_rate(region: EntityView, p: Item) -> float:
+    return min(1.0, max(0.0, region.data.get("arrears_rate", p.get("逋赋率", 0))))
+
+
+def _region_health(region: EntityView) -> float:
+    if not remitting_region(region.data):
+        return 0.0
+    p = region.data.get("fiscal", {}).get(SETTLEMENT, {}).get("p", {})
+    return 1.0 - _arrears_rate(region, p)
+
+
+def _average_health(regions: list[EntityView]) -> float:
+    return sum(map(_region_health, regions)) / len(regions) if regions else 1.0
+
+
+def _central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
+    rates = (
+        existing.get(("fiscal", f"central_{route}_{part}_loss_rate"), {}).get("data", {}).get("value", 0)
+        for part in ("human", "sink")
+    )
+    return min(1.0, sum(max(0.0, rate) for rate in rates) / 100)
+
+
 def payable_army(data: Item) -> bool:
     """Pay an army only when 大明 owns it and it already has a salary rate."""
     return data.get("owner_power") == MING and "salary_rate" in data
@@ -52,6 +75,7 @@ def levers(config: Sequence[Item]) -> list[str]:
         *(row["key"] for row in config if row["budget_role"] == "fixed"),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
         "central_taicang_human_loss_rate",
+        "central_jingyun_human_loss_rate",
         f"{ESTATE}_base",
         f"{ESTATE}_rate",
     ]
@@ -131,6 +155,7 @@ class Accounts:
         self.date = self.calendar.data
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
+        self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
         self.buildings = [e for e in self.rows if e.kind == "building"]
         self.existing = {(e.kind, e.key): e.model_dump() for e in self.rows}
 
@@ -224,25 +249,22 @@ class Accounts:
             )
 
     def remittance(self, region: EntityView, p: Item, central_loss: float) -> None:
-        gross = p["起运定额"]
-        arrears_rate = min(1.0, max(0.0, p.get("逋赋率", 0)))
-        transit_rate = min(1.0, max(0.0, p.get("漂没率", 0)))
-        after_arrears = gross * (1 - arrears_rate)
-        after_transit = after_arrears * (1 - transit_rate)
-        net = after_transit * (1 - central_loss)
+        transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.get("漂没率", 0))))
+        assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0)
+        collected = assessed * (1 - _arrears_rate(region, p))
+        pool = min(collected, p["起运定额"])
+        arrived = pool * (1 - transit_rate)
+        net = arrived * (1 - central_loss)
         self._record_income(region, "国库", net, {
-            "category": "起运", "gross": gross,
-            "arrears_loss": gross - after_arrears,
-            "transit_loss": after_arrears - after_transit,
-            "central_loss": after_transit - net,
+            "category": "起运", "gross": p["起运定额"],
+            "collected": collected, "pool": pool,
+            "transit_loss": pool - arrived, "central_loss": arrived - net,
         })
 
     def revenues(self) -> None:
-        regions = [e for e in self.rows if e.kind == "region"]
+        regions = self.regions_by_key.values()
         remitting = [r for r in regions if remitting_region(r.data)]
-        central_human = max(0.0, self.config["central_taicang_human_loss_rate"].data["value"])
-        central_sink = max(0.0, self.config["central_taicang_sink_loss_rate"].data["value"])
-        central_loss = min(1.0, max(0.0, (central_human + central_sink) / 100))
+        central_loss = _central_loss("taicang", self.existing)
         for region in remitting:
             fiscal = region.data.get("fiscal", {})
             if settling(fiscal):
@@ -260,10 +282,19 @@ class Accounts:
                     amount = base * (weight / total_weight) * rate / 100
                     self.income(region, "国库", amount, category)
 
+        self.other_revenues()
+
+    def other_revenues(self) -> None:
+        regions = self.regions_by_key
+        capital = regions.get("北直隶 / 京师")
+        factors = {
+            "织造_base": _average_health([regions[k] for k in ("南直隶 / 南京", "浙江") if k in regions]),
+            "矿税_base": _average_health([r for r in regions.values() if settling(r.data.get("fiscal", {}))]),
+        }
         self.income(
             self.config[f"{ESTATE}_base"],
             "内库",
-            obligation(("fiscal", f"{ESTATE}_base"), self.existing),
+            obligation(("fiscal", f"{ESTATE}_base"), self.existing) * (_region_health(capital) if capital else 1.0),
             ESTATE,
         )
         for item in self.config.values():
@@ -274,13 +305,16 @@ class Accounts:
                 self.income(
                     item,
                     item.data["account"],
-                    obligation((item.kind, item.key), self.existing),
+                    obligation((item.kind, item.key), self.existing) * factors.get(item.key, 1.0),
                     item.key,
                 )
 
     def production(self) -> None:
         world = next(e for e in self.rows if e.kind == "world")
         for building in self.buildings:
+            region = self.regions_by_key.get(building.data.get("region_id", ""))
+            if region is not None and not remitting_region(region.data):
+                continue
             metric = building.data.get("output_metric", "")
             amount = (
                 building.data.get("output_amount", 0)
@@ -288,6 +322,8 @@ class Accounts:
                 / 100
             )
             if metric in self.accounts:
+                if region is not None:
+                    amount *= _region_health(region)
                 self.income(building, metric, amount, "建筑产出")
             elif metric:
                 field = OUTPUT_SCALES[metric]
@@ -342,6 +378,10 @@ def monthly_payment(
     policy = active_policy(target.data, date)
     payable = max(0, due * (1 - policy.defer) - prior)
     paid = min(payable, account.data["taels"] / WAN)
+    net_paid = paid
+    if account.key == "国库" and target.kind == "army":
+        net_paid *= 1 - _central_loss("jingyun", existing)
+    unpaid = remaining - net_paid
     detail: Item = {
         "date": date,
         "category": category,
@@ -350,11 +390,13 @@ def monthly_payment(
         "due": due,
         "prior_paid": prior,
         "paid": paid,
-        "unpaid": remaining - paid,
+        "unpaid": unpaid,
         "limit_reason": "balance" if paid < payable else "policy" if payable < remaining else None,
         "unit": "万两",
     }
+    if paid > net_paid:
+        detail["loss"] = paid - net_paid
     return detail, {"taels": max(0, account.data["taels"] - paid * WAN)}, {
-        "arrears": target.data.get("arrears", 0) + (remaining - paid),
-        "month_paid": {"date": date, "amount": prior + paid},
+        "arrears": target.data.get("arrears", 0) + unpaid,
+        "month_paid": {"date": date, "amount": prior + net_paid},
     }
