@@ -86,7 +86,7 @@ function recentSituations(book: Records, people: Entity[], desk: Desk) {
     if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
     const echo = desk.echoes.find(e => e.decree_id === id)
       ?? desk.echoes.find(e => e.title === name)
-      ?? desk.echoes.find(e => e.title.includes(name) || name.includes(e.title));
+      ?? desk.echoes.find(e => e.title.trim().length >= 2 && name.trim().length >= 2 && (e.title.includes(name) || name.includes(e.title)));
     situations.set(name, echo ? { id, name, target: { kind: 'echo', id: echo.decree_id } }
       : { id, name, note: '本月暂无对应奏疏或回音' });
   }
