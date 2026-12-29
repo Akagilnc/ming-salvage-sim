@@ -16,7 +16,9 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert allowed["account"]["taels"].startswith("[delta/")
     assert "_other" not in region
     assert "unrest" in region[other]
-    assert "game_over" in allowed["world"][other]
+    for kind, field in (("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power")):
+        assert allowed[kind][field] == FIELDS[kind, field].meaning
+        assert field not in allowed[kind].get(other, [])
     game_over = FIELD_TABLE["field_schemas"]["GameOver"]
     assert set(game_over["required"]) == {"ending", "title", "epitaph"}
     assert set(game_over["required"]) <= game_over["properties"].keys()
