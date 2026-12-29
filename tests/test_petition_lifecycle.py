@@ -13,13 +13,18 @@ pytestmark = pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 
 
 def test_held_petition_is_answered_without_a_revision(player, game_db):
-    petition = player.desk["matters"][0]["petitions"][0]
-    options = petition["options"]
-    assert [o["title"] for o in options[-2:]] == ["发回改票", "留中"]
-    assert player.act("choose", petition=petition["id"], option=len(options) - 1) == 204
+    matter = player.desk["matters"][0]
+    for petition in matter["petitions"]:
+        options = petition["options"]
+        assert [o["title"] for o in options[-2:]] == ["发回改票", "留中"]
+        assert player.act("choose", petition=petition["id"], option=len(options) - 1) == 204
     with closing(Court(game_db)) as court:
-        choice, = court.read.facts("audit", kind="choice", detail={"petition_id": petition["id"]})
-        assert choice.detail["disposition"] == "held"
+        choices = court.read.facts("audit", kind="choice", detail={"matter_id": matter["id"]})
+        assert {c.detail["petition_id"]: c.detail["disposition"] for c in choices} == {
+            p["id"]: "held" for p in matter["petitions"]}
+        ruling, = court.read.facts("audit", kind="ruled", detail={"matter_id": matter["id"]})
+        assert not court.read.facts("audit", entity_id=ruling.entity_id, kind=("landed", "decreed"))
+        assert not court.read.facts("audit", kind="decreed", detail={"decree_id": str(ruling.entity_id)})
         assert not court.returned_petitions()
 
 
