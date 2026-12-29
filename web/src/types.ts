@@ -38,6 +38,12 @@ export interface Desk {
 }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null; light_model?: Settings | null }
+export type Treasury = "国库" | "内库";
+export type TreasuryDetail = { date: Desk["date"] } & Record<Treasury, {
+  income: Record<string, number>;
+  expense: Record<string, number>;
+  net: number;
+}>;
 export interface Snapshot {
   navigation: number;
   saves: { name: string; saved_at: number }[];
@@ -48,7 +54,8 @@ export interface Snapshot {
   game: null | {
     live: { delta?: string };
     game_over?: { ending: string; title: string; epitaph: string } | null;
-    treasury?: Partial<Record<"国库" | "内库", number>>;
+    treasury?: Partial<Record<Treasury, number>>;
+    treasury_detail: TreasuryDetail | null;
     face: 'desk' | 'audience' | 'month';
     date: { year: number; month: number };
     night: Night | null;

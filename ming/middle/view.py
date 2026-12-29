@@ -313,6 +313,11 @@ def entities(
                     )) if prepare is not None and row.get("dossier") is not None else dossiers.get(row["key"], {}),
                     row, identity, appointments, qualitative=prepare is None or prepare.numeric,
                 )
+                if identity == "emperor" and (
+                    "尚未出生" in original["data"].get("identity_description", "")
+                    or (original["data"].get("status") == "offstage" and not row["data"]["appointments"])
+                ):
+                    continue
             row["data"] = ({destination: travel_days(distance) for destination, distance in row["data"].items()}
                            if row["kind"] == "distance" and identity != "audit" else row["data"])
             if identity not in ("audit", "world", "open"):

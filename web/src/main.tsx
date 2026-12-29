@@ -263,7 +263,7 @@ export function App() {
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const furniture = <DeskFurniture
-    treasury={game.treasury} waitingNote={waitingNote}
+    treasury={game.treasury} detail={game.treasury_detail} waitingNote={waitingNote}
     year={game.date.year} month={game.date.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
