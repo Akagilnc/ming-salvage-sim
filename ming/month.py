@@ -82,7 +82,7 @@ class Month:
     async def advance(self, translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
         calendar = self.court.read.calendar()
         desk = Desk(self.court.read, calendar.data)
-        closing = desk.date if desk.filled else previous_month(desk.date)
+        closing = desk.date if desk.filled else {**desk.date, **previous_month(desk.date)}
         _, result = await gather_or_raise(self.tell(next_month(closing)), self.settle(calendar, closing, translated))
         return bool(result)
 
@@ -99,7 +99,7 @@ class Month:
             ready = await translated(calendar=calendar)
             if ready is None:
                 return False
-            self.court.settle(ready, next_month(closing))
+            self.court.settle(ready, next_month(closing), accounts=False)
             calendar = self.court.read.calendar()
             self.shown(date=calendar.data)
         self.court.settle_journeys({**calendar.data, "day": DESK_DAY})
@@ -116,7 +116,7 @@ class Month:
         activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
         calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
         await gather_or_raise(
-            self.bring(calendar, calls, work, activity),
+            self.bring(closing, calls, work, activity),
             self.answer(calendar.data, desk.unanswered),
             *(self.answer(calendar.data, set(front), call) for front, call in zip(fronts, calls)),
         )
@@ -136,10 +136,12 @@ class Month:
                 self.shown(date=date)
             await gather_or_raise(*(write_chunk(chunk) for chunk in chunks))
 
-    async def bring(self, calendar: EntityView, calls: list[asyncio.Task[None]], work: Works, activity: bool) -> None:
+    async def bring(self, closing: dict[str, Any], calls: list[asyncio.Task[None]], work: Works, activity: bool) -> None:
         """Wait for physical work, not for the people writing its answers."""
+        calendar = work.calendar
         date = calendar.data
         await gather_or_raise(*calls)
+        self.court.settle_accounts(calendar, date=closing)
         self.court.settle_journeys({**date, "day": DESK_DAY})
         if self.court.read.game_over() is not None:
             self.shown(date=date)

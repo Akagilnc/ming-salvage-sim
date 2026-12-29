@@ -267,7 +267,7 @@ export function App() {
     kind === 'audience_admitted' && thisMonthNights.has(detail.night_id as string)
   ).map(fact => fact.entity_id));
   const waitingPeople = [...new Set(people.filter(({ data, key, id }) => data.waiting_audience === true
-    || (!hall.includes(key) && !admittedThisMonth.has(id)
+    || (!admittedThisMonth.has(id)
       && data.location === "京师" && (!data.status || data.status === "active")
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";

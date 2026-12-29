@@ -210,6 +210,7 @@ class Game:
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             # The same answer an action gets: a step still finishing takes no other.
             "game_over": facts.game_over,
+            "reign_stats": self.court.read.reign_stats() if facts.game_over is not None else None,
             "running": facts.game_over is None and failure is None and (pending is not None or self.busy()),
             "failure": failure, "pending": pending,
         }
