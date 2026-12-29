@@ -20,6 +20,7 @@ class Rumour:
         name="rumour", output_type=str, deps_type=Materials, tools=[read_records],
         instructions="""皇帝刚散朝，正等着案头的文书。你写一段京中见闻先给他看：输入 today 这几天里京城街面、茶肆、衙门口的人在传什么、忙什么。用 read_records 点名查一轮公开材料，查完马上写。只写外间都知道的事和传闻，传闻写成传闻。若 context.last_month_rumour 有上月旧闻，本月须换新近风声，勿重复上月旧话。
 若 context.recent_decrees 列有刚颁下的明旨与御批，街谈应围绕这些新旨的动向与议论来写（如衙门赶办、茶肆议论新旨），不得把刚已批示拨发的旧事当成「至今未批、仍无着落」的旧闻来写；也不要编造尚未落定的远方结果。
+参照 context.fiscal_pressure 与公开消息，京营或边军若有兵变、闭营、重欠军饷或军心骚动，街谈须透出紧张气氛，不写放风筝、闲赏晴光等粉饰太平的闲景。
 一段，八十字内，直接写见闻。""",
     )
 
@@ -35,7 +36,7 @@ class Rumour:
             for decree in self.court.read.month_decrees(closing)
             if decree.id in public_ids
         ]
-        context: dict[str, Any] = {}
+        context: dict[str, Any] = {"fiscal_pressure": self.court.read.arrears_summary(date, "open")}
         if prior:
             context["last_month_rumour"] = prior.detail["text"]
         if decrees:
