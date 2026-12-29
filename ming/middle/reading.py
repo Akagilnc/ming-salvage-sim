@@ -296,6 +296,15 @@ class Records:
             E.data["status"].as_string() == "active")
         return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
 
+    def admitted_last_month(self, date: Item) -> list[str]:
+        closing = previous_month(date)
+        people = FACT_ROWS.with_only_columns(E.key).where(
+            F.kind == "audience_admitted",
+            F.position > func.coalesce(queries.advance(previous_month(closing)), 0),
+            F.position < queries.advance(closing),
+        ).order_by(None).distinct()
+        return [row["key"] for row in self._ledger.scan(people)]
+
     def waiting_audience(self) -> list[str]:
         people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
             E.kind == "person",
