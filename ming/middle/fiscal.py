@@ -84,6 +84,7 @@ def levers(config: Sequence[Item]) -> list[str]:
     """Fiscal values the month accounts read; no other value is a decree lever."""
     return [
         *(row["key"] for row in config if row["budget_role"] == "fixed"),
+        *(f"{category}_base" for category in REGION_TAXES.values()),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
         "central_taicang_human_loss_rate",
         "central_jingyun_human_loss_rate",

@@ -192,6 +192,15 @@ def test_open_arrears_exclude_secret_grants(player, steps):
     assert "暗查魏宅" not in read.arrears_summary(date, "open")["unpaid_last_month_wan"]
 
 
+def test_raising_tax_bases_increases_monthly_treasury_income(player):
+    player.night(facts=[fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10)])
+    assert player.press()["failure"] is None
+    court = player.client.app.state.web.game.court
+    income = court.read.facts("audit", kind="monthly_income", detail={"account": "国库"})
+    for category, expected in (("盐税", 30), ("商税", 10 * 75 / 77)):
+        assert sum(f.detail["amount"] for f in income if f.detail["category"] == category) == pytest.approx(expected)
+
+
 def test_transit_loss_applies_after_arrears_before_taicang(game_db):
     with closing(Court(game_db)) as court:
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "transit_loss_rate": .2})
