@@ -175,6 +175,15 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
         assert amounts.get(("建筑产出", building), 0) == pytest.approx(output * health)
 
 
+@pytest.mark.parametrize("unrest", [90, 100])
+def test_unrest_reduces_granary_support(game_db, unrest):
+    with closing(Court(game_db)) as court:
+        court.record(("region", "北直隶 / 京师"), [("changed", {})], {"arrears_rate": .5, "unrest": unrest})
+        court.settle_accounts(court.read.calendar())
+        outputs = court.read.facts("audit", kind="monthly_output", detail={"source": "京师常平仓", "field": "public_support"})
+        assert [f.detail["actual"] for f in outputs] == pytest.approx([2 * .48 * .5 * .1] if unrest == 90 else [])
+
+
 @pytest.mark.parametrize("surcharge", [-8, 0, 3])
 def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
     with closing(Court(game_db)) as court:

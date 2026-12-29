@@ -321,11 +321,15 @@ class Accounts:
                 * building.data.get("condition", 100)
                 / 100
             )
+            if region is not None:
+                amount *= _region_health(region)
             if metric in self.accounts:
-                if region is not None:
-                    amount *= _region_health(region)
                 self.income(building, metric, amount, "建筑产出")
             elif metric:
+                if region is not None:
+                    amount *= max(0.0, 1.0 - region.data.get("unrest", 0) / 100)
+                if amount <= 0:
+                    continue
                 field = OUTPUT_SCALES[metric]
                 lower, upper = cast(tuple[float, float], FIELDS["world", field].bounds)
                 actual = min(upper, max(lower, world.data[field] + amount))
