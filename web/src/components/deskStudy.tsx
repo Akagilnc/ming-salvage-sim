@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Snapshot } from '../types';
+import type { Snapshot, Treasury, TreasuryDetail } from '../types';
 import { formatMingDate } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
@@ -13,6 +13,7 @@ const CMD = {
 
 export function DeskFurniture(props: {
   treasury: NonNullable<Snapshot['game']>['treasury'];
+  detail: TreasuryDetail | null;
   waitingNote: string;
   year: number;
   month: number;
@@ -41,8 +42,8 @@ export function DeskFurniture(props: {
       title={`${props.year} 年 ${props.month} 月（${formatMingDate(props.year, props.month)}）`}>
       {props.year} 年 {props.month} 月
     </TopPlaque>
-    <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
-    <TreasuryPlaque left="50.9%" label="内库" title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
+    <TreasuryPlaque left="38.1%" account="国库" detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="50.9%" account="内库" detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title={hint ? `召对：${hint}` : '召对：传召臣工面议'} waitingNote={props.waitingNote}
       ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
@@ -72,20 +73,48 @@ export function formatTaels(amount: number): string {
   return `${Math.round(amount)} 两`;
 }
 
-function TreasuryPlaque(props: { left: string; label: string; title: string; amount: number | undefined }) {
-  const { amount, ...plaque } = props;
+function TreasuryPlaque(props: {
+  left: string; account: Treasury; title: string; amount?: number; detail: TreasuryDetail | null;
+}) {
+  const { amount, account, detail } = props;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
-  return <TopPlaque {...plaque}>{formatTaels(amount)}</TopPlaque>;
+  const label = account === '国库' ? '太仓' : account;
+  const id = `ledger-${account}`;
+  const ledger = detail?.[account];
+  return <>
+    <TopPlaque left={props.left} label={label} title={props.title} target={id}>{formatTaels(amount)}</TopPlaque>
+    <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
+      <h2>{label}月结</h2>
+      {detail && ledger ? <>
+        <p>{formatMingDate(detail.date.year, detail.date.month)} · 单位 万两</p>
+        <LedgerItems label="收入" items={ledger.income} />
+        <LedgerItems label="支出" items={ledger.expense} />
+        <strong>净变动 <span>{ledger.net > 0 ? '+' : ''}{ledger.net.toFixed(2)}</span></strong>
+      </> : <p>开局首月，尚未月结。</p>}
+    </section>
+  </>;
 }
 
-function TopPlaque(props: { left: string; label: ReactNode; title?: string; children: ReactNode }) {
-  return <div className={`hud2-slot hud2-year${props.title ? ' hud2-treasury' : ''}`}
-    style={{ left: props.left, top: '8.1%' }} title={props.title}>
-    <span className="hud2-block">
-      <span className="hud2-lab">{props.label}</span>
-      <span className="hud2-val">{props.children}</span>
-    </span>
-  </div>;
+function LedgerItems({ label, items }: { label: string; items: Record<string, number> }) {
+  const rows = Object.entries(items);
+  return <dl>
+    <dt>{label}</dt>
+    {rows.length ? rows.map(([name, value]) =>
+      <dd key={name}>{name.endsWith('_base') ? name.slice(0, -5) : name}<span>{value.toFixed(2)}</span></dd>
+    ) : <dd>无</dd>}
+  </dl>;
+}
+
+function TopPlaque(props: { left: string; label: ReactNode; title: string; children: ReactNode; target?: string }) {
+  const style = { left: props.left, top: '8.1%' };
+  const block = <span className="hud2-block">
+    <span className="hud2-lab">{props.label}</span>
+    <span className="hud2-val">{props.children}</span>
+  </span>;
+  return props.target
+    ? <button type="button" popoverTarget={props.target} className="hud2-slot hud2-year hud2-treasury"
+        style={style} title={props.title}>{block}</button>
+    : <div className="hud2-slot hud2-year" style={style} title={props.title}>{block}</div>;
 }
 
 export function WaitingSlip() {

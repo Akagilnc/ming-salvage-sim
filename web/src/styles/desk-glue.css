@@ -6,14 +6,9 @@
 }
 
 /* The date plaque is not a control. .hud2-slot sets cursor:pointer. */
-.hud2-stage .hud2-year {
+.hud2-stage div.hud2-year {
   cursor: default;
   pointer-events: none;
-}
-
-.hud2-stage .hud2-treasury {
-  cursor: default;
-  pointer-events: auto;
 }
 
 /* The terrain image used to be an SVG image filling the map tile. */

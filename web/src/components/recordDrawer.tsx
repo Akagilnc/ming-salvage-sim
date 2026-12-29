@@ -51,7 +51,6 @@ function RosterList(props: {
 }) {
   const [query, setQuery] = React.useState('');
   const rows = props.people
-    .filter(person => !String(person.data.identity_description ?? '').includes('尚未出生'))
     .map(person => ({
       person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
     }))

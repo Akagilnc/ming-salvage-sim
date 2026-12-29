@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any, TypedDict, Unpack, cast
 from uuid import UUID
 
-from sqlalchemy import Select, or_, select, tuple_
+from sqlalchemy import Select, func, or_, select, tuple_
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -32,6 +32,7 @@ from ming.middle.view import (
 )
 
 
+TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
 
 
@@ -84,8 +85,30 @@ class Records:
         return {
             account.key: account.data["taels"]
             for account in self.entities("open", kind="account")
-            if account.key in ("国库", "内库") and "taels" in account.data
+            if account.key in TREASURIES and "taels" in account.data
         }
+
+    def treasury_breakdown(self) -> Item | None:
+        latest = self._ledger.read(select(F.date).where(F.kind == "month_accounts").order_by(F.position.desc()).limit(1))
+        if not latest:
+            return None
+        date = latest[0]["date"]
+        category = F.detail["category"].as_string()
+        amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
+        # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
+        flows = FACT_ROWS.order_by(None).where(E.kind == "account", E.key.in_(TREASURIES)).with_only_columns(
+            E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
+        ).group_by(E.key, F.kind, category)
+        result: Item = {name: {"income": {}, "expense": {}, "net": 0.0} for name in TREASURIES}
+        for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
+            account = result[row["key"]]
+            income = row["kind"] == "monthly_income"
+            account["net"] += row["total"] if income else -row["total"]
+            if value := round(row["total"], 2):
+                account["income" if income else "expense"][row["category"]] = value
+        for account in result.values():
+            account["net"] = round(account["net"], 2)
+        return {"date": date, **result}
 
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")

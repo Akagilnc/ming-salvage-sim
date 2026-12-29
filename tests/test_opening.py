@@ -101,14 +101,14 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert {offices[name]["external"] for name in ("户部尚书", "南京户部尚书", "内阁大学士")} == {False}
     assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency"}
     shown = {e["key"]: e["data"] for e in visible if e["kind"] == "person"}
-    assert shown.keys() == {e["key"] for e in entities if e["kind"] == "person"}
     visible_fields = {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
     assert all(set(data) <= visible_fields for data in shown.values())
     characters = {
         p["name"]: p
         for p in json.loads((CONTENT / "characters.json").read_text())["characters"]
     }
-    for name in ["史可法", "徐光启", "黄道周", "练国事", "郭允厚"]:
+    assert shown.keys() == {name for name, p in characters.items() if "尚未出生" not in p.get("identity_description", "")}
+    for name in ["史可法", "钱龙锡", "郭允厚"]:
         # status follows emperor projection (active/offstage hidden); covered by test_web labels.
         assert {k: v for k, v in shown[name].items() if k not in {"appointments", "identity_description", "status"}} == {
             k: v for k, v in canonical(characters[name]).items()
@@ -116,9 +116,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         }
         assert [{k: a[k] for k in ("office", "territory")} for a in shown[name]["appointments"]] == characters[name]["appointments"]
     assert "identity_description" not in shown["郭允厚"]
-    assert "identity_description" in shown["徐光启"]
-    assert shown["孙传庭"]["appointments"] == []
-    assert shown["毕自严"]["appointments"] == []
+    assert "identity_description" in shown["史可法"]
     people = {e["key"]: e["data"] for e in entities if e["kind"] == "person"}
     assert people["毕自严"]["historical_office"] == {"office": "南京户部尚书", "territory": ""}
     assert people["孙传庭"]["historical_office"] == {"office": "吏部稽勋清吏司郎中", "territory": ""}
@@ -127,7 +125,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         if former := person.get("historical_office"):
             assert former["office"] in offices
             assert not former["territory"] or former["territory"] in territories
-    assert all(shown[name]["appointments"] == [] for name in ("黄道周", "练国事", "何腾蛟", "瞿式耜", "钱龙锡", "刘鸿训", "李标"))
+    assert all(shown[name]["appointments"] == [] for name in ("钱龙锡", "刘鸿训", "李标", "徐光启", "孙传庭", "毕自严"))
     # Whereabouts resolve on the ledger; the great region around the capital is not one.
     assert {person["location"] for person in people.values()} <= {
         e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}

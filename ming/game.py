@@ -202,6 +202,7 @@ class Game:
         failure = next(iter(failures), None)
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
+            "treasury_detail": self.court.read.treasury_breakdown(),
             "treasury": self.court.read.treasury(
                 live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)
             ),

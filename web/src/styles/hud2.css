@@ -250,3 +250,27 @@
     to { filter: drop-shadow(0 0 1cqh rgba(255, 196, 90, 0.82)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55)); }
   }
 }
+
+.hud2-treasury:hover .hud2-val,
+.hud2-treasury:focus-visible .hud2-val { color: #ffe49b; text-decoration: underline; }
+.hud2-ledger {
+  position: fixed;
+  inset: 13vh 0 auto;
+  margin: 0 auto;
+  width: min(21rem, 80vw);
+  max-height: 76vh;
+  overflow: auto;
+  padding: 1em 1.4em;
+  color: #402912;
+  background: linear-gradient(100deg, #dfc08a, #f8e9c6 18%, #efdaae 85%, #dec18d);
+  border: 5px double #765029;
+  box-shadow: 0 10px 35px #170c04b3, inset 0 0 18px #90552344;
+  font: clamp(14px, 1.8vh, 19px)/1.5 "Songti SC", SimSun, serif;
+  font-variant-numeric: tabular-nums;
+}
+.hud2-ledger h2, .hud2-ledger p { margin: 0; text-align: center; }
+.hud2-ledger h2 { font-size: 1.3em; letter-spacing: .2em; }
+.hud2-ledger dl { margin: .6em 0; border-top: 1px solid #94653588; }
+.hud2-ledger dt, .hud2-ledger strong { font-weight: bold; color: #842e1b; }
+.hud2-ledger dd, .hud2-ledger strong { display: flex; justify-content: space-between; gap: 1em; margin: 0; }
+.hud2-ledger strong { border-top: 3px double #946535; padding-top: .4em; }
