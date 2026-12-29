@@ -31,6 +31,7 @@ export function DeskFurniture(props: {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
+  const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';
   const ready = props.deskClosed && !props.settling;
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
@@ -43,12 +44,12 @@ export function DeskFurniture(props: {
     <TreasuryPlaque left="38.1%" label="太仓" title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
     <TreasuryPlaque left="50.9%" label="内库" title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
-    <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
+    <WoodPlaque label="召对" title={hint ? `召对：${hint}` : '召对：传召臣工面议'} waitingNote={props.waitingNote}
       ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
     <WoodPlaque label="名册" title="名册：查看在朝官吏" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
-    <DeskCommand spec={CMD.史册} caption="史册" sub="历代奏报/诏书" onClick={props.onToggleHistory} />
-    <DeskCommand spec={CMD.过月} caption="过月" ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
+    <DeskCommand spec={CMD.史册} caption="史册" sub="召对起居录" onClick={props.onToggleHistory} />
+    <DeskCommand spec={CMD.过月} caption="过月" title={hint} ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
   </>;
 }
 
@@ -113,6 +114,7 @@ function DeskCommand(props: {
   spec: { image: string; box: CSSProperties; text: CSSProperties };
   caption: string;
   sub: string;
+  title?: string;
   badge?: number;
   disabled?: boolean;
   closed?: boolean;
@@ -122,11 +124,11 @@ function DeskCommand(props: {
   const name = `${props.caption}：${props.sub}`;
   const state = deskControlState(props);
   return <>
-    <button type="button" className={`hud2-cmd${state}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-cmd${state}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} title={props.title} aria-label={name}>
       <img className="hud2-cmd-img" src={`/ui/exact/cmd/${props.spec.image}.png`} alt="" />
       {props.badge ? <span className="hud2-cmd-badge">{props.badge}</span> : null}
     </button>
-    <button type="button" className={`hud2-slot hud2-cmd-caption${state}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
+    <button type="button" className={`hud2-slot hud2-cmd-caption${state}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} title={props.title} aria-label={name}>
       <b>{props.caption}</b><small>{props.sub}</small>
     </button>
   </>;

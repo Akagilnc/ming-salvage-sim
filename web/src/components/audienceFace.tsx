@@ -98,7 +98,7 @@ export function AudienceComposer(props: {
       <textarea aria-label="朕谕" placeholder="陛下有何旨意…（问计不成旨，拍板须明言降旨；宣 X / 退朝 都是话）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
     </div>
     <div className="composer-actions">
-      <button className="primary-action" disabled={props.sendDisabled}>奏</button>
+      <button className="primary-action" disabled={props.sendDisabled}>谕</button>
       {props.waitingPeople.map(name => <button key={name} type="button" className="secondary-action"
         disabled={props.composerDisabled} onClick={() => props.onSay(`宣${name}入殿`)}>宣{name}入殿</button>)}
       <button type="button" className="secondary-action composer-retreat" onClick={props.onDismiss}

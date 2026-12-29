@@ -148,16 +148,21 @@ class Court:
         )
 
     def scene_material(self, calendar: EntityView | None = None) -> dict[str, object]:
-        """What everyone in the hall may already know: the public lines last told, or the opening's."""
+        """What everyone in the hall may already know: public news and decrees this month."""
         calendar = self.read.calendar() if calendar is None else calendar
         told = self.read.facts("public", kind="desk", date=calendar.data)
-        return {
+        issued = self.read.facts("public", kind="decreed", date=calendar.data)
+        decrees = [fact.detail["text"] for fact in issued if fact.detail["text"]]
+        material: dict[str, object] = {
             "date": calendar.data,
             "imperial_prestige": character_input(
                 self.read.entities("audit", kind="world")[0].data
             )["imperial_prestige"],
             "news": [fact.detail["text"] for fact in told],
         }
+        if decrees:
+            material["decrees"] = decrees
+        return material
 
     def settle(self, calendar: EntityView, following: Item) -> None:
         """Rulings already stand. Night secrets take effect with the advance, without review."""
