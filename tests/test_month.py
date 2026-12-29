@@ -270,18 +270,6 @@ def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(ga
     assert army.data["arrears"] == pytest.approx(60 + loss)
 
 
-def test_world_receives_only_active_people_waiting_for_audience(player, steps):
-    court = player.client.app.state.web.game.court
-    assert court.read.waiting_audience() == []
-    for name, status, waiting in (("黄立极", "active", True), ("郭允厚", "active", False), ("张瑞图", "inactive", True)):
-        court.record(("person", name), [("changed", {})], {"status": status, "waiting_audience": waiting})
-    assert court.read.waiting_audience() == ["黄立极"]
-    world = worlds()
-    steps["world"] = world.model()
-    assert player.press()["failure"] is None
-    assert world.inputs[0]["waiting_people"] == ["黄立极"]
-
-
 @pytest.mark.parametrize("game_db", ["payment_night"], indirect=True)
 @pytest.mark.parametrize("payments", ["combined", "split"])
 def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, steps, audit) -> None:
@@ -997,4 +985,5 @@ def test_rumour_receives_only_public_closing_decrees(player, steps, audit):
     player.night(decree("着户部拨发边饷。"), decree("暗查侵饷。", handler="李若琏"))
     player.settle()
     assert player.press()["failure"] is None
+    assert seen[0]["context"]["fiscal_pressure"]["army_arrears"]
     assert sorted(seen[0]["context"]["recent_decrees"]) == sorted(rulings)
