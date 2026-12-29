@@ -250,7 +250,7 @@ export function App() {
   const onMonth = () => void action({ action: 'month' });
   const waitingLines = game.desk.waiting.map(w => w.line).join("\n");
   const waitingPeople = [...new Set(people.filter(({ data, key }) => data.waiting_audience === true
-    || (data.waiting_audience !== false && !hall.includes(key)
+    || (!hall.includes(key)
       && data.location === "京师" && (!data.status || data.status === "active")
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
