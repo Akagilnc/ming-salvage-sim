@@ -53,8 +53,7 @@ class Task:
         }
 
 
-def agenda(court: Court, closing: Desk, desk: Desk) -> list[Task]:
-    done = {f.entity_id for f in desk.facts["worked"]}
+def agenda(court: Court, closing: Desk, done: set[UUID]) -> list[Task]:
     decrees = [d for d in court.read.month_decrees(closing.date) if d.id not in done]
     events = court.read.decree_events([d.id for d in decrees], closing.date)
     due: list[tuple[int, Task]] = []
@@ -81,10 +80,20 @@ def _top_region(raw: Any) -> str:
     return raw.split(" / ", 1)[0].strip()
 
 
-def _task_pairs(task: Task, linked_pairs: dict[UUID, tuple[str, str]]) -> list[tuple[str, str]]:
-    pairs = list(linked_pairs.values())
+def _task_pairs(
+    task: Task, linked: dict[UUID, tuple[str, str]], regions: list[str],
+    armies: dict[str, tuple[str | None, str | None]],
+) -> list[tuple[str, str]]:
+    pairs = list(linked.values())
     if task.matter:
         pairs.extend((kind, key) for kind, key in task.matter.about)
+    # A decree can name people without any structured geographic or military link.
+    if not any(kind in ("army", "affair", "region", "territory") for kind, _ in pairs):
+        text = task.entity.data.get("text", "")
+        pairs.extend(("army", key) for key in armies if key in text or (key == "蓟镇兵" and "蓟镇" in text))
+        pairs.extend(("region", key) for key in regions if key in text)
+    if task.kind == "事务":
+        pairs.append(("affair", task.entity.key))
     return pairs
 
 
@@ -107,16 +116,15 @@ def _army_anchor(pairs: list[tuple[str, str]], armies: dict[str, tuple[str | Non
 
 
 def _task_anchor(
-    task: Task, linked_pairs: dict[UUID, tuple[str, str]], region_names: list[str],
+    group: list[Task], pairs: list[tuple[str, str]], region_names: list[str],
     armies: dict[str, tuple[str | None, str | None]],
 ) -> str:
-    data = task.entity.data
-    if task.kind == "事务":
-        if theater := data.get("theater"):
-            return _theater_anchor(theater)
-        if region := data.get("region"):
-            return f"r:{_top_region(region)}"
-    pairs = _task_pairs(task, linked_pairs)
+    for task in group:
+        if task.kind == "事务":
+            if theater := task.entity.data.get("theater"):
+                return _theater_anchor(theater)
+            if region := task.entity.data.get("region"):
+                return f"r:{_top_region(region)}"
     if found := _army_anchor(pairs, armies):
         return found
     specific = sorted({
@@ -127,16 +135,13 @@ def _task_anchor(
         return f"r:{specific[0]}"
     for kind, key in pairs:
         if kind == "territory":
-            match = next((name for name in region_names if key.startswith(name) and name not in CENTRAL_REGIONS), None)
+            match = next((name for name in region_names if key.startswith(name)), None)
             if match:
                 return f"r:{match}"
     return "court"
 
 
-def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]]]) -> list[dict[UUID, Task]]:
-    if len(group) <= MAX_FRONT:
-        return [{t.entity.id: t for t in group}]
-    # Keep tasks sharing a linked affair, account, or army together when splitting oversized buckets.
+def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]]) -> list[list[Task]]:
     parent = {t.entity.id: t.entity.id for t in group}
 
     def find(node: UUID) -> UUID:
@@ -147,10 +152,9 @@ def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]
 
     owners: dict[tuple[str, str], UUID] = {}
     for task in group:
-        refs = {pair for pair in _task_pairs(task, links[task.entity.id]) if pair[0] in ("affair", "account", "army")}
-        if task.kind == "事务":
-            refs.add(("affair", task.entity.key))
-        for ref in refs:
+        for ref in pairs[task.entity.id]:
+            if ref[0] not in ("affair", "army"):
+                continue
             if ref in owners:
                 parent[find(task.entity.id)] = find(owners[ref])
             else:
@@ -158,13 +162,13 @@ def _pack_fronts(group: list[Task], links: dict[UUID, dict[UUID, tuple[str, str]
     clusters: dict[UUID, list[Task]] = defaultdict(list)
     for task in group:
         clusters[find(task.entity.id)].append(task)
+    return list(clusters.values())
+
+
+def _pack_fronts(clusters: list[list[Task]]) -> list[dict[UUID, Task]]:
     packed: list[dict[UUID, Task]] = []
     current: dict[UUID, Task] = {}
-    for cluster in sorted(clusters.values(), key=len, reverse=True):
-        if len(cluster) > MAX_FRONT:
-            for start in range(0, len(cluster), MAX_FRONT):
-                packed.append({t.entity.id: t for t in cluster[start:start + MAX_FRONT]})
-            continue
+    for cluster in sorted(clusters, key=len, reverse=True):
         if current and len(current) + len(cluster) > MAX_FRONT:
             packed.append(current)
             current = {}
@@ -180,30 +184,18 @@ def world_front(calendar: EntityView) -> dict[UUID, Task]:
 
 def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
     """Group causally linked affairs/theaters together in pure code; run unrelated fronts in parallel."""
-    fronts: list[dict[UUID, Task]] = []
-    if tasks:
-        links = court.read.links([t.entity for t in tasks])
-        regions = sorted({
-            _top_region(e.key) for e in court.read.entities("world", kind="region")
-        }, key=len, reverse=True)
-        armies = {
-            e.key: (e.data.get("theater"), e.data.get("station_region"))
-            for e in court.read.entities("world", kind="army")
-        }
-        affair_keys = {t.entity.key: t.entity.id for t in tasks if t.kind == "事务"}
-        by_id = {t.entity.id: t for t in tasks}
-        buckets: dict[str, list[Task]] = defaultdict(list)
-        for task in tasks:
-            if task.kind == "事务":
-                key = _task_anchor(task, links[task.entity.id], regions, armies)
-            else:
-                direct = sorted(
-                    affair_keys[name] for kind, name in _task_pairs(task, links[task.entity.id])
-                    if kind == "affair" and name in affair_keys
-                )
-                owner = by_id[direct[0]] if direct else task
-                key = _task_anchor(owner, links[owner.entity.id], regions, armies)
-            buckets[key].append(task)
-        for group in buckets.values():
-            fronts.extend(_pack_fronts(group, links))
-    return fronts
+    if not tasks:
+        return []
+    links = court.read.links([t.entity for t in tasks])
+    regions = sorted({_top_region(e.key) for e in court.read.entities("world", kind="region")} - CENTRAL_REGIONS,
+                     key=len, reverse=True)
+    armies = {
+        e.key: (e.data.get("theater"), e.data.get("station_region"))
+        for e in court.read.entities("world", kind="army")
+    }
+    pairs = {t.entity.id: _task_pairs(t, links[t.entity.id], regions, armies) for t in tasks}
+    buckets: dict[str, list[list[Task]]] = defaultdict(list)
+    for group in _clusters(tasks, pairs):
+        refs = [ref for t in group for ref in pairs[t.entity.id]]
+        buckets[_task_anchor(group, refs, regions, armies)].append(group)
+    return [front for clusters in buckets.values() for front in _pack_fronts(clusters)]

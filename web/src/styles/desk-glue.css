@@ -5,6 +5,11 @@
   padding: 0;
 }
 
+/* Leave room for the day on the date plaque in 十一月 and 十二月. */
+.hud2-stage div.hud2-year .hud2-val {
+  font-size: 2cqh;
+}
+
 /* The date plaque is not a control. .hud2-slot sets cursor:pointer. */
 .hud2-stage div.hud2-year {
   cursor: default;

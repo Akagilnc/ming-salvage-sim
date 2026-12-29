@@ -1,10 +1,8 @@
 """One real ledger from the press until the desk is filled (ADR 0167)."""
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
-from uuid import UUID
 
 from pydantic_ai.models import Model
 
@@ -12,12 +10,12 @@ from ming.middle.calendar import next_month, previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import gather_or_raise
 from ming.middle.rules import CAPITAL_REGION
-from ming.middle.view import EntityView
+from ming.middle.view import EntityView, FactView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import agenda, partition_fronts, world_front
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
-from ming.month_steps.echoes import Echoes
+from ming.month_steps.echoes import Echoes, batches
 from ming.month_steps.materials import DESK_DAY
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
@@ -103,56 +101,48 @@ class Month:
             calendar = self.court.read.calendar()
             self.shown(date=calendar.data)
         self.court.settle_journeys({**calendar.data, "day": DESK_DAY})
-        desk = Desk(self.court.read, calendar.data)
-        tasks = agenda(self.court, Desk(self.court.read, closing), desk)
+        await self.bring(closing, Works(self.court, calendar, lambda: self.model))
+        return True
+
+    async def bring(self, closing: dict[str, Any], work: Works) -> None:
+        calendar = work.calendar
+        date = calendar.data
+        desk = Desk(self.court.read, date)
+        # Rebuild joint fronts on resume, without reviewing or working a landed item twice.
+        resumed = desk.unanswered
+        done = {f.entity_id for f in desk.facts["worked"]} - resumed
+        tasks = agenda(self.court, Desk(self.court.read, closing), done)
         prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
         # Reviews read the live ledger and must not see this month's work.
         await gather_or_raise(*(self.deliberations.review(
             task, closing, self.watch(f"echo:{task.entity.id}"), prestige=prestige,
-        ) for task in tasks))
+        ) for task in tasks if task.entity.id not in resumed))
         fronts = partition_fronts(self.court, tasks)
-        work = Works(self.court, calendar, lambda: self.model)
-        # A decree's worked row says nothing about a later world item in the same batch.
-        activity = not desk.facts["world_activity"] and not desk.facts["matters_set"]
-        calls = [asyncio.create_task(work.run(front, self.watch(f"work:{next(iter(front))}"))) for front in fronts]
-        await gather_or_raise(
-            self.bring(closing, calls, work, activity),
-            self.answer(calendar.data, desk.unanswered),
-            *(self.answer(calendar.data, set(front), call) for front, call in zip(fronts, calls)),
-        )
-        return True
-
-    async def answer(self, date: dict[str, Any], items: set[UUID], call: asyncio.Task[None] | None = None) -> None:
-        if call:
-            await call
-        if self.court.read.game_over() is not None:
-            return
-        # Newly planned items were not previously worked. Only a resumed batch needs the desk's coverage check.
-        worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
-        if worked:
-            chunks = [worked[i:i + 4] for i in range(0, len(worked), 4)]
-            async def write_chunk(chunk: tuple[Any, ...]) -> None:
-                await self.echoes.write(date, chunk, self.watch(f"echo:{min(f.entity_id for f in chunk)}"))
-                self.shown(date=date)
-            await gather_or_raise(*(write_chunk(chunk) for chunk in chunks))
-
-    async def bring(self, closing: dict[str, Any], calls: list[asyncio.Task[None]], work: Works, activity: bool) -> None:
-        """Wait for physical work, not for the people writing its answers."""
-        calendar = work.calendar
-        date = calendar.data
-        await gather_or_raise(*calls)
+        pending = ({key: task for key, task in front.items() if key not in resumed} for front in fronts)
+        await gather_or_raise(*(work.run(front, self.watch(f"work:{next(iter(front))}")) for front in pending if front))
         self.court.settle_accounts(calendar, date=closing)
         self.court.settle_journeys({**date, "day": DESK_DAY})
         if self.court.read.game_over() is not None:
             self.shown(date=date)
             return
-        if activity:
+        if not desk.facts["world_activity"] and not desk.facts["matters_set"]:
             await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
             self.court.settle_journeys({**date, "day": DESK_DAY})
             if self.court.read.game_over() is not None:
                 self.shown(date=date)
                 return
-        desk = Desk(self.court.read, date)
+        # World activity can still change the armies and regions read by the open reports.
+        items = resumed | {key for front in fronts for key in front}
+        worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
+        await gather_or_raise(self.present(Desk(self.court.read, date)),
+                              *(self.answer(date, batch) for batch in batches(worked, fronts)))
+
+    async def answer(self, date: dict[str, Any], batch: tuple[FactView, ...]) -> None:
+        await self.echoes.write(date, batch, self.watch(f"echo:{min(f.entity_id for f in batch)}"))
+        self.shown(date=date)
+
+    async def present(self, desk: Desk) -> None:
+        date = desk.date
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
             desk = Desk(self.court.read, date)

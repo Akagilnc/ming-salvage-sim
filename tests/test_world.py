@@ -28,10 +28,14 @@ def test_world_separates_admitted_and_still_waiting(player, steps):
     assert "黄立极" in player.settle()["night"]["hall"]
     assert player.act("dismiss") == 204
     player.settle()
+    assert court.read.waiting_audience() == ["郭允厚"]
     world = worlds()
     steps["world"] = world.model()
     assert player.press()["failure"] is None
-    assert world.inputs[0]["waiting_people"] == ["郭允厚"]
+    assert court.read.waiting_audience() == []
+    assert world.inputs[0]["waiting_people"] == []
+    people = court.read.entities("audit", kind="person", key=["郭允厚", "张瑞图"])
+    assert {e.key: e.data["waiting_audience"] for e in people} == {"郭允厚": False, "张瑞图": False}
     assert world.inputs[0]["admitted_last_month"] == ["黄立极"]
     assert player.press()["failure"] is None
     assert world.inputs[1]["admitted_last_month"] == []

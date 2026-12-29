@@ -14,6 +14,7 @@ from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, Identity, Officials, character_input
 
 
+TITLES = "官衔严格依账本 appointments 所列现职，未任命前不得套用史上后来的官衔。"
 UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
 # The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
 DESK_DAY = 20
