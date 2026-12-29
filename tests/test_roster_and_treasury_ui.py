@@ -17,6 +17,8 @@ def test_emperor_roster(game_db):
             assert shown["郭允厚"]["appointments"]
             assert "毕自严" in shown
             assert "福临" not in shown
+            result = court.read.query("emperor", "person", ["毕自严", "福临"])
+            assert [person["key"] for person in result["entities"]] == ["毕自严"]
             assert all(word not in p.data.get("identity_description", "") for p in people
                        for word in ("潜在", "尚未出生"))
 

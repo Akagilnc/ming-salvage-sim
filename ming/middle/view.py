@@ -248,8 +248,15 @@ def standing(identity: Identity) -> ColumnElement[Any]:
     return OPEN_DATA if identity == "open" else E.data
 
 
+UNBORN = "尚未出生"
+
+
 def hidden_from_emperor(identity: Identity, row: Item) -> bool:
-    return identity == "emperor" and row["kind"] == "person" and "尚未出生" in row["data"].get("identity_description", "")
+    return identity == "emperor" and row["kind"] == "person" and UNBORN in row["data"].get("identity_description", "")
+
+
+def emperor_roster_visible(kind: ColumnElement[Any], data: ColumnElement[Any]) -> ColumnElement[bool]:
+    return or_(kind != "person", func.coalesce(func.instr(data["identity_description"].as_string(), UNBORN), 0) == 0)
 
 
 def entities(
@@ -277,7 +284,10 @@ def entities(
     query = query.where(query.selected_columns.id.in_(ids)) if ids is not None else query
     if isinstance(opening, Select):
         with closing(ledger.scan(prepare.clip(query) if prepare is not None else query)) as rows:
-            yield from (EntityView.model_validate(prepare.entity(row, row) if prepare is not None else row) for row in rows)
+            yield from (
+                EntityView.model_validate(prepare.entity(row, row) if prepare is not None else row)
+                for row in rows if not hidden_from_emperor(identity, row)
+            )
         return
     # Batch only projection dependencies. Delivery bodies remain lazy, so a
     # later page does not reread wide entities consumed by an earlier batch.

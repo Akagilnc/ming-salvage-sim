@@ -17,7 +17,7 @@ from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPag
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
     CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input,
-    entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
+    emperor_roster_visible, entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
 if TYPE_CHECKING:
@@ -145,8 +145,11 @@ class RecordQuery:
             (facts_in_month(date) if date else true()).label("in_month"),
         ).cte("events").prefix_with("MATERIALIZED")
         query = self.visible(kind, events, targets=selection)
+        exposure = query.selected_columns.exposure
+        if self.identity == "emperor" and self.snapshot is None:
+            exposure = case((emperor_roster_visible(E.kind, E.data), exposure)).label("exposure")
         visible = query.with_only_columns(
-            E.id, E.kind, E.key, ENTITY_ORDER.label("position"), query.selected_columns.exposure,
+            E.id, E.kind, E.key, ENTITY_ORDER.label("position"), exposure,
         ).order_by(None).cte("visible").prefix_with("MATERIALIZED").c
         resolved = resolved_keys(select(visible.key, matches.requested).where(visible.id == matches.id))
         targets = select(visible.id, visible.kind, visible.exposure, visible.position).where(
@@ -236,7 +239,9 @@ class RecordQuery:
             return facts.order_by(event.entity_order, event.position)
         target = targets.c
         allowed = target.exposure.is_not(None) if self.snapshot is None else target.id.in_(
-            self.snapshot.with_only_columns(self.snapshot.selected_columns.id),
+            self.snapshot.with_only_columns(self.snapshot.selected_columns.id).where(
+                emperor_roster_visible(self.snapshot.selected_columns.kind, self.snapshot.selected_columns.data),
+            ),
         )
         sources = [select(literal("entity").label("type"), target.id, literal(0).label("position"),
                           target.position.label("entity_order")).where(allowed)]
