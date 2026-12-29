@@ -95,11 +95,12 @@ class Records:
         date = latest[0]["date"]
         category = F.detail["category"].as_string()
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
+        shortfall = F.detail["unpaid"].as_float() - func.coalesce(F.detail["loss"].as_float(), 0.0)
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
         accounts = FACT_ROWS.order_by(None).where(E.kind == "account", E.key.in_(TREASURIES))
         flows = accounts.with_only_columns(
             E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
-            func.sum(F.detail["unpaid"].as_float()).filter(F.kind == "monthly_payment", F.detail["unpaid"].as_float() > 0).label("unpaid"),
+            func.sum(shortfall).filter(F.kind == "monthly_payment", shortfall > 1e-6).label("unpaid"),
         ).group_by(E.key, F.kind, category)
         # The previous close already included payments that landed in this month.
         if len(latest) > 1:

@@ -47,7 +47,7 @@ function RosterList(props: {
   audience: boolean;
   busy: boolean;
   alert: ReactNode;
-  onAction: (action: Action) => void;
+  onSummon: (name: string) => void;
 }) {
   const [query, setQuery] = React.useState('');
   const rows = props.people
@@ -65,7 +65,7 @@ function RosterList(props: {
     </div>
     {props.audience && (inHall || !summonable
       ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
-      : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => void props.onAction({ action: 'say', words: `宣${person.key}。` })}>宣召</button>)}
+      : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => props.onSummon(person.key)}>宣召</button>)}
   </div>;
 
   return <>
@@ -122,6 +122,15 @@ export function RecordDrawer(props: {
   onAction: (action: Action) => void;
 }) {
   const title = panelTitle(props.panel);
+  const { setPanel } = props;
+  React.useEffect(() => {
+    if (title === null) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setPanel(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [title, setPanel]);
   if (title === null) return null;
   return <>
     <button type="button" className="drawer-scrim" aria-label="收起" onClick={() => props.setPanel(null)} />
@@ -131,7 +140,10 @@ export function RecordDrawer(props: {
         <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}><CloseMark size={16} /></button>
       </div>
       <div className="right-drawer-body">
-        {props.panel === 'roster' ? <RosterList people={props.people} hall={props.hall} audience={props.audience} busy={props.busy} alert={props.alert} onAction={props.onAction} /> : <>
+        {props.panel === 'roster' ? <RosterList people={props.people} hall={props.hall} audience={props.audience} busy={props.busy} alert={props.alert} onSummon={name => {
+          props.onAction({ action: 'say', words: `宣${name}。` });
+          setPanel(null);
+        }} /> : <>
           {props.alert}
           <div className="right-drawer-list">
             {props.panel === 'settings' ? <SettingsForm initial={props.snapshot.settings} requiredSettings={props.snapshot.required_settings} onSave={settings => { void props.onAction({ action: 'settings', settings }); }} /> :

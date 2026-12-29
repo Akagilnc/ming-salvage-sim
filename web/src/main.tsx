@@ -82,11 +82,12 @@ function recentSituations(book: Records, people: Entity[], desk: Desk) {
   if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
     situations.set('court-instability', { id: 'court-instability', name: '朝堂不稳', note: '魏忠贤仍掌司礼监东厂，朝堂未安' });
   }
-  const echoes = new Map(desk.echoes.map(echo => [echo.title, echo.decree_id]));
   for (const { kind, data, key: name, id } of book.entities) {
     if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
-    const echo = echoes.get(name);
-    situations.set(name, echo ? { id, name, target: { kind: 'echo', id: echo } }
+    const echo = desk.echoes.find(e => e.decree_id === id)
+      ?? desk.echoes.find(e => e.title === name)
+      ?? desk.echoes.find(e => e.title.trim().length >= 2 && name.trim().length >= 2 && (e.title.includes(name) || name.includes(e.title)));
+    situations.set(name, echo ? { id, name, target: { kind: 'echo', id: echo.decree_id } }
       : { id, name, note: '本月暂无对应奏疏或回音' });
   }
   for (const { id, title: name, petitions } of desk.matters) {
@@ -270,9 +271,10 @@ export function App() {
       && data.location === "京师" && (!data.status || data.status === "active")
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
+  const plaqueDate = settling ? game.desk.date : game.date;
   const furniture = <DeskFurniture
     treasury={game.treasury} detail={game.treasury_detail} waitingNote={waitingNote}
-    year={game.date.year} month={game.date.month}
+    year={plaqueDate.year} month={plaqueDate.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}

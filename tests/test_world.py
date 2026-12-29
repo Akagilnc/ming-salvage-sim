@@ -31,7 +31,8 @@ def test_world_separates_admitted_and_still_waiting(player, steps):
     assert court.read.waiting_audience() == ["郭允厚"]
     world = worlds()
     steps["world"] = world.model()
-    assert player.press()["failure"] is None
+    state = player.press()
+    assert state["failure"] is None
     assert court.read.waiting_audience() == []
     assert world.inputs[0]["waiting_people"] == []
     people = court.read.entities("audit", kind="person", key=["郭允厚", "张瑞图"])
@@ -39,3 +40,4 @@ def test_world_separates_admitted_and_still_waiting(player, steps):
     assert world.inputs[0]["admitted_last_month"] == ["黄立极"]
     assert player.press()["failure"] is None
     assert world.inputs[1]["admitted_last_month"] == []
+    assert world.inputs[1]["waiting_last_month"] == [entry["line"] for entry in state["desk"]["waiting"]]
