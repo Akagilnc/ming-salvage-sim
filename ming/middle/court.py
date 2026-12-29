@@ -79,7 +79,6 @@ class Court:
             for e in self._ledger.entities(kind="person", query=ENTITY_ROWS.with_only_columns(
                 E.id, E.key, E.data["location"].as_string().label("location"),
                 E.data["transit_to"].as_string().label("transit_to"),
-                E.data["waiting_audience"].as_boolean().label("waiting_audience"),
             ).where(E.key.in_(add)))
         } if add else {}
         failures: list[Item] = []
@@ -101,12 +100,12 @@ class Court:
             return HallResult(ok=False, hall=night.data["hall"], failures=failures), False
         hall = change_hall(night.data["hall"], add, remove)
         changed = hall != night.data["hall"]
-        night.record("hall", "", {"add": add, "remove": remove}, {"hall": hall})
         admitted = [
             self._ledger.get(people[name]["id"])
             for name in dict.fromkeys(add)
-            if name in hall and people[name]["waiting_audience"]
+            if name in hall and name not in night.data["hall"]
         ]
+        night.record("hall", "", {"add": add, "remove": remove}, {"hall": hall})
         for person in admitted:
             person.record("audience_admitted", "", {"night_id": str(night_id)}, {"waiting_audience": False})
         self._ledger.commit([night, *admitted])

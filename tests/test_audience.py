@@ -257,7 +257,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     for name in names:
         court.record(("person", name), [("changed", {})], {"location": CAPITAL, "name": name})
     # Inline pad near PAGE_BYTES so the first page is full (carries next), not deferred to field read.
-    court.record(("dossier", names[0]), [("changed", {})], {"pad": "字" * 6200})
+    court.record(("dossier", names[0]), [("changed", {})], {"pad": "字" * 6100})
     received: list = []
     cont: dict[str, str] = {}
     steps["scene"] = replaying([
@@ -342,6 +342,13 @@ def test_scene_tools_use_physical_location_not_office_and_project_dossiers(
         steps["scene"] = replaying(scene_tool_script(case), received, continuations=continuations)
         steps["NightDeclaration"] = replaying(case["replies"], translated)
         court = run_scene_tools_night(client, case, received, translated, multi)
+        book = client.get("/records").json()
+        person = next(e for e in book["entities"] if e["kind"] == "person" and e["key"] == "王体乾")
+        assert person["data"]["waiting_audience"] is False
+        assert [f["detail"]["night_id"] for f in book["facts"]
+                if f["kind"] == "audience_admitted" and f["entity_id"] == person["id"]] == [
+            client.get("/state").json()["game"]["night"]["id"]
+        ]
         assert_scene_tool_returns(
             received, events, court, continuations,
             (multi, "toolu_01HpPBW2pUSsbkYWHzFR5vLd"),

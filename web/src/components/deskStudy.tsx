@@ -67,7 +67,7 @@ function MenuButton(props: { onClick: () => void }) {
 }
 
 export function formatTaels(amount: number): string {
-  if (amount === 0 || Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
+  if (Math.round(amount) === 0 || Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
   return `${Math.round(amount)} 两`;
 }
 

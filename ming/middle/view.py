@@ -619,6 +619,7 @@ def project(identity: Identity, item: Item) -> FactView:
                     if item["exposure"] != "text"
                     and k in (
                         {"date", "office", "territory", "holders", "acting", "role"}
+                        | ({"night_id"} if identity == "emperor" and item["kind"] == "audience_admitted" else set())
                         | ({"decree_id", "endorser", "form"} if item["kind"] == "endorsed" else set())
                     )
                 },
