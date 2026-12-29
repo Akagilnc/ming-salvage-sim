@@ -22,10 +22,12 @@ DELIBERATION_OPTIONS = {
 
 
 def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str, Any]:
-    """His own petition, with the way to put it off that the game always adds last."""
-    disposition, shelved = ("held", HELD) if matter["secret"] else ("returned", RETURNED)
-    return petition_detail(matter, signer, petition.text, [o.model_dump() for o in (*petition.options, shelved)]) | {
-        "dispositions": [None] * len(petition.options) + [disposition],
+    """Append the fixed choices in display order, keeping each disposition with its option."""
+    fixed = {} if matter["secret"] else {"returned": RETURNED}
+    fixed["held"] = HELD
+    options = [o.model_dump() for o in (*petition.options, *fixed.values())]
+    return petition_detail(matter, signer, petition.text, options) | {
+        "dispositions": [None] * len(petition.options) + list(fixed),
     }
 
 

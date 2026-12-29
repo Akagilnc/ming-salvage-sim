@@ -15,7 +15,6 @@ from ming.middle.view import EntityView, Identity, Officials, character_input
 
 
 UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
-PETITION_OFFICES = ("内阁首辅", "司礼监掌印太监")
 # The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
 DESK_DAY = 20
 # Profile and bookkeeping fields; a call that needs one reads it via read_records.

@@ -14,7 +14,7 @@ from pydantic_ai.models.function import FunctionModel
 from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from ming.middle.watch import touch
-from ming.month_steps.petitions import DELIBERATION_OPTIONS, RETURNED
+from ming.month_steps.petitions import DELIBERATION_OPTIONS, HELD, RETURNED
 from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY
 from tests.test_court import fact, reopening, replaying
@@ -219,7 +219,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert [{"title": m["title"], "petitions": [
         {"signer": p["signer"], "text": p["text"], "options": p["options"]} for p in m["petitions"]]} for m in desk["matters"]] == [
         {"title": m["title"], "petitions": [
-            {**p, "options": [*p["options"], RETURNED.model_dump()]} for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
+            {**p, "options": [*p["options"], RETURNED.model_dump(), HELD.model_dump()]} for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
     before = audit(game_db)
     assert [player.act("open"), player.act("month")] == [409, 409]
     assert audit(game_db) == before
@@ -256,7 +256,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
 
 
 @pytest.mark.parametrize("dead", [False, True])
-def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(player, steps, game_db, audit, dead):
+def test_only_the_original_signer_can_redraft_a_returned_petition(player, steps, game_db, audit, dead):
     steps["matters"] = matters(matter("边饷", ["黄立极", "毕自严"] if dead else ["黄立极"]), months=1)
     written = []
     steps["petition"] = replaying([RECORDED_REPLIES["petition"]] * 4, written)
@@ -266,21 +266,24 @@ def test_a_returned_petition_is_redrafted_by_its_signer_or_the_drafting_offices(
     # He was not in the hall and it does not touch him, yet he knows what was decreed; the secret one he does not.
     assert [(d["id"], d["verdict"]) for d in request(written)["context"]["public_decrees"]] == [(dismissal, "准")]
     originals = player.state["petitions"]
-    player.answer(len(originals[0]["options"]) - 1)
+    player.answer(len(originals[0]["options"]) - 2)
     player.settle()
     if dead:
-        # Nobody can draft it while both offices stand empty; it waits for whoever takes one.
+        # Filling a vacant office does not pass the late signers’ petitions to the new holder.
         player.night(facts=[fact("incumbency", "内阁首辅", holders=[]), fact("incumbency", "司礼监掌印太监", holders=[]),
                             fact("person", "黄立极", status="身故"), fact("person", "毕自严", status="身故")])
         assert player.press()["petitions"] == []
         player.night(facts=[fact("incumbency", "司礼监掌印太监", holders=["曹化淳"])])
+        assert player.press()["petitions"] == []
+        assert len(written) == len(originals)
+        return
     player.press()
     assert sorted((p["revision_of"], p["signer"]) for p in player.state["petitions"]) == sorted(
-        (p["id"], "曹化淳" if dead else p["signer"]) for p in originals)
+        (p["id"], p["signer"]) for p in originals)
     assert {request([m])["context"]["original"][0]["signer"] for m in written[len(originals):]} == {p["signer"] for p in originals}
     context = request(written[-1:])["context"]
     # Last month's decrees only: the ruling that sent it back never went to the outer court.
-    assert [d.get("verdict") for d in context["public_decrees"]] == ([] if dead else [None])
+    assert [d.get("verdict") for d in context["public_decrees"]] == [None]
 
 
 @pytest.mark.parametrize("disposition,second", [("forced", None), ("withdrawn", None), ("held", None),

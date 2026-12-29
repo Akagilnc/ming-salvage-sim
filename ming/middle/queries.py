@@ -16,7 +16,6 @@ from ming.ledger import (
     FACT_ROWS,
     facts_in_month,
 )
-from ming.middle.appointments import APPOINTMENT_ROLES
 
 NIGHT_RESULT = (
     select(F.kind)
@@ -28,15 +27,6 @@ NIGHT_RESULT = (
 )
 NIGHT_ROWS = ENTITY_ROWS.where(E.kind == "night")
 LATEST_NIGHT = NIGHT_ROWS.order_by(None).order_by(ENTITY_ORDER.desc()).limit(1)
-
-APPOINTMENT = E.id.table.alias("appointment").c
-CURRENT_APPOINTMENT = select(APPOINTMENT.id).where(
-    APPOINTMENT.kind == "incumbency",
-    or_(*(select(members.c.value).where(members.c.value == E.key)
-          .correlate(E.id.table, APPOINTMENT.id.table).exists()
-          for role in APPOINTMENT_ROLES
-          for members in [func.json_each(APPOINTMENT.data[role]).table_valued("value")])),
-).correlate(E.id.table)
 
 
 def matching_details(column: ColumnElement[Any], detail: Item) -> tuple[ColumnElement[bool], ...]:
