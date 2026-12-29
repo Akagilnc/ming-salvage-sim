@@ -90,8 +90,7 @@ function recentSituations(book: Records, people: Entity[], desk: Desk) {
       : { id, name, note: '本月暂无对应奏疏或回音' });
   }
   for (const { id, title: name, petitions } of desk.matters) {
-    if (!situations.has(name) && petitions.every(p => p.choice !== null)
-      && petitions.some(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
+    if (petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
     situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
   }
   return [...situations.values()];
