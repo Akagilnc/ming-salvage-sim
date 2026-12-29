@@ -107,7 +107,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         p["name"]: p
         for p in json.loads((CONTENT / "characters.json").read_text())["characters"]
     }
-    assert shown.keys() == {name for name, p in characters.items() if p.get("status") != "offstage" or p["appointments"]}
+    assert shown.keys() == {name for name, p in characters.items() if "尚未出生" not in p.get("identity_description", "")}
     for name in ["史可法", "钱龙锡", "郭允厚"]:
         # status follows emperor projection (active/offstage hidden); covered by test_web labels.
         assert {k: v for k, v in shown[name].items() if k not in {"appointments", "identity_description", "status"}} == {
@@ -117,7 +117,6 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         assert [{k: a[k] for k in ("office", "territory")} for a in shown[name]["appointments"]] == characters[name]["appointments"]
     assert "identity_description" not in shown["郭允厚"]
     assert "identity_description" in shown["史可法"]
-    assert {"徐光启", "孙传庭", "毕自严"}.isdisjoint(shown)
     people = {e["key"]: e["data"] for e in entities if e["kind"] == "person"}
     assert people["毕自严"]["historical_office"] == {"office": "南京户部尚书", "territory": ""}
     assert people["孙传庭"]["historical_office"] == {"office": "吏部稽勋清吏司郎中", "territory": ""}
@@ -126,7 +125,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         if former := person.get("historical_office"):
             assert former["office"] in offices
             assert not former["territory"] or former["territory"] in territories
-    assert all(shown[name]["appointments"] == [] for name in ("钱龙锡", "刘鸿训", "李标"))
+    assert all(shown[name]["appointments"] == [] for name in ("钱龙锡", "刘鸿训", "李标", "徐光启", "孙传庭", "毕自严"))
     # Whereabouts resolve on the ledger; the great region around the capital is not one.
     assert {person["location"] for person in people.values()} <= {
         e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}

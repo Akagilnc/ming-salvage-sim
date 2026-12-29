@@ -125,7 +125,8 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
             if e["kind"] == "person"
         )
         people = {e["key"]: e["data"] for e in records["entities"] if e["kind"] == "person"}
-        assert "黄道周" not in people
+        assert "福临" not in people
+        assert "status" not in people["黄道周"]
         assert "status" not in people["王在晋"]
         assert "status" not in people["洪承畴"]
         assert people["胡廷宴"]["status"] == "罢官"

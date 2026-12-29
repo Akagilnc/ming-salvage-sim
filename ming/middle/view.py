@@ -248,6 +248,10 @@ def standing(identity: Identity) -> ColumnElement[Any]:
     return OPEN_DATA if identity == "open" else E.data
 
 
+def hidden_from_emperor(identity: Identity, row: Item) -> bool:
+    return identity == "emperor" and row["kind"] == "person" and "尚未出生" in row["data"].get("identity_description", "")
+
+
 def entities(
     ledger: Ledger, identity: Identity, selection: Item | None = None,
     *, opening: Item | Select[Any] | None = None, prepare: "TextPage | None" = None,
@@ -263,6 +267,7 @@ def entities(
             if all(e[k] == v for k, v in selection.items())
             and (keys is None or e["key"] in keys)
             and (ids is None or UUID(e["id"]) in ids)
+            and not hidden_from_emperor(identity, e)
         )
         return
     query = opening if isinstance(opening, Select) else ENTITY_ROWS
@@ -305,6 +310,8 @@ def entities(
     )}
     with ExitStack() as stack:
         for original in (stack.enter_context(closing(ledger.scan(prepare.clip(query.params(**parameters))))) if prepare is not None else rows):
+            if hidden_from_emperor(identity, original):
+                continue
             row = dict(original)
             if row["kind"] == "person":
                 row["data"] = person_projection(
@@ -313,11 +320,6 @@ def entities(
                     )) if prepare is not None and row.get("dossier") is not None else dossiers.get(row["key"], {}),
                     row, identity, appointments, qualitative=prepare is None or prepare.numeric,
                 )
-                if identity == "emperor" and (
-                    "尚未出生" in original["data"].get("identity_description", "")
-                    or (original["data"].get("status") == "offstage" and not row["data"]["appointments"])
-                ):
-                    continue
             row["data"] = ({destination: travel_days(distance) for destination, distance in row["data"].items()}
                            if row["kind"] == "distance" and identity != "audit" else row["data"])
             if identity not in ("audit", "world", "open"):

@@ -6,16 +6,30 @@ from ming.middle.court import Court
 
 def test_emperor_roster(game_db):
     with closing(Court(game_db)) as court:
-        people = court.read.entities("audit", kind="person")
-        assert all("潜在" not in p.data.get("identity_description", "") for p in people)
         court.record(("person", "郭允厚"), [("changed", {})], {"status": "offstage"})
         court.record(("person", "福临"), [("changed", {})], {"status": "active"})
-        shown = {p.key: p.data for p in court.read.entities("emperor", kind="person")}
-        assert shown["郭允厚"]["appointments"]
-        assert "福临" not in shown
-        assert all(p.key not in shown for p in people if p.data.get("status") == "offstage")
-        assert all(word not in data.get("identity_description", "") for data in shown.values()
-                   for word in ("潜在", "尚未出生"))
+        fulin, = court.read.entities("audit", kind="person", key="福临")
+        assert "尚未出生" in fulin.data["identity_description"]
+
+        def check_roster():
+            people = court.read.entities("emperor", kind="person")
+            shown = {p.key: p.data for p in people}
+            assert shown["郭允厚"]["appointments"]
+            assert "毕自严" in shown
+            assert "福临" not in shown
+            assert all(word not in p.data.get("identity_description", "") for p in people
+                       for word in ("潜在", "尚未出生"))
+
+        check_roster()
+        # Simulate an older month_open that still contains the unborn person.
+        calendar = court.read.calendar()
+        snapshot = court.read.opening_snapshot()
+        assert snapshot is not None
+        court.record(calendar.id, [("month_open", {
+            "date": calendar.data, "entities": [e.model_dump(mode="json") for e in (*snapshot, fulin)],
+        })])
+        court.record(("person", "福临"), [("changed", {})], {"identity_description": ""})
+        check_roster()
 
 
 def test_treasury_breakdown(game_db):
