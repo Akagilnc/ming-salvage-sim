@@ -953,6 +953,13 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
     loan_front = next(f for f in fronts if affairs["太仓借还内帑"].id in f)
     assert loan_order.entity.id in loan_front
 
+    first, last = [
+        Task(t.entity, "御批", matter=Matter(id=str(t.entity.id), title="支银", signers=[], source="title",
+                                           secret=False, about=[["account", "国库"]]))
+        for t in other_decrees]
+    fronts = partition_fronts(court, [first, *extra, last])
+    assert any(first.entity.id in front and last.entity.id in front for front in fronts)
+
 
 def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     from ming.month_steps.agenda import MAX_FRONT, Task, partition_fronts

@@ -141,7 +141,7 @@ def _task_anchor(
     return "court"
 
 
-def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]]) -> list[list[Task]]:
+def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]], kinds: tuple[str, ...]) -> list[list[Task]]:
     parent = {t.entity.id: t.entity.id for t in group}
 
     def find(node: UUID) -> UUID:
@@ -153,7 +153,7 @@ def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]]) -> li
     owners: dict[tuple[str, str], UUID] = {}
     for task in group:
         for ref in pairs[task.entity.id]:
-            if ref[0] not in ("affair", "army"):
+            if ref[0] not in kinds:
                 continue
             if ref in owners:
                 parent[find(task.entity.id)] = find(owners[ref])
@@ -194,8 +194,10 @@ def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
         for e in court.read.entities("world", kind="army")
     }
     pairs = {t.entity.id: _task_pairs(t, links[t.entity.id], regions, armies) for t in tasks}
-    buckets: dict[str, list[list[Task]]] = defaultdict(list)
-    for group in _clusters(tasks, pairs):
+    global_kinds = ("affair", "army")
+    buckets: dict[str, list[Task]] = defaultdict(list)
+    for group in _clusters(tasks, pairs, global_kinds):
         refs = [ref for t in group for ref in pairs[t.entity.id]]
-        buckets[_task_anchor(group, refs, regions, armies)].append(group)
-    return [front for clusters in buckets.values() for front in _pack_fronts(clusters)]
+        buckets[_task_anchor(group, refs, regions, armies)].extend(group)
+    return [front for bucket in buckets.values()
+            for front in _pack_fronts(_clusters(bucket, pairs, (*global_kinds, "account")))]
