@@ -129,11 +129,13 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     steps["work"], steps["world"] = work.model(), world.model()
     assert player.press()["failure"] is None
     pressure = world.inputs[0]["fiscal_pressure"]
-    assert work.inputs[0]["fiscal_pressure"] == pressure
     assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
     unpaid = pressure["unpaid_last_month_wan"]
-    # Deferred 关宁、山海关, direct transport losses, then 陕西、福建、广东 shortfalls.
-    assert unpaid["军饷"] == 22.15
+    # World sees deferred pay and provincial shortfalls. Works also sees direct transport losses.
+    assert unpaid["军饷"] == 21.82
+    assert work.inputs[0]["fiscal_pressure"] == {
+        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 22.15},
+    }
     assert unpaid["官俸_base"] == round(SALARY_SHORTFALL - 14.4, 2)
     assert "宫廷_base" not in unpaid
     armies = pressure["army_arrears"]
