@@ -249,8 +249,16 @@ export function App() {
   const onOpenAudience = () => void action({ action: 'open' });
   const onMonth = () => void action({ action: 'month' });
   const waitingLines = game.desk.waiting.map(w => w.line).join("\n");
-  const waitingPeople = [...new Set(people.filter(({ data, key }) => data.waiting_audience === true
-    || (!hall.includes(key)
+  const thisMonthNights = new Set(book.entities.filter(({ kind, data }) => {
+    if (kind !== 'night') return false;
+    const date = data.date as typeof game.date;
+    return date.year === game.date.year && date.month === game.date.month;
+  }).map(night => night.id));
+  const admittedThisMonth = new Set(book.facts.filter(({ kind, detail }) =>
+    kind === 'audience_admitted' && thisMonthNights.has(detail.night_id as string)
+  ).map(fact => fact.entity_id));
+  const waitingPeople = [...new Set(people.filter(({ data, key, id }) => data.waiting_audience === true
+    || (!hall.includes(key) && !admittedThisMonth.has(id)
       && data.location === "京师" && (!data.status || data.status === "active")
       && !data.transit_to && key !== "王承恩" && waitingLines.includes(key))).map(person => person.key))];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
