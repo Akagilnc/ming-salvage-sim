@@ -107,6 +107,7 @@ export function App() {
   const refreshing = React.useRef(0);
   // A later navigation supersedes action effects even when it selects the same save.
   const navigation = React.useRef(0);
+  const [choosePending, setChoosePending] = React.useState(false);
   const [choosing, setChoosing] = React.useState<Set<string>>(new Set());
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
@@ -167,6 +168,7 @@ export function App() {
     const petition = value.action === 'choose' ? value.petition : undefined;
     if (petition) {
       if (choosing.has(petition)) return false;
+      setChoosePending(true);
       setChoosing(current => new Set(current).add(petition));
     }
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
@@ -194,6 +196,7 @@ export function App() {
       return false;
     }
     finally {
+      if (petition) setChoosePending(false);
       if (owner === navigation.current && previous.current?.navigation === shared && !petition && value.action !== 'dismiss') {
         setBusy(false);
       }
@@ -240,7 +243,7 @@ export function App() {
     if (ok && words) setInput(current => current || words);
   }
   const closePanel = () => setPanel(null);
-  const onChoose = (petition: string, option: number) => void action({ action: 'choose', petition, option });
+  const onChoose = (petition: string, option: number) => action({ action: 'choose', petition, option });
   const rows = <>
     {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} onDiscard={() => void discard()} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
@@ -287,7 +290,7 @@ export function App() {
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
     people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    target={deskTarget} treasury={game.treasury} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing}
+    target={deskTarget} treasury={game.treasury} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing} choosePending={choosePending}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}

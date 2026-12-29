@@ -25,8 +25,9 @@ interface DeskModalProps {
   running: boolean;
   count: number;
   choosing: Set<string>;
+  choosePending: boolean;
   notice: ReactNode;
-  onChoose: (petition: string, option: number) => void;
+  onChoose: (petition: string, option: number) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -138,12 +139,16 @@ function petitions(matter: Matter, props: DeskModalProps) {
   const entries = papers.flatMap(petition => [
     <PetitionCopy key={petition.id} petition={petition} people={props.people} />,
     <OptionList key={`${petition.id}-options`} petition={petition} siblingApproved={approved}
-      choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
+      choosing={props.choosePending || props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
   ]);
   if (papers.length > 1) entries.unshift(<div key="hint" className="matter-hint">
     本案共 {papers.length} 疏并行，择一而准，余疏可留中
-    {holds.length > 0 && <button type="button" disabled={holds.some(({ id }) => props.choosing.has(id))}
-      onClick={() => holds.forEach(({ id, option }) => props.onChoose(id, option))}>余疏一键留中</button>}
+    {holds.length > 0 && <button type="button" disabled={props.choosePending || holds.some(({ id }) => props.choosing.has(id))}
+      onClick={async () => {
+        for (const { id, option } of holds) {
+          if (!await props.onChoose(id, option)) break;
+        }
+      }}>余疏一键留中</button>}
   </div>);
   return entries;
 }
