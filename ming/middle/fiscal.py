@@ -284,10 +284,17 @@ class Accounts:
 
     def revenues(self) -> None:
         regions = self.regions_by_key.values()
-        remitting = [r for r in regions if remitting_region(r.data)]
+        remitting: list[EntityView] = []
         taicang_loss = central_loss("taicang", self.existing)
-        for region in remitting:
+        for region in regions:
             fiscal = region.data.get("fiscal", {})
+            if not remitting_region(region.data):
+                if settling(fiscal) and (lost := _province_treasury(region)) > 0:
+                    self._update_province_treasury(region, 0.0, "province_lost", {
+                        "date": self.date, "lost": lost, "unit": "万两",
+                    })
+                continue
+            remitting.append(region)
             if settling(fiscal):
                 self.remittance(region, fiscal[SETTLEMENT]["p"], taicang_loss)
 

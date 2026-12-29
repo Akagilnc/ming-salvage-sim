@@ -83,6 +83,19 @@ def test_retention_moves_half_the_nanjing_quota_to_its_store(game_db):
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45)
 
 
+def test_fallen_province_loses_its_store(game_db):
+    with closing(Court(game_db)) as court:
+        region, = court.read.entities("audit", kind="region", key="南直隶 / 南京")
+        fiscal = region.data["fiscal"]
+        fiscal["settle"]["st"]["省库库银"] = 5.0
+        court.record(("region", region.key), [("changed", {})], {"fiscal": fiscal, "controlled_by": "后金"})
+        court.settle_accounts(calendar := court.read.calendar())
+        region, = court.read.entities("audit", kind="region", key=region.key)
+        assert region.data["fiscal"]["settle"]["st"]["省库库银"] == 0.0
+        loss, = court.read.facts("audit", kind="province_lost", entity_id=region.id)
+        assert loss.detail == {"date": calendar.data, "lost": 5.0, "unit": "万两"}
+
+
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_central_armies_precede_proportional_provincial_grants(game_db):
     with closing(Court(game_db)) as court:
@@ -91,11 +104,15 @@ def test_central_armies_precede_proportional_provincial_grants(game_db):
         court.settle_accounts(court.read.calendar())
         payments = court.read.facts("audit", kind="monthly_payment", entity_id=list(court.read.named_entities([("account", "国库")])))
         grants = [f.detail for f in payments if f.detail["category"] == "京运补"]
+        regions = [r.id for r in court.read.entities("audit", kind="region")]
+        pay = court.read.facts("audit", kind="monthly_payment", entity_id=regions, detail={"category": "军饷"})
         assert 0 <= court.read.treasury(live=True)["国库"] < 1e-7
         unpaid = court.read.arrears_summary(next_month(court.read.calendar().data))["unpaid_last_month_wan"]
     k = (OPENING_INCOME - 25 - 66 - CENTRAL_PAY) / sum(GRANTS.values())
     assert 0 < k < 1
-    assert unpaid["京运补"] == round(sum(GRANTS.values()) * (1 - k), 2)
+    assert "京运补" not in unpaid
+    assert (provincial := sum(f.detail["unpaid"] for f in pay)) > 0
+    assert unpaid["军饷"] == round(CENTRAL_PAY * .06 + provincial, 2)
     assert {g["recipient"]: g["paid"] for g in grants} == pytest.approx({r: due * k for r, due in GRANTS.items()})
     assert all(g["limit_reason"] == "balance" and g["unpaid"] == pytest.approx(g["due"] * (1 - k)) for g in grants)
 
