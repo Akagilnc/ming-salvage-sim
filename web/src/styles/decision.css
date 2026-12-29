@@ -181,3 +181,11 @@
 @keyframes settling-dot {
   to { opacity: 0.35; }
 }
+
+.desk-highlight { animation: desk-pulse 1.5s ease-out; }
+@keyframes desk-pulse {
+  25% { outline: 3px solid #a43b23; outline-offset: -3px; }
+  100% { outline: 3px solid transparent; outline-offset: -3px; }
+}
+.matter-hint, .reign-stats { padding: 8px; text-align: center; background: #98622318; }
+.matter-hint button { margin-left: 10px; color: #fff1ca; background: #812f23; }

@@ -63,16 +63,10 @@
   border-color: rgba(60, 30, 10, 0.25);
   padding: 3px 4px;
 }
-.hud2-issue-quad .situation-row:hover { background: rgba(246, 234, 200, 0.94); }
+.hud2-issue-quad button.situation-row:hover { background: rgba(246, 234, 200, 0.94); }
 .hud2-issue-quad .situation-name {
   font-size: 1.45cqh;
   color: #3a2410;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
   line-height: 1.2;
 }
 
@@ -274,3 +268,7 @@
 .hud2-ledger dt, .hud2-ledger strong { font-weight: bold; color: #842e1b; }
 .hud2-ledger dd, .hud2-ledger strong { display: flex; justify-content: space-between; gap: 1em; margin: 0; }
 .hud2-ledger strong { border-top: 3px double #946535; padding-top: .4em; }
+
+.modal-bg-state .modal-title b { color: inherit; }
+.hud2-val .treasury-warning,
+.modal-bg-state .modal-title .treasury-warning { color: #ff9989; }

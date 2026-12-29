@@ -1,11 +1,20 @@
-import { useState, type ReactNode } from 'react';
-import type { Desk, Entity, Matter, Petition } from '../types';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Desk, Entity, Matter, Petition, Snapshot } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
 
+export function formatTaels(amount: number): string {
+  if (Math.round(amount) === 0 || Math.abs(amount) >= 10000) return `${(amount / 10000).toFixed(1)} 万两`;
+  return `${Math.round(amount)} 两`;
+}
+
+export type DeskTarget = { kind: 'matter' | 'echo'; id: string };
+
 // Everything the month lays before the emperor, in reading order (ADR 0167).
 interface DeskModalProps {
+  target?: DeskTarget;
+  treasury: NonNullable<Snapshot['game']>['treasury'];
   people: Entity[];
   deskClosed: boolean;
   acting: boolean;
@@ -29,7 +38,15 @@ export function formatMingDate(year: number, month: number): string {
 }
 
 export function DeskModal(props: DeskModalProps) {
-  const desk = props.desk;
+  const { desk, target, treasury } = props;
+  useEffect(() => {
+    if (!target) return;
+    const node = document.querySelector(`[data-${target.kind}-id="${CSS.escape(target.id)}"]`);
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    node.classList.add('desk-highlight');
+    return () => node.classList.remove('desk-highlight');
+  }, [target]);
   const date = `${desk.date.year} 年 ${desk.date.month} 月 · ${formatMingDate(desk.date.year, desk.date.month)}`;
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.
@@ -46,6 +63,11 @@ export function DeskModal(props: DeskModalProps) {
           <div>
             <h1>奏疏</h1>
             <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 件待览`} · {date}</span>
+            {treasury && <span>
+              {treasury.国库 != null && <b className={treasury.国库 <= 0 ? 'treasury-warning' : undefined}>太仓 {formatTaels(treasury.国库)}</b>}
+              {treasury.国库 != null && treasury.内库 != null && ' · '}
+              {treasury.内库 != null && `内库 ${formatTaels(treasury.内库)}`}
+            </span>}
           </div>
         </div>
         <div className="modal-header-actions">
@@ -59,12 +81,12 @@ export function DeskModal(props: DeskModalProps) {
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={echoLate} entries={[
-          ...desk.echoes.map((echo, index) => <Entry key={echo.decree_id} label={echo.title} text={echo.line}
+          ...desk.echoes.map((echo, index) => <Entry key={echo.decree_id} echoId={echo.decree_id} label={echo.title} text={echo.line}
             detail={echo.detail} defaultOpen={index < 3} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
         <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
-        {desk.matters.map(matter => <Paper key={matter.id} titled kicker={`${kicker} · 有司请旨`} title={matter.title}
+        {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
@@ -79,6 +101,12 @@ export function DeskModal(props: DeskModalProps) {
 }
 
 function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const rumour = Boolean(desk.rumour);
   const replyCount = desk.echoes.length + desk.reports.length;
   const petitionCount = desk.matters.reduce((sum, m) => sum + m.petitions.length, 0);
@@ -94,25 +122,35 @@ function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean })
       {stage(petitionCount > 0 ? 'active' : 'pending',
         '3. 呈递新疏' + (petitionCount > 0 ? `（已呈 ${petitionCount} 件）` : ''))}
     </ol>
+    <p role="timer">已等待 {seconds < 60 ? seconds : `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')}`} 秒</p>
     <p>正在推演本月朝局与各地奏报，通常需数分钟，内容将陆续呈上，请勿刷新。</p>
   </div>;
 }
 
 function petitions(matter: Matter, props: DeskModalProps) {
-  return matter.petitions.flatMap(petition => {
-    const siblingApproved = matter.petitions.some(other => other.id !== petition.id
-      && other.choice !== null && !['发回改票', '留中'].includes(other.options[other.choice]?.title ?? ''));
-    return [
-      <PetitionCopy key={petition.id} petition={petition} people={props.people} />,
-      <OptionList key={`${petition.id}-options`} petition={petition} siblingApproved={siblingApproved}
-        choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
-    ];
-  });
+  const papers = matter.petitions;
+  const approved = papers.some(p => p.choice !== null && !['发回改票', '留中'].includes(p.options[p.choice].title));
+  const holds = approved ? papers.flatMap(p => {
+    if (p.choice !== null) return [];
+    const option = p.options.findIndex(o => o.title === '留中');
+    return option < 0 ? [] : [{ id: p.id, option }];
+  }) : [];
+  const entries = papers.flatMap(petition => [
+    <PetitionCopy key={petition.id} petition={petition} people={props.people} />,
+    <OptionList key={`${petition.id}-options`} petition={petition} siblingApproved={approved}
+      choosing={props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
+  ]);
+  if (papers.length > 1) entries.unshift(<div key="hint" className="matter-hint">
+    本案共 {papers.length} 疏并行，择一而准，余疏可留中
+    {holds.length > 0 && <button type="button" disabled={holds.some(({ id }) => props.choosing.has(id))}
+      onClick={() => holds.forEach(({ id, option }) => props.onChoose(id, option))}>余疏一键留中</button>}
+  </div>);
+  return entries;
 }
 
-function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[]; titled?: boolean }) {
-  if (!props.titled && !props.entries.length && !props.late) return null;
-  return <article className="decision-document">
+function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[]; matterId?: string }) {
+  if (!props.matterId && !props.entries.length && !props.late) return null;
+  return <article className="decision-document" data-matter-id={props.matterId}>
     <div className="decision-head">
       <span className="decision-kicker">{props.kicker}</span>
       <h2 className="decision-title">{props.title}</h2>
@@ -124,9 +162,9 @@ function Paper(props: { kicker: string; title: string; late: boolean; entries: R
   </article>;
 }
 
-function Entry(props: { label?: string; text: string; detail?: string; defaultOpen?: boolean }) {
+function Entry(props: { echoId?: string; label?: string; text: string; detail?: string; defaultOpen?: boolean }) {
   const [expanded, setExpanded] = useState(props.defaultOpen ?? true);
-  return <div className="decision-document-section">
+  return <div className="decision-document-section" data-echo-id={props.echoId}>
     {props.label && <span className="decision-section-label">{props.label}</span>}
     <MarkdownText glossary>{props.text}</MarkdownText>
     {props.detail && <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>

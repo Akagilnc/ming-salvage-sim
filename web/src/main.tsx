@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
-import { DeskModal, formatMingDate } from './components/deskDocument';
-import { DeskFurniture, DeskMenu, formatTaels, WaitingSlip } from './components/deskStudy';
+import { DeskModal, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
+import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
@@ -77,19 +77,22 @@ function Stream(props: {
 }
 
 function recentSituations(book: Records, people: Entity[], desk: Desk) {
-  const affairs = book.entities.filter(entity => entity.kind === 'affair' && entity.data.status !== '往事')
-    .map(entity => ({ id: entity.id, name: entity.key }));
-  const matters = desk.matters
-    .filter(({ petitions }) => petitions.some(p => p.choice === null)
-      || !petitions.some(p => p.choice !== null && p.options[p.choice]?.title === '留中'))
-    .map(matter => ({ id: `matter-${matter.id}`, name: matter.title }));
-  const situations = new Map<string, { id: string; name: string }>();
+  const situations = new Map<string, Situation>();
   const wei = people.find(person => person.key === '魏忠贤');
   if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
-    situations.set('朝堂不稳', { id: 'court-instability', name: '朝堂不稳' });
+    situations.set('court-instability', { id: 'court-instability', name: '朝堂不稳', note: '魏忠贤仍掌司礼监东厂，朝堂未安' });
   }
-  for (const item of [...affairs, ...matters]) {
-    if (!situations.has(item.name)) situations.set(item.name, item);
+  const echoes = new Map(desk.echoes.map(echo => [echo.title, echo.decree_id]));
+  for (const { kind, data, key: name, id } of book.entities) {
+    if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
+    const echo = echoes.get(name);
+    situations.set(name, echo ? { id, name, target: { kind: 'echo', id: echo } }
+      : { id, name, note: '本月暂无对应奏疏或回音' });
+  }
+  for (const { id, title: name, petitions } of desk.matters) {
+    if (!situations.has(name) && petitions.every(p => p.choice !== null)
+      && petitions.some(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
+    situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
   }
   return [...situations.values()];
 }
@@ -108,7 +111,9 @@ export function App() {
   const [pendingWords, setPendingWords] = React.useState('');
   const [input, setInput] = React.useState('');
   const [panel, selectPanel] = React.useState<Panel>(null);
-  function setPanel(next: Panel) {
+  const [deskTarget, setDeskTarget] = React.useState<DeskTarget>();
+  function setPanel(next: Panel, target?: DeskTarget) {
+    setDeskTarget(target);
     setError(''); selectPanel(next);
   }
   const follow = React.useRef(true);
@@ -132,6 +137,7 @@ export function App() {
         setPendingWords(''); setBusy(false);
         // The papers lie open in a new game, and wherever a month is still being laid out.
         selectPanel(value.game?.face === 'month' || value.game?.night === null ? 'petitions' : null); setInput(''); setError('');
+        setDeskTarget(undefined);
         setChoosing(new Set());
       } else if (before?.game?.face !== 'month' && value.game?.face === 'month') setPanel('petitions');
       previous.current = value;
@@ -269,7 +275,7 @@ export function App() {
     audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
     onToggleMenu={toggle('menu')} onOpenAudience={onOpenAudience} onToggleRoster={toggle('roster')}
-    onTogglePetitions={toggle('petitions')}
+    onTogglePetitions={toggle('petitions')} onJump={target => setPanel('petitions', target)}
     onToggleHistory={toggle('history')} onMonth={onMonth}
   />;
   const recordDrawer = <RecordDrawer
@@ -281,7 +287,7 @@ export function App() {
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
     people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing}
+    target={deskTarget} treasury={game.treasury} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
@@ -295,6 +301,7 @@ export function App() {
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />}
   </>;
   return <Stream {...stream}>{delta => {
+    const stats = game.reign_stats;
     if (game.game_over) return <section className="fullscreen-layer" role="dialog" aria-modal="true" aria-label="终局">
       <div className="fullscreen-scrim" />
       <div className="fullscreen-modal modal-bg-state" style={{ display: 'flex', flexDirection: 'column' }}>
@@ -304,6 +311,9 @@ export function App() {
             <h2 className="decision-title">{game.game_over.title}</h2>
           </div>
           <p className="decision-document-section">{game.game_over.epitaph}</p>
+          {stats && <p className="reign-stats">
+            在位 {stats.months} 个月 · 批红 {stats.approved} 疏 · 留中 {stats.held} 疏 · 改票 {stats.returned} 疏 · 强颁 {stats.forced} 次 · 召对 {stats.audiences} 场
+          </p>}
           <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.date.year, game.date.month)}
             {game.treasury?.国库 != null && ` · 太仓 ${formatTaels(game.treasury.国库)}`}
             {game.treasury?.内库 != null && ` · 内库 ${formatTaels(game.treasury.内库)}`}</p>
