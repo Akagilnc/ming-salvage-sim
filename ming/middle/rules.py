@@ -251,10 +251,12 @@ def money_amounts(
             if limit not in row:
                 due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
                 row[limit] = Decimal(str(max(0, due))) * WAN
-            if delivered > row[limit]:
+            if rate >= 1 and -amount > row[limit]:
+                amount, reason = -row[limit], "obligation"
+            elif delivered > row[limit]:
                 reason = "obligation"
                 delivered = row[limit]
-                amount = -(row[limit] / (Decimal(1) - rate)) if rate < 1 else Decimal(0)
+                amount = -(row[limit] / (Decimal(1) - rate))
             row[limit] -= delivered
             if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}

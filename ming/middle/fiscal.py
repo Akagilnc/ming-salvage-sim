@@ -250,7 +250,7 @@ class Accounts:
 
     def remittance(self, region: EntityView, p: Item, central_loss: float) -> None:
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.get("漂没率", 0))))
-        assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0) + region.data.get("fiscal_surcharge", 0)
+        assessed = max(0, p.get("正赋应征", 0) + p.get("三饷应征", 0) + region.data.get("fiscal_surcharge", 0))
         collected = assessed * (1 - _arrears_rate(region, p))
         pool = min(collected, p["起运定额"])
         arrived = pool * (1 - transit_rate)

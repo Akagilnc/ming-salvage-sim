@@ -34,7 +34,7 @@ def figures(kind: str, key: str, detail: Item) -> Item | None:
         return {"asked": -detail["nominal"]["taels"], "paid": -detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
             if "taels" in detail.get("nominal", ()) else {"changes": detail["changes"]}
     if kind == "received":
-        return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}}
+        return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}, **({"loss": detail["loss"]} if "loss" in detail else {})}
     if kind in ("appointed", "displaced"):
         return {"office": f"{detail['territory']}{detail['office']}", "role": detail["role"], "now": detail[detail["role"]]}
     if kind == "departed":

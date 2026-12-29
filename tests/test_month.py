@@ -175,13 +175,16 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
         assert amounts.get(("建筑产出", building), 0) == pytest.approx(output * health)
 
 
-@pytest.mark.parametrize("surcharge", [0, 3])
+@pytest.mark.parametrize("surcharge", [-8, 0, 3])
 def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
     with closing(Court(game_db)) as court:
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": surcharge})
         court.settle_accounts(court.read.calendar())
         income = next(f.detail for f in court.read.facts("audit", kind="monthly_income")
                       if f.detail["category"] == "起运" and f.detail["source"] == "陕西")
+    if surcharge == -8:
+        assert income["collected"] == income["amount"] == 0
+        return
     collected = (5.0563 + 2.1969011325 + surcharge) * .1
     assert income["collected"] < income["gross"]
     assert income["amount"] == pytest.approx(collected * .93 * .95)
@@ -540,6 +543,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                         if f["kind"] == "changed" and "taels" in f["detail"]["actual"]] == pytest.approx(
                     [600000 / .94, 144000 / .94, 50000, 60000])
                 assert [r["loss"] for r in receipts] == pytest.approx([r["actual"] * .06 / .94 for r in receipts])
+                assert all(figures("received", "关宁军 / 宁锦防线", r)["loss"] == r["loss"] for r in receipts)
             army_payments = [
                 f["detail"]
                 for f in ledger["facts"]
