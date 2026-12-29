@@ -116,9 +116,9 @@ class Records:
 
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
         payments, _ = self._sources(identity, kind="monthly_payment", date=previous_month(date))
-        # Count only the payer's entry, including garrisons paid by their province.
+        # Count final payments once, excluding transfers to provincial treasuries.
         payments = payments.where(
-            ((E.kind == "account") & (E.key == "国库"))
+            ((E.kind == "account") & (E.key == "国库") & (F.detail["category"].as_string() != "京运补"))
             | ((E.kind == "region") & (F.detail["category"].as_string() == "军饷"))
         )
         unpaid: defaultdict[str, float] = defaultdict(float)
