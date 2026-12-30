@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Desk, Entity, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
+import type { AskTopic, Desk, Entity, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
@@ -20,7 +20,7 @@ export function totalSpend(options: PetitionOption[]) {
 
 export function treasuryDisplay(account: Treasury, balance: number, committed: number, preview = false) {
   const warning = (account === '国库' && balance <= 0) || (committed > 0 && committed > balance);
-  const wan = (taels: number) => Number((taels / 10000).toFixed(4));
+  const wan = (taels: number) => Number((taels / 10000).toFixed(1));
   return {
     label: account === '国库' ? '太仓' : account,
     className: warning ? 'treasury-warning' : undefined,
@@ -38,8 +38,25 @@ function Balance({ account, amount, committed, draft = 0 }: { account: Treasury;
 
 export type DeskTarget = { kind: 'matter' | 'echo'; id: string };
 
+export type AskWang = (topic: AskTopic) => void;
+
+export function AskButton(props: { onAskWang?: AskWang; label: string; excerpt: () => string }) {
+  const { onAskWang, label, excerpt } = props;
+  if (!onAskWang) return null;
+  return <button type="button" className="ask-wang" onClick={event => {
+    event.stopPropagation();
+    event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover?.();
+    onAskWang({ label, excerpt: excerpt() });
+  }}>问问王承恩</button>;
+}
+
+export function canAskWang(desk: Desk, acting: boolean, settling: boolean) {
+  return desk.filled && !acting && !settling;
+}
+
 // Everything the month lays before the emperor, in reading order (ADR 0167).
 interface DeskModalProps {
+  onAskWang?: AskWang;
   target?: DeskTarget;
   treasury: NonNullable<Snapshot['game']>['treasury'];
   committed: Record<Treasury, number>;
@@ -87,6 +104,7 @@ function currentDraft(draft: Draft | null, matters: Matter[]) {
 export function DeskModal(props: DeskModalProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const { desk, target, treasury, committed } = props;
+  const ask = canAskWang(desk, props.acting, props.settling) ? props.onAskWang : undefined;
   const activeDraft = currentDraft(draft, desk.matters);
   useEffect(() => {
     if (!target) return;
@@ -111,7 +129,7 @@ export function DeskModal(props: DeskModalProps) {
         <div className="modal-title">
           <div>
             <h1>奏疏</h1>
-            <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 件待览`} · {date}</span>
+            <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 案待览`} · {date}</span>
             {treasury && <span>
               {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={activeDraft?.cost.国库} />}
               {treasury.国库 != null && treasury.内库 != null && ' · '}
@@ -128,18 +146,22 @@ export function DeskModal(props: DeskModalProps) {
         {props.settling && props.running && <SettlingProgress key={props.settlingSince} desk={desk} settlingSince={props.settlingSince} />}
         {summary.length > 0 && <Paper kicker={kicker} title="御览提要" late={false}
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
-        <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
+        <Paper kicker={kicker} title="京中见闻" ask={<AskButton onAskWang={ask} label="本月京中见闻" excerpt={() => desk.rumour ?? ''} />}
+          late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={echoLate} entries={[
           ...desk.echoes.map(echo => <Entry key={echo.decree_id} echoId={echo.decree_id} label={echo.title} text={echo.line}
-            detail={echo.detail} defaultOpen={false} />),
-          ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
+            onAskWang={ask} detail={echo.detail} defaultOpen={false} />),
+          ...desk.reports.map(report => <Entry key={report.item_id} onAskWang={ask} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
         <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
-        <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
+        <Paper kicker={kicker} title="天下事"
+          ask={<AskButton onAskWang={ask} label="本月天下事" excerpt={() => worldEntries.map(e => e.line).join('\n')} />} late={late('world')} entries={lines(worldEntries)} />
         {desk.whisper?.trim() && <Paper kicker={kicker} title="御前低语 · 王承恩" late={false}
           entries={[<Entry key="whisper" text={desk.whisper} />]} />}
         {!props.settling && <BulkHold {...props} setDraft={setDraft} />}
         {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
+          ask={<AskButton onAskWang={ask} label={matter.title} excerpt={() => matter.petitions.map(p =>
+            [p.signer, p.text, p.options.map(o => o.title).join('、')].filter(Boolean).join('：')).join('\n')} />}
           late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
           entries={petitions(matter, props, { draft: activeDraft?.matterId === matter.id ? activeDraft : null, setDraft })} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
@@ -324,7 +346,7 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
   </div>;
 }
 
-function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[]; matterId?: string }) {
+function Paper(props: { ask?: ReactNode; kicker: string; title: string; late: boolean; entries: ReactNode[]; matterId?: string }) {
   if (!props.matterId && !props.entries.length && !props.late) return null;
   return <article className="decision-document" data-matter-id={props.matterId}>
     <div className="decision-head">
@@ -333,12 +355,13 @@ function Paper(props: { kicker: string; title: string; late: boolean; entries: R
     </div>
     <section>
       {props.entries}
+      {props.entries.length > 0 && props.ask}
       {props.late && <div className="decision-document-section" role="status"><p>此件尚在路上，到了便呈。</p></div>}
     </section>
   </article>;
 }
 
-function Entry(props: { echoId?: string; label?: string; text: string; detail?: string; defaultOpen?: boolean }) {
+function Entry(props: { onAskWang?: AskWang; echoId?: string; label?: string; text: string; detail?: string; defaultOpen?: boolean }) {
   const [expanded, setExpanded] = useState(props.defaultOpen ?? true);
   return <div className="decision-document-section" data-echo-id={props.echoId}>
     {props.label && <span className="decision-section-label">{props.label}</span>}
@@ -347,6 +370,8 @@ function Entry(props: { echoId?: string; label?: string; text: string; detail?: 
       <summary>详情</summary>
       <MarkdownText glossary>{props.detail}</MarkdownText>
     </details>}
+    {props.label && <AskButton onAskWang={props.onAskWang} label={props.label}
+      excerpt={() => props.detail === undefined ? props.text : props.text + '\n' + props.detail} />}
   </div>;
 }
 

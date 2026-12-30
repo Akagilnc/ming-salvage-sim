@@ -321,3 +321,16 @@ details.right-drawer-row {
   flex: 1 1 12em;
   color: inherit;
 }
+
+button.ask-wang {
+  display: block;
+  margin: .4rem 0 0 auto;
+  padding: .2rem .5rem;
+  border: 1px solid #94653566;
+  border-radius: 4px;
+  background: transparent;
+  color: #75512c;
+  font-size: .8rem;
+  cursor: pointer;
+}
+button.ask-wang:hover { background: #94653518; border-color: #946535; }

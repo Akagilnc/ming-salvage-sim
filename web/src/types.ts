@@ -18,7 +18,8 @@ export interface Records {
 }
 export type Panel = 'roster' | 'orders' | 'history' | 'settings' | 'saves' | 'menu' | 'petitions' | null;
 export type TextUpdate = string | { replace: string };
-export interface Turn { id: string; emperor_words: string; scene: string }
+export type AskTopic = { label: string; excerpt: string };
+export interface Turn { id: string; emperor_words: string; scene: string; context_label?: string | null }
 export interface Night {
   id: string; closed: boolean; hall: string[]; turns: Turn[]; result: 'translated' | 'unhandled' | null;
   date: { year: number; month: number };
@@ -78,6 +79,7 @@ export interface Action {
   action: 'new' | 'load' | 'continue' | 'menu' | 'settings' | 'open' | 'say' | 'dismiss' | 'month' | 'choose' | 'retry' | 'discard';
   save?: string;
   words?: string;
+  context?: AskTopic;
   turn_id?: string;
   petition?: string;
   option?: number;
