@@ -2,9 +2,10 @@
 
 from collections.abc import Container, Sequence
 from itertools import groupby
+from operator import itemgetter
 from typing import cast
 
-from ming.ledger import Entity, Item, Ledger
+from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
@@ -99,12 +100,33 @@ class Accounts:
         ]
         self.calendar = next(e for e in self.rows if e.kind == "calendar")
         self.date = self.calendar.data if date is None else date
+        self._retentions = self._closing_retentions()
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
         self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
         self.buildings = [e for e in self.rows if e.kind == "building"]
         self.existing = {(e.kind, e.key): e.model_dump() for e in self.rows}
         self.existing["calendar", "world"]["data"] = self.date
+
+    def _closing_retentions(self) -> dict[str, float]:
+        """Works may have already changed next month's rates on the live regions."""
+        month = itemgetter("year", "month")
+        closing = month(self.date)
+        if closing >= month(self.calendar.data):
+            return {}
+
+        rate = F.detail["changes"]["remittance_retention"].as_float()
+        changes = FACT_ROWS.with_only_columns(E.key, F.date, rate.label("rate")).where(
+            E.kind == "region", F.kind == "changed", rate.is_not(None),
+        ).order_by(None).order_by(F.position)
+        latest: dict[str, float] = {}
+        changed_later: set[str] = set()
+        for row in self.ledger.scan(changes):
+            if month(row["date"]) > closing:
+                changed_later.add(row["key"])
+            else:
+                latest[row["key"]] = row["rate"]
+        return {key: latest.get(key, 0.0) for key in changed_later}
 
     def record(self, row: EntityView, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
@@ -170,7 +192,8 @@ class Accounts:
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
         assessed, gross = _land_tax(region, p)
         collected = assessed * (1 - _arrears_rate(region, p))
-        retention = min(1.0, max(0.0, region.data.get("remittance_retention", 0)))
+        live_rate: float = region.data.get("remittance_retention", 0)
+        retention = min(1.0, max(0.0, self._retentions.get(region.key, live_rate)))
         quota = gross * (1 - retention)
         pool = min(collected, quota)
         retained = max(0.0, collected - pool)
