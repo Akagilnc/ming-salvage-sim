@@ -14,6 +14,7 @@ from starlette.testclient import TestClient
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.outcome import figures
+from ming.middle.rules import CAPITAL_REGION
 from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
@@ -23,7 +24,7 @@ from ming.web import create_app
 from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
 from tests.recorded import GRANTS, GARRISON_LOSS, RECORDED, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying, retried
-from tests.test_desk import ACCEPTED, REJECTED, player
+from tests.test_desk import ACCEPTED, REJECTED, answering, player
 
 __all__ = ["player"]
 
@@ -771,3 +772,29 @@ def test_rumour_receives_only_current_public_reports(player, steps):
     decrees = secret[0]["context"]["public_decrees"]
     assert [(d["text"], d["verdict"]) for d in decrees if "verdict" in d] == [("着户部拨发边饷。", "驳")]
     assert all(d["text"] != "暗查侵饷。" for d in decrees)
+
+
+def test_world_and_echo_distinguish_this_months_reports_and_results(player, steps):
+    court = player.client.app.state.web.game.court
+    date = next_month(court.read.calendar().data)
+    court.record(("region", CAPITAL_REGION), [("reported", {
+        "date": date, "section": "rumour", "audience": "public", "text": "街谈。",
+    })])
+    player.night(decree("着魏忠贤谢恩。", ["魏忠贤"]))
+    steps["work"] = works(
+        ({"kind": "夜旨"}, {"facts": [fact("person", "魏忠贤", "入宫谢恩。")]}),
+        ({"kind": "天下事"}, {"facts": [fact("person", "魏忠贤", "出宫。")], "reports": [
+            {"entity_type": "person", "entity": "魏忠贤", "text": "入宫谢恩。", "audience": "public"},
+        ]}),
+    ).model()
+    world = worlds()
+    steps["world"], steps["echo"] = world.model(), answering(answers := [])
+    assert player.press()["desk"]["rumour"] == "街谈。"
+    landed = world.inputs[0]["landed"]
+    assert "街谈。" not in str(world.inputs[0])
+    assert [r["text"] for r in landed if r["event"] == "reported"] == ["入宫谢恩。"]
+    assert [r["changes"] for r in landed if r.get("text") == "出宫。"] == [{}]
+    given, = answers
+    person = next(row for row in given["linked"]["state"] if row["key"] == "魏忠贤")
+    assert [(r["kind"], r["text"]) for r in person["recent"] if r.get("month") == date["month"]] == [
+        ("实况", "出宫。"), ("奏报", "入宫谢恩。")]

@@ -499,10 +499,8 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     assert [m["id"] for m in world.inputs[0]["on_desk"]] == [m["id"] for m in desk["matters"] if not m["secret"]]
     assert "魏忠贤" not in world.inputs[0]["in_capital"]
     assert "world_activity" not in world.inputs[0]
-    assert {"event": "changed", "text": "入宫谢恩。"} in world.inputs[0]["landed"]
-    assert not {"产业在侄辈名下。", "独闻追欠。"} & {row["text"] for row in world.inputs[0]["landed"]}
-    assert all(entry.get("month") != given["date"]["month"] for given in answers
-               for row in given["linked"]["state"] for entry in row["recent"])
+    assert [(r["kind"], r["key"]) for r in world.inputs[0]["landed"] if r.get("text") == "入宫谢恩。"] == [("person", "魏忠贤")]
+    assert not {"产业在侄辈名下。", "独闻追欠。"} & {row.get("text") for row in world.inputs[0]["landed"]}
     assert standing(player.client.app.state.web.game.court.read.query("world", "account", "内库")["entities"]) == {"内库": {"payment_order": paid}}
     asked = [m["signers"] for m in desk["matters"] if m["secret"]]
 
@@ -608,11 +606,14 @@ def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, aud
     steps["work"] = work.model()
     assert len(player.press()["desk"]["echoes"]) == 2
     player.reopen()
-    steps["echo"] = answering(answers := [])
+    world = worlds()
+    steps["echo"], steps["world"] = answering(answers := []), world.model()
     assert len(player.press()["desk"]["echoes"]) == 2
     results = [r for given in answers for item in given["items"] for r in item["landed"]]
     assert [(r["asked"], r["paid"], r["limit_reason"]) for r in results if "asked" in r] == [(10, 3, "balance")]
     assert [r["received"] for r in results if "received" in r] == [3]
+    assert [r for r in world.inputs[0]["landed"] if "paid" in r or "received" in r] == [
+        r for r in results if "paid" in r or "received" in r]
     assert len(player.press()["desk"]["echoes"]) == 1
     items = [i for g in work.inputs for i in g["items"] if i["kind"] == "事务"]
     assert [(i["key"], i["remaining_taels"], i["months_open"]) for i in items] == [("赈银", 3, 1), ("核员", 0, 1), ("核员", 0, 2)]
