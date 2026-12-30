@@ -12,9 +12,12 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle.court import Court
 from ming.web import create_app
-from tests.desk_models import choose_all
-from tests.test_court import configured_directory
+from tests.desk_models import WORLD_PROPOSAL, choose_all, decree, matter, matters, works
+from tests.test_court import configured_directory, fact
+from tests.test_desk import player
 from tests.test_read_budget import measure_reads
+
+__all__ = ["player"]
 
 CONTENT = Path(__file__).parents[1] / "content"
 
@@ -316,3 +319,25 @@ def test_bad_opening_data_leaves_no_partial_world(
     assert court.read.calendar().data["month"] == 10
     court.close()
     assert_first_night_opens(court.db_path)
+
+
+def test_appointments_follow_the_new_month_without_thawing_the_pending_desk(player, steps):
+    steps["matters"] = matters(matter("边饷", ["毕自严"]))
+    steps["work"] = works(WORLD_PROPOSAL, ({"kind": "夜旨"}, {"facts": [
+        fact("incumbency", "司礼监秉笔太监", holders=["曹化淳"]),
+        fact("incumbency", "东厂提督", holders=["王承恩"]),
+    ]})).model()
+    player.night(decree("罢魏忠贤，曹化淳掌秉笔，王承恩提督东厂。", ["魏忠贤", "曹化淳", "王承恩"]))
+
+    names = ["魏忠贤", "曹化淳", "王承恩"]
+
+    def offices(records):
+        return {e["key"]: [a["office"] for a in e["data"]["appointments"]]
+                for e in records["entities"] if e["kind"] == "person" and e["key"] in names}
+
+    expected = {"魏忠贤": [], "曹化淳": ["司礼监秉笔太监"], "王承恩": ["东厂提督"]}
+    assert player.press()["desk"]["filled"]
+    assert offices(player.client.app.state.web.game.court.read.read_records("open", "person", names)) == expected
+    assert set(offices(player.client.get("/records").json())["魏忠贤"]) == {"司礼监秉笔太监", "东厂提督"}
+    player.answer()
+    assert offices(player.client.get("/records").json()) == expected

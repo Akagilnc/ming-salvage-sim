@@ -9,7 +9,7 @@ import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
 import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrollMessages';
-import type { Action, Desk, Entity, Panel, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Desk, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 // Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
@@ -76,12 +76,8 @@ function Stream(props: {
   return props.children(delta);
 }
 
-function recentSituations(book: Records, people: Entity[], desk: Desk) {
+function recentSituations(book: Records, desk: Desk) {
   const situations = new Map<string, Situation>();
-  const wei = people.find(person => person.key === '魏忠贤');
-  if (wei && (!wei.data.status || wei.data.status === 'active') && Array.isArray(wei.data.appointments) && wei.data.appointments.length) {
-    situations.set('court-instability', { id: 'court-instability', name: '朝堂不稳', note: '魏忠贤仍掌司礼监东厂，朝堂未安' });
-  }
   for (const { kind, data, key: name, id } of book.entities) {
     if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
     const echo = desk.echoes.find(e => e.decree_id === id)
@@ -226,7 +222,7 @@ export function App() {
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
-  const situations = recentSituations(book, people, game.desk);
+  const situations = recentSituations(book, game.desk);
   const drawerOpen = panelTitle(panel) !== null;
   const count = game.desk.matters.flatMap(matter => matter.petitions).filter(petition => petition.choice === null).length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
