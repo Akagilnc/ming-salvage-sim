@@ -51,6 +51,23 @@ def test_emperor_roster(game_db):
         check_roster()
 
 
+def test_treasury_award_credits_person(player):
+    read = player.client.app.state.web.game.court.read
+
+    def balance(kind, key):
+        entity, = read.entities("audit", kind=kind, key=key)
+        return entity.data["taels"]
+
+    treasury = balance("account", "国库")
+    wei = balance("person", "魏忠贤")
+    award = pay(600)["facts"]
+    award[0]["changes"][0]["counterpart"] = {"entity_type": "person", "entity": "魏忠贤"}
+    player.night(facts=award)
+    assert player.settle()["failure"] is None
+    assert balance("account", "国库") == treasury - 600
+    assert balance("person", "魏忠贤") == wei + 600
+
+
 def test_treasury_breakdown(game_db):
     with closing(Court(game_db)) as court:
         read = court.read

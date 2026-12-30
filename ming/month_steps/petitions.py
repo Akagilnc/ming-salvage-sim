@@ -84,7 +84,7 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
     signers = list(dict.fromkeys(p.detail["signer"] for p in matter.petitions))
     data: dict[str, Any] = {
         "text": f"御批《{matter.title}》：" + "；".join(
-            f"{p.detail['signer']}疏，{answers[p.detail['id']]['title']}" for p in matter.petitions),
+            f"就{p.detail['signer']}疏批定「{answers[p.detail['id']]['title']}」" for p in matter.petitions),
         "origin": "emperor", "secret": matter.secret, "handler": signers[0] if matter.secret else None, "deliberator": None, "turn": None,
         "people": [] if matter.secret else signers, "endorsements": [], "interim": False, "night_id": None,
     }
