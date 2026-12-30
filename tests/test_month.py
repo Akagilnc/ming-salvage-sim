@@ -100,6 +100,27 @@ def test_open_arrears_exclude_secret_grants(player, steps):
 
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
 SHORT_SHARE = 1 - SHORTAGE_AVAILABLE / SHORTAGE_DUE
+def assert_jiangxi_stipends(ledger, rows, case, index):
+    stipend_paid = case["stipend_paid"][index]
+    repaid = case["stipend_repaid"][index] if "stipend_repaid" in case else 0
+    repayments = [
+        f["detail"]["paid"] for f in ledger["facts"]
+        if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == "江西"
+        and f["detail"]["category"] == "补发宗室禄米"
+    ]
+    assert repayments == pytest.approx([repaid] if repaid else [])
+    assert rows["region", "江西"]["fiscal"]["settle"]["st"]["宗禄欠"] == pytest.approx(
+        sum(.79 - paid for paid in case["stipend_paid"][:index + 1]) - repaid
+    )
+    stipends = [
+        f["detail"]
+        for f in ledger["facts"]
+        if f["kind"] == "monthly_payment"
+        and f["detail"]["recipient"] == "江西" and f["detail"]["category"] == "宗室禄米"
+    ]
+    assert (stipends[-1]["due"], stipends[-1]["paid"]) == pytest.approx((.79, stipend_paid))
+
+
 DEBT = {
     "recording": (RECORDED / "month_fiscal_payments.txt").read_text(),
     "army_arrears": 60,
@@ -191,6 +212,7 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
                 "army_arrears": 41.2,
                 "salary_arrears": (6, 6, 6, 6),
                 "stipend_paid": (.395, .395, .395, .79),
+                "stipend_repaid": (0, 0, 0, 1.185),
                 "receipts": [("补欠", 200000, 188000, None)],
                 "quota": 5.1969011325,
             },
@@ -293,7 +315,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
-        for index, stipend_paid in enumerate(case["stipend_paid"]):
+        for index in range(len(case["stipend_paid"])):
             if case.get("interrupt") and index == 0:
                 with sqlite3.connect(game_db) as connection:
                     connection.execute("CREATE TRIGGER interrupt BEFORE INSERT ON facts WHEN NEW.kind='month_accounts' BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END")
@@ -325,9 +347,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 case["salary_arrears"][index]
             )
             assert "arrears" not in rows[("fiscal", "宗室禄米_base")]
-            assert rows["region", "江西"]["fiscal"]["settle"]["st"]["宗禄欠"] == pytest.approx(
-                sum(.79 - paid for paid in case["stipend_paid"][:index + 1])
-            )
+            assert_jiangxi_stipends(ledger, rows, case, index)
             assert rows[("fiscal", "宫廷_base")]["arrears"] == pytest.approx(
                 case["court_arrears"] * (index + 1)
             )
@@ -340,13 +360,6 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             assert rows[("region", "陕西")]["fiscal"]["settle"]["p"]["起运定额"] == pytest.approx(2.1969011325)
             assert next(f["detail"]["gross"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_income"
                         and f["detail"]["source"] == "陕西" and f["detail"]["category"] == "起运") == pytest.approx(case["quota"])
-            stipends = [
-                f["detail"]
-                for f in ledger["facts"]
-                if f["kind"] == "monthly_payment"
-                and f["detail"]["recipient"] == "江西" and f["detail"]["category"] == "宗室禄米"
-            ]
-            assert (stipends[-1]["due"], stipends[-1]["paid"]) == pytest.approx((.79, stipend_paid))
             receipts = [f["detail"] for f in ledger["facts"] if f["kind"] == "received"]
             assert [
                 (r["purpose"], r["nominal"], r["actual"], r["limit_reason"])

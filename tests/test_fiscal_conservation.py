@@ -47,14 +47,14 @@ def provincial_oracle(seed, military, losses):
     after_salary = max(0, after_armies - due["官俸"])
     remaining = max(0, after_salary - due["宗禄"])
     balances = {
-        "官俸欠": st["官俸欠"] + max(0, due["官俸"] - after_armies),
-        "宗禄欠": st["宗禄欠"] + max(0, due["宗禄"] - after_salary),
+        "官俸欠": max(0, st["官俸欠"] - remaining) + max(0, due["官俸"] - after_armies),
+        "宗禄欠": max(0, st["宗禄欠"] - max(0, remaining - st["官俸欠"])) + max(0, due["宗禄"] - after_salary),
         "民欠旧赋": st["民欠旧赋"] + assessment * p["逋赋率"],
         "C_地方截留": st["C_地方截留"] + meltage, "C_中饱": st["C_中饱"] + leak,
-        "省库库银": remaining,
+        "省库库银": max(0, remaining - st["官俸欠"] - st["宗禄欠"]),
     }
     sunk = shipped * (1 - (1 - p["漂没率"]) * (1 - losses["taicang"])) + p["拨付gross"] - grant
-    return balances, receipts + meltage - sunk - (available - remaining)
+    return balances, receipts + meltage - sunk - (available - balances["省库库银"])
 
 
 def other_income(regions, buildings, config):
@@ -72,8 +72,13 @@ def other_income(regions, buildings, config):
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_opening_cash_and_waterfall_by_province(game_db):
+@pytest.mark.parametrize("arrears", [0, 10])
+def test_opening_cash_and_waterfall_by_province(game_db, arrears):
     with closing(Court(game_db)) as court:
+        if arrears:
+            fiscal = data(court, "region")["浙江"]["fiscal"]
+            fiscal["settle"]["st"].update(官俸欠=arrears, 宗禄欠=arrears)
+            court.record(("region", "浙江"), [("changed", {})], {"fiscal": fiscal})
         regions = data(court, "region")
         seeds = {k: r["fiscal"]["settle"] for k, r in regions.items()
                  if r.get("fiscal", {}).get("settle", {}).get("p", {}).get("正赋应征", 0) > 0}
@@ -99,7 +104,17 @@ def test_opening_cash_and_waterfall_by_province(game_db):
         assert abs(cash(court) - before - delta) < 1e-6
         for key, (expected, _) in oracle.items():
             assert {k: actual[key][k] for k in expected} == pytest.approx(expected), key
-        assert all(actual[k]["省库库银"] > 0 for k in ("南直隶 / 南京", "浙江", "江西", "湖广"))
+        assert all(actual[k]["省库库银"] > 0 for k in ("南直隶 / 南京", "江西", "湖广"))
+        if arrears:
+            assert actual["浙江"]["官俸欠"] == actual["浙江"]["省库库银"] == 0
+            assert 0 < actual["浙江"]["宗禄欠"] < arrears
+            repayments = court.read.facts("audit", kind="monthly_payment", detail={"account": "浙江", "purpose": "补欠"})
+            assert [(r.detail["category"], r.detail["limit_reason"]) for r in repayments] == [
+                ("补发地方官俸", None), ("补发宗室禄米", "balance"),
+            ]
+            assert [r.detail["paid"] for r in repayments] == pytest.approx([arrears, arrears - oracle["浙江"][0]["宗禄欠"]])
+        else:
+            assert actual["浙江"]["省库库银"] > 0
         assert all(actual[k]["宗禄欠"] > 0 for k in ("山西", "河南", "陕西"))
         date = court.read.calendar().data
         visible = court.read.arrears_summary(date)["provincial_fiscal"]

@@ -370,11 +370,12 @@ class Accounts:
 
     def pay_provincial_stipends(self) -> None:
         defer = active_policy(self.config["宗室禄米_base"].data, self.date).defer
+        stipends = (("官俸", "地方官俸", 0.0), ("宗禄", "宗室禄米", defer))
         for region in self.regions_by_key.values():
             if not settling_province(region):
                 continue
             row = RegionFiscal.read(region)
-            for key, category, withheld in (("官俸", "地方官俸", 0.0), ("宗禄", "宗室禄米", defer)):
+            for key, category, withheld in stipends:
                 due = row.p.Due.get(key, 0)
                 if due <= 0:
                     continue
@@ -383,6 +384,19 @@ class Accounts:
                 debt = key + "欠"
                 row = row.with_store(省库库银=row.st.省库库银 - detail["paid"],
                                      **{debt: getattr(row.st, debt) + detail["unpaid"]})
+                self.record(region, "monthly_payment", detail, row.changes(region))
+
+            for key, category, withheld in stipends:
+                if row.st.省库库银 <= 0:
+                    break
+                debt = key + "欠"
+                due = getattr(row.st, debt)
+                if withheld > 0 or due <= 0:
+                    continue
+                payment = Payment(region, self.date, due, 0, due, due, 0)
+                detail, repaid = payment.flow(region.key, "补发" + category, row.st.省库库银)
+                detail["purpose"] = "补欠"
+                row = row.with_store(省库库银=row.st.省库库银 - repaid, **{debt: due - repaid})
                 self.record(region, "monthly_payment", detail, row.changes(region))
 
     def pay_provincial_armies(self, provincial: dict[str, EntityView], order: Sequence[str]) -> None:
