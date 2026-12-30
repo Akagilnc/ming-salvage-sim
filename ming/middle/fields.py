@@ -19,6 +19,11 @@ class FieldRule:
 DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手里的银两才算给散；收方可以是军队、财政科目，也可以是地区、属地、阶级等账本已有实体，赈银即散给受赈的那一处或那一阶级。补饷须实散兵丁才抵旧欠。起解在途、抵达验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
 
 
+OPENING_HIDDEN_LAND: dict[str, float] = {
+    region["name"]: float(region.get("hidden_land", 0))
+    for region in json.loads((CONTENT / "regions.json").read_text())["regions"]
+}
+
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
@@ -137,7 +142,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "controlled_by"): FieldRule("控制本地区的势力账本正名。"),
     ("region", "gentry_resistance"): FieldRule("士绅阻力。", "量表点，原样记新值"),
     ("region", "grain_security"): FieldRule("地区总粮储。", "万石"),
-    ("region", "hidden_land"): FieldRule("隐田面积。", "万亩"),
+    ("region", "hidden_land"): FieldRule("省隐田面积（万亩新值，不交增减）；清丈隐田压低此值时，清出田亩按亩折银新增田赋并按本省起运占比增解太仓。", "万亩", "value", (0, 2000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
     ("region", "id"): FieldRule("地区标识资料，不改实体键。"),
     ("region", "kind"): FieldRule("地区类别。"),
@@ -178,8 +183,8 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("relationship_summary", "founding_lines"): FieldRule("关系底色材料列表。"),
     ("relationship_summary", "source"): FieldRule("关系发起方。"),
     ("relationship_summary", "target"): FieldRule("关系所向方。"),
-    **{("distance", region["name"]): FieldRule("从本行出发地到此目的地的最短路里程。", "里")
-       for region in json.loads((CONTENT / "regions.json").read_text())["regions"]},
+    **{("distance", name): FieldRule("从本行出发地到此目的地的最短路里程。", "里")
+       for name in OPENING_HIDDEN_LAND},
 }
 
 FIELDS_BY_KIND: dict[str, dict[str, FieldRule]] = {}

@@ -63,12 +63,12 @@ class StepOverrides(UserDict):
         if name == "work" and isinstance(script := getattr(getattr(model, "function", None), "__self__", None), ToolScript):
             tool = next(t.tools["declare"] for t in Works.agent.toolsets if hasattr(t, "tools") and "declare" in t.tools)
             original = tool.function_schema.function
-            recorded: dict[int, list[dict]] = {}
+            recorded: dict[str, list[dict]] = {}
             script._capture = True
 
             async def spy(ctx, items):
                 result = await original(ctx, items)
-                key = id(ctx.deps)
+                key = ctx.run_id
                 if key not in recorded:
                     recorded[key] = []
                     script.results.append(recorded[key])
