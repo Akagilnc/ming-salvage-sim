@@ -27,9 +27,10 @@ export interface Night {
 export interface Interaction { action: string; status: string; payload: { words?: string; turn_id?: string; log?: string; message?: string; type?: string } }
 export interface PetitionOption { title: string; note: string }
 export interface Petition { id: string; text: string; options: PetitionOption[]; signer?: string | null; revision_of?: string | null; choice: number | null }
-export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[] }
+export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[]; ruled?: boolean }
 export interface Desk {
   date: { year: number; month: number };
+  whisper?: string | null;
   rumour: string | null;
   echoes: { decree_id: string; title: string; line: string; detail: string }[];
   reports: { decree_id: string; item_id: string; handler: string; text: string }[];
@@ -43,7 +44,7 @@ export interface Desk {
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null; light_model?: Settings | null }
 export type Treasury = "国库" | "内库";
-export type TreasuryDetail = { date: Desk["date"] } & Record<Treasury, {
+export type TreasuryDetail = { date: Desk["date"]; movements_date?: Desk["date"] } & Record<Treasury, {
   income: Record<string, number>;
   expense: Record<string, number>;
   unpaid?: Record<string, number>;

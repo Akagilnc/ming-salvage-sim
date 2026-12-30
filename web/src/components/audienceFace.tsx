@@ -98,14 +98,14 @@ export function AudienceComposer(props: {
     props.onSay(formatDecreeWords(props.input));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();
     }
   };
   return <form className="chat-composer" onSubmit={submit}>
     <div className="chat-input">
-      <textarea aria-label="朕谕" placeholder="输入问话或旨意…（Shift+Enter 发送问话）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
+      <textarea aria-label="朕谕" placeholder="输入问话或旨意…（Enter 发送问话，Shift+Enter 换行）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
     </div>
     <div className="composer-actions">
       <button type="submit" className="secondary-action" disabled={props.sendDisabled}

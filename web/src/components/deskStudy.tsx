@@ -80,6 +80,12 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
+function ledgerDate({ date, movements_date: movements }: TreasuryDetail) {
+  const regular = formatMingDate(date.year, date.month);
+  if (!movements || (date.year === movements.year && date.month === movements.month)) return regular;
+  return `常规月结：${regular} · 御批收支：${formatMingDate(movements.year, movements.month)}`;
+}
+
 function TreasuryPlaque(props: {
   left: string; account: Treasury; title: string; amount?: number; detail: TreasuryDetail | null;
 }) {
@@ -95,7 +101,7 @@ function TreasuryPlaque(props: {
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
       {detail && ledger ? <>
-        <p>{formatMingDate(detail.date.year, detail.date.month)} · 单位 万两</p>
+        <p>{ledgerDate(detail)} · 单位 万两</p>
         <LedgerItems label="收入" items={ledger.income} />
         <LedgerItems label="支出" items={ledger.expense} />
         {ledger.unpaid && Object.keys(ledger.unpaid).length > 0 && <LedgerItems label="本月欠发" items={ledger.unpaid} />}
