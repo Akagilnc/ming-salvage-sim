@@ -131,7 +131,7 @@ def test_echo_can_fold_items_across_work_fronts(player, steps):
 
     def echo(messages):
         given = request(messages)
-        calls.append({item["id"] for item in given["items"]})
+        calls.append(given)
         return echoed(given, together=True)
 
     steps["work"], steps["echo"] = work.model(), replaying(echo)
@@ -139,7 +139,10 @@ def test_echo_can_fold_items_across_work_fronts(player, steps):
     desk = player.press()["desk"]
     fronts = [g["items"] for g in work.inputs if g["items"][0]["kind"] != "天下事"]
     assert len(fronts) == 2
-    assert calls == [{item["id"] for front in fronts for item in front}]
+    given, = calls
+    assert {item["id"] for item in given["items"]} == {item["id"] for front in fronts for item in front}
+    balances = player.client.app.state.web.game.court.read.treasury(live=True)
+    assert given["treasury_wan"] == {name: round(amount / 10_000, 1) for name, amount in balances.items()}
     assert desk["filled"] and len(desk["echoes"]) == 1
 
 

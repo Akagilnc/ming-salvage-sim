@@ -78,7 +78,7 @@ export function DeskModal(props: DeskModalProps) {
       </header>
       <article key={date} className="state-document modal-scroll" aria-label="奏疏列表" aria-busy={props.settling}>
         {props.notice}
-        {props.settling && props.running && <SettlingProgress desk={desk} echoLate={echoLate} />}
+        {props.settling && props.running && <SettlingProgress desk={desk} />}
         {summary.length > 0 && <Paper kicker={kicker} title="御览提要" late={false}
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
@@ -105,7 +105,7 @@ export function DeskModal(props: DeskModalProps) {
   </section>;
 }
 
-function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean }) {
+function SettlingProgress({ desk }: { desk: Desk }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -115,16 +115,17 @@ function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean })
   const rumour = Boolean(desk.rumour);
   const replyCount = desk.echoes.length + desk.reports.length;
   const petitionCount = desk.matters.reduce((sum, m) => sum + m.petitions.length, 0);
+  const postSettle = rumour || replyCount > 0 || desk.matters.length > 0;
   const states = { done: '（已完成）', active: '（进行中）', pending: '（待开始）' };
   const stage = (state: keyof typeof states, label: string) => (
     <li className={`settling-stage ${state}`}>{label}<span className="sr-only">{states[state]}</span></li>
   );
   return <div className="decision-document settling-progress" role="status">
     <ol>
-      {stage(rumour ? 'done' : 'active', '1. 京中见闻')}
-      {stage(rumour || echoLate || replyCount > 0 ? 'active' : 'pending',
-        '2. 旨意回音' + (replyCount > 0 ? `（已呈 ${replyCount} 条）` : ''))}
-      {stage(petitionCount > 0 ? 'active' : 'pending',
+      {stage(postSettle ? 'done' : 'active',
+        '1. 核账与回音' + (replyCount > 0 ? `（已呈 ${replyCount} 条）` : ''))}
+      {stage(rumour ? 'done' : postSettle ? 'active' : 'pending', '2. 京中见闻')}
+      {stage(postSettle ? 'active' : 'pending',
         '3. 呈递新疏' + (petitionCount > 0 ? `（已呈 ${petitionCount} 件）` : ''))}
     </ol>
     <p role="timer">已等待 {seconds < 60 ? seconds : `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')}`} 秒</p>

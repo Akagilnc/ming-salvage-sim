@@ -50,6 +50,7 @@ class Month:
         return {
             "date": desk.date,
             "rumour": desk.rumour.detail["text"] if desk.rumour else None,
+            "whisper": next((f.detail["line"] for f in desk.section("whisper")), None),
             "echoes": [{"decree_id": str(f.entity_id), **{k: f.detail[k] for k in ("title", "line", "detail")}}
                        for f in desk.section("echo")],
             "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handler, "text": text}
@@ -85,8 +86,7 @@ class Month:
         calendar = self.court.read.calendar()
         desk = Desk(self.court.read, calendar.data)
         closing = desk.date if desk.filled else {**desk.date, **previous_month(desk.date)}
-        _, result = await gather_or_raise(self.tell(next_month(closing)), self.settle(calendar, closing, translated))
-        return bool(result)
+        return bool(await self.settle(calendar, closing, translated))
 
     async def tell(self, date: dict[str, Any]) -> None:
         if Desk(self.court.read, date).rumour:
@@ -138,7 +138,7 @@ class Month:
         # World activity can still change the armies and regions read by the open reports.
         items = resumed | {key for front in fronts for key in front}
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
-        await gather_or_raise(self.present(Desk(self.court.read, date)), self.answer(date, worked))
+        await gather_or_raise(self.present(Desk(self.court.read, date)), self.answer(date, worked), self.tell(date))
 
     async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...]) -> None:
         if not worked:
