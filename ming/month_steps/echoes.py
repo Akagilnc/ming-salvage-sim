@@ -14,6 +14,7 @@ from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import invoke
+from ming.middle.money import WAN
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
@@ -44,7 +45,7 @@ class Answers(Materials):
 class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(EchoBatch), deps_type=Answers, tools=[read_records], retries=1,
-        instructions=f"""把本月 items 回禀皇帝。同案紧密相关的事项合写一条，余件列入 folded，勿重复回禀。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票、新拟另疏呈览，标题、简报和详情均不得臆造或预告改拟内容。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
+        instructions=f"""把本月 items 回禀皇帝。同案紧密相关的事项合写一条，余件列入 folded，勿重复回禀。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票，标题、简报和详情均不得臆造或预告改拟内容。未确认案头已有对应请裁件，不得虚构或预告「另疏请旨」「另请」等后续奏请。太仓（国库）、内库现银以结算后的 treasury_wan（万两）为准，勿沿用月内早先的余额。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -61,6 +62,7 @@ class Echoes:
         deps = Answers(self.court, "open", set(ids))
         inputs = encode_inputs({
             "today": desk_day(date), "since": desk_day(closing), "date": {k: date[k] for k in ("year", "month")},
+            "treasury_wan": {k: round(v / WAN, 1) for k, v in self.court.read.treasury(live=True).items()},
             "items": [{"id": str(e.id), "key": e.key, "kind": e.kind, "unhandled": e.id in undone,
                        **(stood(e, events[e.id]) if e.kind == "decree" else {"text": e.key}),
                        "landed": results.get(e.id, [])} for e in entities],
