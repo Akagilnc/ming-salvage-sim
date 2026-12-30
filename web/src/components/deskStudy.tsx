@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Snapshot, Treasury, TreasuryDetail } from '../types';
-import { formatMingDate, formatTaels, treasuryDisplay, type DeskTarget } from './deskDocument';
+import { AskButton, type AskWang, formatMingDate, formatTaels, treasuryDisplay, type DeskTarget } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -35,6 +35,7 @@ export function DeskFurniture(props: SituationProps & {
   settling: boolean;
   deskClosed: boolean;
   audienceDisabled: boolean;
+  onAskWang?: AskWang;
   rosterOpen: boolean;
   petitionCount: number;
   monthDisabled: boolean;
@@ -46,6 +47,10 @@ export function DeskFurniture(props: SituationProps & {
   onMonth: () => void;
 }) {
   const date = formatMingDate(props.year, props.month, 20);
+  const ledgerProps = {
+    date: formatMingDate(props.year, props.month), detail: props.detail,
+    onAskWang: props.settling || props.audienceDisabled ? undefined : props.onAskWang,
+  };
   const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';
   const ready = props.deskClosed && !props.settling;
   return <>
@@ -56,13 +61,13 @@ export function DeskFurniture(props: SituationProps & {
       title={`${props.year} 年 ${props.month} 月（${date}）`}>
       {date}
     </TopPlaque>
-    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
-    <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
+    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} {...ledgerProps} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} {...ledgerProps} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
     <WoodPlaque label="名册" title="名册：查看朝野人物" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
-    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
+    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 案待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="召对起居录" onClick={props.onToggleHistory} />
     <DeskCommand spec={CMD.过月} caption="过月" title={hint} ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
   </>;
@@ -82,13 +87,8 @@ function MenuButton(props: { onClick: () => void }) {
   </button>;
 }
 
-function ledgerDate({ date, movements_date: movements }: TreasuryDetail) {
-  const regular = formatMingDate(date.year, date.month);
-  if (!movements || (date.year === movements.year && date.month === movements.month)) return regular;
-  return `常规月结：${regular} · 御批收支：${formatMingDate(movements.year, movements.month)}`;
-}
-
 function TreasuryPlaque(props: {
+  date: string; onAskWang?: AskWang;
   left: string; account: Treasury; title: string; amount?: number; committed: number; detail: TreasuryDetail | null;
 }) {
   const { amount, account, detail, committed } = props;
@@ -96,6 +96,10 @@ function TreasuryPlaque(props: {
   const { label, className, summary } = treasuryDisplay(account, amount, committed);
   const id = `ledger-${account}`;
   const ledger = detail?.[account];
+  const groups = ledger ? [ledgerGroup('收入', ledger.income), ledgerGroup('支出', ledger.expense)] : [];
+  if (ledger?.unpaid && Object.keys(ledger.unpaid).length) groups.push(ledgerGroup('本月欠发', ledger.unpaid));
+  const header = props.date + ' · 单位 万两';
+  const net = ledger && (ledger.net > 0 ? '+' : '') + ledger.net.toFixed(2);
   return <>
     <TopPlaque left={props.left} label={label} title={summary ? `${props.title} · ${summary}` : props.title} target={id}>
       <span className={className}>{formatTaels(amount)}</span>
@@ -103,12 +107,17 @@ function TreasuryPlaque(props: {
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
       {summary && <p>{summary}</p>}
-      {detail && ledger ? <>
-        <p>{ledgerDate(detail)} · 单位 万两</p>
-        <LedgerItems label="收入" items={ledger.income} />
-        <LedgerItems label="支出" items={ledger.expense} />
-        {ledger.unpaid && Object.keys(ledger.unpaid).length > 0 && <LedgerItems label="本月欠发" items={ledger.unpaid} />}
-        <strong>净变动 <span>{ledger.net > 0 ? '+' : ''}{ledger.net.toFixed(2)}</span></strong>
+      {ledger ? <>
+        <p>{header}</p>
+        {groups.map(group => <dl key={group.title}>
+          <dt>{group.title}</dt>
+          {group.rows.map(row => <dd key={row.key}>{row.name}<span>{row.value}</span></dd>)}
+        </dl>)}
+        <strong>净变动 <span>{net}</span></strong>
+        <AskButton onAskWang={props.onAskWang} label={label + '月结明细'} excerpt={() => [
+          header, ...groups.map(group => group.title + '：' + group.rows.map(row => row.name + row.value).join('、')),
+          '净变动 ' + net,
+        ].join('\n')} />
       </> : <p>开局首月，尚未月结。</p>}
     </section>
   </>;
@@ -116,15 +125,13 @@ function TreasuryPlaque(props: {
 
 const ledgerLabels: Record<string, string> = { 建筑产出: '官业杂入', 建筑维护: '官署修缮' };
 
-function LedgerItems({ label, items }: { label: string; items: Record<string, number> }) {
-  const rows = Object.entries(items);
-  return <dl>
-    <dt>{label}</dt>
-    {rows.length ? rows.map(([key, value]) => {
-      const name = key.endsWith('_base') ? key.slice(0, -5) : key;
-      return <dd key={key}>{ledgerLabels[name] ?? name}<span>{value.toFixed(2)}</span></dd>;
-    }) : <dd>无</dd>}
-  </dl>;
+function ledgerGroup(title: string, items: Record<string, number>) {
+  const rows = Object.entries(items).map(([key, amount]) => {
+    const name = key.endsWith('_base') ? key.slice(0, -5) : key;
+    return { key, name: ledgerLabels[name] ?? name, value: amount.toFixed(2) };
+  });
+  if (!rows.length) rows.push({ key: 'none', name: '无', value: '' });
+  return { title, rows };
 }
 
 function TopPlaque(props: { left: string; label: ReactNode; title: string; children: ReactNode; target?: string }) {

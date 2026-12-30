@@ -32,8 +32,11 @@ function blockForm(speaker: string): { className: string; who?: string } {
   return { className: 'p-speech p-first', who: speaker };
 }
 
-export function EmperorLine(props: { text: string }) {
-  return <div className="chat-message user"><span>朕</span><MarkdownText>{props.text}</MarkdownText></div>;
+export function EmperorLine(props: { text: string; contextLabel?: string | null }) {
+  return <div className="chat-message user">
+    <span>朕{props.contextLabel && <small className="ask-reference"> 指着「{props.contextLabel}」</small>}</span>
+    <MarkdownText>{props.text}</MarkdownText>
+  </div>;
 }
 
 export function Scene(props: { blocks: Block[]; streaming?: boolean }) {
@@ -52,7 +55,7 @@ export function Scene(props: { blocks: Block[]; streaming?: boolean }) {
 
 export function Turns(props: { turns: Turn[]; scenes: Block[][] }) {
   return <>{props.turns.map((turn, index) => <article className="audience-turn" key={turn.id}>
-    <EmperorLine text={turn.emperor_words} />
+    <EmperorLine text={turn.emperor_words} contextLabel={turn.context_label} />
     <Scene blocks={props.scenes[index]} />
   </article>)}</>;
 }
