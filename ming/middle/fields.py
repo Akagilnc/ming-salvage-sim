@@ -35,7 +35,11 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("affair", "monthly_funding"): FieldRule("按月专款，形状与含义见 MonthlyFunding；头一笔在声明落账当月（账上此刻的月份）由引擎付，此后每月一笔，头一笔不再另记一次性 taels；停拨或到期后再拨同此；改 amount 减额，零为停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
-    ("fiscal", "payment_policy"): FieldRule("财政科目付款政策，见 PaymentPolicy；欠额与当月已付由引擎写。"),
+    ("fiscal", "payment_policy"): FieldRule(
+        '财政科目付款政策，见 PaymentPolicy；欠额与当月已付由引擎写。停修或核减官署修缮（月约32万两），'
+        '直接改 ("fiscal", "建筑维护_base") 的 payment_policy：{"defer": 0.5} 实付减半，'
+        '{"defer": 1} 全额暂缓，缓付记欠。勿误扣工部日常工程_base（5万两/月）。'
+    ),
     ("fiscal", "value"): FieldRule("财政科目的新值，不累加；具体科目按账本目录。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_reason"): FieldRule("历史事件结局，只取该事件 terminal_reason_labels；留中的办理见留中。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
@@ -53,7 +57,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("army", "salary_rate"): FieldRule("每兵月饷，不是整军总额；大明所属且有饷率的军队，整军月基准应付为兵数×饷率÷10000 万两，再应用付款政策。", "两/人/月", numeric=True),
     ("army", "firearm_equipment"): FieldRule("火器饱和度，鸟铳、三眼铳、佛郎机归此轴。", "量表点", bounds=(0, 100), numeric=True),
     ("army", "cannon_equipment"): FieldRule("随军红夷级重炮，不含城防炮。", "门", bounds=(0, 12), numeric=True),
-    ("building", "maintenance"): FieldRule("建筑月维护支出，月结汇总为建筑维护_base 的基准应付，再应用付款政策；零为不计维护费。", "万两/月", numeric=True),
+    ("building", "maintenance"): FieldRule("单栋建筑月维护费，零为不计费。月结汇总为建筑维护_base 的应付基数；停修或核减官署修缮见 fiscal.payment_policy。", "万两/月", numeric=True),
     ("building", "condition"): FieldRule("建筑状况；月产乘以此值/100。", "百分数", numeric=True),
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
@@ -202,6 +206,8 @@ def field_values(
     amount: float | None,
 ) -> dict[str, Any]:
     nominal = {c.field: c.value for c in fact.changes}
+    if fact.entity_type == "fiscal" and fact.entity == "建筑维护_base" and "value" in nominal:
+        fail("fiscal.value", nominal["value"], "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
     actual = dict(nominal)
     if amount is not None:
         actual["taels"] = amount

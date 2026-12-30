@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
+from ming.middle.fiscal import levers
 from ming.middle.outcome import figures
 from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
@@ -428,6 +429,25 @@ def test_provincial_army_shortfall_is_debt_only(game_db):
         assert statement["unpaid"]["各省军饷"] == pressure["unpaid_last_month_wan"]["军饷"] > 0
         assert statement["expense"]["军饷"] == CENTRAL_PAY
         assert statement["net"] == round((court.read.treasury(live=True)["国库"] - before) / 10000, 2)
+
+
+@pytest.mark.parametrize("defer,paid", [(0, 32), (0.5, 16), (1, 0)])
+def test_defer_office_repairs_only(game_db, defer, paid):
+    with closing(Court(game_db)) as court:
+        calendar = court.read.calendar()
+        bench = Bench(court, "world", calendar.id, world_front(calendar))
+        task = bench.pending[calendar.id]
+        config = [{"key": e.key, **e.data} for e in court.read.entities("audit", kind="fiscal")]
+        assert "建筑维护_base" in levers(config)
+        row = {"id": str(calendar.id), "declaration": {"facts": [fact("fiscal", "建筑维护_base", value=0)]}}
+        assert bench.propose(task, [row])["refused"]["field"] == "fiscal.value"
+        row["declaration"]["facts"] = [fact("fiscal", "建筑维护_base", payment_policy={"defer": defer})]
+        assert bench.propose(task, [row])["recorded"]
+        court.settle_accounts(calendar)
+        statement = court.read.treasury_breakdown()["国库"]
+        assert statement["expense"].get("建筑维护_base", 0) == paid
+        assert statement["unpaid"].get("建筑维护_base", 0) == 32 - paid
+        assert statement["expense"]["工程_base"] == 5
 
 
 def test_decree_loads_maintenance_and_paired_rate_without_explicit_changes(player):
