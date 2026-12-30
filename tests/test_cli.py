@@ -22,8 +22,19 @@ from ming.__main__ import main
 from tests.desk_models import matter, matters, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
+from tests.test_desk import player
 from tests.test_web import committed, state_updates
 
+
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_pending_petitions_allow_audience_but_block_month(player):
+    desk = player.desk
+    assert desk["filled"] and not desk["closed"]
+    assert player.act("open") == 204
+    assert player.state["face"] == "audience"
+    assert player.act("dismiss") == 204
+    assert player.settle()["desk"] == desk
+    assert player.act("month") == 409
 
 
 def state_before_the_month_ends():

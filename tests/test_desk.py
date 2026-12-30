@@ -197,17 +197,6 @@ def test_ruling_waits_only_for_its_own_petition(player, steps, other):
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_pending_petitions_allow_audience_but_block_month(player):
-    desk = player.desk
-    assert desk["filled"] and not desk["closed"]
-    assert player.act("open") == 204
-    assert player.state["face"] == "audience"
-    assert player.act("dismiss") == 204
-    assert player.settle()["desk"] == desk
-    assert player.act("month") == 409
-
-
-@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game_db, audit):
     # The second cannot be done; the third fills more than an answer is ever given.
     long = [{"entity_type": "person", "entity": "郭允厚", "create": False, "text": "再奏。" * 3000, "changes": []}] * 8
