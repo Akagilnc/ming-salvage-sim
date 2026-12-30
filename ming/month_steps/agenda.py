@@ -1,6 +1,6 @@
 """Business items due across an advance, partitioned into independent fronts in pure code."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
@@ -141,7 +141,10 @@ def _task_anchor(
     return "court"
 
 
-def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]], kinds: tuple[str, ...]) -> list[list[Task]]:
+def _clusters(
+    group: list[Task], pairs: dict[UUID, list[tuple[str, str]]], kinds: tuple[str, ...],
+    subjects: set[str] | None = None,
+) -> list[list[Task]]:
     parent = {t.entity.id: t.entity.id for t in group}
 
     def find(node: UUID) -> UUID:
@@ -150,15 +153,22 @@ def _clusters(group: list[Task], pairs: dict[UUID, list[tuple[str, str]]], kinds
             node = parent[node]
         return node
 
-    owners: dict[tuple[str, str], UUID] = {}
+    links: dict[tuple[str, str], list[UUID]] = defaultdict(list)
     for task in group:
-        for ref in pairs[task.entity.id]:
-            if ref[0] not in kinds:
-                continue
-            if ref in owners:
-                parent[find(task.entity.id)] = find(owners[ref])
-            else:
-                owners[ref] = task.entity.id
+        for kind, key in pairs[task.entity.id]:
+            if kind in kinds or (kind == "person" and subjects and key in subjects):
+                links[kind, key].append(task.entity.id)
+
+    # Preserve strong links first. A shared person cannot pull an oversized chain together.
+    sizes = dict.fromkeys(parent, 1)
+    for kind, key in sorted(links, key=lambda ref: ref[0] == "person"):
+        roots = list(dict.fromkeys(find(item) for item in links[kind, key]))
+        size = sum(sizes[root] for root in roots)
+        if kind == "person" and size > MAX_FRONT:
+            continue
+        sizes[roots[0]] = size
+        for root in roots[1:]:
+            parent[root] = roots[0]
     clusters: dict[UUID, list[Task]] = defaultdict(list)
     for task in group:
         clusters[find(task.entity.id)].append(task)
@@ -194,10 +204,12 @@ def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
         for e in court.read.entities("world", kind="army")
     }
     pairs = {t.entity.id: _task_pairs(t, links[t.entity.id], regions, armies) for t in tasks}
+    counts = Counter(key for refs in pairs.values() for kind, key in set(refs) if kind == "person")
+    subjects = {key for key, count in counts.items() if 2 <= count <= MAX_FRONT}
     global_kinds = ("affair", "army")
     buckets: dict[str, list[Task]] = defaultdict(list)
     for group in _clusters(tasks, pairs, global_kinds):
         refs = [ref for t in group for ref in pairs[t.entity.id]]
         buckets[_task_anchor(group, refs, regions, armies)].extend(group)
     return [front for bucket in buckets.values()
-            for front in _pack_fronts(_clusters(bucket, pairs, (*global_kinds, "account")))]
+            for front in _pack_fronts(_clusters(bucket, pairs, (*global_kinds, "account"), subjects))]

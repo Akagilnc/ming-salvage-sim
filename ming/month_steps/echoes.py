@@ -1,4 +1,4 @@
-"""Open answers cover exactly the unanswered items of one finished front."""
+"""Open answers cover exactly the unanswered items of the month."""
 
 from collections import Counter
 from collections.abc import Callable
@@ -18,7 +18,6 @@ from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
-from ming.month_steps.agenda import Task
 from ming.month_steps.bench import FIGURES, UNDERWAY, WORDS, Known, Line
 from ming.month_steps.materials import desk_day, encode_inputs, linked_state
 from ming.month_steps.petitions import stood
@@ -42,19 +41,10 @@ class Answers(Materials):
     ids: set[UUID]
 
 
-def batches(worked: tuple[FactView, ...], fronts: list[dict[UUID, Task]]) -> list[tuple[FactView, ...]]:
-    remaining = {f.entity_id: f for f in worked}
-    groups = [tuple(remaining.pop(key) for key in front if key in remaining) for front in fronts]
-    # A resumed item may no longer be in the agenda.
-    if remaining:
-        groups.append(tuple(remaining.values()))
-    return [group for group in groups if group]
-
-
 class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(EchoBatch), deps_type=Answers, tools=[read_records], retries=1,
-        instructions=f"""把本线 items 里已经办完的事按脉络归并回禀皇帝。每件 id 在 entity_id 或 folded 恰好出现一次。title 简短凝练（如「户部亏空」「陕西赈银」），不拼接问句。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
+        instructions=f"""把本月 items 回禀皇帝。同案紧密相关的事项合写一条，余件列入 folded，勿重复回禀。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票、新拟另疏呈览，标题、简报和详情均不得臆造或预告改拟内容。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:

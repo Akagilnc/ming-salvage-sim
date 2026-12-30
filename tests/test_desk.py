@@ -426,6 +426,12 @@ def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, 
         (opening, draw), (other, 7), *([(first, 10), (second, 0)] if repair else [(second, 10)])]
 
 
+def briefed_cases(briefed):
+    for message in briefed:
+        context = request([message])["context"]
+        yield from context.get("errands", [context.get("errand", context)])
+
+
 @pytest.mark.parametrize("ask", ["", "魏忠贤产业如何处置"])
 def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     def standing(rows):
@@ -493,26 +499,25 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
 
     def check_cases():
         cases = {}
-        for message in briefed:
-            context = request([message])["context"]
-            case = context.get("errand", context)
+        for case in briefed_cases(briefed):
             if case.get("decree", {}).get("id") == secrets[0] and case["item_id"] != secrets[0]:
                 cases[case["item_id"]] = case["affair"]["key"]
                 previous = [f["entity_id"] for f in case["facts"] if f["detail"].get("date", {}).get("month") == 11]
                 assert previous == ([case["item_id"]] if case["affair"]["key"] == "核田" else [])
         assert cases == {i["id"]: i["key"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] if i["kind"] == "事务" and i["secret"]}
+        if not ask:
+            assert desk["reports"][0]["item_id"] in cases
+            assert {case["item_id"] for case in briefed_cases(briefed) if "item_id" in case} == {*secrets, *cases}
 
     if not ask:
-        assert ({r["decree_id"] for r in desk["reports"]}, asked) == (set(secrets), [])
+        assert len(desk["reports"]) == 1 and desk["reports"][0]["decree_id"] in secrets and not asked
+        assert {case["item_id"] for case in briefed_cases(briefed) if "item_id" in case} == set(secrets)
         # No old decree is automatically worked again.
         player.answer()
         player.settle()
         player.night(decree("着魏忠贤守陵。", ["魏忠贤"]))
         desk = player.press()["desk"]
-        assert [r["decree_id"] for r in desk["reports"]] == [secrets[0]] * 2
-        assert {r["item_id"] for r in desk["reports"]} == {i["id"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] if i["secret"]}
-        assert {ctx["item_id"] for m in briefed if "item_id" in (ctx := request([m])["context"])} == {
-            *secrets, *(r["item_id"] for r in desk["reports"])}
+        assert [r["decree_id"] for r in desk["reports"]] == [secrets[0]]
         check_cases()
         assert_open(answers, work, player)
         return
@@ -762,40 +767,38 @@ def test_a_silent_call_alone_is_started_again(player, steps, monkeypatch, silenc
     assert {p["signer"] for p in state["desk"]["matters"][0]["petitions"]} == {"毕自严", "黄立极"}
 
 
-def test_a_delayed_call_stays_marked_while_another_of_its_section_ends(player, steps, game_db, audit, monkeypatch):
-    asked, told = [], asyncio.Event()
+def test_delayed_monthly_echo_retries_together_while_the_desk_fills(player, steps, game_db, audit, monkeypatch):
+    asked, delayed, told = [], asyncio.Event(), asyncio.Event()
 
     async def review(messages):
-        items = request(messages)["items"]
-        slow = len(items) == 1
-        asked.append(slow)
-        if slow and asked.count(True) == 1:
+        given = request(messages)
+        asked.append([item["id"] for item in given["items"]])
+        if len(asked) == 1:
             await silence(monkeypatch)
-        if slow:
+        if len(asked) == 2:
+            delayed.set()
             await told.wait()
-            if asked.count(True) == 2:
-                raise Silent("host lost")
-            return echoed(request(messages))
-        while asked.count(True) < 2:
-            await asyncio.sleep(0)
-        return echoed({"items": items}, together=True)
+            raise Silent("host lost")
+        return echoed(given, together=True)
 
-    steps["echo"] = replaying(review)
-    monkeypatch.setattr("ming.month.partition_fronts", lambda court, tasks: [
-        {t.entity.id: t for t in group} for group in (tasks[:1], tasks[1:]) if group])
-    player.night(decree("甲旨。"), decree("乙旨。"), decree("丙旨。"))
-    with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["echoes"] else None) as seen:
+    async def world(_):
+        await delayed.wait()
+        return worlds().rounds({})
+
+    steps["echo"], steps["world"] = replaying(review), replaying(world)
+    player.night(decree("陕西赈灾。"), decree("乙旨。"), decree("丙旨。"))
+    with events(player, lambda e: told.set() if e["event"] == "desk" and e["data"]["waiting"] else None) as seen:
         stopped = player.press()
-    slow, fast, folded = (e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree")
-    first = next(e["data"] for e in seen if e["event"] == "desk" and e["data"]["echoes"])
-    assert (first["delayed"], [e["decree_id"] for e in first["echoes"]]) == ([f"echo:{slow}"], [fast])
+    first = next(e["data"] for e in seen if e["event"] == "desk" and e["data"]["waiting"])
+    assert (first["delayed"], first["echoes"]) == (["echo"], [])
     assert not stopped["desk"]["filled"] and stopped["failure"]["payload"]["type"] == "Silent"
     assert player.reopen()["desk"] == stopped["desk"]
     assert player.act("retry") == 204
     finished = player.settle()["desk"]
-    assert finished["filled"] and [e["decree_id"] for e in finished["echoes"]] == [fast, slow]
-    assert [f["detail"]["folded"] for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "echo"] == [[], [folded]]
-    assert asked.count(False) == 1 and asked.count(True) == 3
+    assert finished["filled"] and [e["decree_id"] for e in finished["echoes"]] == [asked[-1][0]]
+    ledger = audit(game_db)
+    assert [f["detail"]["folded"] for f in kinds(ledger, "desk") if f["detail"]["section"] == "echo"] == [asked[-1][1:]]
+    assert list(map(set, asked)) == [{e["id"] for e in ledger["entities"] if e["kind"] == "decree"}] * 3
 
 
 @pytest.mark.parametrize("pressed", [False, True])
@@ -892,7 +895,7 @@ def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, au
     assert player.press()["failure"] is None
     assert events_seen[:4] == ["landed", "landed", "settled", ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
     assert events_seen[4] == "world_done"
-    assert sorted(events_seen[5:]) == [("echo", 1), ("echo", 5)]
+    assert events_seen[5:] == [("echo", 6)]
 
 
 def test_rumour_receives_last_month_rumour(player, steps):

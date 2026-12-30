@@ -223,7 +223,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         court = client.app.state.web.game.court.read
         refused = next(str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister")
         assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["郭允厚"])]
-        assert overlap == {"deliberation", "work", "echo", "petition", "secret_report"}
+        assert overlap == {"deliberation", "work", "petition"}
         assert all(t == ["read_records"] for name in ("echo", "world", "matters") for t in tools[name])
         office = next(e for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书")
         assert court.facts(Officials(people=["郭允厚"]), entity_id=office.id, kind="reported")

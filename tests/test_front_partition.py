@@ -4,8 +4,9 @@ import pytest
 
 from ming.month_steps.agenda import MAX_FRONT, Task, partition_fronts
 from ming.month_steps.desk import Matter
-from tests.desk_models import decree
-from tests.test_court import fact
+from tests.desk_models import decree, echoed, request, works
+from tests.recorded import RECORDED_REPLIES
+from tests.test_court import fact, replaying
 from tests.test_desk import player
 
 __all__ = ["player"]
@@ -94,3 +95,72 @@ def test_night_orders_follow_armies_and_regions(player):
     assert {frozenset(t.outline()["text"] for t in f.values()) for f in fronts} == {
         frozenset(["蓟镇换防", "整军"]), frozenset(["陕西赈灾", "赈济"]), frozenset(["查核库银"]),
     }
+
+
+def test_shared_subject_survives_packing_but_month_wide_coordinator_does_not(player):
+    court = player.client.app.state.web.game.court
+    player.night(
+        decree("追缴赃银", ["黄立极", "魏忠贤"]),
+        *(decree(f"核查仓储{i}", ["黄立极"]) for i in range(MAX_FRONT - 1)),
+        decree("清查庄田", ["黄立极", "魏忠贤"]),
+    )
+    player.settle()
+    tasks = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
+    fronts = partition_fronts(court, tasks)
+    assert sorted(map(len, fronts)) == [1, MAX_FRONT]
+    assert any({"追缴赃银", "清查庄田"} <= {t.outline()["text"] for t in front.values()} for front in fronts)
+
+
+def test_person_links_respect_regions_and_do_not_chain_past_capacity(player):
+    court = player.client.app.state.web.game.court
+    player.night(
+        *(decree(f"核饷{i}", ["魏忠贤"]) for i in range(MAX_FRONT - 1)),
+        decree("查账", ["魏忠贤", "崔呈秀"]), decree("追赃", ["崔呈秀"]),
+        decree("陕西赈灾", ["崔呈秀"]),
+    )
+    player.settle()
+    tasks = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
+    fronts = partition_fronts(court, tasks)
+    assert sorted(map(len, fronts)) == [1, 1, MAX_FRONT]
+    assert any([t.outline()["text"] for t in front.values()] == ["陕西赈灾"] for front in fronts)
+
+
+def test_echo_can_fold_items_across_work_fronts(player, steps):
+    work = works()
+    calls = []
+
+    def echo(messages):
+        given = request(messages)
+        calls.append({item["id"] for item in given["items"]})
+        return echoed(given, together=True)
+
+    steps["work"], steps["echo"] = work.model(), replaying(echo)
+    player.night(decree("陕西赈灾"), decree("查核库银"))
+    desk = player.press()["desk"]
+    fronts = [g["items"] for g in work.inputs if g["items"][0]["kind"] != "天下事"]
+    assert len(fronts) == 2
+    assert calls == [{item["id"] for front in fronts for item in front}]
+    assert desk["filled"] and len(desk["echoes"]) == 1
+
+
+def test_secret_orders_share_one_memorial_per_handler_after_reopening(player, steps):
+    calls = []
+
+    def report(messages):
+        calls.append(request(messages))
+        return RECORDED_REPLIES["secret_report"]
+
+    steps["secret_report"] = replaying(report)
+    player.night(decree("暗查庄田", handler="李若琏"), decree("访查南城", handler="李若琏"),
+                 decree("查验内库", handler="王承恩"))
+    desk = player.press()["desk"]
+    assert len(calls) == 2
+    contexts = {g["speakers"][0]["key"]: g["context"] for g in calls}
+    assert {e["decree"]["data"]["text"] for e in contexts["李若琏"]["errands"]} == {"暗查庄田", "访查南城"}
+    assert contexts["王承恩"]["decree"]["data"]["text"] == "查验内库"
+    assert sorted(r["handler"] for r in desk["reports"]) == ["李若琏", "王承恩"]
+    assert player.reopen()["desk"] == desk and desk["filled"]
+    court = player.client.app.state.web.game.court
+    reports = court.read.facts("audit", kind="secret_report")
+    assert {f.detail["item_id"] for f in reports} == {str(e.id) for e in court.read.entities("audit", kind="decree")}
+    assert sum(bool(f.detail["text"]) for f in reports) == 2
