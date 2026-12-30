@@ -12,6 +12,7 @@ from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import FunctionModel
 
 from ming.middle.opening import CONTENT
+from ming.middle.petitions import PetitionOption
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, HELD, RETURNED
@@ -221,7 +222,8 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert [{"title": m["title"], "petitions": [
         {"signer": p["signer"], "text": p["text"], "options": p["options"]} for p in m["petitions"]]} for m in desk["matters"]] == [
         {"title": m["title"], "petitions": [
-            {**p, "options": [*p["options"], RETURNED.model_dump(), HELD.model_dump()]} for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
+            {**p, "options": [*({"cost_wan": {}, **o} for o in p["options"]), RETURNED.model_dump(), HELD.model_dump()]}
+            for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
     before = audit(game_db)
     assert player.act("month") == 409
     assert audit(game_db) == before
@@ -508,6 +510,9 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
                 assert previous == ([case["item_id"]] if case["affair"]["key"] == "核田" else [])
         assert cases == {i["id"]: i["key"] for g in work.inputs if g["today"] == work.inputs[-1]["today"] for i in g["items"] if i["kind"] == "事务" and i["secret"]}
         if not ask:
+            contexts = [request([m])["context"] for m in briefed]
+            assert [c.get("last_month_report") for c in contexts if "errands" in c or "item_id" in c] == [
+                None, RECORDED_REPLIES["secret_report"]]
             assert desk["reports"][0]["item_id"] in cases
             assert {case["item_id"] for case in briefed_cases(briefed) if "item_id" in case} == {*secrets, *cases}
 
@@ -933,3 +938,13 @@ def test_whisper_is_private_to_the_months_desk(player, steps):
     assert player.reopen()["desk"] == desk
     player.answer()
     assert player.press()["desk"]["whisper"] is None
+
+
+def test_petition_option_disbursement():
+    option = PetitionOption(title="两库合拨", note="补饷。")
+    assert option.cost_wan == {}
+    assert PetitionOption(title="两库合拨", note="补饷。", cost_wan={"国库": 10, "内库": 0.25}).cost_wan == {
+        "国库": 10, "内库": 0.25}
+    for invalid in (0, -1, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            PetitionOption(title="拨饷", note="补饷。", cost_wan={"国库": 1, "内库": invalid})
