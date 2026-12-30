@@ -533,8 +533,6 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         if isinstance(identity, Officials)
         else []
     )
-    if identity == "emperor":
-        rules.append((F.kind == "desk", "full"))
     told = TOLD if isinstance(identity, Officials) else F.detail["audience"].as_string().in_(("public",))
     rules.extend((((F.kind == "desk") & told, "dated"), (told, "text")))
     rules.extend(
@@ -573,7 +571,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         *rules,
     )
     if identity == "emperor":
-        return ordinary
+        return case((F.kind == "desk", "full"), else_=ordinary)
     # A secret decision is final, including denial. Only a missing decision
     # falls through to ordinary exposure. Seat changes are never personal.
     decision = case(

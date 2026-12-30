@@ -62,6 +62,6 @@ waiting 用内侍口吻禀明今夜谁求见、为什么，waiting_people 非空
             {"section": "waiting", "line": output.waiting},
         ]
         if whisper := output.whisper.strip():
-            rows.append({"section": "whisper", "line": whisper})
+            rows.append({"section": "whisper", "line": whisper, "audience": "personal"})
         self.court.record(("calendar", "world"), [("desk", {**row, "text": row["line"], "date": desk.date}) for row in rows])
         announce()

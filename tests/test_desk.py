@@ -923,6 +923,13 @@ def test_whisper_is_private_to_the_months_desk(player, steps):
                                 worlds().rounds({})])
     desk = player.press()["desk"]
     assert desk["whisper"] == line and desk["world"] == []
+    read = player.client.app.state.web.game.court.read
+    for identity in ("open", "public", Officials(people=["毕自严"]), "emperor", "audit"):
+        whispers = read.facts(identity, kind="desk", detail={"section": "whisper"})
+        if identity in ("emperor", "audit"):
+            assert [(f.detail["line"], f.detail.get("audience")) for f in whispers] == [(line, "personal")]
+        else:
+            assert not whispers, identity
     assert player.reopen()["desk"] == desk
     player.answer()
     assert player.press()["desk"]["whisper"] is None
