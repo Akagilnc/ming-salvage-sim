@@ -4,8 +4,9 @@ from contextlib import closing
 import pytest
 
 from tests.desk_models import decree, matter, matters, works
-from tests.test_court import replaying
+from tests.test_court import fact, replaying
 from tests.test_desk import REJECTED, pay, player
+from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.middle.court import Court
 from ming.middle.record_pages import RecordScope
 
@@ -126,6 +127,7 @@ def test_decree_precedes_routine_payments_and_reconciles_both_treasuries(player,
     assert receipt.detail["actual"] == 150000
     result = state["treasury_detail"]
     assert result["date"] == closing_date
+    assert result["movements_date"] == state["date"]
     monthly = ("month_accounts", "monthly_income", "monthly_payment", "monthly_output", "monthly_assessment", "monthly_retention")
     facts = court.read.facts("audit", kind=monthly)
     assert {f.kind for f in facts} == set(monthly)
@@ -147,7 +149,8 @@ def test_decree_precedes_routine_payments_and_reconciles_both_treasuries(player,
         assert result[name]["unpaid"]
 
 
-def test_reign_stats_count_petitions_and_forced_rulings_once(player, steps):
+@pytest.mark.parametrize("ruling,approved,forced", [("forced", 1, 1), ("endorsed", 2, 0), ("withdrawn", 1, 0)])
+def test_reign_stats_count_petitions_and_rulings_once(player, steps, ruling, approved, forced):
     assert player.state["reign_stats"] is None
     steps["deliberation"] = replaying([REJECTED])
     steps["matters"] = matters(matter("边饷", ["毕自严", "崔呈秀", "郭允厚"]), months=1)
@@ -155,11 +158,12 @@ def test_reign_stats_count_petitions_and_forced_rulings_once(player, steps):
     desk = player.press()["desk"]
     for item in desk["matters"]:
         for index, petition in enumerate(item["petitions"]):
-            # First option approves an ordinary petition or forces a rejected decree.
             option = 0 if index == 0 else len(petition["options"]) - index
+            if item["signers"] == ["黄立极"]:
+                option = petition["options"].index(DELIBERATION_OPTIONS[ruling].model_dump())
             assert player.act("choose", petition=petition["id"], option=option) == 204
     assert player.client.app.state.web.game.court.read.reign_stats() == {
-        "months": 2, "approved": 1, "held": 1, "returned": 1, "forced": 1, "audiences": 1,
+        "months": 2, "approved": approved, "held": 1, "returned": 1, "forced": forced, "audiences": 1,
     }
 
 
@@ -183,3 +187,33 @@ def test_confiscation_reconciles_person_and_treasury(player, steps, asked, paid,
     statement = read.treasury_breakdown()["国库"]
     assert statement["income"]["御批调入"] == paid / 10_000
     assert statement["net"] == round((read.treasury()["国库"] - before) / 10_000, 2)
+
+
+def test_extra_salt_receipt_credits_treasury_once(player, steps):
+    read = player.client.app.state.web.game.court.read
+    before = read.treasury()["国库"]
+    credit = fact("account", "国库", "两淮追补旧欠盐课六万两。", taels=60_000)
+    steps["work"] = works(({"kind": "夜旨"}, {"facts": [credit]})).model()
+    player.night(decree("追补两淮旧欠盐课，解入国库。"))
+    state = player.press()
+    assert state["failure"] is None
+    account, = read.entities("audit", kind="account", key="国库")
+    movement, = read.facts("audit", entity_id=account.id, kind=("changed", "received"), date=state["date"])
+    assert movement.kind == "changed" and movement.detail["actual"]["taels"] == 60_000
+    statement = state["treasury_detail"]["国库"]
+    assert statement["income"]["御批调入"] == 6
+    assert statement["net"] == round((state["treasury"]["国库"] - before) / 10_000, 2)
+
+
+def test_confiscation_earmarked_for_border_arrears_bypasses_treasuries(player):
+    read = player.client.app.state.web.game.court.read
+    before = read.treasury(live=True)
+    seizure = fact("person", "魏忠贤", taels=-60_000)
+    seizure["changes"][0].update(purpose="补欠", counterpart={"entity_type": "army", "entity": "陕西边军"})
+    player.night(facts=[seizure])
+    assert player.settle()["failure"] is None
+    army, = read.entities("audit", kind="army", key="陕西边军")
+    wei, = read.entities("audit", kind="person", key="魏忠贤")
+    assert wei.data["taels"] == 2_000_000 - 60_000
+    assert army.data["arrears"] == 25 - 6
+    assert read.treasury(live=True) == before

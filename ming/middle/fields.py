@@ -25,7 +25,7 @@ DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手�
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "taels"): FieldRule("账户银两；交带正负号的增减，不交余额。有出处的款只在付方声明负数及 counterpart；按出处实有封顶，收方由引擎同数记账。正数且不带 counterpart 只限抄没、捐输等没有出处存量的一次性进项；例行税银等月收支由引擎核算，不申报。", "两", "delta", numeric=True),
-    ("account", "payment_order"): FieldRule("交完整付款项目列表，每项一次；军饷与事务按月专款仍按序先付。国库相邻的财政常支若余额不足，按可付额同比例折支。军饷与财政科目沿用账本字符串，事务用 EntityRef {entity_type: 'affair', entity: 正名}，同名不同类互不替代；本份未排定的新立按月专款由引擎追加到出款库末尾；同份改序须列入新专款，引擎保留显式所排位置。"),
+    ("account", "payment_order"): FieldRule("交完整付款项目列表，每项一次；京运补随军饷拨付，不单列，奉旨调省额改该省 region.jingyun_grant；军饷与事务按月专款仍按序先付。国库相邻的财政常支若余额不足，按可付额同比例折支。军饷与财政科目沿用账本字符串，事务用 EntityRef {entity_type: 'affair', entity: 正名}，同名不同类互不替代；本份未排定的新立按月专款由引擎追加到出款库末尾；同份改序须列入新专款，引擎保留显式所排位置。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule(DISTRIBUTION + "现金按 facts 及其 changes 的声明次序逐笔核算，后款不垫前支。同份新案先单列 affair 建案（create=true），再列 account.taels 起解入案，最后另列原案给散（create=false），多笔按实际给散先后列。给散时在原事务按给散额交负数，counterpart 指向实际收方，purpose 按该栏说明；每笔以原款余银封顶，不再扣库。散给谁、怎么散写在本条 text。事务的银不转给另一桩事务，改解由原事务直接散给新收方。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
@@ -57,12 +57,13 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "condition"): FieldRule("建筑状况；月产乘以此值/100。", "百分数", numeric=True),
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
+    ("region", "jingyun_grant"): FieldRule("奉旨调整本省京运补月额，交扣除沿途损耗前的新定额，零为停拨。", "万两/月", numeric=True),
     ("region", "fiscal_surcharge"): FieldRule("省加派月额目标值，不逐月累加，不写进三饷应征。", "万两/月", numeric=True),
     ("region", "arrears_rate"): FieldRule("省逋赋率（0–1 新值，不交增减），覆盖开局基线；灾荒兵变抬高、清丈招抚压低。", "比例", "value", (0, 1), True),
     ("region", "remittance_retention"): FieldRule("省起运奏留/截留比例（0–1 新值，不交增减），默认 0；准奏留或截留起运时抬高，相应份额改入本省省库。", "比例", "value", (0, 1), True),
     ("region", "embezzlement_rate"): FieldRule("省拨付中饱率（0–1 新值，不交增减），覆盖开局基线；贪墨横行抬高、查办整饬压低。", "比例", "value", (0, 1), True),
     ("region", "transit_loss_rate"): FieldRule("省起运漂没率（0–1 新值，不交增减），覆盖开局基线；战乱路阻抬高、整顿漕运压低。", "比例", "value", (0, 1), True),
-    ("person", "taels"): FieldRule("人物实有家产（两）。抄没、追赃、输捐时付方记负数并配 counterpart 收方（国库或内库），由账本按实有家产上限扣减并入收方账；对皇帝呈现时依 P4 只报约数不露裸数。", "两", "delta", numeric=True),
+    ("person", "taels"): FieldRule("抄没、追赃、输捐只在本人记负数，按实有家产封顶。counterpart 通常为国库或内库；明旨专充边饷时可直付指定 army（purpose 依旨填补欠或当月饷）或解入专款 affair，不另记入库。向皇帝只报家产约数。", "两", "delta", numeric=True),
     ("person", "location"): FieldRule("人物启程声明的目的地；同时必填 departure_day。写属地（territory）正名或别名，能写到府州县就写到府州县，如蓟州遵化县；没有属地的地区写地区（region）正名，如朝鲜。京城写京师，只有在京师才算在京、能宣入殿；京外不详何处写北直隶。引擎按两地所属大地区的里程及 travel_speed 在启程落账时算定预计到达日，到期才改所在，在途不改道。"),
     ("person", "departure_day"): FieldRule("本月启程的日，按实际动身的日子声明；交整数，引擎夹到1–30，与当前年月合成 departure_date；不受旨意送达日约束。", "日", bounds=(1, 30), numeric=True),
     ("person", "travel_speed"): FieldRule("启程的行速档：常速、加急、押运；省略为常速。仅在启程时采用，不更改已在途行程；里程除以日行速度得天数，不满一日向上取整记到达日期。", "档"),
@@ -140,7 +141,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "controlled_by"): FieldRule("控制本地区的势力账本正名。"),
     ("region", "gentry_resistance"): FieldRule("士绅阻力。", "量表点，原样记新值"),
     ("region", "grain_security"): FieldRule("地区总粮储。", "万石"),
-    ("region", "hidden_land"): FieldRule("省隐田面积（万亩新值，不交增减）；清丈隐田压低此值时，清出田亩按亩折银新增田赋并按本省起运占比增解太仓。", "万亩", "value", (0, 2000), True),
+    ("region", "hidden_land"): FieldRule("交清丈后尚隐的万亩数。各省多有数百万亩隐田，通省清丈可查出数十至数百万亩，按实际进度升科。例：原隐 980 万亩，升科 100 万亩，交 880。引擎按累计升科面积增赋，按本省起运占比解太仓。", "万亩", "value", (0, 2000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
     ("region", "id"): FieldRule("地区标识资料，不改实体键。"),
     ("region", "kind"): FieldRule("地区类别。"),
@@ -213,6 +214,14 @@ def field_values(
         actual["payment_policy"] = {key: min(1, max(0, value)) if key in {"factor", "defer"} else value
                                     for key, value in actual["payment_policy"].items()}
     changes = dict(actual)
+    if "jingyun_grant" in changes:
+        fiscal = data.get("fiscal", {})
+        if "settle" not in fiscal or actual["jingyun_grant"] < 0:
+            fail("region.jingyun_grant", [fact.entity, actual["jingyun_grant"]], "有省库的地区，月额非负",
+                 "核对省份与京运补月额后重交整份。")
+        settle = fiscal["settle"]
+        params = {**settle["p"], "拨付gross": changes.pop("jingyun_grant")}
+        changes["fiscal"] = {**fiscal, "settle": {**settle, "p": params}}
     if amount is not None:
         if fact.entity_type in ("account", "person"):
             changes["taels"] += data.get("taels", 0)
