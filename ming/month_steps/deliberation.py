@@ -9,7 +9,7 @@ from pydantic_ai.models import Model
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask
-from ming.month_steps.materials import Deliberation, linked_state, prompt
+from ming.month_steps.materials import TITLES, Deliberation, linked_state, prompt
 from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials, character_input
 from ming.month_steps.agenda import Task
@@ -23,7 +23,7 @@ class Deliberations:
         deps_type=Materials,
         tools=[read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。交议处原文和判词。你是本旨 deliberator 指定的议处官员，按本人所知、立场与利害议处定稿圣旨，判词及呈疏由你署名。按输入 catalogue 用 read_records 按需查本身份材料。context.linked 已附本旨牵涉实体的当前实况与近期纪事，够用就直接议处，缺的再用 read_records 查。合规常务准行；越制破格、撞派系逆鳞、撞把关关口才审视封驳。遇复议或前旨已改写补全，不得以同一字面技术由头连环封驳拖延；无实质硬伤即准行，真撞命门则一次说清底线。皇威高触发面收窄但有谏言寒蝉、无人担名的反噬，皇威低触发面变宽；命门不因皇威高而豁免。背书人只是担名，不是办事人；会签、当面站台的分量据人物与局势判断。御笔手敕的分量仍由外廷判词决定。撤旨照常议处，收权罢差是正当治术。" + "\n" + "\n".join((ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions="你演外廷内阁票拟、六科封驳、部院议处。交议处原文和判词。你是本旨 deliberator 指定的议处官员，按本人所知、立场与利害议处定稿圣旨，判词及呈疏由你署名。按输入 catalogue 用 read_records 按需查本身份材料。context.linked 已附本旨牵涉实体的当前实况与近期纪事，够用就直接议处，缺的再用 read_records 查。context.decree.text 为成旨时旧文，可能含过期官衔；涉事人现职一律以 context.linked 中的 appointments 为准（[] 表示当前无实职），不得沿用旧旨过期称谓。合规常务准行；越制破格、撞派系逆鳞、撞把关关口才审视封驳。遇复议或前旨已改写补全，不得以同一字面技术由头连环封驳拖延；无实质硬伤即准行，真撞命门则一次说清底线。皇威高触发面收窄但有谏言寒蝉、无人担名的反噬，皇威低触发面变宽；命门不因皇威高而豁免。背书人只是担名，不是办事人；会签、当面站台的分量据人物与局势判断。御笔手敕的分量仍由外廷判词决定。撤旨照常议处，收权罢差是正当治术。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:

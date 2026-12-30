@@ -109,6 +109,27 @@ def test_salary_arrears_drop_after_partial_and_full_repayment(game_db):
                     assert "official_salary_arrears" not in summary
 
 
+def test_last_month_payments_include_fully_paid_rows_and_prior_payments(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("fiscal", "官俸_base"), [("changed", {})], {"payment_policy": {"defer": .2}})
+        calendar = court.read.calendar()
+        date = next_month(calendar.data)
+        court.settle(calendar, date)
+        for identity in ("audit", "open"):
+            summary = court.read.arrears_summary(date, identity)
+            assert summary["unpaid_last_month_wan"]["官俸_base"] == 5
+            assert summary["last_month_payments_wan"]["官俸_base"] == {
+                "due_wan": 25, "paid_wan": 20, "unpaid_wan": 5,
+            }
+        court.record(("account", "国库"), [("monthly_payment", {
+            "date": calendar.data, "category": "官俸_base", "due": 4, "prior_paid": 1, "paid": 3, "unpaid": 0,
+        })])
+        for identity in ("audit", "open"):
+            assert court.read.arrears_summary(date, identity)["last_month_payments_wan"]["官俸_base"] == {
+                "due_wan": 29, "paid_wan": 24, "unpaid_wan": 5,
+            }
+
+
 def test_salary_arrears_accumulate_across_months(game_db):
     with closing(Court(game_db)) as court:
         date = court.read.calendar().data

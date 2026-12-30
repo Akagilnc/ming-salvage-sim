@@ -87,8 +87,8 @@ def linked_state(court: Court, ids: Iterable[UUID], date: dict[str, Any], identi
     entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), recent_months(date))
     return {"state": [{
         "kind": entity.kind, "key": entity.key,
-        "data": {k: v for k, v in entity.data.items() if k not in PROFILE and v not in ("", None, [], {})},
-        "recent": list(dict.fromkeys(facts.get(entity.id, ()))),
+        "data": {k: v for k, v in entity.data.items() if k not in PROFILE and (k == "appointments" or v not in ("", None, [], {}))},
+        "recent": list({frozenset(item.items()): item for item in facts.get(entity.id, ())}.values()),
     } for entity in entities]}
 
 
