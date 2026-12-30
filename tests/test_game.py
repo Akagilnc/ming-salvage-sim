@@ -50,3 +50,16 @@ def test_waiting_line_and_button_follow_admission_and_renewal(player):
     state = player.state
     assert set(state["waiting_people"]) == {"黄立极", "郭允厚"}
     assert state["desk"]["waiting"] == [{"line": line} for line in lines]
+
+
+def test_shared_waiting_line_remains_until_last_admission(player):
+    court = player.client.app.state.web.game.court
+    calendar = court.read.calendar()
+    line = "黄立极、郭允厚候驾午门。"
+    court.record(calendar.id, [("desk", {"section": "waiting", "line": line, "date": calendar.data})])
+    assert player.act("open") == 204
+    night_id = court.latest_night().id
+    court.set_hall(night_id, ["黄立极"], [])
+    assert player.state["desk"]["waiting"] == [{"line": line}]
+    court.set_hall(night_id, ["郭允厚"], [])
+    assert player.state["desk"]["waiting"] == []

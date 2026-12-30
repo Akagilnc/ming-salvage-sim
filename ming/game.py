@@ -259,7 +259,11 @@ class Game:
         failure = next(iter(failures), None)
         desk = self.month.presentation(facts.desk, pressed="month" in interactions)
         waiting, served = self._waiting_people(facts, desk)
-        desk["waiting"] = [w for w in desk["waiting"] if not any(name in w["line"] for name in served)]
+        desk["waiting"] = [
+            w for w in desk["waiting"]
+            if any(name in w["line"] for name in waiting)
+            or not any(name in w["line"] for name in served)
+        ]
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
             "treasury_detail": self.court.read.treasury_breakdown(),
