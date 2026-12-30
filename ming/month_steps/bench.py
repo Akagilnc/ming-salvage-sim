@@ -12,7 +12,7 @@ from pydantic_ai import ModelRetry, RunContext
 from ming.middle.concepts import (
     ACTING, AUDIENCE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, IMPERIAL_PUSH, INTERIM, SECRET,
 )
-from ming.middle.declaration import Declaration, Fact, StrictModel, Unhandled
+from ming.middle.declaration import Declaration, EntityRef, Fact, StrictModel, Unhandled
 from ming.middle.records import Materials
 from ming.middle.rules import fail
 from ming.middle.translate import APPOINTMENT_RULES, FIELD_TABLE
@@ -37,6 +37,7 @@ class Submission(StrictModel):
     id: UUID
     declaration: Declaration
     proposal: str = Field(default="", description="公开请裁提案及取舍依据，不必请裁留空。")
+    proposal_about: list[EntityRef] = Field(default_factory=list[EntityRef], description="公开请裁提案直接牵涉的实体正名（人、官缺、军队、地方、库、事务），供排案头核对现状；无提案或密件留空。")
     ask: Annotated[str, AfterValidator(single_line)] | None = Field(default=None, description="仅密件需请裁时交单行题目。")
 
 
@@ -88,6 +89,8 @@ class Bench(Materials):
         except (ModelRetry, ValidationError) as error:
             return self.refuse(task, raw, error)
         detail: dict[str, Any] = {"secret": task.secret, "ask": item.ask, "proposal": item.proposal}
+        if not task.secret and item.proposal:
+            detail["proposal_about"] = [[a.entity_type, a.entity] for a in item.proposal_about]
         kind = "world_activity" if task.kind == "天下事" else "worked"
         self.court.land_item(work, entity, kind, detail)
         del self.pending[entity.id]

@@ -871,6 +871,40 @@ def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interi
     assert (refusal[0]["field"] if isinstance(refusal, list) else refusal["field"]) == "facts"
 
 
+def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audit):
+    def submission(item):
+        if item["secret"]:
+            refs = [("person", "田尔耕")]
+            facts = [fact("affair", "暗查魏宅", "田宅寄名三处。", create=True)]
+            proposal = ""
+        elif item["kind"] == "天下事":
+            refs = [("army", "京营"), ("affair", "暗查魏宅"), ("person", "查无此人")]
+            facts, proposal = [], "京营欠饷请裁。"
+        else:
+            refs = [("person", "魏忠贤")]
+            facts, proposal = [fact("person", "魏忠贤", "入宫谢恩。")], "魏忠贤去留请裁。"
+        return {"id": item["id"], "declaration": {"facts": facts}, "proposal": proposal,
+                "proposal_about": [{"entity_type": kind, "entity": name} for kind, name in refs]}
+
+    chosen = []
+    steps["work"] = ToolScript(lambda given: [[("declare", {"items": [submission(i) for i in given["items"]]})]]).model()
+    steps["matters"] = replaying(['{"matters": []}'], chosen)
+    player.night(decree("着魏忠贤谢恩。", ["魏忠贤"]), decree("暗查魏宅。", handler="李若琏"))
+    assert player.press()["failure"] is None
+    ledger = audit(game_db)
+    assert any(e["key"] == "暗查魏宅" for e in ledger["entities"])
+    public, = [f["detail"] for f in kinds(ledger, "worked") if not f["detail"]["secret"]]
+    secret, = [f["detail"] for f in kinds(ledger, "worked") if f["detail"]["secret"]]
+    assert "proposal_about" not in secret
+    assert public["proposal_about"] == [["person", "魏忠贤"]]
+    assert kinds(ledger, "world_activity")[0]["detail"]["proposal_about"][0] == ["army", "京营"]
+    given = request(chosen)
+    state = {row["key"]: row for row in given["linked"]["state"]}
+    assert set(state) == {"魏忠贤", "京营"}
+    assert any("入宫谢恩" in text for text in state["魏忠贤"]["recent"])
+    assert "暗查魏宅" not in str(given)
+
+
 def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, audit, monkeypatch):
     from ming.month_steps.work import Works
 
