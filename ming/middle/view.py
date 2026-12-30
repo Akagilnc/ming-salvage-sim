@@ -223,6 +223,8 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     data = dict(row["data"])
     if identity == "audit":
         return data
+    if identity != "world":
+        data.pop("taels", None)
     if isinstance(identity, Officials) and row["key"] in identity.people:
         data.setdefault("seed_guilt", None)
         data["dossier"] = dossier

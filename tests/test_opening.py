@@ -316,3 +316,15 @@ def test_bad_opening_data_leaves_no_partial_world(
     assert court.read.calendar().data["month"] == 10
     court.close()
     assert_first_night_opens(court.db_path)
+
+
+def test_personal_wealth_visibility(game_db):
+    with closing(Court(game_db)) as court:
+        people = court.read.entities("audit", kind="person")
+        assert all(type(p.data["taels"]) is int for p in people)
+        for identity in ("audit", "world", "emperor", "open"):
+            wei, = court.read.entities(identity, kind="person", key="魏忠贤")
+            if identity in ("audit", "world"):
+                assert wei.data["taels"] == 2_000_000
+            else:
+                assert "taels" not in wei.data

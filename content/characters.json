@@ -46,6 +46,7 @@
   "characters": [
     {
       "name": "韩爌",
+      "taels": 22000,
       "faction": "东林",
       "aliases": [
         "韩爌",
@@ -84,6 +85,7 @@
     },
     {
       "name": "张瑞图",
+      "taels": 78000,
       "faction": "阉党",
       "aliases": [
         "张瑞图",
@@ -123,6 +125,7 @@
     },
     {
       "name": "来宗道",
+      "taels": 68000,
       "faction": "阉党",
       "aliases": [
         "来宗道",
@@ -158,6 +161,7 @@
     },
     {
       "name": "施凤来",
+      "taels": 96000,
       "faction": "阉党",
       "aliases": [
         "施凤来",
@@ -197,6 +201,7 @@
     },
     {
       "name": "黄立极",
+      "taels": 135000,
       "faction": "阉党",
       "aliases": [
         "黄立极",
@@ -240,6 +245,7 @@
     },
     {
       "name": "王绍徽",
+      "taels": 145000,
       "faction": "阉党",
       "aliases": [
         "王绍徽",
@@ -279,6 +285,7 @@
     },
     {
       "name": "毕自严",
+      "taels": 16000,
       "faction": "皇党",
       "aliases": [
         "毕自严",
@@ -314,6 +321,7 @@
     },
     {
       "name": "郭允厚",
+      "taels": 85000,
       "faction": "阉党",
       "aliases": [
         "郭允厚",
@@ -352,6 +360,7 @@
     },
     {
       "name": "张缙彦",
+      "taels": 4200,
       "faction": "皇党",
       "aliases": [
         "张缙彦",
@@ -389,6 +398,7 @@
     },
     {
       "name": "杨嗣昌",
+      "taels": 14000,
       "faction": "皇党",
       "aliases": [
         "杨嗣昌",
@@ -427,6 +437,7 @@
     },
     {
       "name": "温体仁",
+      "taels": 65000,
       "faction": "皇党",
       "aliases": [
         "温体仁",
@@ -466,6 +477,7 @@
     },
     {
       "name": "钱龙锡",
+      "taels": 25000,
       "faction": "东林",
       "aliases": [
         "钱龙锡",
@@ -503,6 +515,7 @@
     },
     {
       "name": "刘鸿训",
+      "taels": 11000,
       "faction": "东林",
       "aliases": [
         "刘鸿训",
@@ -540,6 +553,7 @@
     },
     {
       "name": "钱谦益",
+      "taels": 48000,
       "faction": "东林",
       "aliases": [
         "钱谦益",
@@ -577,6 +591,7 @@
     },
     {
       "name": "李国普",
+      "taels": 32000,
       "faction": "皇党",
       "aliases": ["李国𣚴", "李元治"],
       "personal_skills": ["宽厚持正", "保全言官", "阁务调停"],
@@ -599,6 +614,7 @@
     },
     {
       "name": "李标",
+      "taels": 17000,
       "faction": "东林",
       "aliases": [
         "李标",
@@ -636,6 +652,7 @@
     },
     {
       "name": "孙承宗",
+      "taels": 28000,
       "faction": "东林",
       "aliases": [
         "孙承宗",
@@ -675,6 +692,7 @@
     },
     {
       "name": "崔呈秀",
+      "taels": 450000,
       "faction": "阉党",
       "aliases": [
         "崔呈秀",
@@ -719,6 +737,7 @@
     },
     {
       "name": "王在晋",
+      "taels": 38000,
       "faction": "中立",
       "aliases": [
         "王在晋",
@@ -758,6 +777,7 @@
     },
     {
       "name": "徐光启",
+      "taels": 15000,
       "faction": "西学",
       "aliases": [
         "徐光启",
@@ -796,6 +816,7 @@
     },
     {
       "name": "李之藻",
+      "taels": 11500,
       "faction": "西学",
       "aliases": [
         "李之藻",
@@ -833,6 +854,7 @@
     },
     {
       "name": "徐应秋",
+      "taels": 6800,
       "faction": "中立",
       "aliases": [
         "徐应秋",
@@ -872,6 +894,7 @@
     },
     {
       "name": "汤若望",
+      "taels": 3200,
       "faction": "西学",
       "aliases": [
         "汤若望",
@@ -909,6 +932,7 @@
     },
     {
       "name": "袁可立",
+      "taels": 18000,
       "faction": "东林",
       "aliases": [
         "袁可立",
@@ -945,6 +969,7 @@
     },
     {
       "name": "周延儒",
+      "taels": 27000,
       "faction": "皇党",
       "aliases": [
         "周延儒",
@@ -988,6 +1013,7 @@
     },
     {
       "name": "倪元璐",
+      "taels": 4300,
       "faction": "东林",
       "aliases": [
         "倪元璐",
@@ -1026,6 +1052,7 @@
     },
     {
       "name": "黄道周",
+      "taels": 3100,
       "faction": "东林",
       "aliases": [
         "黄道周",
@@ -1062,6 +1089,7 @@
     },
     {
       "name": "曹化淳",
+      "taels": 8500,
       "faction": "皇党",
       "aliases": [
         "曹公公",
@@ -1096,6 +1124,7 @@
     },
     {
       "name": "王体乾",
+      "taels": 250000,
       "faction": "阉党",
       "aliases": [
         "王体乾",
@@ -1134,6 +1163,7 @@
     },
     {
       "name": "王承恩",
+      "taels": 9000,
       "faction": "皇党",
       "aliases": [
         "王伴伴",
@@ -1168,6 +1198,7 @@
     },
     {
       "name": "魏忠贤",
+      "taels": 2000000,
       "faction": "阉党",
       "aliases": [
         "九千岁",
@@ -1213,6 +1244,7 @@
     },
     {
       "name": "田尔耕",
+      "taels": 180000,
       "faction": "阉党",
       "aliases": [
         "田都督",
@@ -1254,6 +1286,7 @@
     },
     {
       "name": "许显纯",
+      "taels": 150000,
       "faction": "阉党",
       "aliases": [
         "许显纯",
@@ -1292,6 +1325,7 @@
     },
     {
       "name": "李若琏",
+      "taels": 7600,
       "faction": "皇党",
       "aliases": [
         "李若琏",
@@ -1330,6 +1364,7 @@
     },
     {
       "name": "客氏",
+      "taels": 300000,
       "faction": "阉党",
       "aliases": [
         "客印月",
@@ -1363,6 +1398,7 @@
     },
     {
       "name": "袁崇焕",
+      "taels": 24000,
       "faction": "军队",
       "aliases": [
         "袁崇焕",
@@ -1400,6 +1436,7 @@
     },
     {
       "name": "曹文诏",
+      "taels": 9700,
       "faction": "军队",
       "aliases": [
         "曹文诏",
@@ -1439,6 +1476,7 @@
     },
     {
       "name": "祖大寿",
+      "taels": 45000,
       "faction": "军队",
       "aliases": [
         "祖大寿",
@@ -1478,6 +1516,7 @@
     },
     {
       "name": "满桂",
+      "taels": 26000,
       "faction": "军队",
       "aliases": [
         "满桂",
@@ -1514,6 +1553,7 @@
     },
     {
       "name": "赵率教",
+      "taels": 22000,
       "faction": "军队",
       "aliases": [
         "赵率教",
@@ -1552,6 +1592,7 @@
     },
     {
       "name": "王之臣",
+      "taels": 42000,
       "faction": "军队",
       "aliases": [
         "王之臣",
@@ -1590,6 +1631,7 @@
     },
     {
       "name": "毛文龙",
+      "taels": 125000,
       "faction": "军队",
       "aliases": [
         "毛文龙",
@@ -1629,6 +1671,7 @@
     },
     {
       "name": "阎鸣泰",
+      "taels": 115000,
       "faction": "阉党",
       "aliases": [
         "阎鸣泰",
@@ -1667,6 +1710,7 @@
     },
     {
       "name": "洪承畴",
+      "taels": 12000,
       "faction": "中立",
       "aliases": [
         "洪承畴",
@@ -1705,6 +1749,7 @@
     },
     {
       "name": "孙传庭",
+      "taels": 9600,
       "faction": "中立",
       "aliases": [
         "孙传庭",
@@ -1740,6 +1785,7 @@
     },
     {
       "name": "胡廷宴",
+      "taels": 29000,
       "faction": "中立",
       "aliases": [
         "胡廷宴",
@@ -1775,6 +1821,7 @@
     },
     {
       "name": "李从心",
+      "taels": 98000,
       "faction": "阉党",
       "aliases": [
         "李从心",
@@ -1824,6 +1871,7 @@
     },
     {
       "name": "卢象升",
+      "taels": 8500,
       "faction": "东林",
       "aliases": [
         "卢象升",
@@ -1863,6 +1911,7 @@
     },
     {
       "name": "史可法",
+      "taels": 1800,
       "faction": "东林",
       "aliases": [
         "史可法",
@@ -1896,6 +1945,7 @@
     },
     {
       "name": "周皇后",
+      "taels": 80000,
       "rank": "皇后",
       "faction": "中宫",
       "aliases": [
@@ -1929,6 +1979,7 @@
     },
     {
       "name": "周贵人",
+      "taels": 12000,
       "rank": "贵人",
       "faction": "嫔妃",
       "aliases": [
@@ -1960,6 +2011,7 @@
     },
     {
       "name": "田贵妃",
+      "taels": 45000,
       "rank": "贵妃",
       "faction": "宠妃",
       "aliases": [
@@ -1992,6 +2044,7 @@
     },
     {
       "name": "袁贵妃",
+      "taels": 30000,
       "rank": "贵妃",
       "faction": "宠妃",
       "aliases": [
@@ -2023,6 +2076,7 @@
     },
     {
       "name": "慧妃",
+      "taels": 20000,
       "rank": "妃",
       "faction": "嫔妃",
       "aliases": [
@@ -2054,6 +2108,7 @@
     },
     {
       "name": "皇太极",
+      "taels": 600000,
       "faction": "后金",
       "aliases": [
         "皇太极",
@@ -2087,6 +2142,7 @@
     },
     {
       "name": "代善",
+      "taels": 240000,
       "faction": "后金",
       "aliases": [
         "代善",
@@ -2118,6 +2174,7 @@
     },
     {
       "name": "莽古尔泰",
+      "taels": 165000,
       "faction": "后金",
       "aliases": [
         "莽古尔泰",
@@ -2149,6 +2206,7 @@
     },
     {
       "name": "阿敏",
+      "taels": 185000,
       "faction": "后金",
       "aliases": [
         "阿敏"
@@ -2179,6 +2237,7 @@
     },
     {
       "name": "范文程",
+      "taels": 8800,
       "faction": "后金",
       "aliases": [
         "范文程",
@@ -2211,6 +2270,7 @@
     },
     {
       "name": "佟养性",
+      "taels": 36000,
       "faction": "后金",
       "aliases": [
         "佟养性"
@@ -2241,6 +2301,7 @@
     },
     {
       "name": "林丹汗",
+      "taels": 280000,
       "faction": "蒙古",
       "aliases": [
         "林丹汗",
@@ -2272,6 +2333,7 @@
     },
     {
       "name": "仁祖",
+      "taels": 400000,
       "faction": "朝鲜",
       "aliases": [
         "仁祖",
@@ -2304,6 +2366,7 @@
     },
     {
       "name": "张维",
+      "taels": 19000,
       "faction": "朝鲜",
       "aliases": [
         "张维",
@@ -2335,6 +2398,7 @@
     },
     {
       "name": "王嘉胤",
+      "taels": 900,
       "faction": "流寇",
       "aliases": [
         "王嘉胤"
@@ -2353,18 +2417,19 @@
       "historical_death_year": 1631,
       "historical_death_month": 0,
       "status": "active",
-      "summary": "陕北早期流寇首领，饥民、逃卒、驿卒裁汰者多依附其部。",
+      "summary": "陕北府谷人，素有膂力胆识，值连年荒旱困顿乡里。",
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "bandits",
       "location": "shaanxi",
       "intrigue": 48,
       "appointments": [],
-      "identity_description": "陕北流寇首领",
+      "identity_description": "陕北府谷乡民",
       "source": "游戏设定：1627年10月开局人物；身份、派系、能力与未注明史证的在任/在籍取本局设定，不以非官身份建官职。"
     },
     {
       "name": "李自成",
+      "taels": 500,
       "faction": "流寇",
       "aliases": [
         "李自成",
@@ -2384,7 +2449,7 @@
       "historical_death_year": 1645,
       "historical_death_month": 0,
       "status": "offstage",
-      "summary": "陕北驿卒出身，若裁驿、饥荒和官军失控共振，可能成为后期流寇核心。",
+      "summary": "陕北驿卒，善骑射，靠驿站差事糊口，忧心裁驿失业。",
       "debut_year": 1634,
       "debut_month": 1,
       "power_id": "bandit_li_zicheng",
@@ -2396,6 +2461,7 @@
     },
     {
       "name": "张献忠",
+      "taels": 800,
       "faction": "流寇",
       "aliases": [
         "张献忠",
@@ -2415,7 +2481,7 @@
       "historical_death_year": 1647,
       "historical_death_month": 0,
       "status": "offstage",
-      "summary": "陕西边地人物，若乱局扩大，可能成为高机动、高破坏的流寇首领。",
+      "summary": "延安卫人，在延绥镇当兵，性情刚烈，熟悉边地道路。",
       "debut_year": 1631,
       "debut_month": 1,
       "power_id": "bandit_zhang_xianzhong",
@@ -2427,6 +2493,7 @@
     },
     {
       "name": "吴三桂",
+      "taels": 9000,
       "faction": "军队",
       "aliases": [
         "吴三桂",
@@ -2464,6 +2531,7 @@
     },
     {
       "name": "左良玉",
+      "taels": 2300,
       "faction": "军队",
       "aliases": [
         "左良玉",
@@ -2501,6 +2569,7 @@
     },
     {
       "name": "高迎祥",
+      "taels": 700,
       "faction": "流寇",
       "aliases": [
         "高迎祥",
@@ -2520,7 +2589,7 @@
       "historical_death_year": 0,
       "historical_death_month": 0,
       "status": "offstage",
-      "summary": "陕北边军逃卒，剽悍能聚众——旱荒民变之际，或为流寇渠魁。",
+      "summary": "陕北边军逃卒，性情剽悍，善聚乡人。",
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "bandits",
@@ -2532,6 +2601,7 @@
     },
     {
       "name": "罗汝才",
+      "taels": 500,
       "faction": "流寇",
       "aliases": [
         "罗汝才",
@@ -2551,7 +2621,7 @@
       "historical_death_year": 0,
       "historical_death_month": 0,
       "status": "offstage",
-      "summary": "绰号曹操的边塞枭桀，狡黠善合纵——乱起则为诸营连横之枢。",
+      "summary": "陕北流民，性情狡黠，善与各路人马周旋。",
       "debut_year": 0,
       "debut_month": 0,
       "power_id": "bandits",
@@ -2563,6 +2633,7 @@
     },
     {
       "name": "多尔衮",
+      "taels": 95000,
       "faction": "后金",
       "aliases": [
         "多尔衮",
@@ -2594,6 +2665,7 @@
     },
     {
       "name": "高起潜",
+      "taels": 88000,
       "faction": "中立",
       "aliases": [
         "高起潜"
@@ -2626,6 +2698,7 @@
     },
     {
       "name": "孙元化",
+      "taels": 9800,
       "faction": "西学",
       "aliases": [
         "孙元化",
@@ -2667,6 +2740,7 @@
     },
     {
       "name": "陈新甲",
+      "taels": 6900,
       "faction": "军队",
       "aliases": [
         "陈新甲"
@@ -2703,6 +2777,7 @@
     },
     {
       "name": "傅宗龙",
+      "taels": 8200,
       "faction": "军队",
       "aliases": [
         "傅宗龙",
@@ -2740,6 +2815,7 @@
     },
     {
       "name": "丁启睿",
+      "taels": 14000,
       "faction": "军队",
       "aliases": [
         "丁启睿"
@@ -2774,6 +2850,7 @@
     },
     {
       "name": "朱常洵",
+      "taels": 1500000,
       "faction": "宗室",
       "aliases": [
         "朱常洵",
@@ -2810,6 +2887,7 @@
     },
     {
       "name": "朱常瀛",
+      "taels": 480000,
       "faction": "宗室",
       "aliases": [
         "朱常瀛",
@@ -2845,6 +2923,7 @@
     },
     {
       "name": "朱由崧",
+      "taels": 210000,
       "faction": "宗室",
       "aliases": [
         "朱由崧",
@@ -2880,6 +2959,7 @@
     },
     {
       "name": "懿安皇后",
+      "taels": 90000,
       "faction": "宗室",
       "aliases": [
         "张嫣",
@@ -2917,6 +2997,7 @@
     },
     {
       "name": "张延登",
+      "taels": 19000,
       "faction": "中立",
       "aliases": [
         "张延登"
@@ -2952,6 +3033,7 @@
     },
     {
       "name": "吴甡",
+      "taels": 11000,
       "faction": "东林",
       "aliases": [
         "吴甡",
@@ -2993,6 +3075,7 @@
     },
     {
       "name": "吴昌时",
+      "taels": 12000,
       "faction": "中立",
       "aliases": [
         "吴昌时"
@@ -3030,6 +3113,7 @@
     },
     {
       "name": "张凤翼",
+      "taels": 44000,
       "faction": "军队",
       "aliases": [
         "张凤翼"
@@ -3070,6 +3154,7 @@
     },
     {
       "name": "朱燮元",
+      "taels": 29000,
       "faction": "军队",
       "aliases": [
         "朱燮元",
@@ -3111,6 +3196,7 @@
     },
     {
       "name": "邹维琏",
+      "taels": 10500,
       "faction": "东林",
       "aliases": [
         "邹维琏"
@@ -3146,6 +3232,7 @@
     },
     {
       "name": "练国事",
+      "taels": 8900,
       "faction": "军队",
       "aliases": [
         "练国事"
@@ -3181,6 +3268,7 @@
     },
     {
       "name": "李待问",
+      "taels": 7800,
       "faction": "中立",
       "aliases": [
         "李待问"
@@ -3215,6 +3303,7 @@
     },
     {
       "name": "焦源溥",
+      "taels": 7200,
       "faction": "中立",
       "aliases": [
         "焦源溥"
@@ -3249,6 +3338,7 @@
     },
     {
       "name": "曾樱",
+      "taels": 9600,
       "faction": "东林",
       "aliases": [
         "曾樱"
@@ -3289,6 +3379,7 @@
     },
     {
       "name": "余大成",
+      "taels": 31000,
       "faction": "中立",
       "aliases": [
         "余大成"
@@ -3328,6 +3419,7 @@
     },
     {
       "name": "王尊德",
+      "taels": 42000,
       "faction": "军队",
       "aliases": [
         "王尊德"
@@ -3368,6 +3460,7 @@
     },
     {
       "name": "郑芝龙",
+      "taels": 320000,
       "faction": "中立",
       "aliases": [
         "郑芝龙",
@@ -3404,6 +3497,7 @@
     },
     {
       "name": "何腾蛟",
+      "taels": 2700,
       "faction": "东林",
       "aliases": [
         "何腾蛟",
@@ -3440,6 +3534,7 @@
     },
     {
       "name": "瞿式耜",
+      "taels": 6700,
       "faction": "东林",
       "aliases": [
         "瞿式耜",
@@ -3477,6 +3572,7 @@
     },
     {
       "name": "郑成功",
+      "taels": 2500,
       "faction": "军队",
       "aliases": [
         "郑成功",
@@ -3513,6 +3609,7 @@
     },
     {
       "name": "李定国",
+      "taels": 500,
       "faction": "流寇",
       "aliases": [
         "李定国"
@@ -3543,6 +3640,7 @@
     },
     {
       "name": "孙可望",
+      "taels": 500,
       "faction": "流寇",
       "aliases": [
         "孙可望"
@@ -3573,6 +3671,7 @@
     },
     {
       "name": "张煌言",
+      "taels": 1300,
       "faction": "东林",
       "aliases": [
         "张煌言",
@@ -3609,6 +3708,7 @@
     },
     {
       "name": "孔有德",
+      "taels": 11500,
       "faction": "军队",
       "aliases": [
         "孔有德"
@@ -3649,6 +3749,7 @@
     },
     {
       "name": "耿仲明",
+      "taels": 12000,
       "faction": "军队",
       "aliases": [
         "耿仲明"
@@ -3689,6 +3790,7 @@
     },
     {
       "name": "尚可喜",
+      "taels": 10500,
       "faction": "军队",
       "aliases": [
         "尚可喜"
@@ -3729,6 +3831,7 @@
     },
     {
       "name": "多铎",
+      "taels": 75000,
       "faction": "后金",
       "aliases": [
         "多铎",
@@ -3760,6 +3863,7 @@
     },
     {
       "name": "阿济格",
+      "taels": 100000,
       "faction": "后金",
       "aliases": [
         "阿济格"
@@ -3790,6 +3894,7 @@
     },
     {
       "name": "豪格",
+      "taels": 125000,
       "faction": "后金",
       "aliases": [
         "豪格"
@@ -3820,6 +3925,7 @@
     },
     {
       "name": "鳌拜",
+      "taels": 5300,
       "faction": "后金",
       "aliases": [
         "鳌拜"
@@ -3850,6 +3956,7 @@
     },
     {
       "name": "福临",
+      "taels": 0,
       "faction": "后金",
       "aliases": [
         "福临"
@@ -3878,6 +3985,7 @@
     },
     {
       "name": "朱由榔",
+      "taels": 22000,
       "faction": "宗室",
       "aliases": [
         "朱由榔"
@@ -3912,6 +4020,7 @@
     },
     {
       "name": "许誉卿",
+      "taels": 6200,
       "faction": "东林",
       "aliases": [
         "许誉卿",
@@ -3949,6 +4058,7 @@
     },
     {
       "name": "韩一良",
+      "taels": 4700,
       "faction": "中立",
       "aliases": [
         "韩一良",
@@ -3982,6 +4092,7 @@
     },
     {
       "name": "朱术桂",
+      "taels": 18000,
       "faction": "宗室",
       "aliases": [
         "朱术桂"
@@ -4016,6 +4127,7 @@
     },
     {
       "name": "乔允升",
+      "taels": 21000,
       "faction": "中立",
       "aliases": [
         "乔允升",
@@ -4050,6 +4162,7 @@
     },
     {
       "name": "钱嘉征",
+      "taels": 1500,
       "faction": "东林",
       "aliases": ["钱嘉征"],
       "personal_skills": ["条陈时弊", "据事直谏"],
@@ -4076,6 +4189,7 @@
     },
     {
       "name": "杨维垣",
+      "taels": 12000,
       "faction": "阉党",
       "aliases": ["杨维垣"],
       "personal_skills": ["纠劾百官", "揣摩上意"],

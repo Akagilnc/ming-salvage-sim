@@ -426,10 +426,20 @@ class Records:
         return [EntityView.model_validate(row) for row in self._ledger.read(
             queries.active_affairs(closing).where(E.id.not_in(done)))]
 
-    def balances(self, affairs: Sequence[EntityView]) -> dict[str, float]:
+    def affair_material(self, affairs: Sequence[EntityView], date: Item) -> dict[UUID, Item]:
+        if not affairs:
+            return {}
         rows: dict[tuple[str, str], Item] = {("affair", a.key): {"id": a.id} for a in affairs}
         affair_funds(self._ledger, {a.key for a in affairs}, rows, [])
-        return {name: float(row["funds"]) for (_, name), row in rows.items()}
+        first = select(F.date).where(F.entity_id == E.id).order_by(F.position).limit(1).scalar_subquery()
+        query = select(E.id, E.key, first.label("started")).where(E.id.in_([a.id for a in affairs]))
+        material: dict[UUID, Item] = {}
+        for row in self._ledger.read(query):
+            started = {k: row["started"][k] for k in ("year", "month")}
+            elapsed = (date["year"] - started["year"]) * 12 + date["month"] - started["month"]
+            material[row["id"]] = {"remaining_taels": float(rows["affair", row["key"]]["funds"]),
+                                   "started": started, "months_open": max(0, elapsed)}
+        return material
 
     def secret_orders(self, ids: list[UUID]) -> dict[UUID, EntityView]:
         """Only the original decree owns the handler, including on a continuing secret affair."""

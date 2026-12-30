@@ -14,7 +14,8 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
         assert region[field] == "[新值/比例/0..1] " + FIELDS["region", field].meaning
     other = "_other(交新值，不交增减)"
     assert region["public_support"].startswith("[新值/")
-    assert allowed["account"]["taels"].startswith("[delta/")
+    for kind in ("account", "person"):
+        assert allowed[kind]["taels"].startswith("[delta/")
     assert "_other" not in region
     assert "unrest" in region[other]
     for kind, field in (("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power")):
