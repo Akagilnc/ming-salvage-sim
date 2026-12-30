@@ -1,6 +1,6 @@
 {
   "_comment": "财政科目目录（数据驱动）。字段含义与单位见 ming/middle/fields.py 的 fiscal.value。改默认值改本文件并升 schema_version（新档整体 seed，不做老档差量升版）。budget_role: fixed=由 ming.middle.fiscal 遍历按 base×rate 直接落账；dynamic=省级起运/盐商等走省级收入，皇庄走 fiscal_config 基准专路，不在 fixed 遍历目录里。实征与定额取小，扣漂没和太仓亏损；皇庄、织造、矿税及建筑银收随属地控制与逋赋率变动；盐商按全国基额、各地权重占比和实收率计入大明所辖份额。可下旨调整的科目见 ming.middle.fiscal.levers（含国库月发军饷的 central_jingyun_human_loss_rate），辽饷与三饷走 events.json 饷率事件。account/direction/display 用于 fixed 项与「建筑维护_base」（dynamic，义务额＝当月各建筑 maintenance 合计，value 不读）入月账。order 为展示序，月账不读。",
-  "schema_version": 11,
+  "schema_version": 12,
   "items": [
     {"key": "田赋_rate",     "value": 68,  "kind": "rate", "budget_role": "dynamic", "note": "各省田赋实收率。查隐田、清丈可提高实收"},
     {"key": "辽饷_base",     "value": 43,  "kind": "base", "budget_role": "dynamic", "note": "辽东加派月额"},
@@ -26,9 +26,9 @@
     {"key": "织造_base",     "value": 3,   "kind": "base", "budget_role": "fixed", "account": "内库", "direction": "income", "display": "织造", "order": 20, "note": "苏杭织造局月上缴内库"},
     {"key": "织造_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "织造收益率"},
 
-    {"key": "宗室禄米_base", "value": 120, "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "宗室禄米", "order": 100, "note": "诸藩宗室禄米月度账面额。史实万历末已达千万/年；削藩可减轻宗禄负担"},
+    {"key": "宗室禄米_base", "value": 0, "kind": "base", "budget_role": "dynamic", "direction": "expense", "display": "宗室禄米", "order": 100, "note": "诸藩宗室禄米由各省省库存留依《万历会计录》支给；本项仅承接全国宗禄暂缓政策（payment_policy.defer），不可削额免债。"},
     {"key": "宗室禄米_rate", "value": 55,  "kind": "rate", "budget_role": "fixed", "note": "宗室禄米实发率。史实崇祯初实发不足6成"},
-    {"key": "官俸_base",     "value": 25,  "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "百官俸禄", "order": 110, "note": "在京百官俸禄月额（含地方折色）"},
+    {"key": "官俸_base",     "value": 6,  "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "百官俸禄", "order": 110, "note": "在京百官俸禄月额（各省外官俸禄由本省省库存留支给）"},
     {"key": "官俸_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "官俸发放率"},
     {"key": "工程_base",     "value": 5,   "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "工部", "order": 120, "note": "工部月度维护支出"},
     {"key": "工程_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "工程维护率"},

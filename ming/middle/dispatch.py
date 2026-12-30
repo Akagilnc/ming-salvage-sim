@@ -20,7 +20,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.night import NightView
 from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
-from ming.middle.money import load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
+from ming.middle.money import region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -157,12 +157,18 @@ def prepare(
                 else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
-            detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i][0], {})
+            if entity.kind == "region":
+                detail, receipt = field_values(fact, entity.data, None), {}
+            else:
+                detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i][0], {})
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
                 **({"origin_ref": str(decrees[fact.decree]["id"])} if fact.decree is not None else {}),
             }
+            if "fund_transfer" in detail["changes"]:
+                region_transfer(entity, detail, projected, known, record)
+                continue
             if entity.kind == "person":
                 move_person(entity, detail["changes"], check_journey(
                     journey_route(existing, regions, entity.data, detail["nominal"]), fact, f"facts[{i}]", entity, detail["nominal"],
@@ -215,6 +221,9 @@ def project_facts(
             if target is not None and target.entity_type == "incumbency":
                 j = next(j for j, c in enumerate(result.facts[i].changes) if c is fact.changes[0])
                 seats.check_reference(target.entity, f"facts[{i}].changes[{j}].counterpart")
+            continue
+        # Regional transfers and quota edits share the live store, in declaration order.
+        if fact.entity_type == "region":
             continue
         data = projected[fact.entity_type, fact.entity]["data"]
         detail = field_values(fact, data, None)

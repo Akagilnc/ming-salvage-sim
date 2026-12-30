@@ -32,7 +32,7 @@ ARMY_ORDER = [
     "京营", "关宁军 / 宁锦防线", "山海关守军", "宣大边军", "蓟镇兵", "登莱兵与水师",
     "东江镇", "陕西边军", "南京守备军", "福建水师", "广东水师", "西南土司兵",
 ]
-BORDER_ORDER = ["军饷", "宗室禄米_base", "官俸_base", "赈灾_base", "建筑维护_base", "工程_base"]
+BORDER_ORDER = ["军饷", "官俸_base", "赈灾_base", "建筑维护_base", "工程_base"]
 BORDER_ARMIES = [
     "关宁军 / 宁锦防线", "宣大边军", "蓟镇兵", "山海关守军", "陕西边军", "登莱兵与水师",
     "东江镇", "京营", "南京守备军", "福建水师", "广东水师", "西南土司兵",
@@ -104,11 +104,10 @@ DEBT = {
     "recording": (RECORDED / "month_fiscal_payments.txt").read_text(),
     "army_arrears": 60,
     "salary_arrears": (0,),
-    "dues": (66,),
+    "stipend_paid": (.79,),
     "receipts": [],
     "quota": 2.1969011325,
     "prior_paid": 0,
-    "stipend_arrears": 0,
     "court_arrears": 0,
     "payment_order": GUOKU_ORDER,
     "army_order": ARMY_ORDER,
@@ -190,8 +189,8 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
             {
                 "recording": (RECORDED / "month_fiscal_policy.txt").read_text(),
                 "army_arrears": 41.2,
-                "salary_arrears": (25, 25, 25, 25),
-                "dues": (33, 33, 33, 66),
+                "salary_arrears": (6, 6, 6, 6),
+                "stipend_paid": (.395, .395, .395, .79),
                 "receipts": [("补欠", 200000, 188000, None)],
                 "quota": 5.1969011325,
             },
@@ -201,7 +200,7 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
             {
                 "army_arrears": 0,
                 "salary_arrears": (0, 0),
-                "dues": (66, 66),
+                "stipend_paid": (.79, .79),
                 "receipts": [
                     ("补欠", 5000000, 600000, "obligation"),
                     ("当月饷", 5000000, 144000, "obligation"),
@@ -215,14 +214,13 @@ def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer,
             "shortage",
             {
                 "salary_arrears": (2000 * SHORT_SHARE, 4000 * SHORT_SHARE),
-                "dues": (66, 66),
+                "stipend_paid": (.79, .79),
                 "receipts": [
                     ("补欠", 5000000, 0, "balance"),
                     ("当月饷", 5000000, 0, "balance"),
                     ("犒赏", 50000, 0, "balance"),
                     ("专项", 60000, 0, "balance"),
                 ],
-                "stipend_arrears": 66 * SHORT_SHARE,
                 "court_arrears": 1000 - (REPLAY_INNER_INCOME - 8),
             },
         ),
@@ -295,7 +293,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
-        for index, due in enumerate(case["dues"]):
+        for index, stipend_paid in enumerate(case["stipend_paid"]):
             if case.get("interrupt") and index == 0:
                 with sqlite3.connect(game_db) as connection:
                     connection.execute("CREATE TRIGGER interrupt BEFORE INSERT ON facts WHEN NEW.kind='month_accounts' BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END")
@@ -326,7 +324,10 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             assert rows[("fiscal", "官俸_base")]["arrears"] == pytest.approx(
                 case["salary_arrears"][index]
             )
-            assert rows[("fiscal", "宗室禄米_base")]["arrears"] == pytest.approx(case["stipend_arrears"] * (index + 1))
+            assert "arrears" not in rows[("fiscal", "宗室禄米_base")]
+            assert rows["region", "江西"]["fiscal"]["settle"]["st"]["宗禄欠"] == pytest.approx(
+                sum(.79 - paid for paid in case["stipend_paid"][:index + 1])
+            )
             assert rows[("fiscal", "宫廷_base")]["arrears"] == pytest.approx(
                 case["court_arrears"] * (index + 1)
             )
@@ -343,9 +344,9 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 f["detail"]
                 for f in ledger["facts"]
                 if f["kind"] == "monthly_payment"
-                and f["detail"]["recipient"] == "宗室禄米_base"
+                and f["detail"]["recipient"] == "江西" and f["detail"]["category"] == "宗室禄米"
             ]
-            assert (stipends[-1]["due"], stipends[-1]["paid"]) == pytest.approx((due, due - case["stipend_arrears"]))
+            assert (stipends[-1]["due"], stipends[-1]["paid"]) == pytest.approx((.79, stipend_paid))
             receipts = [f["detail"] for f in ledger["facts"] if f["kind"] == "received"]
             assert [
                 (r["purpose"], r["nominal"], r["actual"], r["limit_reason"])
@@ -369,7 +370,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             ] == pytest.approx(14.4)
             assert len([f for f in ledger["facts"] if f["kind"] == "month_accounts"]) == index + 1
             payments = [(f["entity_id"], f["detail"]["date"]["year"], f["detail"]["date"]["month"],
-                         f["detail"]["account"], f["detail"]["recipient"])
+                         f["detail"]["account"], f["detail"]["recipient"], f["detail"]["category"])
                         for f in ledger["facts"] if f["kind"] == "monthly_payment"]
             assert len(payments) == len(set(payments))
             account = rows[("account", "国库")]
@@ -542,7 +543,6 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
                             "value": [
                                 "军饷",
                                 "官俸_base",
-                                "宗室禄米_base",
                                 "赈灾_base",
                                 "工程_base",
                                 "边饷",
@@ -807,8 +807,8 @@ def test_fiscal_cuts_use_save_opening_and_active_payment_terms(player):
     date = court.read.calendar().data
     assert "fiscal_cuts" not in court.read.arrears_summary(date)
     for key, changes in {
-        "宗室禄米_rate": {"value": 22},
-        "官俸_base": {"value": 1700},
+        "工程_rate": {"value": 40},
+        "赈灾_base": {"value": 4.25},
         "宫廷_base": {"payment_policy": {"factor": 0.5, "defer": 0.5, "until": dict(year=date["year"], month=date["month"])}},
         "建筑维护_base": {"payment_policy": {"defer": 1}},
     }.items():
@@ -817,11 +817,11 @@ def test_fiscal_cuts_use_save_opening_and_active_payment_terms(player):
     read = player.client.app.state.web.game.court.read
     cuts = read.arrears_summary(date, "world")["fiscal_cuts"]
     assert cuts == [
-        {"item": "宗室禄米_base", "opening_wan": 66, "current_wan": 26.4, "cut_pct": 60},
         {"item": "宫廷_base", "opening_wan": 1000, "current_wan": 250, "cut_pct": 75},
         {"item": "建筑维护_base", "opening_wan": 32, "current_wan": 0, "cut_pct": 100},
+        {"item": "工程_base", "opening_wan": 5, "current_wan": 2, "cut_pct": 60},
     ]
-    assert read.arrears_summary(next_month(date), "open")["fiscal_cuts"] == [cuts[0], cuts[2]]
+    assert read.arrears_summary(next_month(date), "open")["fiscal_cuts"] == cuts[1:]
     assert "fiscal_cuts" not in read.arrears_summary(date, "emperor")
 
 

@@ -257,7 +257,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         ledger = audit(game_db)
         rows = {(e["kind"], e["key"]): e["data"] for e in ledger["entities"]}
         assert {f["entity_id"] for f in ledger["facts"] if f["kind"] == "monthly_payment"} >= {
-            e["id"] for e in ledger["entities"] if e["kind"] == "fiscal" and e["data"].get("direction") == "expense"
+            e["id"] for e in ledger["entities"] if e["kind"] == "fiscal" and e["data"].get("direction") == "expense" and e["data"].get("account")
         }
         payments = [f["detail"] for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == name and f["entity_id"] == next(e["id"] for e in ledger["entities"] if (e["kind"], e["key"]) == ("affair", name))]
         assert [p["date"]["month"] for p in payments] == [month for month, _ in sum(expected[:index + 1], [])]

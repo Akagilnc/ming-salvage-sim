@@ -2,7 +2,7 @@
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
     "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。",
-    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), guan_min_tian=官民田万亩→国库田赋, liao_xiang=辽饷月摊万两, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100"
+    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, liao_xiang=辽饷月摊万两, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100"
   },
   "settle_meta_defaults": {
     "ming_province": {
@@ -49,8 +49,8 @@
       "unrest": 35,
       "natural_disaster": "粮价上涨",
       "human_disaster": "京营腐败",
-      "registered_land": 420,
-      "hidden_land": 420,
+      "registered_land": 4925.7,
+      "hidden_land": 1400,
       "tax_per_turn": 20,
       "grain_security": 2160,
       "gentry_resistance": 55,
@@ -59,7 +59,6 @@
       "fiscal": {
         "huang_tian": 184,
         "wang_tian": 20,
-        "guan_min_tian": 365,
         "liao_xiang": 12,
         "salt_tax": 5,
         "commerce_tax": 8,
@@ -95,7 +94,9 @@
               },
               "items": [],
               "note": "卷三十二未列北直隶藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 1.664156,
+            "练饷基线": 4.338694
           },
           "st": {
             "省库库银": 8,
@@ -106,9 +107,7 @@
             "民欠旧赋": 0,
             "军饷欠": 12,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 4925.7,
-            "隐田": 1400
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 4.0,
@@ -121,7 +120,7 @@
             "拨付gross": 12,
             "Due": {
               "军饷": 24,
-              "官俸": 6,
+              "官俸": 2,
               "宗禄": 0,
               "赈济": 0
             }
@@ -139,8 +138,8 @@
       "unrest": 25,
       "natural_disaster": "局部水患",
       "human_disaster": "钱粮截留",
-      "registered_land": 980,
-      "hidden_land": 980,
+      "registered_land": 7938,
+      "hidden_land": 1800,
       "tax_per_turn": 39,
       "grain_security": 3950,
       "gentry_resistance": 85,
@@ -149,7 +148,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
-        "guan_min_tian": 955,
         "liao_xiang": 18,
         "salt_tax": 20,
         "commerce_tax": 15,
@@ -195,7 +193,9 @@
               },
               "items": [],
               "note": "卷三十二未列南直隶藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 2.681867,
+            "练饷基线": 6.992011
           },
           "st": {
             "省库库银": 0,
@@ -206,9 +206,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 7938,
-            "隐田": 1800
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 30,
@@ -239,8 +237,8 @@
       "unrest": 45,
       "natural_disaster": "河患与歉收",
       "human_disaster": "漕运胥吏截留",
-      "registered_land": 520,
-      "hidden_land": 520,
+      "registered_land": 4900,
+      "hidden_land": 1800,
       "tax_per_turn": 26,
       "grain_security": 1090,
       "gentry_resistance": 55,
@@ -249,7 +247,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 30,
-        "guan_min_tian": 490,
         "liao_xiang": 10,
         "salt_tax": 8,
         "commerce_tax": 5,
@@ -293,7 +290,9 @@
                   "annual_shi": 40979.999
                 }
               ]
-            }
+            },
+            "剿饷基线": 1.655474,
+            "练饷基线": 4.316056
           },
           "st": {
             "省库库银": 6,
@@ -304,9 +303,7 @@
             "民欠旧赋": 0,
             "军饷欠": 4,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 4900,
-            "隐田": 1800
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 18,
@@ -337,8 +334,8 @@
       "unrest": 55,
       "natural_disaster": "旱灾",
       "human_disaster": "边饷拖欠",
-      "registered_land": 390,
-      "hidden_land": 390,
+      "registered_land": 3680.13,
+      "hidden_land": 1200,
       "tax_per_turn": 24,
       "grain_security": 610,
       "gentry_resistance": 50,
@@ -347,7 +344,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 60,
-        "guan_min_tian": 330,
         "liao_xiang": 8,
         "salt_tax": 3,
         "commerce_tax": 4,
@@ -383,7 +379,7 @@
               "军饷": "宣大边镇军饷按 military_pressure=65 与九边京运年例量级 seed",
               "宗禄": "晋藩/代藩宗禄按 wang_tian=60 与宗藩禄粮量级 seed",
               "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；保留粟米/起运米原始石数供后续本色轴复用。",
-              "田亩口径": "settle.st.官民田按表1反推万亩口径，可与 fiscal.guan_min_tian 的小游戏字段折算存在小差额。"
+              "田亩口径": "registered_land 按表1反推，单位万亩。"
             },
             "royal_stipends_source": {
               "source": "《万历会计录》卷三十二「宗藩禄粮」",
@@ -409,7 +405,9 @@
                   "annual_shi": 284942
                 }
               ]
-            }
+            },
+            "剿饷基线": 1.243338,
+            "练饷基线": 3.241561
           },
           "st": {
             "省库库银": 0,
@@ -420,9 +418,7 @@
             "民欠旧赋": 0,
             "军饷欠": 25,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 3680.13,
-            "隐田": 1200
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 17.652849583333335,
@@ -453,8 +449,8 @@
       "unrest": 65,
       "natural_disaster": "黄河水旱",
       "human_disaster": "逃户加派",
-      "registered_land": 500,
-      "hidden_land": 500,
+      "registered_land": 7415.8,
+      "hidden_land": 1700,
       "tax_per_turn": 22,
       "grain_security": 1010,
       "gentry_resistance": 52,
@@ -463,7 +459,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 120,
-        "guan_min_tian": 380,
         "liao_xiang": 10,
         "salt_tax": 0,
         "commerce_tax": 3,
@@ -525,7 +520,9 @@
                   "annual_shi": 21916.6664
                 }
               ]
-            }
+            },
+            "剿饷基线": 2.505441,
+            "练饷基线": 6.532043
           },
           "st": {
             "省库库银": 2,
@@ -536,9 +533,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 8,
-            "官民田": 7415.8,
-            "隐田": 1700
+            "宗禄欠": 8
           },
           "p": {
             "正赋应征": 15.9,
@@ -569,8 +564,8 @@
       "unrest": 78,
       "natural_disaster": "连年饥荒",
       "human_disaster": "驿卒裁撤与欠饷",
-      "registered_land": 310,
-      "hidden_land": 310,
+      "registered_land": 2929.20151,
+      "hidden_land": 1536.6303,
       "tax_per_turn": 17,
       "grain_security": 170,
       "gentry_resistance": 42,
@@ -579,7 +574,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
-        "guan_min_tian": 285,
         "liao_xiang": 6,
         "salt_tax": 0,
         "commerce_tax": 2,
@@ -592,7 +586,7 @@
               "隐田"
             ],
             "notes": {
-              "田亩口径": "#579 据《万历会计录》卷九陕西布政司田赋万历六年见额：田土官民共292,920.151顷，折2,929.20151万亩；可与 fiscal.guan_min_tian 的小游戏字段折算存在小差额。",
+              "田亩口径": "#579 据《万历会计录》卷九陕西布政司田赋万历六年见额：田土官民共292,920.151顷，折2,929.20151万亩。",
               "隐田": "#579 结构性无一手源，沿用 #266 placeholder 比率 1600/3050 乘以一手官民田推算，故仍 provisional。",
               "正赋应征": "#579 本色实征麦688,647.2416石、米1,044,943.1241石；同卷近例税粮每石折银三钱五分，折(麦+米)*0.35/12/10000=5.0563万两/月。",
               "辽饷九厘基线": "#579 开局三饷仅辽饷九厘：官民田2,929.20151万亩 * 0.009两/亩/年 / 12 = 2.1969011325万两/月。",
@@ -654,7 +648,9 @@
                   "annual_shi": 25816.66
                 }
               ]
-            }
+            },
+            "剿饷基线": 0.989636,
+            "练饷基线": 2.580122
           },
           "st": {
             "省库库银": 0,
@@ -665,9 +661,7 @@
             "民欠旧赋": 0,
             "军饷欠": 20,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 2929.20151,
-            "隐田": 1536.6303
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 5.0563,
@@ -676,7 +670,7 @@
             "逋赋率": 0.45,
             "起运定额": 2.1969011325,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 4,
             "Due": {
               "军饷": 18,
@@ -698,8 +692,8 @@
       "unrest": 22,
       "natural_disaster": "海风潮患",
       "human_disaster": "海贸灰税",
-      "registered_land": 610,
-      "hidden_land": 610,
+      "registered_land": 4670,
+      "hidden_land": 1200,
       "tax_per_turn": 36,
       "grain_security": 2790,
       "gentry_resistance": 78,
@@ -708,7 +702,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 15,
-        "guan_min_tian": 595,
         "liao_xiang": 12,
         "salt_tax": 15,
         "commerce_tax": 8,
@@ -754,7 +747,9 @@
               },
               "items": [],
               "note": "卷三十二未列浙江藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 1.577768,
+            "练饷基线": 4.113466
           },
           "st": {
             "省库库银": 0,
@@ -765,9 +760,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 4670,
-            "隐田": 1200
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 23,
@@ -798,8 +791,8 @@
       "unrest": 40,
       "natural_disaster": "局部歉收",
       "human_disaster": "宗族截留",
-      "registered_land": 530,
-      "hidden_land": 530,
+      "registered_land": 4012,
+      "hidden_land": 1150,
       "tax_per_turn": 27,
       "grain_security": 1920,
       "gentry_resistance": 64,
@@ -808,7 +801,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 40,
-        "guan_min_tian": 490,
         "liao_xiang": 10,
         "salt_tax": 5,
         "commerce_tax": 5,
@@ -860,7 +852,9 @@
                   "source_note": "原文以岁用银列出，不折为石。"
                 }
               ]
-            }
+            },
+            "剿饷基线": 1.355461,
+            "练饷基线": 3.533881
           },
           "st": {
             "省库库银": 0,
@@ -871,9 +865,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 4012,
-            "隐田": 1150
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 22,
@@ -904,8 +896,8 @@
       "unrest": 45,
       "natural_disaster": "江汉水患",
       "human_disaster": "调粮扰民",
-      "registered_land": 760,
-      "hidden_land": 760,
+      "registered_land": 22162,
+      "hidden_land": 1450,
       "tax_per_turn": 31,
       "grain_security": 3920,
       "gentry_resistance": 58,
@@ -914,7 +906,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 95,
-        "guan_min_tian": 665,
         "liao_xiang": 12,
         "salt_tax": 0,
         "commerce_tax": 4,
@@ -1001,7 +992,9 @@
                   "annual_shi": 21124
                 }
               ]
-            }
+            },
+            "剿饷基线": 7.487471,
+            "练饷基线": 19.520906
           },
           "st": {
             "省库库银": 0,
@@ -1012,9 +1005,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 22162,
-            "隐田": 1450
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 34,
@@ -1045,8 +1036,8 @@
       "unrest": 38,
       "natural_disaster": "山地旱涝不均",
       "human_disaster": "土司掣肘",
-      "registered_land": 460,
-      "hidden_land": 460,
+      "registered_land": 1348.276723,
+      "hidden_land": 1200,
       "tax_per_turn": 24,
       "grain_security": 1650,
       "gentry_resistance": 45,
@@ -1055,7 +1046,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 45,
-        "guan_min_tian": 415,
         "liao_xiang": 6,
         "salt_tax": 0,
         "commerce_tax": 3,
@@ -1110,7 +1100,9 @@
                   "annual_shi": 150504
                 }
               ]
-            }
+            },
+            "剿饷基线": 0.455518,
+            "练饷基线": 1.1876
           },
           "st": {
             "省库库银": 0,
@@ -1121,9 +1113,7 @@
             "民欠旧赋": 0,
             "军饷欠": 4,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 1348.276723,
-            "隐田": 1200
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 2.2652,
@@ -1132,7 +1122,7 @@
             "逋赋率": 0.38,
             "起运定额": 1.85390754225,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0.5,
             "Due": {
               "军饷": 5,
@@ -1154,8 +1144,8 @@
       "unrest": 30,
       "natural_disaster": "台风海患",
       "human_disaster": "走私税源外流",
-      "registered_land": 360,
-      "hidden_land": 360,
+      "registered_land": 1342.25067,
+      "hidden_land": 900,
       "tax_per_turn": 30,
       "grain_security": 810,
       "gentry_resistance": 62,
@@ -1164,7 +1154,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 10,
-        "guan_min_tian": 350,
         "liao_xiang": 8,
         "salt_tax": 8,
         "commerce_tax": 6,
@@ -1209,7 +1198,9 @@
               },
               "items": [],
               "note": "卷三十二未列福建藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 0.453482,
+            "练饷基线": 1.182292
           },
           "st": {
             "省库库银": 0,
@@ -1220,9 +1211,7 @@
             "民欠旧赋": 0,
             "军饷欠": 2,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 1342.25067,
-            "隐田": 900
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 2.0642,
@@ -1231,7 +1220,7 @@
             "逋赋率": 0.28,
             "起运定额": 1.7527880024999998,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0,
             "Due": {
               "军饷": 4,
@@ -1253,8 +1242,8 @@
       "unrest": 28,
       "natural_disaster": "海潮风灾",
       "human_disaster": "地方自治强",
-      "registered_land": 420,
-      "hidden_land": 420,
+      "registered_land": 2568.651366,
+      "hidden_land": 1000,
       "tax_per_turn": 28,
       "grain_security": 1360,
       "gentry_resistance": 58,
@@ -1263,7 +1252,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 15,
-        "guan_min_tian": 405,
         "liao_xiang": 6,
         "salt_tax": 10,
         "commerce_tax": 8,
@@ -1308,7 +1296,9 @@
               },
               "items": [],
               "note": "卷三十二未列广东藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 0.867823,
+            "练饷基线": 2.26254
           },
           "st": {
             "省库库银": 0,
@@ -1319,9 +1309,7 @@
             "民欠旧赋": 0,
             "军饷欠": 2,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 2568.651366,
-            "隐田": 1000
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 2.2373,
@@ -1330,7 +1318,7 @@
             "逋赋率": 0.3,
             "起运定额": 2.7597885245,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0,
             "Due": {
               "军饷": 3.6,
@@ -1352,8 +1340,8 @@
       "unrest": 35,
       "natural_disaster": "山地歉收",
       "human_disaster": "土司争讼",
-      "registered_land": 240,
-      "hidden_land": 240,
+      "registered_land": 940.20748,
+      "hidden_land": 900,
       "tax_per_turn": 15,
       "grain_security": 360,
       "gentry_resistance": 38,
@@ -1362,7 +1350,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 8,
-        "guan_min_tian": 232,
         "liao_xiang": 3,
         "salt_tax": 0,
         "commerce_tax": 1,
@@ -1412,7 +1399,9 @@
                   "annual_shi": 172725.09
                 }
               ]
-            }
+            },
+            "剿饷基线": 0.317651,
+            "练饷基线": 0.828161
           },
           "st": {
             "省库库银": 0,
@@ -1423,9 +1412,7 @@
             "民欠旧赋": 0,
             "军饷欠": 1,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 940.20748,
-            "隐田": 900
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 0.7891,
@@ -1434,7 +1421,7 @@
             "逋赋率": 0.5,
             "起运定额": 0.7051556099999999,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0.3,
             "Due": {
               "军饷": 2.2,
@@ -1456,8 +1443,8 @@
       "unrest": 32,
       "natural_disaster": "边地歉收",
       "human_disaster": "矿税扰民",
-      "registered_land": 260,
-      "hidden_land": 260,
+      "registered_land": 179.93588,
+      "hidden_land": 1100,
       "tax_per_turn": 18,
       "grain_security": 520,
       "gentry_resistance": 40,
@@ -1466,7 +1453,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 5,
-        "guan_min_tian": 255,
         "liao_xiang": 2,
         "salt_tax": 0,
         "commerce_tax": 2,
@@ -1511,7 +1497,9 @@
               },
               "items": [],
               "note": "卷三十二未列云南藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 0.060792,
+            "练饷基线": 0.158493
           },
           "st": {
             "省库库银": 0,
@@ -1522,9 +1510,7 @@
             "民欠旧赋": 0,
             "军饷欠": 1,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 179.93588,
-            "隐田": 1100
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 0.301,
@@ -1533,7 +1519,7 @@
             "逋赋率": 0.48,
             "起运定额": 0.13495190999999998,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0.4,
             "Due": {
               "军饷": 1.8,
@@ -1555,8 +1541,8 @@
       "unrest": 36,
       "natural_disaster": "山地歉收",
       "human_disaster": "军屯衰败",
-      "registered_land": 210,
-      "hidden_land": 210,
+      "registered_land": 51.66663,
+      "hidden_land": 850,
       "tax_per_turn": 13,
       "grain_security": 200,
       "gentry_resistance": 36,
@@ -1565,7 +1551,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 3,
-        "guan_min_tian": 207,
         "liao_xiang": 1,
         "salt_tax": 0,
         "commerce_tax": 1,
@@ -1610,7 +1595,9 @@
               },
               "items": [],
               "note": "卷三十二未列贵州藩府岁用宗禄。"
-            }
+            },
+            "剿饷基线": 0.017456,
+            "练饷基线": 0.045509
           },
           "st": {
             "省库库银": 0,
@@ -1621,9 +1608,7 @@
             "民欠旧赋": 0,
             "军饷欠": 1,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 51.66663,
-            "隐田": 850
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 0.1059,
@@ -1632,7 +1617,7 @@
             "逋赋率": 0.55,
             "起运定额": 0.03874997249999999,
             "漂没率": 0.07,
-            "中饱率": 0.10,
+            "中饱率": 0.1,
             "拨付gross": 0.2,
             "Due": {
               "军饷": 1.6,
@@ -1664,7 +1649,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 55,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -1701,7 +1685,9 @@
               },
               "items": [],
               "note": "辽东/宁锦无宗藩禄粮；军饷按 ADR 0023 归关宁军中央份额。"
-            }
+            },
+            "剿饷基线": 0.0,
+            "练饷基线": 0.0
           },
           "st": {
             "省库库银": 0,
@@ -1712,9 +1698,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 0,
-            "隐田": 0
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 0,
@@ -1755,7 +1739,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 5,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -1794,7 +1777,9 @@
                 "剿饷",
                 "练饷"
               ]
-            }
+            },
+            "剿饷基线": 0.0,
+            "练饷基线": 0.0
           },
           "st": {
             "省库库银": 0,
@@ -1805,9 +1790,7 @@
             "民欠旧赋": 0,
             "军饷欠": 0,
             "官俸欠": 0,
-            "宗禄欠": 0,
-            "官民田": 0,
-            "隐田": 0
+            "宗禄欠": 0
           },
           "p": {
             "正赋应征": 0,
@@ -1848,7 +1831,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 65,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -1873,7 +1855,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 30,
           "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 0,
@@ -1900,7 +1881,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 90,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 1,
@@ -1925,7 +1905,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 180,
           "liao_xiang": 6,
           "salt_tax": 0,
           "commerce_tax": 4,
@@ -1952,7 +1931,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -1977,7 +1955,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 0,
           "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 3,
@@ -2004,7 +1981,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 360,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 1,
@@ -2029,7 +2005,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 80,
           "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 2,
@@ -2056,7 +2031,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 5,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2081,7 +2055,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 5,
           "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 0,
@@ -2108,7 +2081,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2135,7 +2107,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2162,7 +2133,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2189,7 +2159,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2216,7 +2185,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2243,7 +2211,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2270,7 +2237,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "guan_min_tian": 0,
         "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
@@ -2295,7 +2261,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "guan_min_tian": 35,
           "liao_xiang": 0,
           "salt_tax": 2,
           "commerce_tax": 4,

@@ -70,8 +70,10 @@ REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
 
 
 def _set_opening_baseline(kind: str, record: Item) -> None:
-    if kind == "region" and "hidden_land" in record:
-        record.setdefault("opening_hidden_land", record["hidden_land"])
+    if kind == "region":
+        for key in ("hidden_land", "registered_land"):
+            if key in record:
+                record.setdefault("opening_" + key, record[key])
 
 
 def import_opening(ledger: Ledger, content: Path, written: WritePetition) -> None:

@@ -20,7 +20,8 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
-from ming.middle.money import WAN, active_policy, affair_funds, expense_rate, obligation, payable_army
+from ming.middle.fiscal import settling_province
+from ming.middle.money import WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army
 from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
@@ -33,7 +34,7 @@ from ming.middle.view import (
 )
 
 
-RECURRING = ("宗室禄米_base", "官俸_base", "宫廷_base", "建筑维护_base", "工程_base", "赈灾_base")
+RECURRING = ("官俸_base", "内廷俸_base", "妃嫔_base", "宫廷_base", "建筑维护_base", "工程_base", "赈灾_base")
 TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
 RECENT_KINDS = {
@@ -199,6 +200,7 @@ class Records:
             "unpaid_last_month_wan": {k: row["unpaid_wan"] for k, row in monthly.items() if row["unpaid_wan"]},
             "last_month_payments_wan": monthly,
             "army_arrears": self._army_arrears(identity),
+            "provincial_fiscal": self._provincial_fiscal(identity),
         }
         if cuts := self._fiscal_cuts(date, identity):
             result["fiscal_cuts"] = cuts
@@ -221,6 +223,18 @@ class Records:
         if remaining > 1e-6:
             result["official_salary_arrears"] = {"total_wan": round(remaining, 2), "months": int(row["months"])}
         return result
+
+    def _provincial_fiscal(self, identity: Identity) -> list[Item]:
+        rows: list[Item] = []
+        for region in self.entities(identity, kind="region"):
+            if not settling_province(region):
+                continue
+            st = RegionFiscal.read(region).st
+            amounts = {"store_wan": st.省库库银, "salary_arrears_wan": st.官俸欠, "stipend_arrears_wan": st.宗禄欠,
+                       "meltage_pool_wan": st.C_地方截留, "embezzlement_pool_wan": st.C_中饱}
+            if any(v > 0 for v in amounts.values()):
+                rows.append({"region": region.key, **{k: round(v, 2) for k, v in amounts.items()}})
+        return sorted(rows, key=lambda row: row["region"])
 
     def _fiscal_cuts(self, date: Item, identity: Identity) -> list[Item]:
         keys = [*RECURRING, *(expense_rate(k) for k in RECURRING if k != "建筑维护_base")]
