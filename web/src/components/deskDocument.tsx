@@ -78,6 +78,9 @@ function currentDraft(draft: Draft | null, matters: Matter[]) {
   if (!matter || matter.ruled) return null;
   const selected = draft.selected;
   if (selected && !matter.petitions.some(p => p.id === selected.paper.id && p.choice === null)) return null;
+  if (selected && isApproval(draft.title) && matter.petitions.some(p =>
+    p.id !== selected.paper.id && p.choice !== null && isApproval(p.options[p.choice].title)
+  )) return null;
   return draft;
 }
 
