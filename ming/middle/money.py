@@ -1,0 +1,386 @@
+"""Payment terms, transfers and provincial fiscal data at the ledger boundary."""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import case, select
+
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, FACT_COLUMNS as F, Entity, Item, Ledger
+from ming.middle.declaration import Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
+from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
+from ming.middle.view import EntityView
+
+WAN = 10_000
+MING = "大明"
+SETTLEMENT = "settle"
+
+
+class FiscalData(BaseModel):
+    # Keep opening annotations and unrelated ledger fields on every write.
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class Parameters(FiscalData):
+    正赋应征: float = 0
+    三饷应征: float = 0
+    起运定额: float = 0
+    逋赋率: float = 0
+    漂没率: float = 0
+    中饱率: float = 0
+    拨付gross: float = 0
+
+
+class Store(FiscalData):
+    省库库银: float = 0
+    官民田: float
+
+
+class Baselines(FiscalData):
+    正赋起运基线: float | None = None
+    辽饷九厘基线: float | None = None
+    剿饷基线: float | None = None
+    练饷基线: float | None = None
+
+
+class RegionFiscal(FiscalData):
+    p: Parameters
+    st: Store
+    meta: Baselines = Field(alias="_meta")
+
+    @classmethod
+    def read(cls, region: EntityView) -> "RegionFiscal":
+        return cls.model_validate(region.data["fiscal"][SETTLEMENT])
+
+    def changes(self, region: EntityView) -> Item:
+        return {"fiscal": {**region.data["fiscal"], SETTLEMENT: self.model_dump(by_alias=True, exclude_unset=True)}}
+
+    def with_balance(self, balance: float) -> "RegionFiscal":
+        return self.model_copy(update={"st": self.st.model_copy(update={"省库库银": max(0.0, balance)})})
+
+    def assess(self, land: float, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
+        base = self.meta.正赋起运基线
+        if base is None:
+            base = max(0.0, self.p.起运定额 - self.p.三饷应征)
+        share = self.st.官民田 / land
+        liao = self.meta.辽饷九厘基线 if self.meta.辽饷九厘基线 is not None else self.p.三饷应征
+        suppression = self.meta.剿饷基线 if self.meta.剿饷基线 is not None else share * 280 / 12
+        training = self.meta.练饷基线 if self.meta.练饷基线 is not None else share * 730 / 12
+        meta = self.meta.model_copy(update={
+            "正赋起运基线": base, "辽饷九厘基线": liao, "剿饷基线": suppression, "练饷基线": training,
+        })
+        components = {"辽饷": liao * liao_rate, "剿饷": suppression if jiao else 0.0, "练饷": training if lian else 0.0}
+        levies = sum(components.values())
+        params = self.p.model_copy(update={"三饷应征": levies, "起运定额": max(0.0, base + levies)})
+        return self.model_copy(update={"p": params, "meta": meta}), components
+
+
+def loss_keys(route: str) -> tuple[str, str]:
+    return f"central_{route}_human_loss_rate", f"central_{route}_sink_loss_rate"
+
+
+def central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
+    rates = (
+        existing.get(("fiscal", key), {}).get("data", {}).get("value", 0)
+        for key in loss_keys(route)
+    )
+    return min(1.0, sum(max(0.0, rate) for rate in rates) / 100)
+
+
+def payable_army(data: Item) -> bool:
+    """Pay an army only when 大明 owns it and it already has a salary rate."""
+    return data.get("owner_power") == MING and "salary_rate" in data
+
+
+def has_obligation(purpose: str, kind: str, data: Item) -> bool:
+    """Whether this recipient actually carries the named obligation."""
+    if purpose == "补欠":
+        return "arrears" in data
+    if purpose == "当月饷" and kind == "army":
+        return payable_army(data)
+    return purpose == "当月饷" and kind == "fiscal" and data.get("direction") == "expense"
+
+
+def past_end(date: Item, until: FiscalEnd | None) -> bool:
+    return until is not None and (date["year"], date["month"]) > (until.year, until.month)
+
+
+def active_policy(data: Item, date: Item) -> PaymentPolicy:
+    policy = PaymentPolicy.model_validate(data.get("payment_policy", {}))
+    if past_end(date, policy.until):
+        return PaymentPolicy()
+    return policy
+
+
+def paid_in(data: Item, date: Item) -> bool:
+    return data.get("month_paid", {}).get("date") == date
+
+
+def current_paid(data: Item, date: Item) -> float:
+    return data["month_paid"]["amount"] if paid_in(data, date) else 0
+
+
+def expense_rate(key: str) -> str:
+    """The rate paired with a fixed fiscal base, for reading and calculation."""
+    return key.removesuffix("_base") + "_rate"
+
+
+def obligation(
+    pair: tuple[str, str], existing: dict[tuple[str, str], Item], policy: PaymentPolicy | None = None,
+) -> float:
+    """The same monthly obligation caps appropriations and monthly payment."""
+    data = existing[pair]["data"]
+    if pair[0] == "army":
+        if not payable_army(data):
+            return 0
+        base = data.get("manpower", 0) * data.get("salary_rate", 0) / WAN
+    elif pair[0] == "affair":
+        funding = MonthlyFunding.model_validate(data["monthly_funding"])
+        date = existing[("calendar", "world")]["data"]
+        if past_end(date, funding.until):
+            return 0
+        base = funding.amount / WAN
+    elif pair[1] == "建筑维护_base":
+        base = sum(
+            row["data"].get("maintenance", 0)
+            for (kind, _), row in existing.items()
+            if kind == "building"
+        )
+    else:
+        rate = existing["fiscal", expense_rate(pair[1])]["data"]["value"]
+        base = data["value"] * rate / 100
+    if policy is None:
+        policy = active_policy(data, existing["calendar", "world"]["data"])
+    return base * policy.factor
+
+
+def _via_jingyun(payer: Entity, recipient_kind: str) -> bool:
+    return payer.kind == "account" and payer.key == "国库" and recipient_kind == "army"
+
+
+def load_payment_context(
+    ledger: Ledger, entries: list[tuple[int, bool, Fact]], existing: dict[tuple[str, str], Item],
+    known: Callable[[str, str], Entity],
+) -> dict[tuple[str, str], Item]:
+    expenses: set[str] = set()
+    rates: set[str] = set()
+    remittances: set[str] = set()
+    for _, payment, fact in entries:
+        entity = known(fact.entity_type, fact.entity)
+        if payment:
+            if entity.kind == "affair":
+                remittances.add(entity.key)
+            change = fact.changes[0]
+            if change.counterpart is not None:
+                recipient = known(change.counterpart.entity_type, change.counterpart.entity)
+                if recipient.kind == "fiscal" and change.purpose == "当月饷":
+                    expenses.add(recipient.key)
+                if _via_jingyun(entity, recipient.kind):
+                    rates.update(loss_keys("jingyun"))
+    rates.update(expense_rate(key) for key in expenses if key != "建筑维护_base")
+    rates -= {key for kind, key in existing if kind == "fiscal"}
+    if rates:
+        for row in ledger.entities(kind="fiscal", query=ENTITY_ROWS.where(E.key.in_(rates))):
+            existing[row["kind"], row["key"]] = row
+    if "建筑维护_base" in expenses:
+        for row in ledger.entities(kind="building"):
+            existing.setdefault((row["kind"], row["key"]), row)
+    projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
+    if remittances:
+        affair_funds(ledger, remittances, projected, entries)
+    return projected
+
+
+def affair_funds(
+    ledger: Ledger, remittances: set[str], projected: dict[tuple[str, str], Item], entries: list[tuple[int, bool, Fact]],
+) -> None:
+    """Only the affair side: one-off and monthly receipts less actual distributions, in taels."""
+    for key in remittances:
+        projected["affair", key]["funds"] = Decimal(0)
+    existing = remittances.difference(f.entity for _, _, f in entries if f.create and f.entity_type == "affair")
+    if not existing:
+        return
+    prior = {projected["affair", key]["id"]: key for key in existing}
+    amount = case(
+        (F.kind == "received", F.detail["actual"].as_float()),
+        (F.kind == "monthly_payment", F.detail["paid"].as_float()),
+        else_=F.detail["actual"]["taels"].as_float(),
+    )
+    # SQLite SUM switches to binary floats for fractional amounts. Stream only
+    # the involved cash columns, keeping one running decimal balance per affair.
+    for row in ledger.scan(select(F.entity_id, F.kind, amount.label("amount")).where(
+        F.entity_id.in_(prior), F.kind.in_(("received", "monthly_payment", "changed")),
+    )):
+        if row["amount"] is not None:
+            unit = WAN if row["kind"] == "monthly_payment" else 1
+            projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
+
+
+def check_money(fact: Fact, change: Change, path: str) -> None:
+    if change.field != "taels":
+        if change.counterpart is not None:
+            fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
+                 "删掉 counterpart。它只属于 taels，重交整份。")
+        return
+    if fact.entity_type == "affair" and (change.counterpart is None or change.counterpart.entity_type == "affair"):
+        fail(path + ".counterpart", change.model_dump()["counterpart"],
+             {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"},
+             "事务给散须填实际收银的军队、财政科目、地区、属地或阶级等，不转给另一桩事务；改解的银由原事务直接散给新收方。用 read_records 核对正名，重交整份。")
+    if change.counterpart is None:
+        if change.value < 0:
+            fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
+        return
+    kind = change.counterpart.entity_type
+    # The imported calendar is addressable even though it has no writable fields.
+    if kind not in FIELDS_BY_KIND and kind != "calendar":
+        fail(path + ".counterpart.entity_type", kind, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
+    if kind in {"army", "fiscal"} and change.purpose is None:
+        fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
+             "付给军队或财政科目的款补上 purpose，重交整份。")
+    if fact.entity_type == "affair" and kind not in {"army", "fiscal"}:
+        change.purpose = None
+    if change.value > 0:
+        fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
+             "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
+
+
+def money_amounts(
+    fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
+) -> tuple[Item, Item]:
+    """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
+    change = fact.changes[0]
+    balance = projected[payer.kind, payer.key]["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
+    requested = Decimal(str(change.value))
+    amount = max(requested, -max(Decimal(0), balance))
+    reason = "balance" if amount != requested else None
+    receipt: Item = {}
+    recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
+    rate = Decimal(0)
+    if recipient is not None and _via_jingyun(payer, recipient[0]):
+        rate = Decimal(str(central_loss("jingyun", projected)))
+    delivered = -amount * (Decimal(1) - rate)
+    row = projected.get(recipient) if recipient else None
+    if recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}:
+        owes = has_obligation(change.purpose, recipient[0], row["data"])
+        if owes or payer.kind == "affair":
+            limit = "arrears_taels" if change.purpose == "补欠" else "month_remaining"
+            date = projected["calendar", "world"]["data"]
+            prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
+            if limit not in row:
+                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
+                row[limit] = Decimal(str(max(0, due))) * WAN
+            if rate >= 1 and -amount > row[limit]:
+                amount, reason = -row[limit], "obligation"
+            elif delivered > row[limit]:
+                reason = "obligation"
+                delivered = row[limit]
+                amount = -(row[limit] / (Decimal(1) - rate))
+            row[limit] -= delivered
+            if owes and change.purpose == "当月饷":
+                receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
+            elif owes:
+                receipt["arrears"] = float(row[limit] / WAN)
+    if payer.kind == "affair":
+        projected[payer.kind, payer.key]["funds"] += amount
+    if row is not None and "funds" in row:
+        row["funds"] -= amount
+    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
+            **({"received": float(delivered)} if rate > 0 else {})}, receipt
+
+
+def record_receipts(
+    fact: Fact,
+    detail: Item,
+    changes: Item,
+    known: Callable[[str, str], Entity],
+    record: Callable[..., None],
+) -> None:
+    change = fact.changes[0]
+    if not change.counterpart:
+        return
+    amount = detail["actual"]["taels"]
+    recipient = known(change.counterpart.entity_type, change.counterpart.entity)
+    if recipient.kind in ("account", "person"):
+        changes["taels"] = recipient.data.get("taels", 0) - amount
+    received = detail.get("received", -amount)
+    record(recipient, "received", {
+        "nominal": -change.value,
+        "actual": received,
+        **({"loss": -amount - received} if -amount > received else {}),
+        "source": fact.entity,
+        "purpose": change.purpose,
+        "limit_reason": detail["limit_reason"],
+        "affair_id": detail.get("affair_id"),
+        "audience": "world",
+    }, changes)
+
+
+def allocate(taels: float, amounts: list[float]) -> Iterator[tuple[float, float]]:
+    """Yield each payment in 万两 and the running treasury balance in 两."""
+    available = max(0.0, taels / WAN)
+    total = sum(amounts)
+    if available >= total:
+        for i, amount in enumerate(amounts):
+            taels = 0.0 if available == total and i == len(amounts) - 1 else max(0.0, taels - amount * WAN)
+            yield amount, taels
+        return
+    ratio = available / total
+    last = max(i for i, amount in enumerate(amounts) if amount > 0)
+    spent = 0.0
+    for i, amount in enumerate(amounts):
+        # The last positive line absorbs rounding, even with deferred lines after it.
+        paid = min(max(0.0, available - spent), amount if i == last else amount * ratio)
+        spent += paid
+        yield paid, 0.0 if i >= last else max(0.0, taels - spent * WAN)
+
+
+@dataclass(frozen=True)
+class Payment:
+    target: Entity | EntityView
+    date: Item
+    due: float
+    prior: float
+    remaining: float
+    payable: float
+    loss: float
+
+    @classmethod
+    def prepare(cls, target: Entity | EntityView, account: str, existing: dict[tuple[str, str], Item]) -> "Payment":
+        date = existing["calendar", "world"]["data"]
+        policy = active_policy(target.data, date)
+        due = obligation((target.kind, target.key), existing, policy)
+        prior = current_paid(target.data, date)
+        loss = central_loss("jingyun", existing) if account == "国库" and target.kind == "army" else 0.0
+        return cls(target, date, due, prior, max(0, due - prior), max(0, due * (1 - policy.defer) - prior), loss)
+
+    def settle(self, account: str, category: str, available: float) -> tuple[Item, Item]:
+        paid = min(self.payable, max(0.0, available))
+        net = paid * (1 - self.loss)
+        unpaid = self.remaining - net
+        detail: Item = {
+            "date": self.date, "category": category, "recipient": self.target.key, "account": account,
+            "due": self.due, "prior_paid": self.prior, "paid": paid, "unpaid": unpaid,
+            "limit_reason": "balance" if paid < self.payable else "policy" if self.payable < self.remaining else None,
+            "unit": "万两",
+        }
+        if paid > net:
+            detail["loss"] = paid - net
+        return detail, _payment_credit(self.target.data, self.date, unpaid, self.prior + net)
+
+
+def monthly_payment(
+    target: Entity | EntityView, account: Entity | EntityView, category: str, existing: dict[tuple[str, str], Item],
+) -> tuple[Item, Item, Item]:
+    payment = Payment.prepare(target, account.key, existing)
+    detail, received = payment.settle(account.key, category, account.data["taels"] / WAN)
+    return detail, {"taels": max(0, account.data["taels"] - detail["paid"] * WAN)}, received
+
+
+def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:
+    received: Item = {"arrears": data.get("arrears", 0) + unpaid}
+    # A decree can already have paid the new month before the old one closes.
+    credited = data.get("month_paid", {}).get("date")
+    if not credited or (credited["year"], credited["month"]) <= (date["year"], date["month"]):
+        received["month_paid"] = {"date": date, "amount": amount}
+    return received

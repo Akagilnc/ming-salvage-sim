@@ -19,8 +19,7 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
-from ming.middle.dispatch import affair_funds
-from ming.middle.fiscal import WAN, active_policy, payable_army
+from ming.middle.money import WAN, active_policy, affair_funds, payable_army
 from ming.middle.night import known_people
 from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
@@ -98,23 +97,28 @@ class Records:
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
         shortfall = F.detail["unpaid"].as_float() - func.coalesce(F.detail["loss"].as_float(), 0.0)
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
-        accounts = FACT_ROWS.order_by(None).where(E.kind == "account", E.key.in_(TREASURIES))
-        flows = accounts.with_only_columns(
-            E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
+        accounts = (E.kind == "account") & E.key.in_(TREASURIES)
+        provincial = (E.kind == "region") & (F.kind == "monthly_payment") & (category == "军饷") & (shortfall > 1e-6)
+        flows = FACT_ROWS.order_by(None).where(accounts | provincial).with_only_columns(
+            E.kind.label("owner"), E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
             func.sum(shortfall).filter(F.kind == "monthly_payment", shortfall > 1e-6).label("unpaid"),
-        ).group_by(E.key, F.kind, category)
+        ).group_by(E.kind, E.key, F.kind, category)
         # The previous close already included payments that landed in this month.
         if len(latest) > 1:
             flows = flows.where(F.position > latest[1]["position"])
         result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in TREASURIES}
         for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
+            if row["owner"] == "region":
+                unpaid = result["国库"]["unpaid"]
+                unpaid["各省军饷"] = unpaid.get("各省军饷", 0) + row["unpaid"]
+                continue
             account = result[row["key"]]
             side = "income" if row["kind"] == "monthly_income" else "expense"
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
         # Decrees land after the advance. Initial fund payments are already in 万两.
-        movements = accounts.with_only_columns(E.key, F.kind, F.detail)
+        movements = FACT_ROWS.order_by(None).where(accounts).with_only_columns(E.key, F.kind, F.detail)
         for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), date=next_month(date), query=movements):
             if row["kind"] == "monthly_payment":
                 delta = -row["detail"]["paid"]

@@ -1,7 +1,12 @@
 """Writable entity fields: one authority for model input and numeric landing."""
 
+import json
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal, Never
+
+from pydantic_ai import ModelRetry
+
+from ming.middle.declaration import Fact
 
 
 @dataclass(frozen=True)
@@ -182,3 +187,35 @@ FIELDS_BY_KIND: dict[str, dict[str, FieldRule]] = {}
 for (kind, field), rule in FIELDS.items():
     FIELDS_BY_KIND.setdefault(kind, {})[field] = rule
 FIELDS_BY_KIND["distance"] = {}  # Read-only mileage table.
+
+
+def fail(field: str, value: object, expected: object, how: str) -> Never:
+    raise ModelRetry(json.dumps({
+        "field": field, "current": value, "expected": expected, "action": how,
+    }, ensure_ascii=False))
+
+
+def field_values(
+    fact: Fact,
+    data: dict[str, Any],
+    amount: float | None,
+) -> dict[str, Any]:
+    nominal = {c.field: c.value for c in fact.changes}
+    actual = dict(nominal)
+    if amount is not None:
+        actual["taels"] = amount
+    for field, value in actual.items():
+        rule = FIELDS[fact.entity_type, field]
+        if rule.bounds is not None:
+            value = min(rule.bounds[1], max(rule.bounds[0], value))
+        actual[field] = value
+    if "payment_policy" in actual:
+        actual["payment_policy"] = {key: min(1, max(0, value)) if key in {"factor", "defer"} else value
+                                    for key, value in actual["payment_policy"].items()}
+    changes = dict(actual)
+    if amount is not None:
+        if fact.entity_type in ("account", "person"):
+            changes["taels"] += data.get("taels", 0)
+        else:
+            del changes["taels"]
+    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": fact.audience}

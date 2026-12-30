@@ -2,14 +2,13 @@
 
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import case, func, select
 
 from ming.ledger import Entity, Item, Ledger
-from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 from ming.middle.declaration import (
     Declaration,
     DecreeEvent,
@@ -20,8 +19,8 @@ from ming.middle.declaration import (
     changed_entities,
 )
 from ming.middle.night import NightView
-from ming.middle.rules import check_chief, check_journey, fail, field_values, money_amounts, owned, require_reference
-from ming.middle.fiscal import WAN, expense_rate, monthly_payment, obligation, paid_in
+from ming.middle.rules import check_chief, check_journey, fail, field_values, owned, require_reference
+from ming.middle.money import load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
 from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -240,34 +239,9 @@ def calculated_values(
     known: Callable[[str, str], Entity],
 ) -> tuple[FactValues, dict[tuple[str, str], Item]]:
     """Local arithmetic only; the handoff contains aggregates, not these intermediates."""
-    expenses: set[str] = set()
-    rates: set[str] = set()
-    remittances: set[str] = set()
     for report in (r for r in result.reports if r.entity_type == "incumbency"):
         known("incumbency", report.entity)
-    for _, payment, fact in entries:
-        entity = known(fact.entity_type, fact.entity)
-        if payment:
-            if entity.kind == "affair":
-                remittances.add(entity.key)
-            change = fact.changes[0]
-            if change.counterpart is not None:
-                recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-                if recipient.kind == "fiscal" and change.purpose == "当月饷":
-                    expenses.add(recipient.key)
-                if entity.kind == "account" and entity.key == "国库" and recipient.kind == "army":
-                    rates.update(("central_jingyun_sink_rate", "central_jingyun_sink_loss_rate", "central_jingyun_human_loss_rate"))
-    rates.update(expense_rate(key) for key in expenses if key != "建筑维护_base")
-    rates -= {key for kind, key in existing if kind == "fiscal"}
-    if rates:
-        for row in ledger.entities(kind="fiscal", query=ENTITY_ROWS.where(E.key.in_(rates))):
-            existing[row["kind"], row["key"]] = row
-    if "建筑维护_base" in expenses:
-        for row in ledger.entities(kind="building"):
-            existing.setdefault((row["kind"], row["key"]), row)
-    projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
-    if remittances:
-        affair_funds(ledger, remittances, projected, entries)
+    projected = load_payment_context(ledger, entries, existing, known)
     return project_facts(ledger, result, entries, projected), projected
 
 
@@ -346,31 +320,6 @@ def reformed_seats(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str,
              if kind == "incumbency" and (key in local or row["data"]["office"] in offices)]
     seats.extend(ledger.entities(kind="incumbency", query=missing_seats(offices, (row["key"] for row in seats))))
     return seats
-
-
-def affair_funds(
-    ledger: Ledger, remittances: set[str], projected: dict[tuple[str, str], Item], entries: list[tuple[int, bool, Fact]],
-) -> None:
-    """Only the affair side: one-off and monthly receipts less actual distributions, in taels."""
-    for key in remittances:
-        projected["affair", key]["funds"] = Decimal(0)
-    existing = remittances.difference(f.entity for _, _, f in entries if f.create and f.entity_type == "affair")
-    if not existing:
-        return
-    prior = {projected["affair", key]["id"]: key for key in existing}
-    amount = case(
-        (F.kind == "received", F.detail["actual"].as_float()),
-        (F.kind == "monthly_payment", F.detail["paid"].as_float()),
-        else_=F.detail["actual"]["taels"].as_float(),
-    )
-    # SQLite SUM switches to binary floats for fractional amounts. Stream only
-    # the involved cash columns, keeping one running decimal balance per affair.
-    for row in ledger.scan(select(F.entity_id, F.kind, amount.label("amount")).where(
-        F.entity_id.in_(prior), F.kind.in_(("received", "monthly_payment", "changed")),
-    )):
-        if row["amount"] is not None:
-            unit = WAN if row["kind"] == "monthly_payment" else 1
-            projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
 
 
 def funding_recipient(name: str) -> Item:
@@ -471,33 +420,6 @@ def record_decrees(
         for person in decree["people"]:
             record(known("person", person), "decreed", {"decree_id": str(entity.id)})
     return decrees
-
-
-def record_receipts(
-    fact: Fact,
-    detail: Item,
-    changes: Item,
-    known: Callable[[str, str], Entity],
-    record: Callable[..., None],
-) -> None:
-    change = fact.changes[0]
-    if not change.counterpart:
-        return
-    amount = detail["actual"]["taels"]
-    recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-    if recipient.kind in ("account", "person"):
-        changes["taels"] = recipient.data.get("taels", 0) - amount
-    received = detail.get("received", -amount)
-    record(recipient, "received", {
-        "nominal": -change.value,
-        "actual": received,
-        **({"loss": -amount - received} if -amount > received else {}),
-        "source": fact.entity,
-        "purpose": change.purpose,
-        "limit_reason": detail["limit_reason"],
-        "affair_id": detail.get("affair_id"),
-        "audience": "world",
-    }, changes)
 
 
 def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> tuple[str | None, set[str]]:

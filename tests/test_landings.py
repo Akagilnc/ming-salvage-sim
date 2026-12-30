@@ -7,10 +7,9 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from tests.desk_models import decree, ordered
-from tests.recorded import GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
+from tests.recorded import GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying, retried
 from tests.test_desk import player
-from tests.test_month import GUOKU_ORDER
 
 __all__ = ["player"]
 FUNDED_AFFAIRS = (

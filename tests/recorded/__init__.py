@@ -18,7 +18,16 @@ GRANTS = {"北直隶 / 京师": 12, "山东": 5, "山西": 10, "河南": 3, "陕
 ARMY_PAY = CENTRAL_PAY + sum(GRANTS.values())
 OPENING_NET = OPENING_INCOME - ARMY_PAY - 25 - 66 - 5 - 5 - 32
 REPLAY_TREASURY = (320 + OPENING_NET + REPLAY_MINE) * 10_000
-SALARY_SHORTFALL = 2000 - (OPENING_INCOME + REPLAY_MINE - ARMY_PAY)
+GUOKU_ORDER = [
+    "军饷",
+    "官俸_base",
+    "宗室禄米_base",
+    "赈灾_base",
+    "工程_base",
+    "建筑维护_base",
+]
+SHORTAGE_AVAILABLE = OPENING_INCOME + REPLAY_MINE - ARMY_PAY
+SHORTAGE_DUE = 2000 + 66 + 5 + 5 + 32
 
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())
