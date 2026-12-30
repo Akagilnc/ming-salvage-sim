@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any, Literal, NamedTuple, Self
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import Audience
@@ -21,7 +21,7 @@ from ming.month_steps.desk import Desk, petition_view
 
 
 def same_call(item: dict[str, Any], action: str, payload: dict[str, Any]) -> bool:
-    return item["action"] == action and all(
+    return item["action"] == action and item["payload"].get("context") == payload.get("context") and all(
         item["payload"].get(key) == value for key, value in payload.items()
     )
 
@@ -35,11 +35,32 @@ class InvalidAction(ValueError):
 type ActionName = Literal["open", "say", "dismiss", "month", "choose", "retry", "discard"]
 
 
+class SayContext(BaseModel):
+    label: str = ""
+    excerpt: str = ""
+
+    @field_validator("label")
+    @classmethod
+    def short_label(cls, value: str) -> str:
+        return value.strip()[:120].rstrip()
+
+    @field_validator("excerpt")
+    @classmethod
+    def short_excerpt(cls, value: str) -> str:
+        return value.strip()[:2500].rstrip()
+
+
 class Action[Name](BaseModel):
     action: Name
     words: str = ""
+    context: SayContext | None = Field(default=None, exclude_if=lambda v: v is None)
     petition: UUID | None = None
     option: int = Field(default=-1, strict=True)
+
+    @field_validator("context")
+    @classmethod
+    def nonempty_context(cls, value: SayContext | None) -> SayContext | None:
+        return value if value and (value.label or value.excerpt) else None
 
     @classmethod
     def parse(cls, data: str | bytes) -> Self:
@@ -187,14 +208,11 @@ class Game:
         pressed = "month" in facts.interactions or facts.desk.opened
         return "month" if pressed and self.blocked(facts) else "desk"
 
-    def _waiting_people(self, facts: ActionFacts, desk: dict[str, Any]) -> list[str]:
+    def _waiting_people(self, facts: ActionFacts, desk: dict[str, Any]) -> tuple[list[str], set[str]]:
         read = self.court.read
         people = read.entities("emperor", kind="person")
-        # The emperor projection omits active status.
-        candidates = {
-            p.id: p.key for p in people
-            if p.data.get("waiting_audience") is True and p.data.get("status") in (None, "active")
-        }
+        waiting = set(read.waiting_audience())
+        candidates = {p.id: p.key for p in people if p.key in waiting}
         lines = "\n".join(w["line"] for w in desk["waiting"])
         candidates.update(
             (p.id, p.key) for p in people
@@ -202,12 +220,17 @@ class Game:
             and p.data.get("location") == CAPITAL and p.data.get("status") in (None, "active")
             and not p.data.get("transit_to")
         )
+        admitted = self._admitted_this_month(facts, list(candidates))
+        served = {name for person, name in candidates.items() if person in admitted and name not in waiting}
+        return [name for name in candidates.values() if name not in served], served
+
+    def _admitted_this_month(self, facts: ActionFacts, candidate_ids: list[UUID]) -> set[UUID]:
         # The emperor's month-opening snapshot predates live admissions and their nights.
-        admissions = read.facts("world", kind="audience_admitted", entity_id=list(candidates))
+        read = self.court.read
+        admissions = read.facts("world", kind="audience_admitted", entity_id=candidate_ids)
         nights = read.entities("world", kind="night", ids=[UUID(f.detail["night_id"]) for f in admissions])
         this_month = {str(n.id) for n in nights if in_month(n.data, facts.calendar.data)}
-        admitted = {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
-        return [name for person, name in candidates.items() if person not in admitted]
+        return {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
 
     def records(self) -> dict[str, Any]:
         book = self.court.read.read_records("emperor")
@@ -231,10 +254,16 @@ class Game:
             resume(facts, running)
         if latest is not None and not isinstance(latest, NightView):
             latest = self.court.night(latest)
-        night = latest.model_dump(mode="json") if latest else None
+        night = latest.presentation() if latest else None
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
         desk = self.month.presentation(facts.desk, pressed="month" in interactions)
+        waiting, served = self._waiting_people(facts, desk)
+        desk["waiting"] = [
+            w for w in desk["waiting"]
+            if any(name in w["line"] for name in waiting)
+            or not any(name in w["line"] for name in served)
+        ]
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
             "treasury_detail": self.court.read.treasury_breakdown(),
@@ -242,7 +271,7 @@ class Game:
                 live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)
             ),
             "petitions": [petition_view(p) for p in facts.desk.pending],
-            "waiting_people": self._waiting_people(facts, desk),
+            "waiting_people": waiting,
             "desk": desk,
             # The same answer an action gets: a step still finishing takes no other.
             "game_over": facts.game_over,
@@ -528,7 +557,7 @@ class Game:
             return await self.audience.say(
                 night, payload["words"],
                 payload["turn_id"],
-                partial(self.notify, "delta"),
+                partial(self.notify, "delta"), context=payload.get("context"),
             )
         if action == "translation":
             await self.audience.translate_pending()

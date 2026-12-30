@@ -317,7 +317,7 @@ def entities(
     factions: set[str] = {r["faction"] for r in ledger.entities(
         kind="person", query=ENTITY_ROWS.with_only_columns(E.data["faction"].as_string().label("faction")).where(E.key.in_(own)),
     )} if own and any(row["exposure"] == "faction" for row in rows) else set()
-    nights = {night.id: night.model_dump(mode="json") for night in read_nights(
+    nights = {night.id: night.presentation() for night in read_nights(
         ledger, [row for row in rows if row["exposure"] == "night"], include_turns=night_turns,
     )}
     with ExitStack() as stack:

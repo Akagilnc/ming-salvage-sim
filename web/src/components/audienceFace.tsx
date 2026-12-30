@@ -1,5 +1,5 @@
 import React, { type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import type { Entity, Night } from '../types';
+import type { AskTopic, Entity, Night } from '../types';
 import { personLine } from './recordDrawer';
 import { lastSpeaker, Scene, sceneBlocks } from './scrollMessages';
 
@@ -7,10 +7,18 @@ function portraitSrc(name: string): string {
   return `/portraits/minister_${encodeURIComponent(name)}.png`;
 }
 
-function VanishingImage(props: { name: string; framed: boolean }) {
+function VanishingImage(props: { name: string; framed: boolean; onFailure?: (failed: true) => void }) {
   const [status, setStatus] = React.useState<'loading' | 'ready' | 'failed'>('loading');
+  const ref = React.useRef<HTMLImageElement>(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (el?.complete) setStatus(el.naturalWidth > 0 ? 'ready' : 'failed');
+  }, []);
+  React.useEffect(() => {
+    if (status === 'failed') props.onFailure?.(true);
+  }, [status, props.onFailure]);
   if (!props.name.trim() || status === 'failed') return null;
-  const image = <img src={portraitSrc(props.name)} alt="" className={status === 'loading' ? 'portrait-loading' : undefined}
+  const image = <img ref={ref} src={portraitSrc(props.name)} alt="" className={status === 'loading' ? 'portrait-loading' : undefined}
     onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />;
   return props.framed ? <div className="p-avatar">{image}</div> : image;
 }
@@ -39,10 +47,11 @@ export function HallPane(props: { setting: Night['setting']; year: number; month
 }
 
 function SpeakerColumn(props: { speaker: string; caption: string }) {
+  const [failed, setFailed] = React.useState(false);
   return <div className="audience-portrait-block">
-    <div className="chat-portrait-wrap">
+    <div className={failed || !props.speaker ? 'chat-portrait-wrap no-portrait' : 'chat-portrait-wrap'}>
       {props.speaker && <>
-        <VanishingImage key={props.speaker} name={props.speaker} framed={false} />
+        <VanishingImage key={props.speaker} name={props.speaker} framed={false} onFailure={setFailed} />
         <div className="p-portrait-cap"><b>{props.speaker}</b>{props.caption}</div>
       </>}
     </div>
@@ -76,6 +85,8 @@ function formatDecreeWords(raw: string): string {
 }
 
 export function AudienceComposer(props: {
+  askTopic: AskTopic | null;
+  onClearAskTopic: () => void;
   input: string;
   composerDisabled: boolean;
   sendDisabled: boolean;
@@ -86,6 +97,10 @@ export function AudienceComposer(props: {
   onRoster: () => void;
   onDismiss: () => void;
 }) {
+  const textarea = React.useRef<HTMLTextAreaElement>(null);
+  React.useEffect(() => {
+    if (props.askTopic && !props.composerDisabled) textarea.current?.focus();
+  }, [props.askTopic, props.composerDisabled]);
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const words = props.input.trim();
@@ -106,7 +121,13 @@ export function AudienceComposer(props: {
   };
   return <form className="chat-composer" onSubmit={submit}>
     <div className="chat-input">
-      <textarea aria-label="朕谕" placeholder="输入问话或旨意…（Enter 发送问话，Shift+Enter 换行）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
+      {props.askTopic && <div className="ask-chip">
+        <span>所指文书：{props.askTopic.label}</span>
+        <button type="button" aria-label="移除所指文书" onClick={props.onClearAskTopic}>×</button>
+      </div>}
+      <textarea ref={textarea} aria-label="朕谕" placeholder={props.askTopic
+        ? '就此文书向王承恩发问…（Enter 发送，Shift+Enter 换行）'
+        : '输入问话或旨意…（Enter 发送问话，Shift+Enter 换行）'} value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
     </div>
     <div className="composer-actions">
       <button type="submit" className="secondary-action" disabled={props.sendDisabled}
@@ -159,7 +180,7 @@ export function AudienceFace(props: {
       <div className="chat-full-grid">
         <aside className="modal-pane minister-side">
           {props.hall}
-          <SpeakerColumn speaker={speaker} caption={caption} />
+          <SpeakerColumn key={speaker} speaker={speaker} caption={caption} />
         </aside>
         <section className="modal-pane chat-main">
           <div className="chat-log" ref={scroll} onScroll={() => {

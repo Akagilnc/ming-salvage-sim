@@ -22,6 +22,8 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
         assert allowed[kind][field] == FIELDS[kind, field].meaning
         assert field not in allowed[kind].get(other, [])
     game_over = FIELD_TABLE["field_schemas"]["GameOver"]
+    ending = game_over["properties"]["ending"]
+    assert ending["type"] == "string" and ending["minLength"] == 1 and "enum" not in ending
     assert set(game_over["required"]) == {"ending", "title", "epitaph"}
     assert set(game_over["required"]) <= game_over["properties"].keys()
     assert allowed["army"]["firearm_equipment"].startswith("[新值/")

@@ -217,3 +217,23 @@
     grid-template-columns: minmax(120px, 38%) minmax(0, 1fr);
   }
 }
+
+.audience-face .chat-portrait-wrap.no-portrait {
+  aspect-ratio: auto;
+  width: 100%;
+  justify-content: flex-start;
+}
+.no-portrait .p-portrait-cap { position: static; }
+.ask-chip {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding-left: 8px;
+  border: 1px solid #94653566;
+  border-radius: 4px;
+  background: #f7ebce;
+}
+.ask-chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ask-chip button { padding: 2px 8px; background: none; border: 0; color: inherit; cursor: pointer; }
+.ask-chip, .ask-reference { font-size: .82rem; font-weight: normal; color: #74532c; }

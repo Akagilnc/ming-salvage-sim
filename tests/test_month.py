@@ -67,7 +67,7 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)
 def test_terminal_front_stops_later_work_and_reaches_command(player, steps):
-    ending = {"ending": "边军哗变入关", "title": "宁锦兵变", "epitaph": "关宁久欠，士卒弃守，清兵遂陷京师。"}
+    ending = {"ending": "宫变反噬", "title": "宫闱生变", "epitaph": "禁卫倒戈，帝殒于宫中。"}
     work = works(({"kind": "夜旨"}, {"facts": [fact("world", "天下", game_over=ending)]}))
     steps["work"] = work.model()
     game = player.client.app.state.web.game
@@ -75,6 +75,7 @@ def test_terminal_front_stops_later_work_and_reaches_command(player, steps):
     assert state["game_over"] == ending
     assert len(work.inputs) == 1
     read = game.court.read
+    assert not read.facts("audit", kind="month_accounts", date=None)
     calendar = read.calendar()
     assert not read.facts("audit", kind="desk", detail={"section": "echo"}, date=calendar.data)
     before = read.entities("audit", kind="army", key="京营")
@@ -798,3 +799,27 @@ def test_world_and_echo_distinguish_this_months_reports_and_results(player, step
     person = next(row for row in given["linked"]["state"] if row["key"] == "魏忠贤")
     assert [(r["kind"], r["text"]) for r in person["recent"] if r.get("month") == date["month"]] == [
         ("实况", "出宫。"), ("奏报", "入宫谢恩。")]
+
+
+@pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
+def test_fiscal_cuts_use_save_opening_and_active_payment_terms(player):
+    court = player.client.app.state.web.game.court
+    date = court.read.calendar().data
+    assert "fiscal_cuts" not in court.read.arrears_summary(date)
+    for key, changes in {
+        "宗室禄米_rate": {"value": 22},
+        "官俸_base": {"value": 1700},
+        "宫廷_base": {"payment_policy": {"factor": 0.5, "defer": 0.5, "until": dict(year=date["year"], month=date["month"])}},
+        "建筑维护_base": {"payment_policy": {"defer": 1}},
+    }.items():
+        court.record(("fiscal", key), [("changed", {})], changes)
+    player.reopen()
+    read = player.client.app.state.web.game.court.read
+    cuts = read.arrears_summary(date, "world")["fiscal_cuts"]
+    assert cuts == [
+        {"item": "宗室禄米_base", "opening_wan": 66, "current_wan": 26.4, "cut_pct": 60},
+        {"item": "宫廷_base", "opening_wan": 1000, "current_wan": 250, "cut_pct": 75},
+        {"item": "建筑维护_base", "opening_wan": 32, "current_wan": 0, "cut_pct": 100},
+    ]
+    assert read.arrears_summary(next_month(date), "open")["fiscal_cuts"] == [cuts[0], cuts[2]]
+    assert "fiscal_cuts" not in read.arrears_summary(date, "emperor")
