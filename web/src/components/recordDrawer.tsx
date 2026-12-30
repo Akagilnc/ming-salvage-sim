@@ -148,12 +148,22 @@ function RosterList(props: {
   </>;
 }
 
+function DecreeMeta({ data }: { data: Entity['data'] }) {
+  const field = (label: string, value: unknown) => {
+    const text = (Array.isArray(value) ? value : [value])
+      .map(item => typeof item === 'string' ? item.trim() : '').filter(Boolean).join('、');
+    return text && `${label}：${text}`;
+  };
+  const line = [field('来源', data.origin), field('涉事', data.people), field('承办', data.handler)].filter(Boolean).join(' · ');
+  return line ? <div className="right-drawer-row-meta"><MarkdownText>{line}</MarkdownText></div> : null;
+}
+
 function DecreeList(props: { book: Records }) {
   return <>
     <p className="right-drawer-row-meta">召对口头所降旨意将于次月编录入册；当月可先于起居录查阅原话。</p>
     {props.book.entities.filter(entity => entity.kind === 'decree').map(entity => <div key={entity.id} className="right-drawer-row right-drawer-row-building">
       <div className="right-drawer-row-name"><MarkdownText>{String(entity.data.text)}</MarkdownText></div>
-      <div className="right-drawer-row-meta"><MarkdownText>{`${String(entity.data.origin)} · ${String(entity.data.people)}`}</MarkdownText></div>
+      <DecreeMeta data={entity.data} />
       {props.book.facts.filter(fact => fact.entity_id === entity.id && fact.kind === 'secret_report' && Boolean(fact.detail.text)).map((fact, index) => <details key={index}>
         <summary>密报 · {String((fact.detail.date as { year: number; month: number }).year)} 年 {String((fact.detail.date as { year: number; month: number }).month)} 月</summary>
         <MarkdownText>{String(fact.detail.text)}</MarkdownText>

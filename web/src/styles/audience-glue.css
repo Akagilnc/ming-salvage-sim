@@ -70,6 +70,7 @@
   color: #f4e2b8;
   border: 1px solid rgba(214, 175, 89, 0.24);
 }
+.audience-face .portrait-loading { visibility: hidden; }
 .audience-face .p-avatar {
   background: rgba(44, 30, 20, 0.9);
   border: 1px solid rgba(214, 175, 89, 0.45);

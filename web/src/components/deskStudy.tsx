@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Snapshot, Treasury, TreasuryDetail } from '../types';
-import { formatMingDate, formatTaels, type DeskTarget } from './deskDocument';
+import { formatMingDate, formatTaels, treasuryDisplay, type DeskTarget } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -26,6 +26,7 @@ interface SituationProps {
 
 export function DeskFurniture(props: SituationProps & {
   treasury: NonNullable<Snapshot['game']>['treasury'];
+  committed: Record<Treasury, number>;
   detail: TreasuryDetail | null;
   waitingNote: string;
   year: number;
@@ -54,8 +55,8 @@ export function DeskFurniture(props: SituationProps & {
       title={`${props.year} 年 ${props.month} 月（${date}）`}>
       {date}
     </TopPlaque>
-    <TreasuryPlaque left="38.1%" account="国库" detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
-    <TreasuryPlaque left="50.9%" account="内库" detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
+    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
@@ -87,19 +88,20 @@ function ledgerDate({ date, movements_date: movements }: TreasuryDetail) {
 }
 
 function TreasuryPlaque(props: {
-  left: string; account: Treasury; title: string; amount?: number; detail: TreasuryDetail | null;
+  left: string; account: Treasury; title: string; amount?: number; committed: number; detail: TreasuryDetail | null;
 }) {
-  const { amount, account, detail } = props;
+  const { amount, account, detail, committed } = props;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
-  const label = account === '国库' ? '太仓' : account;
+  const { label, className, summary } = treasuryDisplay(account, amount, committed);
   const id = `ledger-${account}`;
   const ledger = detail?.[account];
   return <>
-    <TopPlaque left={props.left} label={label} title={props.title} target={id}>
-      <span className={account === '国库' && amount <= 0 ? 'treasury-warning' : undefined}>{formatTaels(amount)}</span>
+    <TopPlaque left={props.left} label={label} title={summary ? `${props.title} · ${summary}` : props.title} target={id}>
+      <span className={className}>{formatTaels(amount)}</span>
     </TopPlaque>
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
+      {summary && <p>{summary}</p>}
       {detail && ledger ? <>
         <p>{ledgerDate(detail)} · 单位 万两</p>
         <LedgerItems label="收入" items={ledger.income} />

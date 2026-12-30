@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Desk, Entity, Matter, Petition, Snapshot } from '../types';
+import type { Desk, Entity, Matter, Petition, Snapshot, Treasury } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
@@ -9,12 +9,31 @@ export function formatTaels(amount: number): string {
   return `${Math.round(amount)} 两`;
 }
 
+export function treasuryDisplay(account: Treasury, balance: number, committed: number) {
+  const warning = (account === '国库' && balance <= 0) || (committed > 0 && committed > balance);
+  const wan = (taels: number) => Number((taels / 10000).toFixed(4));
+  return {
+    label: account === '国库' ? '太仓' : account,
+    className: warning ? 'treasury-warning' : undefined,
+    summary: committed > 0 ? `已批出 ${wan(committed)} 万 · 余约 ${wan(balance - committed)} 万` : '',
+  };
+}
+
+function Balance({ account, amount, committed }: { account: Treasury; amount: number; committed: number }) {
+  const Tag = account === '国库' ? 'b' : 'span';
+  const { label, className, summary } = treasuryDisplay(account, amount, committed);
+  return <Tag className={className}>
+    {label} {formatTaels(amount)}{summary && `（${summary}）`}
+  </Tag>;
+}
+
 export type DeskTarget = { kind: 'matter' | 'echo'; id: string };
 
 // Everything the month lays before the emperor, in reading order (ADR 0167).
 interface DeskModalProps {
   target?: DeskTarget;
   treasury: NonNullable<Snapshot['game']>['treasury'];
+  committed: Record<Treasury, number>;
   people: Entity[];
   deskClosed: boolean;
   acting: boolean;
@@ -22,6 +41,7 @@ interface DeskModalProps {
   onMonth: () => void;
   desk: Desk;
   settling: boolean;
+  settlingSince: number;
   running: boolean;
   count: number;
   choosing: Set<string>;
@@ -40,7 +60,7 @@ export function formatMingDate(year: number, month: number, day?: number): strin
 }
 
 export function DeskModal(props: DeskModalProps) {
-  const { desk, target, treasury } = props;
+  const { desk, target, treasury, committed } = props;
   useEffect(() => {
     if (!target) return;
     const node = document.querySelector(`[data-${target.kind}-id="${CSS.escape(target.id)}"]`);
@@ -66,9 +86,9 @@ export function DeskModal(props: DeskModalProps) {
             <h1>奏疏</h1>
             <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 件待览`} · {date}</span>
             {treasury && <span>
-              {treasury.国库 != null && <b className={treasury.国库 <= 0 ? 'treasury-warning' : undefined}>太仓 {formatTaels(treasury.国库)}</b>}
+              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} />}
               {treasury.国库 != null && treasury.内库 != null && ' · '}
-              {treasury.内库 != null && `内库 ${formatTaels(treasury.内库)}`}
+              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} />}
             </span>}
           </div>
         </div>
@@ -78,7 +98,7 @@ export function DeskModal(props: DeskModalProps) {
       </header>
       <article key={date} className="state-document modal-scroll" aria-label="奏疏列表" aria-busy={props.settling}>
         {props.notice}
-        {props.settling && props.running && <SettlingProgress desk={desk} />}
+        {props.settling && props.running && <SettlingProgress key={props.settlingSince} desk={desk} settlingSince={props.settlingSince} />}
         {summary.length > 0 && <Paper kicker={kicker} title="御览提要" late={false}
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
@@ -105,13 +125,13 @@ export function DeskModal(props: DeskModalProps) {
   </section>;
 }
 
-function SettlingProgress({ desk }: { desk: Desk }) {
-  const [seconds, setSeconds] = useState(0);
+function SettlingProgress({ desk, settlingSince }: { desk: Desk; settlingSince: number }) {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const start = performance.now();
-    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  const seconds = Math.max(0, Math.floor((now - settlingSince) / 1000));
   const rumour = Boolean(desk.rumour);
   const replyCount = desk.echoes.length + desk.reports.length;
   const petitionCount = desk.matters.reduce((sum, m) => sum + m.petitions.length, 0);
@@ -237,7 +257,8 @@ function Options({ open, multi, siblingApproved, props }: {
   const barred = !multi && titles.length === 2 && titles.includes('收回') && titles.includes(hold);
   return <div className="decision-options">
     {barred && <small className="decision-option-hint">外廷以祖制力谏，中旨亦不可颁，仅可收回或留中。</small>}
-    {emptyTreasury && !siblingApproved && <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
+    {emptyTreasury && !siblingApproved && open.some(p => p.options.some(o => (o.cost_wan?.国库 ?? 0) > 0)) &&
+      <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
     {!siblingApproved && open.map(p => p.options.map(({ title, note }, index) => {
       if (multi && !isApproval(title)) return null;
       return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`} onClick={() => apply(hold, { paper: p, index })}>
