@@ -69,6 +69,11 @@ REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
 }
 
 
+def _set_opening_baseline(kind: str, record: Item) -> None:
+    if kind == "region" and "hidden_land" in record:
+        record.setdefault("opening_hidden_land", record["hidden_land"])
+
+
 def import_opening(ledger: Ledger, content: Path, written: WritePetition) -> None:
     import networkx as nx
 
@@ -94,6 +99,7 @@ def import_opening(ledger: Ledger, content: Path, written: WritePetition) -> Non
                         record[field] = ids.get(record[field], record[field])
                 if {"id", "name"} <= record.keys():
                     record["id"] = record["name"]
+                _set_opening_baseline(kind, record)
                 parts = [record[field] for field in fields]
                 key = "·".join(p for p in parts if p) if kind == "class" else (
                     parts[0] if len(parts) == 1 else json.dumps(parts, ensure_ascii=False)

@@ -1,10 +1,7 @@
 """Writable entity fields: one authority for model input and numeric landing."""
 
-import json
 from dataclasses import dataclass
 from typing import Literal
-
-from ming.middle.opening import CONTENT
 
 
 @dataclass(frozen=True)
@@ -18,11 +15,6 @@ class FieldRule:
 
 DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手里的银两才算给散；收方可以是军队、财政科目，也可以是地区、属地、阶级等账本已有实体，赈银即散给受赈的那一处或那一阶级。补饷须实散兵丁才抵旧欠。起解在途、抵达验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
 
-
-OPENING_HIDDEN_LAND: dict[str, float] = {
-    region["name"]: float(region.get("hidden_land", 0))
-    for region in json.loads((CONTENT / "regions.json").read_text())["regions"]
-}
 
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
@@ -183,10 +175,9 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("relationship_summary", "founding_lines"): FieldRule("关系底色材料列表。"),
     ("relationship_summary", "source"): FieldRule("关系发起方。"),
     ("relationship_summary", "target"): FieldRule("关系所向方。"),
-    **{("distance", name): FieldRule("从本行出发地到此目的地的最短路里程。", "里")
-       for name in OPENING_HIDDEN_LAND},
 }
 
 FIELDS_BY_KIND: dict[str, dict[str, FieldRule]] = {}
 for (kind, field), rule in FIELDS.items():
     FIELDS_BY_KIND.setdefault(kind, {})[field] = rule
+FIELDS_BY_KIND["distance"] = {}  # Read-only mileage table.

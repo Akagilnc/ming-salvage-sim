@@ -8,7 +8,7 @@ from ming.ledger import Entity, Item, Ledger
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.queries import FUNDED_AFFAIRS
-from ming.middle.fields import FIELDS, OPENING_HIDDEN_LAND
+from ming.middle.fields import FIELDS
 
 WAN = 10_000
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -49,13 +49,13 @@ def _arrears_rate(region: EntityView, p: Item) -> float:
 
 def _land_tax(region: EntityView, p: Item) -> tuple[float, float]:
     """Monthly assessment and gross remittance before arrears and retention."""
-    opening = OPENING_HIDDEN_LAND.get(region.key, 0.0)
+    opening = float(region.data.get("opening_hidden_land", region.data.get("hidden_land", 0.0)))
     cleared = max(0.0, opening - float(region.data.get("hidden_land", opening)))
     hidden_revenue = cleared * 0.005  # 游戏设定：每亩每年折银 0.06 两
-    surcharge = max(0.0, region.data.get("fiscal_surcharge", 0))
+    surcharge = float(region.data.get("fiscal_surcharge", 0))
     base_assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0)
     remit_share = min(1.0, p["起运定额"] / base_assessed) if base_assessed > 0 else 0.0
-    return max(0, base_assessed + surcharge + hidden_revenue), p["起运定额"] + surcharge + hidden_revenue * remit_share
+    return max(0.0, base_assessed + surcharge + hidden_revenue), max(0.0, p["起运定额"] + surcharge + hidden_revenue * remit_share)
 
 
 def _region_health(region: EntityView) -> float:

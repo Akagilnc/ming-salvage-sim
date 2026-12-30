@@ -73,6 +73,8 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
     ({}, 35.9535, 14.7235),
     ({"remittance_retention": .5}, 35.9535, 14.7235 / 2),
     ({"hidden_land": 580}, 37.9535, 14.7235 + 2 * 14.7235 / 35.9535),
+    ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 14.7235),
+    ({"opening_hidden_land": 580, "hidden_land": 480}, 36.4535, 14.7235 + 100 * .005 * 14.7235 / 35.9535),
     ({"fiscal_surcharge": 3}, 38.9535, 17.7235),
 ])
 def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool):
@@ -260,8 +262,8 @@ def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, 
         court.settle_accounts(court.read.calendar())
         income = next(f.detail for f in court.read.facts("audit", kind="monthly_income")
                       if f.detail["category"] == "起运" and f.detail["source"] == "陕西")
-    collected = (5.0563 + 2.1969011325 + max(0, surcharge)) * .1
-    assert income["collected"] < income["gross"]
+    collected = max(0, 5.0563 + 2.1969011325 + surcharge) * .1
+    assert (income["collected"] == 0 == income["gross"]) if surcharge < 0 else (income["collected"] < income["gross"])
     assert income["amount"] == pytest.approx(collected * .93 * .95)
 
 
