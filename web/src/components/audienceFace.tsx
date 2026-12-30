@@ -109,7 +109,7 @@ export function AudienceComposer(props: {
     </div>
     <div className="composer-actions">
       <button type="submit" className="secondary-action" disabled={props.sendDisabled}
-        title="向在殿臣工问计、商议（不成旨）">问话</button>
+        title="按原话送呈殿上，适合问计商议（若承接拟稿表示认可仍可能成旨）">问话</button>
       <button type="button" className="primary-action" disabled={props.sendDisabled}
         onClick={issueDecree} title="明言降旨拍板，退朝后交有司落实">明发圣旨</button>
       <button type="button" className="secondary-action" disabled={props.composerDisabled}
