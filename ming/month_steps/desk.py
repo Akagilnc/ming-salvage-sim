@@ -81,7 +81,7 @@ class Desk:
     @classmethod
     def retain_opening(cls, read: Records) -> bool:
         desk = cls.current(read)
-        return desk.opened and not desk.closed
+        return desk.opened and not desk.filled
 
     def section(self, name: str) -> list[FactView]:
         return [f for f in self.facts["desk"] if f.detail["section"] == name]

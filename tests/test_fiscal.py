@@ -50,9 +50,9 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
 @pytest.mark.parametrize(("change", "assessed", "pool"), [
     ({}, 35.9535, 14.7235),
     ({"remittance_retention": .5}, 35.9535, 14.7235 / 2),
-    ({"hidden_land": 580}, 37.9535, 14.7235 + 2 * 14.7235 / 35.9535),
+    ({"hidden_land": 580}, 35.9535 + 400 * 30 / 980, 14.7235 + 400 * 30 / 980 * 14.7235 / 35.9535),
     ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 14.7235),
-    ({"opening_hidden_land": 580, "hidden_land": 480}, 36.4535, 14.7235 + 100 * .005 * 14.7235 / 35.9535),
+    ({"opening_hidden_land": 580, "hidden_land": 480}, 35.9535 + 100 * 30 / 980, 14.7235 + 100 * 30 / 980 * 14.7235 / 35.9535),
     ({"fiscal_surcharge": 3}, 38.9535, 17.7235),
 ])
 def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool):
@@ -67,6 +67,73 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool
     assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
     assert retention.detail["retained"] == pytest.approx(assessed * .82 - pool)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45)
+
+
+@pytest.mark.parametrize("registered", [980, 0, None])
+def test_cleared_land_uses_provincial_rate_or_fallback(game_db, registered):
+    with closing(Court(game_db)) as court:
+        for name in ("南直隶 / 南京", "四川"):
+            change = {"opening_hidden_land": 100, "hidden_land": 0}
+            if name == "南直隶 / 南京":
+                change["registered_land"] = registered
+            court.record(("region", name), [("changed", {})], change)
+        court.settle_accounts(court.read.calendar())
+        receipts = {f.detail["source"]: f.detail for f in court.read.facts(
+            "audit", kind="monthly_income", detail={"category": "起运"})}
+    for name, rate, base, quota, collected in [
+        ("南直隶 / 南京", 30 / 980 if registered else .005, 35.9535, 14.7235, .82),
+        ("四川", 2.2652 / 460, 3.27640754225, 1.85390754225, .62),
+    ]:
+        assert receipts[name]["collected"] == pytest.approx((base + 100 * rate) * collected)
+        assert receipts[name]["pool"] == pytest.approx(quota * (1 + 100 * rate / base))
+
+
+def test_salary_arrears_drop_after_partial_and_full_repayment(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("fiscal", "官俸_base"), [("changed", {})], {"payment_policy": {"defer": 1}})
+        calendar = court.read.calendar()
+        court.settle(calendar, next_month(calendar.data))
+        calendar = court.read.calendar()
+        for taels, remaining in ((100000, 15), (150000, 0)):
+            payment = fact("account", "国库", "补发官俸", taels=-taels)
+            payment["changes"][0].update(purpose="补欠", counterpart={"entity_type": "fiscal", "entity": "官俸_base"})
+            bench = Bench(court, "world", calendar.id, world_front(calendar))
+            row = {"id": str(calendar.id), "declaration": {"facts": [payment]}}
+            assert bench.propose(bench.pending[calendar.id], [row])["recorded"]
+            for identity in ("audit", "open"):
+                summary = court.read.arrears_summary(calendar.data, identity)
+                if remaining:
+                    assert summary["official_salary_arrears"] == {"total_wan": remaining, "months": 1}
+                else:
+                    assert "official_salary_arrears" not in summary
+
+
+def test_salary_arrears_accumulate_across_months(game_db):
+    with closing(Court(game_db)) as court:
+        date = court.read.calendar().data
+        assert "official_salary_arrears" not in court.read.arrears_summary(date)
+        for defer in (.5, 1):
+            court.record(("fiscal", "官俸_base"), [("changed", {})], {"payment_policy": {"defer": defer}})
+            calendar = court.read.calendar()
+            court.settle(calendar, next_month(calendar.data))
+        date = court.read.calendar().data
+        for identity in ("audit", "open"):
+            pressure = court.read.arrears_summary(date, identity)
+            assert pressure["unpaid_last_month_wan"]["官俸_base"] == 25
+            assert pressure["official_salary_arrears"] == {"total_wan": 37.5, "months": 2}
+        court.record(("account", "国库"), [("monthly_payment", {
+            "date": date, "category": "官俸", "unpaid": amount,
+        }) for amount in (0, 1e-6, 1.25)])
+        court.record(("account", "国库"), [("monthly_payment", {
+            "date": next_month(date), "category": "官俸", "unpaid": 2, "audience": "personal",
+        })])
+        following = next_month(next_month(date))
+        assert court.read.arrears_summary(following)["official_salary_arrears"] == {
+            "total_wan": 40.75, "months": 4,
+        }
+        assert court.read.arrears_summary(following, "open")["official_salary_arrears"] == {
+            "total_wan": 38.75, "months": 3,
+        }
 
 
 @pytest.mark.parametrize(("prior", "new"), [(0, .5), (.2, .6)])

@@ -50,7 +50,9 @@ def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     """Monthly assessment and gross remittance before arrears and retention."""
     opening = float(region.data.get("opening_hidden_land", region.data.get("hidden_land", 0.0)))
     cleared = max(0.0, opening - float(region.data.get("hidden_land", opening)))
-    hidden_revenue = cleared * 0.005  # 游戏设定：每亩每年折银 0.06 两
+    reg = float(region.data.get("registered_land") or 0)
+    rate = (p.正赋应征 / reg) if reg > 0 and p.正赋应征 > 0 else 0.005
+    hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
     base_assessed = p.正赋应征 + p.三饷应征
     remit_share = min(1.0, p.起运定额 / base_assessed) if base_assessed > 0 else 0.0

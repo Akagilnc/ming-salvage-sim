@@ -111,7 +111,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     steps["work"] = work.model()
     world = worlds(("沈阳有调马的动静。", {}))
     steps["world"] = world.model()
-    before_press = player.client.get("/records").json()
+    report_count = len(kinds(player.client.get("/records").json(), "reported"))
     opened = player.press()
     assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("month", None, 11)
     desk = opened["desk"]
@@ -129,9 +129,12 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
         assert player.act("month") == 409
         assert audit(game_db) == before
         assert player.reopen()["desk"] == desk
-    for records in (player.client.get("/records").json(), audit(game_db, identity="emperor", replay=True)):
-        assert records["entities"] == before_press["entities"]
-        assert kinds(records, "reported") == kinds(before_press, "reported")
+    records = player.client.get("/records").json()
+    replay = audit(game_db, identity="emperor", replay=True)
+    assert records["entities"] == replay["entities"]
+    assert records["facts"] == replay["facts"]
+    assert [e["data"]["month"] for e in records["entities"] if e["kind"] == "calendar"] == [11]
+    assert desk["rumour"] in [f["detail"]["text"] for f in kinds(records, "reported")[report_count:]]
     first, second = desk["matters"][0]["petitions"]
     assert player.act("choose", petition=first["id"], option=0) == 204
     assert not player.desk["matters"][0]["ruled"]
@@ -149,8 +152,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     )["petitions"]} == {
         first["id"]: None, second["id"]: "returned"}
     ledger = audit(game_db)
-    ruling = kinds(ledger, "ruled")[0]["entity_id"]
-    assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [ruling]
+    assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [kinds(ledger, "ruled")[0]["entity_id"]]
     assert worked(work) == [("御批", "毕自严")]
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [300000]
     assert [m["id"] for m in world.inputs[-1]["on_desk"]] == [m["id"] for m in answered["desk"]["matters"]]
