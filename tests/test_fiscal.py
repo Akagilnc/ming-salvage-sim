@@ -15,7 +15,7 @@ from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
 from ming.web import create_app
-from tests.desk_models import nightly, works
+from tests.desk_models import decree, nightly, ordered, works
 from tests.recorded import CENTRAL_PAY, GRANTS, OPENING_INCOME, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_TREASURY, REPLAY_TREASURY, GUOKU_ORDER, ARMY_PAY
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import player
@@ -67,6 +67,30 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool
     assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
     assert retention.detail["retained"] == pytest.approx(assessed * .82 - pool)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45)
+
+
+@pytest.mark.parametrize(("prior", "new"), [(0, .5), (.2, .6)])
+def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, prior, new):
+    key = "南直隶 / 南京"
+    initial = [fact("region", key, remittance_retention=prior)] if prior else []
+    player.night(decree("准南京奏留起运银。"), facts=initial)
+    steps["work"] = ordered({"facts": [fact("region", key, remittance_retention=new)]}).model()
+    read = player.client.app.state.web.game.court.read
+    balance = 0
+    for month, rate in [(10, prior), (11, new)]:
+        assert player.press()["failure"] is None
+        date = {"year": 1627, "month": month}
+        region, = read.entities("audit", kind="region", key=key)
+        assert region.data["remittance_retention"] == new
+        receipt, = read.facts("audit", kind="monthly_income", date=date, detail={"category": "起运", "source": key})
+        retention, = read.facts("audit", kind="monthly_retention", date=date, entity_id=region.id)
+        pool = 14.7235 * (1 - rate)
+        retained = 35.9535 * .82 - pool
+        balance += retained - 3.45
+        assert receipt.detail["pool"] == pytest.approx(pool)
+        assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
+        assert retention.detail["retained"] == pytest.approx(retained)
+        assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(balance)
 
 
 def test_fallen_province_loses_its_store(game_db):

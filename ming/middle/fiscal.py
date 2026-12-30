@@ -2,9 +2,12 @@
 
 from collections.abc import Container, Sequence
 from itertools import groupby
+from operator import itemgetter
 from typing import cast
 
-from ming.ledger import Entity, Item, Ledger
+from sqlalchemy import func, select
+
+from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
@@ -99,12 +102,41 @@ class Accounts:
         ]
         self.calendar = next(e for e in self.rows if e.kind == "calendar")
         self.date = self.calendar.data if date is None else date
+        self._retentions = self._closing_retentions()
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
         self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
         self.buildings = [e for e in self.rows if e.kind == "building"]
         self.existing = {(e.kind, e.key): e.model_dump() for e in self.rows}
         self.existing["calendar", "world"]["data"] = self.date
+
+    def _closing_retentions(self) -> dict[str, float]:
+        """Works may have already changed next month's rates on the live regions."""
+        month = itemgetter("year", "month")
+        closing = month(self.date)
+        if closing >= month(self.calendar.data):
+            return {}
+
+        rate = F.detail["changes"]["remittance_retention"].as_float()
+        month_no = F.date["year"].as_integer() * 12 + F.date["month"].as_integer()
+        closing_no = closing[0] * 12 + closing[1]
+        changes = FACT_ROWS.with_only_columns(E.key).order_by(None).where(
+            E.kind == "region", F.kind == "changed", rate.is_not(None),
+        )
+        changed_later = [
+            row["key"] for row in self.ledger.scan(changes.where(month_no > closing_no).distinct())
+        ]
+        if not changed_later:
+            return {}
+
+        ranked = changes.add_columns(
+            rate.label("rate"),
+            func.row_number().over(partition_by=E.key, order_by=F.position.desc()).label("rn"),
+        ).where(E.key.in_(changed_later), month_no <= closing_no).subquery()
+        latest = select(ranked.c.key, ranked.c.rate).where(ranked.c.rn == 1)
+        rates = dict.fromkeys(changed_later, 0.0)
+        rates.update((row["key"], row["rate"]) for row in self.ledger.scan(latest))
+        return rates
 
     def record(self, row: EntityView, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
@@ -170,7 +202,8 @@ class Accounts:
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
         assessed, gross = _land_tax(region, p)
         collected = assessed * (1 - _arrears_rate(region, p))
-        retention = min(1.0, max(0.0, region.data.get("remittance_retention", 0)))
+        live_rate: float = region.data.get("remittance_retention", 0)
+        retention = min(1.0, max(0.0, self._retentions.get(region.key, live_rate)))
         quota = gross * (1 - retention)
         pool = min(collected, quota)
         retained = max(0.0, collected - pool)
