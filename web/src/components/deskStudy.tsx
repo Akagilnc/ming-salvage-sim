@@ -61,7 +61,7 @@ export function DeskFurniture(props: SituationProps & {
       title={`${props.year} 年 ${props.month} 月（${date}）`}>
       {date}
     </TopPlaque>
-    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} {...ledgerProps} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
+    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} {...ledgerProps} title="太仓账面存银（户部国库：起运与盐商税 − 边镇军饷、京运补、京官俸禄与营缮；各省宗禄与外官俸禄由本省存留支给）" amount={props.treasury?.国库} />
     <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} {...ledgerProps} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
