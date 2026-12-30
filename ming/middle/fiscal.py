@@ -11,10 +11,10 @@ from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entit
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
-from ming.middle.fields import FIELDS
+from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
-    MING, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
-    paid_in, payable_army as payable_army, Payment, allocate,
+    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
+    paid_in, payable_army as payable_army, Payment, allocate, active_policy,
 )
 
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -25,21 +25,17 @@ REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
 ESTATE = "皇庄"
 
 
-def remitting_region(data: Item) -> bool:
-    """Land, salt and commerce remit only from a region 大明 still holds."""
-    return data.get("controlled_by") == MING
-
-
 def settling(fiscal_keys: Container[str]) -> bool:
     """A region the month accounts settle, not every region row."""
     return SETTLEMENT in fiscal_keys
 
 
+def settling_province(region: EntityView) -> bool:
+    return remitting_region(region.data) and settling(region.data.get("fiscal", {}))
+
+
 def _has_provincial_store(region: EntityView) -> bool:
-    return (
-        remitting_region(region.data) and settling(region.data.get("fiscal", {}))
-        and RegionFiscal.read(region).p.正赋应征 > 0
-    )
+    return settling_province(region) and RegionFiscal.read(region).p.正赋应征 > 0
 
 
 def _arrears_rate(region: EntityView, p: Parameters) -> float:
@@ -50,8 +46,8 @@ def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     """Monthly assessment and gross remittance before arrears and retention."""
     opening = float(region.data.get("opening_hidden_land", region.data.get("hidden_land", 0.0)))
     cleared = max(0.0, opening - float(region.data.get("hidden_land", opening)))
-    reg = float(region.data.get("registered_land") or 0)
-    rate = (p.正赋应征 / reg) if reg > 0 and p.正赋应征 > 0 else 0.005
+    reg = float(region.data.get("opening_registered_land") or region.data.get("registered_land") or 0)
+    rate = (p.正赋应征 / reg) if reg > 0 and p.正赋应征 > 0 else 0.0
     hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
     base_assessed = p.正赋应征 + p.三饷应征
@@ -73,7 +69,7 @@ def _average_health(regions: list[EntityView]) -> float:
 def levers(config: Sequence[Item]) -> list[str]:
     """Adjustable fiscal items. Building maintenance uses payment_policy only."""
     return [
-        *(row["key"] for row in config if row["budget_role"] == "fixed" or row["key"] == "建筑维护_base"),
+        *(row["key"] for row in config if row["key"] not in RIGID_ITEMS and (row["budget_role"] == "fixed" or row["key"] == "建筑维护_base")),
         *(f"{category}_base" for category in REGION_TAXES.values()),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
         "central_taicang_human_loss_rate",
@@ -180,12 +176,24 @@ class Accounts:
             for e in self.rows
             if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
-        land = sum(row.st.官民田 for _, row in regions)
+        # Pre-migration saves may still have toy-scale registered_land.
+        areas: dict[str, float] = {}
+        if any(row.meta.剿饷基线 is None or row.meta.练饷基线 is None for _, row in regions):
+            areas = {
+                r.key: float(
+                    r.data.get("opening_registered_land")
+                    or (row.st.model_extra or {}).get("官民田")
+                    or r.data.get("registered_land")
+                    or 0
+                )
+                for r, row in regions if row.p.正赋应征 > 0
+            }
+        land = sum(areas.values())
         jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
         lian = events["练饷开征"] == "已准"
         liao_rate = 4 / 3 if events["辽饷升至一分二厘"] == "已准" else 1
         for region, row in regions:
-            settle, components = row.assess(land, liao_rate, jiao, lian)
+            settle, components = row.assess(areas.get(region.key, 0) / land if land > 0 else 0, liao_rate, jiao, lian)
             self.record(
                 region, "monthly_assessment",
                 {
@@ -203,11 +211,12 @@ class Accounts:
         p = fiscal.p
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
         assessed, gross = _land_tax(region, p)
-        collected = assessed * (1 - _arrears_rate(region, p))
-        live_rate: float = region.data.get("remittance_retention", 0)
-        retention = min(1.0, max(0.0, self._retentions.get(region.key, live_rate)))
-        quota = gross * (1 - retention)
-        pool = min(collected, quota)
+        arrears_rate = _arrears_rate(region, p)
+        collected = assessed * (1 - arrears_rate)
+        uncollected = max(0.0, assessed - collected)
+        meltage = assessed * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率))) * (1 - arrears_rate)
+        retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
+        pool = min(collected, gross * (1 - retention))
         retained = max(0.0, collected - pool)
         arrived = pool * (1 - transit_rate)
         net = arrived * (1 - central_loss)
@@ -217,12 +226,24 @@ class Accounts:
             "transit_loss": pool - arrived, "central_loss": arrived - net,
         })
 
-        if retained > 0 or p.正赋应征 > 0:
-            new_balance = fiscal.st.省库库银 + retained
+        if assessed > 0 or p.正赋应征 > 0:
+            updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,
+                                        C_地方截留=fiscal.st.C_地方截留 + meltage,
+                                        民欠旧赋=fiscal.st.民欠旧赋 + uncollected)
             self.record(region, "monthly_retention", {
                 "date": self.date, "collected": collected, "remittance_pool": pool,
-                "retained": retained, "treasury": new_balance, "unit": "万两",
-            }, fiscal.with_balance(new_balance).changes(region))
+                "retained": retained, "meltage": meltage, "uncollected": uncollected,
+                "treasury": updated.st.省库库银, "unit": "万两",
+            }, updated.changes(region))
+
+    def lose_province(self, region: EntityView) -> None:
+        row = RegionFiscal.read(region)
+        pools = {key: getattr(row.st, key) for key in POOLS.values()}
+        if any(amount > 0 for amount in pools.values()):
+            # Keep the original "lost" field for treasury silver.
+            detail = {"date": self.date, "lost": pools.pop("省库库银"), "unit": "万两"}
+            detail.update({key: amount for key, amount in pools.items() if amount})
+            self.record(region, "province_lost", detail, row.with_store(**dict.fromkeys(POOLS.values(), 0.0)).changes(region))
 
     def revenues(self) -> None:
         regions = self.regions_by_key.values()
@@ -231,10 +252,8 @@ class Accounts:
         for region in regions:
             fiscal = region.data.get("fiscal", {})
             if not remitting_region(region.data):
-                if settling(fiscal) and (row := RegionFiscal.read(region)).st.省库库银 > 0:
-                    self.record(region, "province_lost", {
-                        "date": self.date, "lost": row.st.省库库银, "unit": "万两",
-                    }, row.with_balance(0).changes(region))
+                if settling(fiscal):
+                    self.lose_province(region)
                 continue
             remitting.append(region)
             if settling(fiscal):
@@ -315,7 +334,7 @@ class Accounts:
     def allocate_provinces(self, account: EntityView) -> None:
         recipients = [
             (r, fiscal) for r in self.regions_by_key.values()
-            if remitting_region(r.data) and settling(r.data.get("fiscal", {}))
+            if settling_province(r)
             and (fiscal := RegionFiscal.read(r)).p.拨付gross > 0
         ]
         shares = allocate(account.data["taels"], [row.p.拨付gross for _, row in recipients])
@@ -332,7 +351,9 @@ class Accounts:
                 "net": net, "limit_reason": "balance" if paid < due else None, "unit": "万两",
             }
             self.record(account, "monthly_payment", detail, {"taels": balance})
-            self.record(region, "monthly_payment", detail, row.with_balance(row.st.省库库银 + net).changes(region))
+            self.record(region, "monthly_payment", detail, row.with_store(
+                省库库银=row.st.省库库银 + net, C_中饱=row.st.C_中饱 + detail["embezzlement_loss"],
+            ).changes(region))
 
     def pay_armies(self, account: EntityView, armies: dict[str, EntityView]) -> None:
         order = list(dict.fromkeys([*account.data["army_order"], *armies]))
@@ -349,6 +370,38 @@ class Accounts:
         if account.key == "国库":
             self.allocate_provinces(account)
             self.pay_provincial_armies(provincial, order)
+            self.pay_provincial_stipends()
+
+    def pay_provincial_stipends(self) -> None:
+        defer = active_policy(self.config["宗室禄米_base"].data, self.date).defer
+        stipends = (("官俸", "地方官俸", 0.0), ("宗禄", "宗室禄米", defer))
+        for region in self.regions_by_key.values():
+            if not settling_province(region):
+                continue
+            row = RegionFiscal.read(region)
+            for key, category, withheld in stipends:
+                due = row.p.Due.get(key, 0)
+                if due <= 0:
+                    continue
+                payment = Payment(region, self.date, due, 0, due, due * (1 - withheld), 0)
+                detail, _ = payment.flow(region.key, category, row.st.省库库银)
+                debt = key + "欠"
+                row = row.with_store(省库库银=row.st.省库库银 - detail["paid"],
+                                     **{debt: getattr(row.st, debt) + detail["unpaid"]})
+                self.record(region, "monthly_payment", detail, row.changes(region))
+
+            for key, category, withheld in stipends:
+                if row.st.省库库银 <= 0:
+                    break
+                debt = key + "欠"
+                due = getattr(row.st, debt)
+                if withheld > 0 or due <= 0:
+                    continue
+                payment = Payment(region, self.date, due, 0, due, due, 0)
+                detail, repaid = payment.flow(region.key, "补发" + category, row.st.省库库银)
+                detail["purpose"] = "补欠"
+                row = row.with_store(省库库银=row.st.省库库银 - repaid, **{debt: due - repaid})
+                self.record(region, "monthly_payment", detail, row.changes(region))
 
     def pay_provincial_armies(self, provincial: dict[str, EntityView], order: Sequence[str]) -> None:
         for key in order:
@@ -359,7 +412,7 @@ class Accounts:
             fiscal = RegionFiscal.read(region)
             available = fiscal.st.省库库银
             detail, received = Payment.prepare(army, region.key, self.existing).settle(region.key, "军饷", available)
-            self.record(region, "monthly_payment", detail, fiscal.with_balance(available - detail["paid"]).changes(region))
+            self.record(region, "monthly_payment", detail, fiscal.with_store(省库库银=available - detail["paid"]).changes(region))
             self.record(army, "monthly_payment", detail, received)
 
     def expenses(self) -> None:

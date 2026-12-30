@@ -26,6 +26,8 @@ class Parameters(FiscalData):
     正赋应征: float = 0
     三饷应征: float = 0
     起运定额: float = 0
+    火耗率: float = 0
+    Due: dict[str, float] = Field(default_factory=dict)
     逋赋率: float = 0
     漂没率: float = 0
     中饱率: float = 0
@@ -34,7 +36,11 @@ class Parameters(FiscalData):
 
 class Store(FiscalData):
     省库库银: float = 0
-    官民田: float
+    C_地方截留: float = 0
+    C_中饱: float = 0
+    官俸欠: float = 0
+    宗禄欠: float = 0
+    民欠旧赋: float = 0
 
 
 class Baselines(FiscalData):
@@ -47,23 +53,22 @@ class Baselines(FiscalData):
 class RegionFiscal(FiscalData):
     p: Parameters
     st: Store
-    meta: Baselines = Field(alias="_meta")
+    meta: Baselines = Field(alias="_meta", default_factory=Baselines)
 
     @classmethod
-    def read(cls, region: EntityView) -> "RegionFiscal":
+    def read(cls, region: EntityView | Entity) -> "RegionFiscal":
         return cls.model_validate(region.data["fiscal"][SETTLEMENT])
 
-    def changes(self, region: EntityView) -> Item:
+    def changes(self, region: EntityView | Entity) -> Item:
         return {"fiscal": {**region.data["fiscal"], SETTLEMENT: self.model_dump(by_alias=True, exclude_unset=True)}}
 
-    def with_balance(self, balance: float) -> "RegionFiscal":
-        return self.model_copy(update={"st": self.st.model_copy(update={"省库库银": max(0.0, balance)})})
+    def with_store(self, **balances: float) -> "RegionFiscal":
+        return self.model_copy(update={"st": self.st.model_copy(update=balances)})
 
-    def assess(self, land: float, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
+    def assess(self, share: float, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
         base = self.meta.正赋起运基线
         if base is None:
             base = max(0.0, self.p.起运定额 - self.p.三饷应征)
-        share = self.st.官民田 / land
         liao = self.meta.辽饷九厘基线 if self.meta.辽饷九厘基线 is not None else self.p.三饷应征
         suppression = self.meta.剿饷基线 if self.meta.剿饷基线 is not None else share * 280 / 12
         training = self.meta.练饷基线 if self.meta.练饷基线 is not None else share * 730 / 12
@@ -86,6 +91,11 @@ def central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
         for key in loss_keys(route)
     )
     return min(1.0, sum(max(0.0, rate) for rate in rates) / 100)
+
+
+def remitting_region(data: Item) -> bool:
+    """Land, salt and commerce remit only from a region 大明 still holds."""
+    return data.get("controlled_by") == MING
 
 
 def payable_army(data: Item) -> bool:
@@ -245,6 +255,12 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
              "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
 
 
+def arrears_taels(row: Item) -> Decimal:
+    if "arrears_taels" not in row:
+        row["arrears_taels"] = Decimal(str(max(0, row["data"].get("arrears", 0)))) * WAN
+    return row["arrears_taels"]
+
+
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
@@ -267,8 +283,10 @@ def money_amounts(
             limit = "arrears_taels" if change.purpose == "补欠" else "month_remaining"
             date = projected["calendar", "world"]["data"]
             prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
-            if limit not in row:
-                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
+            if change.purpose == "补欠":
+                arrears_taels(row)
+            elif limit not in row:
+                due = obligation(recipient, projected) - prior if owes else 0
                 row[limit] = Decimal(str(max(0, due))) * WAN
             if rate >= 1 and -amount > row[limit]:
                 amount, reason = -row[limit], "obligation"
@@ -289,6 +307,63 @@ def money_amounts(
             **({"received": float(delivered)} if rate > 0 else {})}, receipt
 
 
+POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
+
+
+def region_transfer(
+    payer: Entity, detail: Item, projected: dict[tuple[str, str], Item],
+    known: Callable[[str, str], Entity], record: Callable[..., None],
+) -> None:
+    changes = detail["changes"]
+    req = changes.pop("fund_transfer")
+    ref = req["target"]
+    target = known(ref["entity_type"], ref["entity"])
+    fiscal = changes.get("fiscal", payer.data.get("fiscal", {}))
+    if SETTLEMENT not in fiscal or not remitting_region({**payer.data, **changes}):
+        fail("region.fund_transfer", payer.key, "大明控制且有省库的地区", "核对出款省。")
+    if not ((target.kind == "account" and target.key == "国库")
+            or (target.kind == "region" and remitting_region(target.data) and SETTLEMENT in target.data.get("fiscal", {}))
+            or (target.kind == "army" and payable_army(target.data))):
+        fail("region.fund_transfer.target", ref, "国库、大明控制且有省库的地区或可领饷的明军", "核对收方。")
+    row = RegionFiscal.model_validate(fiscal[SETTLEMENT])
+    pool = POOLS[req["source"]]
+    balance = Decimal(str(max(0.0, getattr(row.st, pool)))) * WAN
+    amount = Decimal(str(req["amount_wan"])) * WAN
+    detail["limit_reason"] = None
+    if amount > balance:
+        amount = balance
+        detail["limit_reason"] = "balance"
+    pair = target.kind, target.key
+    if pair not in projected:
+        projected[pair] = {**target.snapshot(), "data": dict(target.data)}
+    receipt: Item = {}
+    if target.kind == "army":
+        due = arrears_taels(projected[pair])
+        if amount > due:
+            amount = due
+            detail["limit_reason"] = "obligation"
+        projected[pair]["arrears_taels"] = due - amount
+        receipt["arrears"] = float(projected[pair]["arrears_taels"] / WAN)
+    detail["actual"]["fund_transfer"] = {**req, "amount_wan": float(amount / WAN)}
+    changes.update(row.with_store(**{pool: float((balance - amount) / WAN)}).changes(payer))
+    record(payer, "changed", detail, changes)
+    if target.kind == "region":
+        dest = RegionFiscal.read(target)
+        receipt = dest.with_store(省库库银=dest.st.省库库银 + float(amount / WAN)).changes(target)
+    record_receipt(target, {
+        "nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key,
+        "purpose": "补欠" if target.kind == "army" else "专项",
+    }, receipt, detail, record)
+
+
+def record_receipt(recipient: Entity, flow: Item, changes: Item, detail: Item, record: Callable[..., None]) -> None:
+    if recipient.kind in ("account", "person"):
+        changes["taels"] = recipient.data.get("taels", 0) + flow["actual"]
+    record(recipient, "received", {
+        **flow, "limit_reason": detail["limit_reason"], "affair_id": detail.get("affair_id"), "audience": "world",
+    }, changes)
+
+
 def record_receipts(
     fact: Fact,
     detail: Item,
@@ -301,19 +376,14 @@ def record_receipts(
         return
     amount = detail["actual"]["taels"]
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-    if recipient.kind in ("account", "person"):
-        changes["taels"] = recipient.data.get("taels", 0) - amount
     received = detail.get("received", -amount)
-    record(recipient, "received", {
+    record_receipt(recipient, {
         "nominal": -change.value,
         "actual": received,
         **({"loss": -amount - received} if -amount > received else {}),
         "source": fact.entity,
         "purpose": change.purpose,
-        "limit_reason": detail["limit_reason"],
-        "affair_id": detail.get("affair_id"),
-        "audience": "world",
-    }, changes)
+    }, changes, detail, record)
 
 
 def allocate(taels: float, amounts: list[float]) -> Iterator[tuple[float, float]]:
@@ -354,7 +424,7 @@ class Payment:
         loss = central_loss("jingyun", existing) if account == "国库" and target.kind == "army" else 0.0
         return cls(target, date, due, prior, max(0, due - prior), max(0, due * (1 - policy.defer) - prior), loss)
 
-    def settle(self, account: str, category: str, available: float) -> tuple[Item, Item]:
+    def flow(self, account: str, category: str, available: float) -> tuple[Item, float]:
         paid = min(self.payable, max(0.0, available))
         net = paid * (1 - self.loss)
         unpaid = self.remaining - net
@@ -366,7 +436,11 @@ class Payment:
         }
         if paid > net:
             detail["loss"] = paid - net
-        return detail, _payment_credit(self.target.data, self.date, unpaid, self.prior + net)
+        return detail, net
+
+    def settle(self, account: str, category: str, available: float) -> tuple[Item, Item]:
+        detail, net = self.flow(account, category, available)
+        return detail, _payment_credit(self.target.data, self.date, detail["unpaid"], self.prior + net)
 
 
 def monthly_payment(

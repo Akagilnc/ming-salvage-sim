@@ -83,6 +83,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         expected = json.loads((CONTENT / f"{filename}.json").read_text())[collection]
         if collection == "regions":
             for region in expected:
+                if "registered_land" in region:
+                    region["opening_registered_land"] = region["registered_land"]
                 if "hidden_land" in region:
                     region.setdefault("opening_hidden_land", region["hidden_land"])
         assert [{k: v for k, v in e["data"].items() if not (collection == "offices" and k == "external")}

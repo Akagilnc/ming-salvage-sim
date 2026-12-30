@@ -37,7 +37,7 @@ from ming.middle.dispatch import (
 )
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
-from ming.middle.fields import FIELDS_BY_KIND
+from ming.middle.fields import FIELDS_BY_KIND, check_rigid_value
 
 APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 和改制对象（incumbency.multiple 或 office.multiple）按字段表填写。首次任职或单地定额由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
 普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
@@ -45,7 +45,7 @@ APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（�
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
 _RULE_FIELDS = {
-    ("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power"),
+    ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
     ("person", "identity_description"), ("army", "payment_policy"),
     ("building", "output_metric"), ("office", "multiple"),
@@ -232,6 +232,7 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
             path = f"facts[{i}].changes[{j}]"
             allowed = targets.get((fact.entity_type, change.field))
             if allowed is not None and fact.entity not in allowed:
+                check_rigid_value(fact, change.field, change.value)
                 fail(
                     f"facts[{i}].entity",
                     fact.entity,
@@ -272,7 +273,11 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}].value"
             kind = REFERENCES.get((fact.entity_type, change.field))
-            if isinstance(kind, tuple):
+            if change.field == "fund_transfer":
+                target = change.value["target"]
+                target["entity"] = require_reference(ledger, (target["entity_type"], target["entity"]),
+                                                     path + ".target", REFERENCE_ACTION, out.facts)
+            elif isinstance(kind, tuple):
                 change.value = require_location(ledger, (kind, change.value), path, out.facts)
             elif kind and change.value != "":
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)

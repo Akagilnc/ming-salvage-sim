@@ -4,6 +4,7 @@ from collections.abc import Generator, Sequence
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger, facts_in_month
 from ming.middle.dispatch import Translation
+from ming.middle.money import WAN
 from ming.middle.view import Identity, view_parameters, visible_facts
 
 RECEIPT = ("purpose", "source", "limit_reason")
@@ -32,11 +33,22 @@ def net_payment(detail: Item) -> float:
     return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
 
 
+def changed_figures(detail: Item) -> Item:
+    nominal = detail.get("nominal", {})
+    if "fund_transfer" in nominal:
+        asked = nominal["fund_transfer"]["amount_wan"] * WAN
+        paid = detail["actual"]["fund_transfer"]["amount_wan"] * WAN
+    elif "taels" in nominal:
+        asked, paid = -nominal["taels"], -detail["actual"]["taels"]
+    else:
+        return {"changes": detail["changes"]}
+    return {"asked": asked, "paid": paid, "limit_reason": detail["limit_reason"]}
+
+
 def figures(kind: str, key: str, detail: Item) -> Item | None:
     """What an event of this entity says beside the fields it wrote; None for one that is no part of a result."""
     if kind == "changed":
-        return {"asked": -detail["nominal"]["taels"], "paid": -detail["actual"]["taels"], "limit_reason": detail["limit_reason"]} \
-            if "taels" in detail.get("nominal", ()) else {"changes": detail["changes"]}
+        return changed_figures(detail)
     if kind == "received":
         return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}, **({"loss": detail["loss"]} if "loss" in detail else {})}
     if kind in ("appointed", "displaced"):

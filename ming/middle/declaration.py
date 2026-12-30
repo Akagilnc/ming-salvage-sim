@@ -34,6 +34,12 @@ class FiscalEnd(StrictModel):
     month: int = Field(ge=1, le=12)
 
 
+class RegionTransfer(StrictModel):
+    source: Literal["省库", "火耗", "中饱"] = Field(description="出款池：省库/火耗/中饱。")
+    amount_wan: float = Field(gt=0, strict=True, allow_inf_nan=False, description="调拨万两，按池余额封顶。")
+    target: EntityRef = Field(description="收方：省 region、国库 account 或 army。")
+
+
 class MonthlyFunding(StrictModel):
     amount: float = Field(strict=True, allow_inf_nan=False, description="每月从出款库付出的正数专款，两数；零为停拨。")
     account: str = Field(description="出款账户的账本正名。")
@@ -66,6 +72,7 @@ class OfficeFlag(RootModel[StrictBool]):
 # Value shapes of particular fields, by entity kind and field. Translation input
 # and the check of what the model hands back both read this table.
 FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
+    ("region", "fund_transfer"): RegionTransfer,
     ("world", "game_over"): GameOver,
     ("affair", "monthly_funding"): MonthlyFunding,
     ("affair", "payment_policy"): PaymentPolicy,

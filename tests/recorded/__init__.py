@@ -16,18 +16,17 @@ GARRISON_LOSS = 14.4 * .06
 CENTRAL_PAY = 14.4 + 3.6 + 1.92
 GRANTS = {"北直隶 / 京师": 12, "山东": 5, "山西": 10, "河南": 3, "陕西": 4, "四川": .5, "广西": .3, "云南": .4, "贵州": .2}
 ARMY_PAY = CENTRAL_PAY + sum(GRANTS.values())
-OPENING_NET = OPENING_INCOME - ARMY_PAY - 25 - 66 - 5 - 5 - 32
+OPENING_NET = OPENING_INCOME - ARMY_PAY - 6 - 5 - 5 - 32
 REPLAY_TREASURY = (320 + OPENING_NET + REPLAY_MINE) * 10_000
 GUOKU_ORDER = [
     "军饷",
     "官俸_base",
-    "宗室禄米_base",
     "赈灾_base",
     "工程_base",
     "建筑维护_base",
 ]
 SHORTAGE_AVAILABLE = OPENING_INCOME + REPLAY_MINE - ARMY_PAY
-SHORTAGE_DUE = 2000 + 66 + 5 + 5 + 32
+SHORTAGE_DUE = 2000 + 5 + 5 + 32
 
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())
