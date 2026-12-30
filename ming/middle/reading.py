@@ -28,7 +28,7 @@ from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, HELD_BY, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, standing, visible_appointments,
-    view_parameters,
+    view_parameters, visible_facts,
 )
 
 
@@ -153,11 +153,14 @@ class Records:
         return dict(cast(Item, data)) if isinstance(data, dict) else None
 
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
-        payments, _ = self._sources(identity, kind="monthly_payment", date=previous_month(date))
+        """Include cumulative official salary arrears only when visible unpaid salary exists."""
+        sources, _ = self._sources(identity, kind="monthly_payment")
+        treasury = (E.kind == "account") & (E.key == "国库")
+        category = F.detail["category"].as_string()
         # Count final payments once, excluding transfers to provincial treasuries.
-        payments = payments.where(
-            ((E.kind == "account") & (E.key == "国库") & (F.detail["category"].as_string() != "京运补"))
-            | ((E.kind == "region") & (F.detail["category"].as_string() == "军饷"))
+        payments = sources.where(
+            facts_in_month(previous_month(date)),
+            (treasury & (category != "京运补")) | ((E.kind == "region") & (category == "军饷")),
         )
         unpaid: defaultdict[str, float] = defaultdict(float)
         for payment in project_facts(self._ledger, identity, payments):
@@ -166,6 +169,27 @@ class Records:
                 continue
             if detail["unpaid"] > 0:
                 unpaid[detail["category"]] += detail["unpaid"]
+        result: Item = {
+            "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
+            "unpaid_last_month_wan": {k: amount for k, v in unpaid.items() if (amount := round(v, 2))},
+            "army_arrears": self._army_arrears(identity),
+        }
+        # Routine settlement uses the fiscal item's key as its category.
+        shortfall = F.detail["unpaid"].as_float()
+        salary = sources.where(
+            treasury, shortfall > 1e-6,
+            (category == "官俸") | ((category == "官俸_base") & (F.detail["recipient"].as_string() == "官俸_base")),
+        )
+        visible = visible_facts(identity, salary)
+        totals = visible.where(visible.selected_columns.exposure == "full").order_by(None).with_only_columns(
+            func.sum(shortfall).label("total"), func.count().label("months"),
+        )
+        row = self._ledger.read(totals, view_parameters(self._ledger, identity, history=salary))[0]
+        if row["total"]:
+            result["official_salary_arrears"] = {"total_wan": round(row["total"], 2), "months": int(row["months"])}
+        return result
+
+    def _army_arrears(self, identity: Identity) -> list[Item]:
         armies: list[Item] = []
         for army in sorted(self.entities(identity, kind="army"), key=lambda e: e.data.get("arrears", 0), reverse=True):
             data = army.data
@@ -178,11 +202,7 @@ class Records:
                     continue
                 armies.append({"army": army.key, "arrears_wan": round(arrears, 2),
                                "arrears_months": round(months, 1) if months is not None else None})
-        return {
-            "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
-            "unpaid_last_month_wan": {k: amount for k, v in unpaid.items() if (amount := round(v, 2))},
-            "army_arrears": armies,
-        }
+        return armies
 
     def calendar(self) -> EntityView:
         return EntityView.model_validate(calendar_row(self._ledger))

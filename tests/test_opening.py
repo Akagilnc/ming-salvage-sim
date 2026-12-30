@@ -13,8 +13,8 @@ from ming.__main__ import main
 from ming.middle.court import Court
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, choose_all, decree, matter, matters, works
-from tests.test_court import configured_directory, fact
-from tests.test_desk import player
+from tests.test_court import configured_directory, fact, replaying
+from tests.test_desk import lost_once, player
 from tests.test_read_budget import measure_reads
 
 __all__ = ["player"]
@@ -333,23 +333,42 @@ def test_personal_wealth_visibility(game_db):
                 assert "taels" not in wei.data
 
 
-def test_appointments_follow_the_new_month_without_thawing_the_pending_desk(player, steps):
+def test_records_thaw_when_desk_fills_before_rulings(player, steps):
     steps["matters"] = matters(matter("边饷", ["毕自严"]))
     steps["work"] = works(WORLD_PROPOSAL, ({"kind": "夜旨"}, {"facts": [
         fact("incumbency", "司礼监秉笔太监", holders=["曹化淳"]),
         fact("incumbency", "东厂提督", holders=["王承恩"]),
     ]})).model()
-    player.night(decree("罢魏忠贤，曹化淳掌秉笔，王承恩提督东厂。", ["魏忠贤", "曹化淳", "王承恩"]))
-
+    steps["petition"] = lost_once(steps["petition"])
     names = ["魏忠贤", "曹化淳", "王承恩"]
+    text = "罢魏忠贤，曹化淳掌秉笔，王承恩提督东厂。"
+    player.night(facts=[fact("person", "毕自严", location="京师", departure_day=1)])
+    assert player.settle()["failure"] is None
+    # A failed background translation lands only after the month has opened.
+    steps["NightDeclaration"] = replaying([ConnectionError(), json.dumps({"facts": [], "decrees": [decree(text, names)]})])
+    for action in ("open", "say", "dismiss"):
+        assert player.act(action, words="就这样颁。") == 204
+    assert player.settle()["failure"]["action"] == "translation"
 
-    def offices(records):
-        return {e["key"]: [a["office"] for a in e["data"]["appointments"]]
-                for e in records["entities"] if e["kind"] == "person" and e["key"] in names}
+    def records():
+        return {(e["kind"], e["key"]): e["data"] for e in player.client.get("/records").json()["entities"]}
 
-    expected = {"魏忠贤": [], "曹化淳": ["司礼监秉笔太监"], "王承恩": ["东厂提督"]}
-    assert player.press()["desk"]["filled"]
-    assert offices(player.client.app.state.web.game.court.read.read_records("open", "person", names)) == expected
-    assert set(offices(player.client.get("/records").json())["魏忠贤"]) == {"司礼监秉笔太监", "东厂提督"}
-    player.answer()
-    assert offices(player.client.get("/records").json()) == expected
+    opening = records()
+    assert opening["person", "毕自严"]["transit_to"] == "京师"
+    assert not any(kind == "decree" for kind, _ in opening)
+    stopped = player.press()
+    assert stopped["failure"]["payload"]["type"] == "Silent" and not stopped["desk"]["filled"]
+    read = player.client.app.state.web.game.court.read
+    assert read.entities("audit", kind="person", key="毕自严")[0].data["location"] == "京师"
+    assert records() == opening
+
+    assert player.act("retry") == 204
+    desk = player.settle()["desk"]
+    assert desk["filled"] and not desk["closed"]
+    current = records()
+    assert {name: [a["office"] for a in current["person", name]["appointments"]] for name in names} == {
+        "魏忠贤": [], "曹化淳": ["司礼监秉笔太监"], "王承恩": ["东厂提督"],
+    }
+    arrived = current["person", "毕自严"]
+    assert (arrived["location"], arrived["transit_to"]) == ("京师", "")
+    assert any(data["text"] == text for (kind, _), data in current.items() if kind == "decree")

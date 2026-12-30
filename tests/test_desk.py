@@ -129,9 +129,13 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
         assert player.act("month") == 409
         assert audit(game_db) == before
         assert player.reopen()["desk"] == desk
-    for records in (player.client.get("/records").json(), audit(game_db, identity="emperor", replay=True)):
-        assert records["entities"] == before_press["entities"]
-        assert kinds(records, "reported") == kinds(before_press, "reported")
+    records = player.client.get("/records").json()
+    replay = audit(game_db, identity="emperor", replay=True)
+    assert records["entities"] == replay["entities"]
+    assert records["facts"] == replay["facts"]
+    assert [e["data"]["month"] for e in records["entities"] if e["kind"] == "calendar"] == [11]
+    new_reports = kinds(records, "reported")[len(kinds(before_press, "reported")):]
+    assert desk["rumour"] in [f["detail"]["text"] for f in new_reports]
     first, second = desk["matters"][0]["petitions"]
     assert player.act("choose", petition=first["id"], option=0) == 204
     assert not player.desk["matters"][0]["ruled"]
