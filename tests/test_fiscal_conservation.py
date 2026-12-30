@@ -257,10 +257,13 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
 def test_old_save_rebuilds_missing_levies_from_remaining_land_records(game_db):
     with closing(Court(game_db)) as court:
         regions = data(court, "region")
-        for key, registered in (("浙江", 200), ("江西", None)):
+        for key, registered in (("浙江", 2), ("江西", 100)):
             fiscal = regions[key]["fiscal"]
             fiscal["settle"].pop("_meta", None)
-            fiscal["settle"]["st"]["官民田"] = 100
+            if key == "浙江":
+                fiscal["settle"]["st"]["官民田"] = 200
+            else:
+                fiscal["settle"]["st"].pop("官民田", None)
             court.record(("region", key), [("changed", {})], {
                 "fiscal": fiscal, "opening_registered_land": None, "registered_land": registered,
             })

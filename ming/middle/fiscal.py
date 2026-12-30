@@ -176,12 +176,16 @@ class Accounts:
             for e in self.rows
             if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
-        # Prefer opening land. Older saves may only have current registration or the provincial register.
+        # Pre-migration saves may still have toy-scale registered_land.
         areas: dict[str, float] = {}
         if any(row.meta.剿饷基线 is None or row.meta.练饷基线 is None for _, row in regions):
             areas = {
-                r.key: float(r.data.get("opening_registered_land") or r.data.get("registered_land")
-                             or (row.st.model_extra or {}).get("官民田") or 0)
+                r.key: float(
+                    r.data.get("opening_registered_land")
+                    or (row.st.model_extra or {}).get("官民田")
+                    or r.data.get("registered_land")
+                    or 0
+                )
                 for r, row in regions if row.p.正赋应征 > 0
             }
         land = sum(areas.values())
