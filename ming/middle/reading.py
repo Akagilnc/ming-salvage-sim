@@ -7,6 +7,7 @@ from operator import eq, ge, gt, le, lt, ne
 from typing import Any, TypedDict, Unpack, cast
 from uuid import UUID
 
+from eventsourcing.persistence import StoredEvent
 from sqlalchemy import Select, func, or_, select, tuple_
 
 from ming.ledger import (
@@ -19,7 +20,7 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
-from ming.middle.money import WAN, active_policy, affair_funds, payable_army
+from ming.middle.money import WAN, active_policy, affair_funds, expense_rate, obligation, payable_army
 from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
@@ -32,6 +33,7 @@ from ming.middle.view import (
 )
 
 
+RECURRING = ("宗室禄米_base", "官俸_base", "宫廷_base", "建筑维护_base", "工程_base", "赈灾_base")
 TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
 RECENT_KINDS = {
@@ -198,6 +200,8 @@ class Records:
             "last_month_payments_wan": monthly,
             "army_arrears": self._army_arrears(identity),
         }
+        if cuts := self._fiscal_cuts(date, identity):
+            result["fiscal_cuts"] = cuts
         # Routine settlement uses the fiscal item's key as its category.
         shortfall = F.detail["unpaid"].as_float()
         salary = sources.where(or_(
@@ -217,6 +221,40 @@ class Records:
         if remaining > 1e-6:
             result["official_salary_arrears"] = {"total_wan": round(remaining, 2), "months": int(row["months"])}
         return result
+
+    def _fiscal_cuts(self, date: Item, identity: Identity) -> list[Item]:
+        keys = [*RECURRING, *(expense_rate(k) for k in RECURRING if k != "建筑维护_base")]
+        visible = self.entities(identity, kind="fiscal", key=keys)
+        if not visible:
+            return []
+        # A redacted maintenance field must not look like a reduction to zero.
+        visible += tuple(e for e in self.entities(identity, kind="building") if "maintenance" in e.data)
+        current = {(e.kind, e.key): {"data": e.data} for e in visible}
+        # Creation events are not Recorded facts. Fetch the save's initial values in one batch.
+        events = self._ledger.sql.events_record_cls
+        created = select(events.originator_id, events.originator_version, events.topic, events.state).where(
+            events.originator_version == 1, events.originator_id.in_([e.id for e in visible if e.source]),
+        )
+        opening: dict[tuple[str, str], Item] = {}
+        for row in self._ledger.scan(created):
+            event = vars(self._ledger.events.mapper.to_domain_event(StoredEvent(**row)))
+            opening[event["kind"], event["key"]] = {"data": event["data"]}
+        cuts: list[Item] = []
+        for key in RECURRING:
+            pair = ("fiscal", key)
+            if pair not in opening:
+                continue
+            if key != "建筑维护_base" and any(
+                "value" not in current.get(("fiscal", k), {}).get("data", {}) for k in (key, expense_rate(key))
+            ):
+                continue
+            baseline = obligation(pair, opening, active_policy(opening[pair]["data"], date))
+            policy = active_policy(current[pair]["data"], date)
+            amount = obligation(pair, current, policy) * (1 - policy.defer)
+            if baseline > 0 and amount < baseline * 0.85:
+                cuts.append({"item": key, "opening_wan": round(baseline, 2), "current_wan": round(amount, 2),
+                             "cut_pct": round((baseline - amount) / baseline * 100, 1)})
+        return cuts
 
     def _army_arrears(self, identity: Identity) -> list[Item]:
         armies: list[Item] = []
@@ -408,7 +446,7 @@ class Records:
         people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
             E.kind == "person",
             E.data["waiting_audience"].as_boolean().is_(True),
-            E.data["status"].as_string() == "active",
+            func.coalesce(E.data["status"].as_string(), "active") == "active",
         )
         return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
 

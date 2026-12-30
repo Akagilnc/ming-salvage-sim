@@ -124,11 +124,11 @@ class Month:
         fronts = partition_fronts(self.court, tasks)
         pending = ({key: task for key, task in front.items() if key not in resumed} for front in fronts)
         await gather_or_raise(*(work.run(front, self.watch(f"work:{next(iter(front))}")) for front in pending if front))
-        self.court.settle_accounts(calendar, date=closing)
-        self.court.settle_journeys({**date, "day": DESK_DAY})
         if self.court.read.game_over() is not None:
             self.shown(date=date)
             return
+        self.court.settle_accounts(calendar, date=closing)
+        self.court.settle_journeys({**date, "day": DESK_DAY})
         if not desk.facts["world_activity"] and not desk.facts["matters_set"]:
             await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
             self.court.settle_journeys({**date, "day": DESK_DAY})

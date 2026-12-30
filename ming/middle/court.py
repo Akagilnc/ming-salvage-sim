@@ -155,6 +155,7 @@ class Court:
         decrees = [fact.detail["text"] for fact in issued if fact.detail["text"]]
         material: dict[str, object] = {
             "date": calendar.data,
+            "today": f"{calendar.data['year']}年{calendar.data['month']}月20日",
             "imperial_prestige": character_input(
                 self.read.entities("audit", kind="world")[0].data
             )["imperial_prestige"],

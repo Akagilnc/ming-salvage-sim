@@ -194,7 +194,7 @@ class Web:
             task, _ = self.game.start(
                 action.action,
                 action.model_dump(
-                    mode="json", include={"turn_id"} if action.action == "discard" else {"words", "petition", "option"},
+                    mode="json", include={"turn_id"} if action.action == "discard" else {"words", "petition", "option", "context"},
                 ),
             )
         except InvalidAction as error:

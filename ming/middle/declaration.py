@@ -24,9 +24,9 @@ class EntityRef(StrictModel):
 
 
 class GameOver(StrictModel):
-    ending: Literal["边军哗变入关", "军队哗变造反", "流民破京入宫"]
-    title: str = Field(min_length=1, description="终局标题，十二字内，如「宁锦兵变·清兵入关」。")
-    epitaph: str = Field(min_length=1, description="史官盖棺定论，一百五十字内，写清大明倾覆经过与教训。")
+    ending: str = Field(min_length=1, description="终局类型，如边军入关、兵变逼宫、流民破京、宫变反噬、宗藩大乱、朝政瘫痪等，由局势自然命名。")
+    title: str = Field(min_length=1, description="终局标题，限十二字。")
+    epitaph: str = Field(min_length=1, description="史官论亡国经过与教训，限150字。")
 
 
 class FiscalEnd(StrictModel):
