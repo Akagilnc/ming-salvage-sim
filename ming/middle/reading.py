@@ -15,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, APPOINTMENT_ROLES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+    ALIASES, APPOINTMENT_ROLES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_matches, office_pairs, office_resolution,
 )
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
@@ -226,19 +226,31 @@ class Records:
         return tuple(row for row in rows if row["id"] in visible)
 
     def resolve_office(self, identity: Identity, name: str) -> tuple[tuple[str, str], ...]:
-        pair = office_resolution(office_pairs(self._ledger, name))
-        if pair is None:
-            return ()
-        seat_key = incumbency_record(pair, [])[0]
-        existing = self._ledger.entities(kind="incumbency", key=seat_key, query=ENTITY_ROWS.with_only_columns(E.id))
-        if existing:
-            return (("incumbency", seat_key),) if self.named(identity, "incumbency", [seat_key]) else ()
-        if not self.named(identity, "office", [pair[0]]):
-            return ()
-        refs: list[tuple[str, str]] = [("office", pair[0])]
-        if pair[1] and self.named(identity, "territory", [pair[1]]):
-            refs.append(("territory", pair[1]))
-        return tuple(refs)
+        return self.resolve_offices(identity, {name}).get(name, ())
+
+    def resolve_offices(self, identity: Identity, names: set[str]) -> dict[str, tuple[tuple[str, str], ...]]:
+        pairs = {name: pair for name, matches in office_matches(self._ledger, names).items()
+                 if (pair := office_resolution(matches)) is not None}
+        if not pairs:
+            return {}
+        seats = {name: incumbency_record(pair, [])[0] for name, pair in pairs.items()}
+        existing = {row["key"] for row in self._ledger.entities(
+            kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.key).where(E.key.in_(list(seats.values()))))}
+
+        def visible(kind: str, keys: set[str]) -> set[str]:
+            return {row["key"] for row in self.named(identity, kind, sorted(keys))} if keys else set()
+
+        opened = visible("incumbency", existing)
+        resolved: dict[str, tuple[tuple[str, str], ...]] = {
+            name: (("incumbency", key),) for name, key in seats.items() if key in opened}
+        # A hidden seat must never fall back to the office definition.
+        missing = {name: pairs[name] for name, key in seats.items() if key not in existing}
+        offices = visible("office", {office for office, _ in missing.values()})
+        places = visible("territory", {place for _, place in missing.values() if place})
+        for name, (office, place) in missing.items():
+            if office in offices:
+                resolved[name] = (("office", office), ("territory", place)) if place in places else (("office", office),)
+        return resolved
 
     def office_record(self, identity: Identity, key: str | list[str]) -> Item:
         records = list(self.office_records(identity, [key] if isinstance(key, str) else key))

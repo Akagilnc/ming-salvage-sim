@@ -878,7 +878,7 @@ def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audi
             facts = [fact("affair", "暗查魏宅", "田宅寄名三处。", create=True)]
             proposal = ""
         elif item["kind"] == "天下事":
-            refs = [("army", "京营"), ("affair", "暗查魏宅"), ("person", "查无此人")]
+            refs = [("army", "京营"), ("office", "兵部尚书"), ("affair", "暗查魏宅"), ("person", "查无此人")]
             facts, proposal = [], "京营欠饷请裁。"
         else:
             refs = [("person", "魏忠贤")]
@@ -900,6 +900,9 @@ def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audi
     assert kinds(ledger, "world_activity")[0]["detail"]["proposal_about"][0] == ["army", "京营"]
     given = request(chosen)
     state = {row["key"]: row for row in given["linked"]["state"]}
+    seat = state.pop('["兵部尚书", ""]')
+    assert seat["kind"] == "incumbency"
+    assert seat["data"]["holders"] == ["崔呈秀"]
     assert set(state) == {"魏忠贤", "京营"}
     assert any("入宫谢恩" in text for text in state["魏忠贤"]["recent"])
     assert "暗查魏宅" not in str(given)

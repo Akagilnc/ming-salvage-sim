@@ -76,26 +76,46 @@ type OfficeMatches = set[tuple[str, str | None]]
 
 
 def office_pairs(ledger: Ledger, value: str, facts: Sequence[Fact] = ()) -> OfficeMatches:
-    """A whole title or stored seat key takes precedence over a qualified name.
+    return office_matches(ledger, {value}, facts)[value]
 
-    An office whose external flag this declaration changes accepts both forms; landing checks them in order.
-    """
+
+def office_matches(ledger: Ledger, values: set[str], facts: Sequence[Fact] = ()) -> dict[str, OfficeMatches]:
+    """Match whole titles first, then stored seat keys, then territory-qualified titles."""
     changing = changed_entities(facts, "office", "external")
-    titles = named(ledger, "office", [value[i:] for i in range(len(value))], query=ENTITY_ROWS.with_only_columns(
+    suffixes = {value[i:] for value in values for i in range(len(value))}
+    titles = named(ledger, "office", sorted(suffixes), query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["external"].as_boolean().label("external"),
     ))
-    pairs: OfficeMatches = {(row["key"], None if row["external"] and row["key"] not in changing else "") for row in titles
-                            if value in row["matches"]}
-    if pairs:
-        return pairs
-    for row in ledger.entities(kind="incumbency", key=value, query=ENTITY_ROWS.with_only_columns(PAIR_DATA)):
-        return {(row["data"]["office"], row["data"]["territory"])}
+    pairs: dict[str, OfficeMatches] = {value: set() for value in values}
+    external: dict[str, set[str]] = {}
     for row in titles:
-        if row["external"] or row["key"] in changing:
-            prefixes = [value[:-len(title)] for title in row["matches"]]
-            for territory in named(ledger, "territory", prefixes, query=ENTITY_ROWS.with_only_columns(E.key)):
-                pairs.add((row["key"], territory["key"]))
+        for title in row["matches"]:
+            if title in pairs:
+                pairs[title].add((row["key"], None if row["external"] and row["key"] not in changing else ""))
+            if row["external"] or row["key"] in changing:
+                external.setdefault(title, set()).add(row["key"])
+    missing = [value for value in values if not pairs[value]]
+    if not missing:
+        return pairs
+    for row in ledger.entities(kind="incumbency", query=ENTITY_ROWS.with_only_columns(E.key, PAIR_DATA).where(E.key.in_(missing))):
+        pairs[row["key"]].add((row["data"]["office"], row["data"]["territory"]))
+    _qualified_titles(ledger, pairs, external)
     return pairs
+
+
+def _qualified_titles(ledger: Ledger, pairs: dict[str, OfficeMatches], external: dict[str, set[str]]) -> None:
+    prefixes: dict[str, list[tuple[str, str]]] = {}
+    for value, matches in pairs.items():
+        if matches:
+            continue
+        for i in range(1, len(value)):
+            for office in external.get(value[i:], ()):
+                prefixes.setdefault(value[:i], []).append((value, office))
+    if prefixes:
+        for territory in named(ledger, "territory", sorted(prefixes), query=ENTITY_ROWS.with_only_columns(E.key)):
+            for prefix in territory["matches"]:
+                for value, office in prefixes[prefix]:
+                    pairs[value].add((office, territory["key"]))
 
 
 OFFICE_ROWS = ENTITY_ROWS.with_only_columns(E.key, type_coerce(func.json_object(
