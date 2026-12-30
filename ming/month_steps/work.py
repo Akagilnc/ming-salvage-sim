@@ -28,6 +28,7 @@ class Works:
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，密件在 ask 写单行题目；常务有司自办留空。items 含天下事时，若欠饷、流民饥荒、阉党专权、借帑未还、边警等公开危机尚未解决，在天下事的 proposal 中列出一至两件须皇帝决断的具体取舍。
 将 due_events 中的政治节点按局势推演为本月天下事并写入 proposal，新建或更新 affair，触发或办结时从该节点 terminal_reason_labels 选一项记入 historical_event.terminal_reason，免得重复触发。
 fiscal_pressure 显示太仓见底或军饷、官俸持续累欠时，依局势沿三线分三档递进，不原地踏步：①边军哗变入关，关宁、蓟镇、山海关等累欠严重，索饷请愿→哗变弃防→皇太极率清兵破关直抵京师；②军队哗变造反，京营、宣大、东江等长期无饷，闹饷→营啸杀将倒戈→兵变逼宫；③流民破京入宫，陕灾未解，陕西流民起、陕边官军无饷不战→破州县席卷中原→直入皇宫。
+京官欠俸（official_salary_arrears）日久，如达三月或累欠二三十万两，依人情利害推演文官从上疏催俸转向拖延部务、切谏封驳乃至挂冠请辞。
 州府或京师陷落改写 region.controlled_by，军镇哗变倒戈改写 army.owner_power。危急时先在 proposal 红急请裁。京师核心防线已破（乱兵破午门、清兵破关抵京或流民入京），皇帝未出逃或迁都、也未挽回局势，即失中枢，立即在同一份 declaration 如实交齐易手、倒戈和 world.game_over 定格终局，不得再编下一道宫门续命。
 petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；根据 answer.disposition 判定处置，held 留中、withdrawn 收回、returned 发回改票的原拟不办，null 为普通票拟。verdict 驳的没有颁行，不执行；强颁则照办。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明 theater 战区或 region 主地区。事务 remaining_taels 是专款实余（两），只读，从本案给散不再扣库。同线旨与案相涉只做一次，各按本件记明。completed 只结本旨，事务平息记往事，波澜再起记在办；结案不转余银、不停拨。密件后果只归本件，不混入公开事务、提案或天下事。""" + DECLARING,
     )

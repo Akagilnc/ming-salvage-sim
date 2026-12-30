@@ -372,3 +372,12 @@ def test_records_thaw_when_desk_fills_before_rulings(player, steps):
     arrived = current["person", "毕自严"]
     assert (arrived["location"], arrived["transit_to"]) == ("京师", "")
     assert any(data["text"] == text for (kind, _), data in current.items() if kind == "decree")
+
+
+def test_opening_disbursements():
+    matters = json.loads((CONTENT / "opening.json").read_text())["matters"]
+    assert [[o.get("cost_wan", {}) for p in m["petitions"] for o in p["options"]] for m in matters] == [
+        [{"内库": 100}, {}, {}],
+        [{"国库": 60}, {"国库": 30, "内库": 30}, {"国库": 20}],
+        [{"国库": 30}, {}, {"国库": 10}],
+    ]

@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.concepts import HANDLER, PEOPLE, SECRET
 from ming.middle.invoke import ask, gather_or_raise
@@ -26,6 +27,7 @@ class Secrets:
         tools=[read_records],
         instructions=(
             "以承办人本人立场与利害，将本月所领各道密令合写一封文言密奏，逐事简叙，每事以二百至二百五十字为限。"
+            "对照 context.last_month_report，先报新进展，无进展的线索一笔带过，勿月月重述「悉系信邸旧人」等旧话。"
             "用连贯奏疏散文，只报事，不请旨。禁用 Markdown 表格（|…|）、项目符号或编号列表。"
             "据本人所知分清实据与风闻。凡欲称某事尚未施行，须先按 catalogue 用 read_records 核对公开及本人已知的账载事实，"
             "未闻其事不可断为未办。人物的打算与文字由你发挥。"
@@ -48,7 +50,13 @@ class Secrets:
         self, identity: Officials, orders: dict[UUID, EntityView], date: dict[str, Any], written: Callable[[], None], watch: Watch,
     ) -> None:
         errands = [errand(self.court, decree, identity, date, item) for item, decree in orders.items()]
-        inputs = prompt(self.court, identity, errands[0] if len(errands) == 1 else {"errands": errands}, date=date)
+        context = errands[0] if len(errands) == 1 else {"errands": errands}
+        decree_ids = {decree.id for decree in orders.values()}
+        for report in Desk(self.court.read, previous_month(date)).facts["secret_report"]:
+            if report.entity_id in decree_ids:
+                context["last_month_report"] = report.detail["text"]
+                break
+        inputs = prompt(self.court, identity, context, date=date)
         text = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
         notes = [(FactView(entity_id=decree.id, kind="secret_report", emperor_words="", detail={
             "text": text, "date": date, "item_id": str(item),

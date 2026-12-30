@@ -1,16 +1,29 @@
 """What a petition is, whoever wrote it: a model in the month, or the opening's authors."""
 
-from typing import Any
+from math import isfinite
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import Field, field_validator
 
 from ming.middle.declaration import StrictModel
 
+Disbursement = dict[Literal["国库", "内库"], float]
+
 
 class PetitionOption(StrictModel):
     title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话；用人的写明是谁，拨银的写明哪个库、多少两。")
     note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
+    cost_wan: Disbursement = Field(
+        default_factory=Disbursement, description="仅当此项直接从太仓（国库）或内库拨付现银时填写万两数（正数），非拨银项留空 {}。",
+    )
+
+    @field_validator("cost_wan")
+    @classmethod
+    def positive_cost(cls, costs: Disbursement) -> Disbursement:
+        if any(not isfinite(amount) or amount <= 0 for amount in costs.values()):
+            raise ValueError("拨银万两数须为有限正数")
+        return costs
 
     @field_validator("title", "note")
     @classmethod
