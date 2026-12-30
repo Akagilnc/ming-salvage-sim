@@ -13,10 +13,14 @@ export function panelTitle(panel: Panel): string | null {
   return null;
 }
 
-// The old roster row shows the office alone.
+type Appointment = { office: string; territory: string; role: string };
+
+function appointments(person: Entity) {
+  return (person.data.appointments ?? []) as Appointment[];
+}
+
 export function officeLine(person: Entity): string {
-  const appointments = (person.data.appointments ?? []) as { office: string; territory: string; role: string }[];
-  return appointments.map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? '');
+  return appointments(person).map(item => `${item.role === 'acting' ? '署' : ''}${item.territory}${item.office}`).join('、') || String(person.data.identity_description ?? '');
 }
 
 export function personLine(person: Entity): string {
@@ -29,10 +33,13 @@ export function personLine(person: Entity): string {
 
 const BLOCKED_STATUS = new Set(['身故', '已故', '亡故', '下狱', '禁锢']);
 
+function inCapital({ data }: Entity): boolean {
+  return !data.location || data.location === '京师';
+}
+
 function canSummon(person: Entity): boolean {
-  const { location, transit_to, status } = person.data;
-  const inCapital = !location || location === '京师';
-  return inCapital && !transit_to && !BLOCKED_STATUS.has(String(status ?? ''));
+  const { transit_to, status } = person.data;
+  return inCapital(person) && !transit_to && !BLOCKED_STATUS.has(String(status ?? ''));
 }
 
 function unavailableReason(person: Entity): string {
@@ -41,8 +48,50 @@ function unavailableReason(person: Entity): string {
   return BLOCKED_STATUS.has(String(status ?? '')) ? String(status) : String(location ?? '不在京师');
 }
 
+const MINISTRIES = ['吏部', '户部', '礼部', '兵部', '刑部', '工部'];
+const ROSTER_ORDER = [
+  '内阁', ...MINISTRIES, '都察院与科道', '翰林与京署', '厂卫与内廷', '南京各部', '地方与边镇',
+  '宗室与后宫', '在籍与致仕', '域外与四夷', '民间与其他',
+];
+const CAPITAL_OFFICES = new Set([
+  '翰林院', '詹事府', '国子监', '太常寺', '光禄寺', '太仆寺', '鸿胪寺', '顺天府', '钦天监',
+  '太医院', '宗人府', '京营', '上林苑监', '东宫', '中书科', '教坊司', '僧录司', '道录司',
+]);
+
+function departmentGroup(department: string): string {
+  if (MINISTRIES.includes(department)) return department;
+  if (/^(都察院|通政使司|大理寺|行人司|[吏户礼兵刑工]科)$/.test(department)) return '都察院与科道';
+  if (CAPITAL_OFFICES.has(department) || /(都督府|兵马指挥司)$/.test(department)) return '翰林与京署';
+  const local = /^盐|^(库|织染局|税课局)$/.test(department);
+  if (!local && /^(东厂|锦衣卫|惜薪司|钟鼓司|宝钞司|混堂司|尚宝司)$|[监局库庫房]$/.test(department)) return '厂卫与内廷';
+  return '地方与边镇';
+}
+
+function rosterGroup(person: Entity, officeDepartments: Record<string, string>): string {
+  const posts = appointments(person);
+  if (posts.some(post => officeDepartments[post.office] === '内阁')) return '内阁';
+  if (posts.length) {
+    const central = posts.find(post => !post.territory && officeDepartments[post.office]);
+    const department = officeDepartments[(central ?? posts[0]).office] ?? '';
+    if (department.startsWith('南京')) return '南京各部';
+    return central ? departmentGroup(department) : '地方与边镇';
+  }
+
+  const description = String(person.data.identity_description ?? '');
+  const location = String(person.data.location ?? '');
+  if (inCapital(person) && /太监|内官|御前近臣|奉圣夫人/.test(description)) return '厂卫与内廷';
+  if (/皇后|妃|贵人|福王|桂王|世子|宗室|亲王/.test(description)) return '宗室与后宫';
+  if (/后金|贝勒|巴牙喇|朝鲜|察哈尔/.test(description) || /建州|沈阳|朝鲜|察哈尔/.test(location)) return '域外与四夷';
+  if (person.data.status === '罢官' ||
+      /^(前(?!景)|原(?!籍))|在籍|家居|致仕|候召|候用|候选|削籍|革职|闲住|丁母?忧|引疾|告归|落职|请告/.test(description)) {
+    return '在籍与致仕';
+  }
+  return '民间与其他';
+}
+
 function RosterList(props: {
   people: Entity[];
+  officeDepartments: Record<string, string>;
   hall: string[];
   audience: boolean;
   busy: boolean;
@@ -50,17 +99,25 @@ function RosterList(props: {
   onSummon: (name: string) => void;
 }) {
   const [query, setQuery] = React.useState('');
-  const rows = props.people
-    .map(person => ({
-      person, line: officeLine(person), inHall: props.hall.includes(person.key), summonable: canSummon(person),
-    }))
-    .filter(({ person, line }) => !query || person.key.includes(query) || line.includes(query));
-  const inCapital = rows.filter(r => r.inHall || r.summonable);
-  const others = rows.filter(r => !r.inHall && !r.summonable);
-  const grouped = inCapital.length > 0 && others.length > 0;
-  const renderRow = ({ person, line, inHall, summonable }: typeof rows[number]) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
+  const search = query.trim();
+  const rows = props.people.map(person => ({
+    person, line: officeLine(person), group: rosterGroup(person, props.officeDepartments),
+    inHall: props.hall.includes(person.key), summonable: canSummon(person),
+  })).sort((a, b) => Number(b.inHall || b.summonable) - Number(a.inHall || a.summonable));
+
+  const groups = new Map(ROSTER_ORDER.map(id => [id, [] as typeof rows]));
+  for (const row of rows) groups.get(row.group)!.push(row);
+  const visible = [...groups].filter(([, members]) => members.length);
+  const first = visible[0]?.[0] ?? '';
+  const [openGroup, setOpenGroup] = React.useState<string | null>(first);
+  // An empty book can load later. Only an explicit collapse sets null.
+  if (openGroup !== null && first && !groups.get(openGroup)?.length) setOpenGroup(first);
+
+  const matches = search ? rows.filter(({ person, line }) => person.key.includes(search) || line.includes(search)) : [];
+  const renderRow = ({ person, line, group, inHall, summonable }: typeof rows[number]) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
     <div className="right-drawer-minister-row">
       <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
+      {search && <span className="roster-search-category">{group}</span>}
       <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
     </div>
     {props.audience && (inHall || !summonable
@@ -74,11 +131,19 @@ function RosterList(props: {
     </div>
     {props.alert}
     <div className="right-drawer-list">
-      {grouped && <div className="roster-group-title">在京可召</div>}
-      {inCapital.map(renderRow)}
-      {grouped && <div className="roster-group-title">京外及暂不可召</div>}
-      {others.map(renderRow)}
-      {query && !rows.length && <div className="empty-note">无匹配结果。</div>}
+      {search ? matches.map(renderRow) : visible.map(([id, members]) => {
+        const expanded = openGroup === id;
+        return <div key={id} className="roster-accordion-group">
+          <button type="button" className="roster-accordion-trigger" aria-expanded={expanded}
+            onClick={() => setOpenGroup(prev => prev === id ? null : id)}>
+            <span className="roster-accordion-chevron" aria-hidden="true" />
+            {id}
+            <span className="roster-accordion-count">{members.length}</span>
+          </button>
+          {expanded && <div className="roster-accordion-panel">{members.map(renderRow)}</div>}
+        </div>;
+      })}
+      {search && !matches.length && <div className="empty-note">无匹配结果。</div>}
     </div>
   </>;
 }
@@ -142,7 +207,7 @@ export function RecordDrawer(props: {
         <button type="button" className="icon-button" aria-label="收起" onClick={() => props.setPanel(null)}><CloseMark size={16} /></button>
       </div>
       <div className="right-drawer-body">
-        {props.panel === 'roster' ? <RosterList people={props.people} hall={props.hall} audience={props.audience} busy={props.busy} alert={props.alert} onSummon={name => {
+        {props.panel === 'roster' ? <RosterList people={props.people} officeDepartments={props.book.office_departments ?? {}} hall={props.hall} audience={props.audience} busy={props.busy} alert={props.alert} onSummon={name => {
           props.onAction({ action: 'say', words: `宣${name}。` });
           setPanel(null);
         }} /> : <>
