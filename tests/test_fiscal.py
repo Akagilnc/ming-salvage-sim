@@ -12,6 +12,8 @@ from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.outcome import figures
 from ming.middle.view import Officials
+from ming.month_steps.agenda import world_front
+from ming.month_steps.bench import Bench
 from ming.web import create_app
 from tests.desk_models import nightly, works
 from tests.recorded import CENTRAL_PAY, GRANTS, OPENING_INCOME, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_TREASURY, REPLAY_TREASURY, GUOKU_ORDER, ARMY_PAY
@@ -350,3 +352,28 @@ def test_decree_loads_maintenance_and_paired_rate_without_explicit_changes(playe
     assert {item.key: item.data["month_paid"]["amount"] for item in read.entities(
         "audit", kind="fiscal", key=["建筑维护_base", "宗室禄米_base"]
     )} == {"建筑维护_base": 32, "宗室禄米_base": 66}
+
+
+@pytest.mark.parametrize("quota", [0, 8])
+def test_decreed_provincial_grant_changes_only_the_named_quota(player, quota):
+    player.night(facts=[fact("region", "陕西", jingyun_grant=quota)])
+    state = player.press()
+    assert state["failure"] is None
+    read = player.client.app.state.web.game.court.read
+    region, = read.entities("audit", kind="region", key="陕西")
+    assert region.data["fiscal"]["settle"]["p"]["拨付gross"] == quota
+    assert state["treasury_detail"]["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()) - GRANTS["陕西"] + quota)
+
+
+@pytest.mark.parametrize("region,quota", [("陕西", -1), ("朝鲜", 8)])
+def test_invalid_grant_returns_for_correction_without_changing_accounts(game_db, region, quota):
+    with closing(Court(game_db)) as court:
+        calendar = court.read.calendar()
+        bench = Bench(court, "world", calendar.id, world_front(calendar))
+        row = {"id": str(calendar.id), "declaration": {"facts": [
+            fact("region", "陕西", jingyun_grant=6), fact("region", region, jingyun_grant=quota),
+        ]}}
+        result = bench.propose(bench.pending[calendar.id], [row])
+        assert result["refused"]["field"] == "region.jingyun_grant"
+        court.settle_accounts(calendar)
+        assert court.read.treasury_breakdown()["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()))

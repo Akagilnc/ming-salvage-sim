@@ -89,6 +89,7 @@ class Records:
         }
 
     def treasury_breakdown(self) -> Item | None:
+        """Routine accounts close on date. Decrees in the same balance change land on movements_date."""
         latest = self._ledger.read(select(F.date, F.position).where(F.kind == "month_accounts").order_by(F.position.desc()).limit(2))
         if not latest:
             return None
@@ -109,8 +110,8 @@ class Records:
         result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in TREASURIES}
         for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
             if row["owner"] == "region":
-                unpaid = result["国库"]["unpaid"]
-                unpaid["各省军饷"] = unpaid.get("各省军饷", 0) + row["unpaid"]
+                entries = result["国库"]["unpaid"]
+                entries["各省军饷"] = entries.get("各省军饷", 0) + row["unpaid"]
                 continue
             account = result[row["key"]]
             side = "income" if row["kind"] == "monthly_income" else "expense"
@@ -118,8 +119,9 @@ class Records:
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
         # Decrees land after the advance. Initial fund payments are already in 万两.
+        movements_date = date | next_month(date)
         movements = FACT_ROWS.order_by(None).where(accounts).with_only_columns(E.key, F.kind, F.detail)
-        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), date=next_month(date), query=movements):
+        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), date=movements_date, query=movements):
             if row["kind"] == "monthly_payment":
                 delta = -row["detail"]["paid"]
             else:
@@ -133,13 +135,13 @@ class Records:
             for side, entries in account.items():
                 account[side] = {k: value for k, v in entries.items() if (value := round(v, 2))}
             account["net"] = round(net, 2)
-        return {"date": date, **result}
+        return {"date": date, "movements_date": movements_date, **result}
 
     def reign_stats(self) -> Item:
         disposition = F.detail["disposition"].as_string()
         return self._ledger.read(select(
             (func.count().filter(F.kind == "advanced") + 1).label("months"),
-            func.count().filter(F.kind == "choice", disposition.is_(None)).label("approved"),
+            func.count().filter(F.kind == "choice", or_(disposition.is_(None), disposition == "endorsed")).label("approved"),
             func.count().filter(F.kind == "choice", disposition == "held").label("held"),
             func.count().filter(F.kind == "choice", disposition == "returned").label("returned"),
             func.count().filter(F.kind == "ruled", disposition == "forced").label("forced"),
