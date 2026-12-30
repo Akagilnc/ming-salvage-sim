@@ -54,7 +54,7 @@ def batches(worked: tuple[FactView, ...], fronts: list[dict[UUID, Task]]) -> lis
 class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(EchoBatch), deps_type=Answers, tools=[read_records], retries=1,
-        instructions=f"""把本线 items 里已经办完的事按脉络归并回禀皇帝。每件 id 在 entity_id 或 folded 恰好出现一次。title 简短凝练（如「户部亏空」「陕西赈银」），不拼接问句。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
+        instructions=f"""把本线 items 里已经办完的事按脉络归并回禀皇帝。每件 id 在 entity_id 或 folded 恰好出现一次。title 简短凝练（如「户部亏空」「陕西赈银」），不拼接问句。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。landed 为已落实结果，asked 原拟、paid 实付、received 实收、limit_reason 不足之因。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
