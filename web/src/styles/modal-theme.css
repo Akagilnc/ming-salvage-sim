@@ -51,7 +51,7 @@
   color: inherit;
 }
 
-.modal-bg-state .decision-option .treasury-warning {
+.modal-bg-state .decision-options > .treasury-warning {
   color: #971f17;
 }
 
