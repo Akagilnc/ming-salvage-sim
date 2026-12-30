@@ -55,13 +55,12 @@ const ROSTER_ORDER = [
 ];
 const CAPITAL_OFFICES = new Set([
   '翰林院', '詹事府', '国子监', '太常寺', '光禄寺', '太仆寺', '鸿胪寺', '顺天府', '钦天监',
-  '太医院', '宗人府', '京营', '上林苑监', '东宫', '教坊司', '僧录司', '道录司',
+  '太医院', '宗人府', '京营', '上林苑监', '东宫', '中书科', '教坊司', '僧录司', '道录司',
 ]);
 
 function departmentGroup(department: string): string {
-  if (department.startsWith('南京')) return '南京各部';
   if (MINISTRIES.includes(department)) return department;
-  if (/^(都察院|通政使司|大理寺|行人司)$|科$/.test(department)) return '都察院与科道';
+  if (/^(都察院|通政使司|大理寺|行人司|[吏户礼兵刑工]科)$/.test(department)) return '都察院与科道';
   if (CAPITAL_OFFICES.has(department) || /(都督府|兵马指挥司)$/.test(department)) return '翰林与京署';
   const local = /^盐|^(库|织染局|税课局)$/.test(department);
   if (!local && /^(东厂|锦衣卫|惜薪司|钟鼓司|宝钞司|混堂司|尚宝司)$|[监局库庫房]$/.test(department)) return '厂卫与内廷';
@@ -69,9 +68,14 @@ function departmentGroup(department: string): string {
 }
 
 function rosterGroup(person: Entity, officeDepartments: Record<string, string>): string {
-  const departments = appointments(person).map(item => officeDepartments[item.office]);
-  if (departments.includes('内阁')) return '内阁';
-  if (departments.length) return departmentGroup(departments.find(Boolean) ?? '');
+  const posts = appointments(person);
+  if (posts.some(post => officeDepartments[post.office] === '内阁')) return '内阁';
+  if (posts.length) {
+    const central = posts.find(post => !post.territory && officeDepartments[post.office]);
+    const department = officeDepartments[(central ?? posts[0]).office] ?? '';
+    if (department.startsWith('南京')) return '南京各部';
+    return central ? departmentGroup(department) : '地方与边镇';
+  }
 
   const description = String(person.data.identity_description ?? '');
   const location = String(person.data.location ?? '');

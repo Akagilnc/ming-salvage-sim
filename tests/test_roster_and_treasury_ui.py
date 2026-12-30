@@ -23,6 +23,12 @@ def test_records_office_departments(player):
     assert all(set(a) == {"office", "territory", "holders", "acting", "role"} for a in appointments)
     assert all(not {"loyalty", "taels", "dossier"}.intersection(person) for person in people)
 
+    game = player.client.app.state.web.game
+    calendar = game.court.read.calendar()
+    game.interaction("month", "accepted", {"date": calendar.data}, calendar=calendar)
+    assert game.court.read.opening_snapshot() is None
+    assert player.client.get("/records").json()["office_departments"] == departments
+
 
 def test_emperor_roster(game_db):
     with closing(Court(game_db)) as court:
