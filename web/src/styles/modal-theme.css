@@ -21,8 +21,8 @@
 }
 
 
-/* 弹窗内所有元素背景一律透明（通配），文字直贴背景图 */
-.modal-bg-state *,
+/* 奏疏仅清空正文底色，保留标题栏与关闭按钮。 */
+.modal-bg-state :where(.modal-scroll, .modal-scroll *),
 .modal-bg-chat * {
   background: transparent;
   backdrop-filter: none;
@@ -30,13 +30,29 @@
 }
 
 
-/* 弹窗标题栏：透明、大字居中、无深色底。
+/* 弹窗标题栏：大字居中。
  * #1475：:not(.modal-header-bare)——hideTitle（召对并入左卡身份）时不得以 78px 轨压过 bare 归零。 */
 .modal-bg-state .modal-header:not(.modal-header-bare),
 .modal-bg-chat .modal-header:not(.modal-header-bare) {
   justify-content: center;
   min-height: 78px;
   border-bottom: 1px solid rgba(255, 232, 170, 0.18);
+}
+
+.modal-bg-state .modal-header:not(.modal-header-bare) {
+  background: rgba(24, 17, 13, 0.94);
+  border-bottom: 1px solid rgba(212, 165, 92, 0.35);
+  position: relative;
+  z-index: 2;
+  padding-inline: 72px;
+}
+
+.modal-bg-state .modal-title b {
+  color: inherit;
+}
+
+.modal-bg-state .decision-options > .treasury-warning {
+  color: #971f17;
 }
 
 .modal-bg-state .modal-title,

@@ -194,7 +194,12 @@ function Options({ open, multi, siblingApproved, props }: {
       inFlight.current = false;
     }
   }
+  const emptyTreasury = props.treasury?.国库 != null && props.treasury.国库 <= 0;
+  const titles = open[0].options.map(option => option.title);
+  const barred = !multi && titles.length === 2 && titles.includes('收回') && titles.includes(hold);
   return <div className="decision-options">
+    {barred && <small className="decision-option-hint">外廷以祖制力谏，中旨亦不可颁，仅可收回或留中。</small>}
+    {emptyTreasury && !siblingApproved && <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
     {!siblingApproved && open.map(p => p.options.map(({ title, note }, index) => {
       if (multi && !isApproval(title)) return null;
       return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`} onClick={() => apply(hold, { paper: p, index })}>

@@ -24,6 +24,7 @@ class Works:
         tools=[read_records, Tool(declare, sequential=True)],
         instructions="""你推演真实世界，办本线 items，从 since 推到 today。调用 declare 交 declaration（尽量一次交齐本线全部 items，也可分批交）；每件全部改动一份 declaration，只归本件，decree 留空。返回 recorded 已直落实账，不重复；有 next 的只改交该件即可，未交件不会受损。无变动也交 facts 空表。缺材料用 read_records。
 事务附 started 与 months_open；抄没、追赃、输捐以人物 taels 为底数，付方记负数并配 counterpart（国库或内库）实扣入库。家产清讫、查案水落石出或已转入常态之事务，及时记 status 为往事。
+凡报已到任、接印、交印、罢免、升迁或复职，须在同一份 declaration 的 facts 中交齐相关官职的 incumbency（正任 holders、暂署 acting）。transit_to 尚示赴任在途的，只报在途或待抵，不得报「已到部接印」。
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，密件在 ask 写单行题目；常务有司自办留空。items 含天下事时，若欠饷、流民饥荒、阉党专权、借帑未还、边警等公开危机尚未解决，在天下事的 proposal 中列出一至两件须皇帝决断的具体取舍。
 将 due_events 中的政治节点按局势推演为本月天下事并写入 proposal，新建或更新 affair，触发或办结时从该节点 terminal_reason_labels 选一项记入 historical_event.terminal_reason，免得重复触发。
 fiscal_pressure 显示太仓见底或军饷、官俸持续累欠时，依局势沿三线分三档递进，不原地踏步：①边军哗变入关，关宁、蓟镇、山海关等累欠严重，索饷请愿→哗变弃防→皇太极率清兵破关直抵京师；②军队哗变造反，京营、宣大、东江等长期无饷，闹饷→营啸杀将倒戈→兵变逼宫；③流民破京入宫，陕灾未解，陕西流民起、陕边官军无饷不战→破州县席卷中原→直入皇宫。
