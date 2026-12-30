@@ -21,10 +21,10 @@ from ming.month_steps.bench import Bench
 from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
-from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
-from tests.recorded import GRANTS, GARRISON_LOSS, RECORDED, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
+from tests.desk_models import choose_all, decree, echoed, nightly, recorded_declarations, request, works, worlds
+from tests.recorded import GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying, retried
-from tests.test_desk import ACCEPTED, REJECTED, answering, player
+from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
 __all__ = ["player"]
 
@@ -823,3 +823,72 @@ def test_fiscal_cuts_use_save_opening_and_active_payment_terms(player):
     ]
     assert read.arrears_summary(next_month(date), "open")["fiscal_cuts"] == [cuts[0], cuts[2]]
     assert "fiscal_cuts" not in read.arrears_summary(date, "emperor")
+
+
+def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, audit, monkeypatch):
+    from ming.month_steps.work import Works
+
+    court = player.client.app.state.web.game.court
+    run, settle = Works.run, court.settle_accounts
+    events_seen = []
+
+    def accounts(*args, **kwargs):
+        assert stock(audit(game_db)) == before + 100
+        settle(*args, **kwargs)
+        events_seen.append("settled")
+
+    def echo(messages):
+        events_seen.append(("echo", len(request(messages)["items"])))
+        return echoed(request(messages))
+
+    def rumour(messages):
+        events_seen.append("rumour")
+        return RECORDED_REPLIES["rumour"]
+
+    async def observe(self, front, watch):
+        task = next(iter(front.values()))
+        if task.kind == "天下事":
+            events_seen.append(("world", stock(audit(game_db))))
+        await run(self, front, watch)
+        events_seen.append("world_done" if task.kind == "天下事" else "landed")
+
+    monkeypatch.setattr(Works, "run", observe)
+    monkeypatch.setattr(court, "settle_accounts", accounts)
+    steps["echo"], steps["rumour"] = replaying(echo), replaying(rumour)
+    steps["work"] = works(({"text": "着户部拨银百两入内库。"}, pay(100))).model()
+    player.night(decree("着户部拨银百两入内库。"), *(decree(f"京营查饷第{i}队。", ["黄立极"]) for i in range(5)))
+    before = stock(audit(game_db))
+    assert player.press()["failure"] is None
+    assert events_seen[:4] == ["landed", "landed", "settled", ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
+    assert events_seen[4] == "world_done"
+    assert len(events_seen) == 7 and set(events_seen[5:]) == {("echo", 6), "rumour"}
+
+
+def test_rumour_receives_three_most_recent_months_newest_first(player, steps):
+    seen = []
+    steps["rumour"] = replaying(lambda m: seen.append(request(m)) or f"第{len(seen)}月风声。")
+    history = []
+    for month in range(1, 6):
+        desk = player.press()["desk"]
+        assert desk["rumour"] == f"第{month}月风声。"
+        assert seen[-1]["context"]["recent_rumours"] == history[:3]
+        history.insert(0, desk["rumour"])
+        player.answer()
+
+
+def test_whisper_is_private_to_the_months_desk(player, steps):
+    line = "皇爷，省里先紧着大营发饷，余下的怕是轮不到守城的弟兄。"
+    steps["world"] = replaying([json.dumps({"world": [], "waiting": "无人候见。", "whisper": f" {line} "}),
+                                worlds().rounds({})])
+    desk = player.press()["desk"]
+    assert desk["whisper"] == line and desk["world"] == []
+    read = player.client.app.state.web.game.court.read
+    for identity in ("open", "public", Officials(people=["毕自严"]), "emperor", "audit"):
+        whispers = read.facts(identity, kind="desk", detail={"section": "whisper"})
+        if identity in ("emperor", "audit"):
+            assert [(f.detail["line"], f.detail.get("audience")) for f in whispers] == [(line, "personal")]
+        else:
+            assert not whispers, identity
+    assert player.reopen()["desk"] == desk
+    player.answer()
+    assert player.press()["desk"]["whisper"] is None
