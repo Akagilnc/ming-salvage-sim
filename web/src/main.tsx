@@ -286,6 +286,7 @@ export function App() {
     {closedScroll ? <AudienceClosed onLeave={() => setLingering(null)} /> : <AudienceComposer
       input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
       dismissDisabled={acting} waitingPeople={waitingPeople.filter(name => !hall.includes(name))}
+      onRoster={toggle('roster')}
       onInput={setInput} onSay={words => void action({ action: 'say', words })} onDismiss={() => void action({ action: 'dismiss' })} />}
   </>;
   return <Stream {...stream}>{delta => {

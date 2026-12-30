@@ -69,6 +69,11 @@ export function AudienceHeader(props: {
   </header>;
 }
 
+function formatDecreeWords(raw: string): string {
+  const trimmed = raw.trim();
+  return /^(?:传朕旨意|朕降旨|着即|降旨|传旨|旨意)/.test(trimmed) ? trimmed : `传朕旨意：${trimmed}`;
+}
+
 export function AudienceComposer(props: {
   input: string;
   composerDisabled: boolean;
@@ -77,14 +82,20 @@ export function AudienceComposer(props: {
   waitingPeople: string[];
   onInput: (value: string) => void;
   onSay: (words: string) => void;
+  onRoster: () => void;
   onDismiss: () => void;
 }) {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!props.input.trim()) return;
-    const words = props.input;
+    const words = props.input.trim();
+    if (!words) return;
     props.onInput('');
     props.onSay(words);
+  };
+  const issueDecree = () => {
+    if (!props.input.trim()) return;
+    props.onInput('');
+    props.onSay(formatDecreeWords(props.input));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -94,14 +105,19 @@ export function AudienceComposer(props: {
   };
   return <form className="chat-composer" onSubmit={submit}>
     <div className="chat-input">
-      <textarea aria-label="朕谕" placeholder="陛下有何旨意…（问计不成旨，拍板须明言降旨；宣 X / 退朝 都是话）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
+      <textarea aria-label="朕谕" placeholder="输入问话或旨意…（Shift+Enter 发送问话）" value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
     </div>
     <div className="composer-actions">
-      <button className="primary-action" disabled={props.sendDisabled}>谕</button>
+      <button type="submit" className="secondary-action" disabled={props.sendDisabled}
+        title="向在殿臣工问计、商议（不成旨）">问话</button>
+      <button type="button" className="primary-action" disabled={props.sendDisabled}
+        onClick={issueDecree} title="明言降旨拍板，退朝后交有司落实">明发圣旨</button>
+      <button type="button" className="secondary-action" disabled={props.composerDisabled}
+        onClick={props.onRoster} title="打开名册，点选臣工宣召入殿">宣召臣工</button>
       {props.waitingPeople.map(name => <button key={name} type="button" className="secondary-action"
         disabled={props.composerDisabled} onClick={() => props.onSay(`宣${name}入殿`)}>宣{name}入殿</button>)}
       <button type="button" className="secondary-action composer-retreat" onClick={props.onDismiss}
-        disabled={props.dismissDisabled} title={props.dismissDisabled ? "大臣回话中，请稍候" : undefined}>散夜</button>
+        disabled={props.dismissDisabled} title={props.dismissDisabled ? "大臣回话中，请稍候" : "结束本场召对，返回案头"}>退朝回殿</button>
     </div>
   </form>;
 }
