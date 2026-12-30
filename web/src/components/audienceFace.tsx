@@ -8,9 +8,10 @@ function portraitSrc(name: string): string {
 }
 
 function VanishingImage(props: { name: string; framed: boolean }) {
-  const [hidden, setHidden] = React.useState(false);
-  if (hidden) return null;
-  const image = <img src={portraitSrc(props.name)} alt={props.name} onError={() => setHidden(true)} />;
+  const [status, setStatus] = React.useState<'loading' | 'ready' | 'failed'>('loading');
+  if (!props.name.trim() || status === 'failed') return null;
+  const image = <img src={portraitSrc(props.name)} alt="" className={status === 'loading' ? 'portrait-loading' : undefined}
+    onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />;
   return props.framed ? <div className="p-avatar">{image}</div> : image;
 }
 
@@ -24,7 +25,7 @@ function HallHead(props: { setting: Night['setting']; year: number; month: numbe
 function HallRoster(props: { hall: string[] }) {
   return <div className="p-roster p-compact" aria-label="在殿花名册">
     {props.hall.map(name => <div className="p-roster-item" key={name}>
-      <VanishingImage name={name} framed />
+      <VanishingImage key={name} name={name} framed />
       <div>{name}</div>
     </div>)}
   </div>;

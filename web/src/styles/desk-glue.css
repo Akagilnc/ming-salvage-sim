@@ -194,8 +194,8 @@ details.right-drawer-row {
 
 /* The roster line is the whole appointment string, longer than an old office title. */
 .right-drawer-minister-row .right-drawer-row-name {
-  flex: 0 1 auto;
-  min-width: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .right-drawer-minister-row .right-drawer-minister-office {
   flex: 1 1 auto;

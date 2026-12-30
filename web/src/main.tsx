@@ -9,7 +9,7 @@ import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
 import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrollMessages';
-import type { Action, Desk, Panel, Records, Snapshot, TextUpdate } from './types';
+import type { Action, Desk, Panel, Records, Snapshot, TextUpdate, Treasury } from './types';
 import './styles.css';
 
 // Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
@@ -79,7 +79,8 @@ function Stream(props: {
 function recentSituations(book: Records, desk: Desk) {
   const situations = new Map<string, Situation>();
   for (const { id, title: name, petitions } of desk.matters) {
-    if (petitions.length && petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
+    if (!petitions.length) continue;
+    if (petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
     situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
   }
   for (const { kind, data, key: name, id } of book.entities) {
@@ -88,6 +89,42 @@ function recentSituations(book: Records, desk: Desk) {
     if (echo) situations.set(name, { id, name, target: { kind: 'echo', id: echo.decree_id } });
   }
   return [...situations.values()];
+}
+
+function committedSpend(matters: Desk['matters']) {
+  const committed: Record<Treasury, number> = { 国库: 0, 内库: 0 };
+  for (const { petitions } of matters) {
+    for (const { choice, options } of petitions) {
+      if (choice === null) continue;
+      const cost = options[choice].cost_wan;
+      committed.国库 += (cost?.国库 ?? 0) * 10000;
+      committed.内库 += (cost?.内库 ?? 0) * 10000;
+    }
+  }
+  return committed;
+}
+
+function useSettlingSince(snapshot: Snapshot | null, settling: boolean) {
+  const date = snapshot?.game?.desk.date;
+  const key = date ? `ming:settling:${snapshot?.save ?? ''}:${date.year}-${date.month}` : null;
+  const [since, setSince] = React.useState(0);
+  React.useLayoutEffect(() => {
+    if (!key) return;
+    let start = Date.now();
+    try {
+      if (!settling) {
+        sessionStorage.removeItem(key);
+        return;
+      }
+      const stored = Number(sessionStorage.getItem(key));
+      if (Number.isFinite(stored) && stored > 0) start = stored;
+      else sessionStorage.setItem(key, String(start));
+    } catch {
+      // Keep timing within this page when storage is unavailable.
+    }
+    if (settling) setSince(start);
+  }, [key, settling]);
+  return since;
 }
 
 export function App() {
@@ -198,6 +235,8 @@ export function App() {
 
   const stream = { onState: refresh, onHall, onDesk, onError: setStreamError };
 
+  const settling = snapshot?.game?.face === 'month' && !snapshot.game.desk.filled;
+  const settlingSince = useSettlingSince(snapshot, settling);
   if (!snapshot) return <Stream {...stream}>
     {() => <div className="loading-screen"><div className="loading-panel"><p>{streamError || '正在打开…'}</p></div></div>}
   </Stream>;
@@ -213,7 +252,6 @@ export function App() {
     && game.night?.closed === true && game.night.id === lingering.night;
   const onScroll = audience || closedScroll;
   const month = game.face === 'month';
-  const settling = month && !game.desk.filled;
   const deskClosed = game.desk.closed;
   const deskActionDisabled = acting || settling || !deskClosed;
   const turns = night?.turns ?? [];
@@ -221,7 +259,9 @@ export function App() {
   const people = book.entities.filter(entity => entity.kind === 'person');
   const situations = recentSituations(book, game.desk);
   const drawerOpen = panelTitle(panel) !== null;
-  const count = game.desk.matters.flatMap(matter => matter.petitions).filter(petition => petition.choice === null).length;
+  const committed = committedSpend(game.desk.matters);
+  const count = game.desk.matters.filter(matter =>
+    matter.petitions.length > 0 && !matter.ruled && matter.petitions.some(p => p.choice === null)).length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
   // The chat row is the audience. Every other landing uses the desk row.
   const form = onScroll ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
@@ -254,7 +294,7 @@ export function App() {
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
   const plaqueDate = settling ? game.desk.date : game.date;
   const furniture = <DeskFurniture
-    treasury={game.treasury} detail={game.treasury_detail} waitingNote={waitingNote}
+    treasury={game.treasury} committed={committed} detail={game.treasury_detail} waitingNote={waitingNote}
     year={plaqueDate.year} month={plaqueDate.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={acting || settling || !game.desk.filled} rosterOpen={panel === 'roster'} petitionCount={count}
@@ -272,7 +312,7 @@ export function App() {
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
     people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    target={deskTarget} treasury={game.treasury} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing} choosePending={choosePending}
+    settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing} choosePending={choosePending}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
