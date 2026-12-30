@@ -16,6 +16,17 @@
   pointer-events: none;
 }
 
+.hud2-issue-quad .situation-row-head {
+  margin-bottom: 0;
+}
+.hud2-issue-quad .situation-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+
 /* The terrain image used to be an SVG image filling the map tile. */
 .hud2-map-quad .map-terrain-image {
   position: absolute;
@@ -67,6 +78,13 @@
   background: #e6d5ae;
   color: #342418;
   box-shadow: inset 0 0 0 5px rgba(92, 54, 20, 0.12), 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+.modal-bg-state .bulk-hold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px;
 }
 
 /* Global button padding would inset the close mark inside the 40px icon button. */

@@ -83,15 +83,18 @@ export function DeskModal(props: DeskModalProps) {
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" late={late('rumour')} entries={desk.rumour ? [<Entry key="rumour" text={desk.rumour} />] : []} />
         <Paper kicker={kicker} title="旨意回音" late={echoLate} entries={[
-          ...desk.echoes.map((echo, index) => <Entry key={echo.decree_id} echoId={echo.decree_id} label={echo.title} text={echo.line}
-            detail={echo.detail} defaultOpen={index < 3} />),
+          ...desk.echoes.map(echo => <Entry key={echo.decree_id} echoId={echo.decree_id} label={echo.title} text={echo.line}
+            detail={echo.detail} defaultOpen={false} />),
           ...desk.reports.map(report => <Entry key={report.item_id} label={`密报 · ${report.handler}`} text={report.text} />),
         ]} />
         <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
+        <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
+        {desk.whisper?.trim() && <Paper kicker={kicker} title="御前低语 · 王承恩" late={false}
+          entries={[<Entry key="whisper" text={desk.whisper} />]} />}
+        {!props.settling && <BulkHold {...props} />}
         {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
-        <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
           <strong>案头奏疏已批毕</strong>
           <button type="button" disabled={props.acting} onClick={props.onOpenAudience}>召对</button>
@@ -126,11 +129,45 @@ function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean })
     </ol>
     <p role="timer">已等待 {seconds < 60 ? seconds : `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')}`} 秒</p>
     <p>正在推演本月朝局与各地奏报，通常需数分钟，内容将陆续呈上，请勿刷新。</p>
+    <p>核账期间可点右上角 ✕ 暂闭弹窗，查阅名册或史册。</p>
   </div>;
 }
 
 const hold = '留中';
 const revise = '发回改票';
+
+function matterHolds(matter: Matter) {
+  if (matter.ruled || matter.petitions.length < matter.signers.length) return [];
+  const holds = [];
+  for (const petition of matter.petitions) {
+    if (petition.choice != null) continue;
+    const index = petition.options.findIndex(option => option.title === hold);
+    if (index >= 0) holds.push({ id: petition.id, index });
+  }
+  return holds;
+}
+
+function BulkHold({ desk, choosePending, acting, onChoose }: DeskModalProps) {
+  const [bulkHolding, setBulkHolding] = useState(false);
+  const groups = desk.matters.map(matterHolds).filter(holds => holds.length > 0);
+  if (groups.length < 2 && !bulkHolding) return null;
+  async function holdAll() {
+    setBulkHolding(true);
+    try {
+      for (const { id, index } of groups.flat()) {
+        if (!await onChoose(id, index)) break;
+      }
+    } finally {
+      setBulkHolding(false);
+    }
+  }
+  return <div className="decision-document bulk-hold">
+    <strong>有司请旨</strong>
+    <button type="button" className="secondary-action" disabled={choosePending || bulkHolding || acting} onClick={holdAll}>
+      {bulkHolding ? '正在留中…' : '其余全留中'}
+    </button>
+  </div>;
+}
 
 function isApproval(title: string) {
   return title !== hold && title !== revise;

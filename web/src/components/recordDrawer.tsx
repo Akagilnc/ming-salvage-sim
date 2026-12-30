@@ -150,7 +150,7 @@ function RosterList(props: {
 
 function DecreeList(props: { book: Records }) {
   return <>
-    <p className="right-drawer-row-meta">召对口头所降旨意将于过月转译后记入此册；当月可先于起居录查阅原话。</p>
+    <p className="right-drawer-row-meta">召对口头所降旨意将于次月编录入册；当月可先于起居录查阅原话。</p>
     {props.book.entities.filter(entity => entity.kind === 'decree').map(entity => <div key={entity.id} className="right-drawer-row right-drawer-row-building">
       <div className="right-drawer-row-name"><MarkdownText>{String(entity.data.text)}</MarkdownText></div>
       <div className="right-drawer-row-meta"><MarkdownText>{`${String(entity.data.origin)} · ${String(entity.data.people)}`}</MarkdownText></div>
