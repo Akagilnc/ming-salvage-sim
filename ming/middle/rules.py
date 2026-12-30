@@ -1,14 +1,11 @@
 """Deterministic entity × field rules; prose and intent are never inspected."""
 
-import json
 import math
 from collections.abc import Callable, Mapping, Sequence
-from decimal import Decimal
 from difflib import get_close_matches
-from typing import Any, Never, cast
+from typing import Any, cast
 
 from pydantic import ValidationError
-from pydantic_ai import ModelRetry
 from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, literal, or_, select, true
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
@@ -18,8 +15,9 @@ from ming.middle.appointments import (
 )
 from ming.middle.calendar import CAPITAL
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
-from ming.middle.fiscal import OUTPUT_METRICS, WAN, central_loss, current_paid, has_obligation, obligation
-from ming.middle.fields import FIELDS, FIELDS_BY_KIND
+from ming.middle.fiscal import OUTPUT_METRICS
+from ming.middle.money import check_money, money_amounts as money_amounts
+from ming.middle.fields import FIELDS_BY_KIND, fail as fail, field_values as field_values
 from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
@@ -71,12 +69,6 @@ def name_expected(ledger: Ledger, kind: str | tuple[str, ...], value: str) -> di
         return catalogue(owners)
     found = catalogue(ledger.read(matching_names(query, [value])))
     return (found or {"status": "not_found", "tool": "read_records"}) if isinstance(kind, str) else {"catalogue": kind, **found}
-
-
-def fail(field: str, value: object, expected: object, how: str) -> Never:
-    raise ModelRetry(json.dumps({
-        "field": field, "current": value, "expected": expected, "action": how,
-    }, ensure_ascii=False))
 
 
 def reference_key(ledger: Ledger, kind: str, value: str, facts: Sequence[Fact] = ()) -> str | None:
@@ -196,101 +188,3 @@ def check_chief(fact: Fact, index: int, eligible: set[str]) -> None:
             if person not in eligible:
                 fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(eligible),
                      "首辅须为在任阁臣；可在同份声明中先任大学士，再任首辅。重交整份。")
-
-
-def check_money(fact: Fact, change: Change, path: str) -> None:
-    if change.field != "taels":
-        if change.counterpart is not None:
-            fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
-                 "删掉 counterpart。它只属于 taels，重交整份。")
-        return
-    if fact.entity_type == "affair" and (change.counterpart is None or change.counterpart.entity_type == "affair"):
-        fail(path + ".counterpart", change.model_dump()["counterpart"],
-             {"entity_type": [kind for kind in FIELDS_BY_KIND if kind != "affair"], "entity": "收方正名"},
-             "事务给散须填实际收银的军队、财政科目、地区、属地或阶级等，不转给另一桩事务；改解的银由原事务直接散给新收方。用 read_records 核对正名，重交整份。")
-    if change.counterpart is None:
-        if change.value < 0:
-            fail(path + ".counterpart", None, {"entity_type": list(FIELDS_BY_KIND), "entity": "收方正名"}, "支出补上 counterpart 收方，重交整份。")
-        return
-    kind = change.counterpart.entity_type
-    # The imported calendar is addressable even though it has no writable fields.
-    if kind not in FIELDS_BY_KIND and kind != "calendar":
-        fail(path + ".counterpart.entity_type", kind, list(FIELDS_BY_KIND), "收方类型改成 expected，重交整份。")
-    if kind in {"army", "fiscal"} and change.purpose is None:
-        fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
-             "付给军队或财政科目的款补上 purpose，重交整份。")
-    if fact.entity_type == "affair" and kind not in {"army", "fiscal"}:
-        change.purpose = None
-    if change.value > 0:
-        fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
-             "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
-
-
-def money_amounts(
-    fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
-) -> tuple[Item, Item]:
-    """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
-    change = fact.changes[0]
-    balance = projected[payer.kind, payer.key]["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
-    requested = Decimal(str(change.value))
-    amount = max(requested, -max(Decimal(0), balance))
-    reason = "balance" if amount != requested else None
-    receipt: Item = {}
-    recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
-    rate = Decimal(0)
-    if payer.kind == "account" and payer.key == "国库" and recipient is not None and recipient[0] == "army":
-        rate = Decimal(str(central_loss("jingyun", projected)))
-    delivered = -amount * (Decimal(1) - rate)
-    row = projected.get(recipient) if recipient else None
-    if recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}:
-        owes = has_obligation(change.purpose, recipient[0], row["data"])
-        if owes or payer.kind == "affair":
-            limit = "arrears_taels" if change.purpose == "补欠" else "month_remaining"
-            date = projected["calendar", "world"]["data"]
-            prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
-            if limit not in row:
-                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
-                row[limit] = Decimal(str(max(0, due))) * WAN
-            if rate >= 1 and -amount > row[limit]:
-                amount, reason = -row[limit], "obligation"
-            elif delivered > row[limit]:
-                reason = "obligation"
-                delivered = row[limit]
-                amount = -(row[limit] / (Decimal(1) - rate))
-            row[limit] -= delivered
-            if owes and change.purpose == "当月饷":
-                receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
-            elif owes:
-                receipt["arrears"] = float(row[limit] / WAN)
-    if payer.kind == "affair":
-        projected[payer.kind, payer.key]["funds"] += amount
-    if row is not None and "funds" in row:
-        row["funds"] -= amount
-    return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
-            **({"received": float(delivered)} if rate > 0 else {})}, receipt
-
-
-def field_values(
-    fact: Fact,
-    data: dict[str, Any],
-    amount: float | None,
-) -> dict[str, Any]:
-    nominal = {c.field: c.value for c in fact.changes}
-    actual = dict(nominal)
-    if amount is not None:
-        actual["taels"] = amount
-    for field, value in actual.items():
-        rule = FIELDS[fact.entity_type, field]
-        if rule.bounds is not None:
-            value = min(rule.bounds[1], max(rule.bounds[0], value))
-        actual[field] = value
-    if "payment_policy" in actual:
-        actual["payment_policy"] = {key: min(1, max(0, value)) if key in {"factor", "defer"} else value
-                                    for key, value in actual["payment_policy"].items()}
-    changes = dict(actual)
-    if amount is not None:
-        if fact.entity_type in ("account", "person"):
-            changes["taels"] += data.get("taels", 0)
-        else:
-            del changes["taels"]
-    return {"text": fact.text, "changes": changes, "nominal": nominal, "actual": actual, "audience": fact.audience}
