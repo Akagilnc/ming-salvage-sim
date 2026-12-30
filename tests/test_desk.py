@@ -593,6 +593,18 @@ def test_only_closures_not_yet_echoed_need_another_month(player, steps):
             if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"], ["新案"]]
 
 
+def test_echo_keeps_only_the_other_items_receipt(player, steps):
+    player.night(decree("拨银入内库。"))
+    steps["work"] = works(({"kind": "夜旨"}, pay(3)), ({"kind": "天下事"}, pay(7))).model()
+    steps["echo"] = answering(answers := [])
+    player.press()
+    given, = answers
+    receipt, = [r for item in given["items"] for r in item["landed"] if r["event"] == "received"]
+    assert receipt["received"] == 3 and not receipt.get("text")
+    purse = next(row for row in given["linked"]["state"] if row["key"] == "内库")
+    assert [r["text"] for r in purse["recent"] if r["kind"] == "收款"] == ["7两"]
+
+
 def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, audit):
     remit = pay(3)["facts"][0]
     remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": "赈银"}

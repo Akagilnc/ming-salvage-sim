@@ -577,6 +577,7 @@ class Records:
 
     def recent(
         self, identity: Identity, ids: list[UUID], months: Sequence[Item],
+        *, landed: set[tuple[str, str]] | None = None,
     ) -> tuple[tuple[EntityView, ...], dict[UUID, list[Item]]]:
         """Entities as they stand, and what their history says of these months."""
         recent: dict[UUID, list[Item]] = defaultdict(list)
@@ -584,6 +585,9 @@ class Records:
             for fact in project_facts(self._ledger, identity, FACT_ROWS.where(
                 F.entity_id.in_(ids), F.kind.in_(tuple(RECENT_KINDS)), or_(*(facts_in_month(month) for month in months)),
             )):
+                # The last month includes every visible result of each landed item and event type.
+                if landed and (fact.detail.get("item_id"), fact.kind) in landed and in_month(fact.detail, months[-1]):
+                    continue
                 text = fact.detail.get("text") or ""
                 if fact.kind == "received" and not text.strip():
                     text = receipt_text(fact.detail)

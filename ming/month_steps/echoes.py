@@ -15,7 +15,6 @@ from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.invoke import invoke
 from ming.middle.money import WAN
-from ming.middle.reading import RECENT_KINDS
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
 from ming.middle.view import FactView
@@ -61,14 +60,10 @@ class Echoes:
         links = self.court.read.links(entities)
         undone = {f.entity_id for f in worked if f.detail.get("unhandled")}
         deps = Answers(self.court, "open", set(ids))
-        linked = linked_state(self.court, (key for found in links.values() for key in found), date, "open")
-        landed = {(r["kind"], r["key"], RECENT_KINDS.get(r["event"]), r["text"])
-                  for rows in results.values() for r in rows if r.get("text")}
-        for entity in linked["state"]:
-            entity["recent"] = [
-                entry for entry in entity["recent"] if entry.get("month") != date["month"]
-                or (entity["kind"], entity["key"], entry["kind"], entry["text"]) not in landed
-            ]
+        linked = linked_state(
+            self.court, (key for found in links.values() for key in found), date, "open",
+            landed={(str(item), row["event"]) for item, rows in results.items() for row in rows},
+        )
         inputs = encode_inputs({
             "today": desk_day(date), "since": desk_day(closing), "date": {k: date[k] for k in ("year", "month")},
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.court.read.treasury(live=True).items()},
