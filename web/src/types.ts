@@ -11,7 +11,11 @@ export interface Fact {
   emperor_words: string;
   detail: Record<string, unknown>;
 }
-export interface Records { entities: Entity[]; facts: Fact[] }
+export interface Records {
+  entities: Entity[];
+  facts: Fact[];
+  office_departments?: Record<string, string>;
+}
 export type Panel = 'roster' | 'orders' | 'history' | 'settings' | 'saves' | 'menu' | 'petitions' | null;
 export type TextUpdate = string | { replace: string };
 export interface Turn { id: string; emperor_words: string; scene: string }

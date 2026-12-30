@@ -10,6 +10,20 @@ from ming.middle.court import Court
 from ming.middle.record_pages import RecordScope
 
 
+def test_records_office_departments(player):
+    book = player.client.get("/records").json()
+    people = [e["data"] for e in book["entities"] if e["kind"] == "person"]
+    appointments = [a for person in people for a in person["appointments"]]
+    departments = book["office_departments"]
+    assert set(departments) == {a["office"] for a in appointments}
+    assert all(isinstance(value, str) for value in departments.values())
+    assert departments["内阁首辅"] == departments["内阁大学士"] == "内阁"
+    assert departments["户部尚书"] == "户部"
+    assert departments["兵部尚书"] == "兵部"
+    assert all(set(a) == {"office", "territory", "holders", "acting", "role"} for a in appointments)
+    assert all(not {"loyalty", "taels", "dossier"}.intersection(person) for person in people)
+
+
 def test_emperor_roster(game_db):
     with closing(Court(game_db)) as court:
         court.record(("person", "郭允厚"), [("changed", {})], {"status": "offstage"})

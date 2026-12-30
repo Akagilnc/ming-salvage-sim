@@ -59,7 +59,7 @@ export function DeskFurniture(props: SituationProps & {
     <MenuButton onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
-    <WoodPlaque label="名册" title="名册：查看在朝官吏" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
+    <WoodPlaque label="名册" title="名册：查看朝野人物" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="召对起居录" onClick={props.onToggleHistory} />
     <DeskCommand spec={CMD.过月} caption="过月" title={hint} ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />

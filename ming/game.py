@@ -210,6 +210,17 @@ class Game:
         admitted = {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
         return [*explicit, *(name for person, name in candidates.items() if person not in admitted)]
 
+    def records(self) -> dict[str, Any]:
+        book = self.court.read.read_records("emperor")
+        office_names = {
+            appointment["office"]
+            for entity in book["entities"] if entity["kind"] == "person"
+            for appointment in entity["data"].get("appointments", [])
+        }
+        offices = self.court.read.entities("emperor", kind="office", key=sorted(office_names)) if office_names else ()
+        book["office_departments"] = {o.key: str(o.data.get("department") or "") for o in offices}
+        return book
+
     def presentation(
         self, facts: ActionFacts | None = None, *,
         resume: Callable[[ActionFacts, tuple[dict[str, Any], ...]], None] | None = None,
