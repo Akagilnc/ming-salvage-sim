@@ -35,7 +35,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
     ("fiscal", "payment_policy"): FieldRule("财政科目付款政策，见 PaymentPolicy；欠额与当月已付由引擎写。"),
     ("fiscal", "value"): FieldRule("财政科目的新值，不累加；具体科目按账本目录。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
-    ("historical_event", "terminal_reason"): FieldRule("饷率亲裁结局，只取该事件 terminal_reason_labels；留中的办理见留中。"),
+    ("historical_event", "terminal_reason"): FieldRule("历史事件结局，只取该事件 terminal_reason_labels；留中的办理见留中。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
     ("incumbency", "acting"): FieldRule("暂署完整人名名单；按戏文声明撤署时写空名单，含义见暂署。"),
     ("incumbency", "multiple"): FieldRule("仅改单地外官员额用此项，entity 写属地加官名；true 多员、false 一员。优先于官名通则，空缺也可单定，不改名单。"),
