@@ -65,6 +65,7 @@ export interface Snapshot {
     failure: Interaction | null;
     reported: Interaction | null;
     pending: Interaction | null;
+    waiting_people?: string[];
     desk: Desk;
   };
 }

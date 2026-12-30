@@ -26,6 +26,24 @@ from tests.test_desk import player
 from tests.test_web import committed, state_updates
 
 
+def test_waiting_people_follow_admissions_only_in_the_current_month(player):
+    court = player.client.app.state.web.game.court
+    assert player.act("open") == 204
+    court.set_hall(court.latest_night().id, ["黄立极"], [])
+    assert player.act("dismiss") == 204
+    player.settle()
+    date = player.press()["date"]
+    player.answer()
+    court.record(("person", "郭允厚"), [("changed", {})], {"status": "active", "waiting_audience": True})
+    court.record(("calendar", "world"), [("desk", {
+        "section": "waiting", "line": "王承恩禀，黄立极、郭允厚候见。", "date": date,
+    })])
+    assert player.state["waiting_people"] == ["郭允厚", "黄立极"]
+    assert player.act("open") == 204
+    court.set_hall(court.latest_night().id, ["黄立极"], [])
+    assert player.state["waiting_people"] == ["郭允厚"]
+
+
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_pending_petitions_allow_audience_but_block_month(player):
     desk = player.desk
