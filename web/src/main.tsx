@@ -76,19 +76,25 @@ function Stream(props: {
   return props.children(delta);
 }
 
+function similarTitle(a: string, b: string) {
+  const left = a.trim();
+  const right = b.trim();
+  return left === right || (left.length >= 2 && right.length >= 2 && (left.includes(right) || right.includes(left)));
+}
+
 function recentSituations(book: Records, desk: Desk) {
   const situations = new Map<string, Situation>();
+  for (const { id, title: name, petitions } of desk.matters) {
+    if (petitions.length && petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
+    situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
+  }
+  const titles = [...situations.keys()];
   for (const { kind, data, key: name, id } of book.entities) {
-    if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
+    if (kind !== 'affair' || data.status === '往事' || titles.some(title => similarTitle(title, name))) continue;
     const echo = desk.echoes.find(e => e.decree_id === id)
       ?? desk.echoes.find(e => e.title === name)
-      ?? desk.echoes.find(e => e.title.trim().length >= 2 && name.trim().length >= 2 && (e.title.includes(name) || name.includes(e.title)));
-    situations.set(name, echo ? { id, name, target: { kind: 'echo', id: echo.decree_id } }
-      : { id, name, note: '本月暂无对应奏疏或回音' });
-  }
-  for (const { id, title: name, petitions } of desk.matters) {
-    if (petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
-    situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
+      ?? desk.echoes.find(e => similarTitle(e.title, name));
+    if (echo) situations.set(name, { id, name, target: { kind: 'echo', id: echo.decree_id } });
   }
   return [...situations.values()];
 }
@@ -218,7 +224,7 @@ export function App() {
   const month = game.face === 'month';
   const settling = month && !game.desk.filled;
   const deskClosed = game.desk.closed;
-  const deskActionDisabled = acting || !deskClosed;
+  const deskActionDisabled = acting || settling || !deskClosed;
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');

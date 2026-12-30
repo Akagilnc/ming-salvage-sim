@@ -172,6 +172,12 @@ function ruling(papers: Petition[], partial = false) {
     <MarkdownText key={paper.id} glossary>{`已批：${source(paper)}${title}`}</MarkdownText>);
 }
 
+function drawsTreasury(text: string) {
+  return text.split(/[，。；！？\n]/).some(clause =>
+    !/(?:追赃|缴入|入(?:太仓|国库)|充实|充盈|不动|不支|不拨|免拨|停拨|暂缓拨)/.test(clause)
+    && /(?:国库|太仓).*?(?:拨|发|支(?!撑)|给|补|赈|付)|(?:由|从|动用?|拨用?|支取?|提取)(?:国库|太仓)/.test(clause));
+}
+
 function Options({ open, multi, siblingApproved, props }: {
   open: Petition[];
   multi: boolean;
@@ -194,12 +200,18 @@ function Options({ open, multi, siblingApproved, props }: {
       inFlight.current = false;
     }
   }
+  const emptyTreasury = props.treasury?.国库 != null && props.treasury.国库 <= 0;
+  const titles = open[0].options.map(option => option.title);
+  const barred = !multi && titles.length === 2 && titles.includes('收回') && titles.includes(hold);
   return <div className="decision-options">
+    {barred && <small className="decision-option-hint">外廷以祖制力谏，中旨亦不可颁，仅可收回或留中。</small>}
     {!siblingApproved && open.map(p => p.options.map(({ title, note }, index) => {
       if (multi && !isApproval(title)) return null;
       return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`} onClick={() => apply(hold, { paper: p, index })}>
         <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + title}</MarkdownText></span>
         <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
+        {emptyTreasury && (drawsTreasury(title) || drawsTreasury(note)) &&
+          <small className="treasury-warning">太仓已罄，批此项恐成空票</small>}
       </button>;
     }))}
     {multi && [hold, revise].map(title => <button type="button" className="decision-option" key={title}
