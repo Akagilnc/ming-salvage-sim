@@ -178,7 +178,7 @@ export function App() {
   } : value);
   const onDesk = (desk: Desk) => setSnapshot(value => value?.game ? { ...value, game: { ...value.game, desk } } : value);
 
-  async function action(value: Action): Promise<boolean> {
+  async function action(value: Action, onRejected?: () => void): Promise<boolean> {
     const navigating = ['new', 'continue', 'load', 'menu'].includes(value.action);
     const owner = navigating ? ++navigation.current : navigation.current;
     let shared = previous.current?.navigation ?? 0;
@@ -205,6 +205,7 @@ export function App() {
       if (value.action === 'settings') setPanel(null);
       return true;
     } catch (reason) {
+      onRejected?.();
       // A 散夜 that never took effect leaves the night to whoever closes it next.
       if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
       if (petition && previous.current?.navigation === shared) {
@@ -286,12 +287,12 @@ export function App() {
   }
   async function onSay(words: string) {
     setAskTopic(null);
-    const accepted = await action({ action: 'say', words, ...(askTopic ? { context: askTopic } : {}) });
-    if (!accepted && previous.current?.navigation === snapshot?.navigation && previous.current?.game?.face === 'audience') {
+    await action({ action: 'say', words, ...(askTopic ? { context: askTopic } : {}) }, () => {
+      if (previous.current?.navigation !== snapshot?.navigation || previous.current?.game?.face !== 'audience') return;
       setPendingWords('');
-      setInput(words);
+      setInput(current => current || words);
       setAskTopic(askTopic);
-    }
+    });
   }
   const onMonth = () => void action({ action: 'month' });
   const waitingPeople = game.waiting_people ?? [];
