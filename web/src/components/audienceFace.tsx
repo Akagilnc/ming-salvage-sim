@@ -39,7 +39,6 @@ export function HallPane(props: { setting: Night['setting']; year: number; month
 
 function SpeakerColumn(props: { speaker: string; caption: string }) {
   return <div className="audience-portrait-block">
-    <VanishingImage name="王承恩" framed />
     <div className="chat-portrait-wrap">
       {props.speaker && <>
         <VanishingImage key={props.speaker} name={props.speaker} framed={false} />

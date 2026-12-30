@@ -50,15 +50,15 @@ export function DeskFurniture(props: SituationProps & {
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onJump={props.onJump} />
-    <TopPlaque left="25.0%" label={<>大明{props.settling && <span className="p-year-tag">核账</span>}</>}
+    <TopPlaque left="25.0%" label={<>大明 {props.settling && <span className="p-year-tag">核账</span>}</>}
       title={`${props.year} 年 ${props.month} 月（${date}）`}>
       {date}
     </TopPlaque>
     <TreasuryPlaque left="38.1%" account="国库" detail={props.detail} title="太仓账面存银（户部国库：起运与盐商税 − 军饷、宗禄、官俸与维护）" amount={props.treasury?.国库} />
     <TreasuryPlaque left="50.9%" account="内库" detail={props.detail} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
     <MenuButton onClick={props.onToggleMenu} />
-    <WoodPlaque label="召对" title={hint ? `召对：${hint}` : '召对：传召臣工面议'} waitingNote={props.waitingNote}
-      ready={ready} top="20.1%" disabled={props.audienceDisabled} closed={!props.deskClosed} onClick={props.onOpenAudience} />
+    <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
+      ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
     <WoodPlaque label="名册" title="名册：查看在朝官吏" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
     <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="召对起居录" onClick={props.onToggleHistory} />
@@ -141,7 +141,7 @@ function deskControlState(props: { closed?: boolean; ready?: boolean }) {
   return props.closed ? ' settlement-closed' : props.ready ? ' ready' : '';
 }
 
-function WoodPlaque(props: { label: string; title: string; top: string; waitingNote?: string; active?: boolean; disabled?: boolean; closed?: boolean; ready?: boolean; onClick: () => void }) {
+function WoodPlaque(props: { label: string; title: string; top: string; waitingNote?: string; active?: boolean; disabled?: boolean; ready?: boolean; onClick: () => void }) {
   const title = props.waitingNote ? `${props.title}｜候见：${props.waitingNote}` : props.title;
   const active = props.active ? ' active' : '';
   const state = deskControlState(props);

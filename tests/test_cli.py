@@ -57,8 +57,6 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     assert pending["date"]["month"] == 11
     assert len(pending["petitions"]) == 1
     petition = pending["petitions"][0]
-    main(["read", "--db", db, "--identity", "audit"])
-    before = json.loads(capsys.readouterr().out)
     rejected = [
         "not json", "1", ' {"words":"x"}', "[]", '{"action":["x"]}',
         '{"action":"say","words":5}',
@@ -66,11 +64,15 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
         *(json.dumps({"action": "choose", "petition": petition["id"], "option": option})
           for option in (-1, len(petition["options"]), "0", 0.5, True)),
         '{"action":"choose","petition":"00000000-0000-0000-0000-000000000000","option":0}',
-        '{"action":"say","words":"退朝后说话"}', '{"action":"open"}', '{"action":"month"}',
+        '{"action":"month"}',
     ]
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
+        assert client.post("/actions", json={"action": "say", "words": "退朝后说话"}).status_code == 409
+        assert client.post("/actions", json={"action": "open"}).status_code == 204
+        main(["read", "--db", db, "--identity", "audit"])
+        before = json.loads(capsys.readouterr().out)
         events = asyncio.Queue()
         client.app.state.web.listeners.add(events)
         statuses = [([client.post("/actions", content=line).status_code for line in rejected],
@@ -86,7 +88,7 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     assert rows[-1]["petitions"] == pending["petitions"]
     main(["read", "--db", db, "--identity", "audit"])
     ledger.append(json.loads(capsys.readouterr().out))
-    assert statuses == [([400] * 14 + [409] * 3, None)] * 2
+    assert statuses == [([400] * 14 + [409], None)] * 2
     assert ledger == [before] * 2
     alternate = str(copyfile(game_db, game_db.with_name("choose.sqlite")))
     monkeypatch.setattr("sys.stdin", io.StringIO(
@@ -165,9 +167,9 @@ def test_cli_preserves_jsonl_and_resumes_failed_month(
     ])))
     main(["audience", "--db", db, "--backend", "claude-cli"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert rows[0] == {"night": None}
-    assert rows[1]["error"]["status"] == 409
-    assert rows[3]["night"] is None and rows[3]["date"]["month"] == 11
+    assert rows[0]["night"] == rows[1]["night"]["id"] == rows[3]["night"]["id"]
+    assert rows[1]["petitions"] == [petition]
+    assert rows[3]["petitions"] == [] and rows[3]["date"]["month"] == 11
     opened = rows[4]["night"]
     assert opened["closed"] is False
     assert rows[5]["month_error"]["type"] == "RuntimeError"

@@ -63,25 +63,19 @@
   overflow-wrap: anywhere;
 }
 
-/* The portrait column takes the room the heading and the roster leave, and pins its contents to the bottom. It never gets shorter than the small avatar, so the avatar does not cover the roster.
-   The portrait box keeps the picture's own shape inside that room, so the caption sits on the picture. */
+/* Keep the caption on the portrait as it fits below the roster. */
 .audience-face .audience-portrait-block {
   flex: 1 1 0;
-  min-height: 42px;
+  min-height: 0;
   container-type: size;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 8px;
-}
-.audience-face .audience-portrait-block > .p-avatar {
-  align-self: flex-start;
-  flex: 0 0 auto;
 }
 .audience-face .chat-portrait-wrap {
   flex: 0 0 auto;
   align-self: flex-start;
-  width: min(100cqw, (100cqh - 42px) * 341 / 512);
+  width: min(100cqw, 100cqh * 341 / 512);
   min-height: 0;
   max-height: none;
   margin: 0;

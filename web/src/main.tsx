@@ -276,7 +276,7 @@ export function App() {
     treasury={game.treasury} detail={game.treasury_detail} waitingNote={waitingNote}
     year={plaqueDate.year} month={plaqueDate.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
-    audienceDisabled={deskActionDisabled} rosterOpen={panel === 'roster'} petitionCount={count}
+    audienceDisabled={acting || settling || !game.desk.filled} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
     onToggleMenu={toggle('menu')} onOpenAudience={onOpenAudience} onToggleRoster={toggle('roster')}
     onTogglePetitions={toggle('petitions')} onJump={target => setPanel('petitions', target)}

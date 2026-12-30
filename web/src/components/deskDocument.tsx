@@ -129,29 +129,64 @@ function SettlingProgress({ desk, echoLate }: { desk: Desk; echoLate: boolean })
   </div>;
 }
 
-function petitions(matter: Matter, props: DeskModalProps) {
-  const papers = matter.petitions;
-  const approved = papers.some(p => p.choice !== null && !['发回改票', '留中'].includes(p.options[p.choice].title));
-  const holds = approved ? papers.flatMap(p => {
-    if (p.choice !== null) return [];
-    const option = p.options.findIndex(o => o.title === '留中');
-    return option < 0 ? [] : [{ id: p.id, option }];
-  }) : [];
-  const entries = papers.flatMap(petition => [
-    <PetitionCopy key={petition.id} petition={petition} people={props.people} />,
-    <OptionList key={`${petition.id}-options`} petition={petition} siblingApproved={approved}
-      choosing={props.choosePending || props.choosing.has(petition.id)} onChoose={option => props.onChoose(petition.id, option)} />,
-  ]);
-  if (papers.length > 1) entries.unshift(<div key="hint" className="matter-hint">
-    本案共 {papers.length} 疏并行，择一而准，余疏可留中。
-    {holds.length > 0 && <button type="button" disabled={props.choosePending || holds.some(({ id }) => props.choosing.has(id))}
-      onClick={async () => {
-        for (const { id, option } of holds) {
-          if (!await props.onChoose(id, option)) break;
-        }
-      }}>余疏一键留中</button>}
-  </div>);
-  return entries;
+const hold = '留中';
+const revise = '发回改票';
+
+function petitions({ petitions: papers }: Matter, props: DeskModalProps) {
+  if (!papers.length) return [];
+  const copies = papers.map(p => <PetitionCopy key={p.id} petition={p} people={props.people} />);
+  const multi = papers.length > 1;
+  const open = papers.filter(p => p.choice === null);
+  return [
+    multi ? <div className="petition-comparison" key="copies">{copies}</div> : copies[0],
+    <div className="decision-document-section" key="ruling">
+      <span className="decision-section-label">{multi ? '圣断' : glossaryText('内阁票拟')}</span>
+      {open.length === 0 && ruling(papers)}
+      {open.length > 0 && open.length < papers.length && ruling(papers.filter(p => p.choice !== null), true)}
+      {open.length > 0 && options(open, multi, props)}
+    </div>,
+  ];
+}
+
+function source(p: Petition) {
+  return p.signer ? `依${p.signer}疏：` : '';
+}
+
+function ruling(papers: Petition[], partial = false) {
+  const choices = papers.map(p => ({ paper: p, title: p.options[p.choice!].title }));
+  const approved = choices.filter(c => c.title !== hold && c.title !== revise);
+  if (papers.length === 1) return <MarkdownText glossary>{`已批：${choices[0].title}`}</MarkdownText>;
+  if (!partial && choices.every(c => c.title === hold)) return <p>已批：全案留中</p>;
+  if (!partial && choices.every(c => c.title === revise)) return <p>已批：发回改票</p>;
+  const shown = !partial && approved.length === 1 && !choices.some(c => c.title === revise) ? approved : choices;
+  return shown.map(({ paper, title }) =>
+    <MarkdownText key={paper.id} glossary>{`已批：${source(paper)}${title}`}</MarkdownText>);
+}
+
+function options(open: Petition[], multi: boolean, props: DeskModalProps) {
+  const disabled = props.choosePending || open.some(p => props.choosing.has(p.id));
+  async function apply(title: string, except?: Petition) {
+    for (const p of open) {
+      if (p === except) continue;
+      const index = p.options.findIndex(option => option.title === title);
+      if (index >= 0 && !await props.onChoose(p.id, index)) break;
+    }
+  }
+  async function choose(p: Petition, index: number) {
+    if (await props.onChoose(p.id, index) && multi) await apply(hold, p);
+  }
+  return <div className="decision-options">
+    {open.map(p => p.options.map(({ title, note }, index) => {
+      if (multi && (title === hold || title === revise)) return null;
+      return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`} onClick={() => choose(p, index)}>
+        <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + title}</MarkdownText></span>
+        <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
+      </button>;
+    }))}
+    {multi && [hold, revise].map(title => <button type="button" className="decision-option" key={title}
+      disabled={disabled || !open.some(p => p.options.some(o => o.title === title))}
+      onClick={() => apply(title)}>{title === hold ? '全案留中' : title}</button>)}
+  </div>;
 }
 
 function Paper(props: { kicker: string; title: string; late: boolean; entries: ReactNode[]; matterId?: string }) {
@@ -191,19 +226,5 @@ function PetitionCopy({ petition, people }: { petition: Petition; people: Entity
       {petition.revision_of && <small>改票</small>}
     </div>}
     <MarkdownText glossary>{petition.text}</MarkdownText>
-  </div>;
-}
-
-function OptionList(props: { petition: Petition; siblingApproved: boolean; choosing: boolean; onChoose: (option: number) => void }) {
-  const { options, choice } = props.petition;
-  return <div className="decision-document-section">
-    <span className="decision-section-label">{glossaryText('内阁票拟')}</span>
-    {props.siblingApproved && choice === null && <p className="petition-sibling-hint" role="note">本案已准他疏；再批将并行叠加（可能重复拨银），无意并行请留中或发回改票。</p>}
-    {choice !== null ? <MarkdownText glossary>{`已批：${options[choice].title}`}</MarkdownText> : <div className="decision-options">
-      {options.map((option, index) => <button type="button" className="decision-option" disabled={props.choosing} key={index} onClick={() => props.onChoose(index)}>
-        <span className="decision-option-label"><MarkdownText glossary>{`拟批：${option.title}`}</MarkdownText></span>
-        <span className="decision-option-hint"><MarkdownText glossary>{option.note}</MarkdownText></span>
-      </button>)}
-    </div>}
   </div>;
 }
