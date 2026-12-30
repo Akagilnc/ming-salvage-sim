@@ -191,24 +191,23 @@ class Game:
         read = self.court.read
         people = read.entities("emperor", kind="person")
         # The emperor projection omits active status.
-        explicit = [
-            p.key for p in people
-            if p.data.get("waiting_audience") is True and p.data.get("status") in (None, "active")
-        ]
-        lines = "\n".join(w["line"] for w in desk["waiting"])
-        if not lines:
-            return explicit
         candidates = {
             p.id: p.key for p in people
-            if p.key != "王承恩" and p.key in lines and p.key not in explicit
+            if p.data.get("waiting_audience") is True and p.data.get("status") in (None, "active")
+        }
+        lines = "\n".join(w["line"] for w in desk["waiting"])
+        candidates.update(
+            (p.id, p.key) for p in people
+            if p.key != "王承恩" and p.key in lines
             and p.data.get("location") == CAPITAL and p.data.get("status") in (None, "active")
             and not p.data.get("transit_to")
-        }
-        admissions = read.facts("emperor", kind="audience_admitted", entity_id=list(candidates))
-        nights = read.entities("emperor", kind="night", ids=[UUID(f.detail["night_id"]) for f in admissions])
+        )
+        # The emperor's month-opening snapshot predates live admissions and their nights.
+        admissions = read.facts("world", kind="audience_admitted", entity_id=list(candidates))
+        nights = read.entities("world", kind="night", ids=[UUID(f.detail["night_id"]) for f in admissions])
         this_month = {str(n.id) for n in nights if in_month(n.data, facts.calendar.data)}
         admitted = {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
-        return [*explicit, *(name for person, name in candidates.items() if person not in admitted)]
+        return [name for person, name in candidates.items() if person not in admitted]
 
     def records(self) -> dict[str, Any]:
         book = self.court.read.read_records("emperor")

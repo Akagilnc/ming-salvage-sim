@@ -31,6 +31,26 @@ def test_records_office_departments(player):
     assert player.client.get("/records").json()["office_departments"] == departments
 
 
+def test_waiting_badges_follow_admissions_after_month_snapshot(player):
+    court = player.client.app.state.web.game.court
+    calendar = court.read.calendar()
+    court.record(("person", "郭允厚"), [("changed", {})], {"waiting_audience": True})
+    court.record(calendar.id, [("desk", {
+        "section": "waiting", "line": "崔呈秀、黄立极候见。", "date": calendar.data,
+    })])
+    court.record(calendar.id, [("month_open", {
+        "date": calendar.data, "entities": [e.model_dump(mode="json") for e in court.read.opening_snapshot()],
+    })])
+    assert set(player.state["waiting_people"]) == {"郭允厚", "崔呈秀", "黄立极"}
+    for name, remaining in [("崔呈秀", {"郭允厚", "黄立极"}), ("郭允厚", {"黄立极"})]:
+        assert player.act("open") == 204
+        result, changed = court.set_hall(court.latest_night().id, [name], [])
+        assert result.ok and changed
+        assert set(player.state["waiting_people"]) == remaining
+        assert player.act("dismiss") == 204
+        assert set(player.settle()["waiting_people"]) == remaining
+
+
 def test_emperor_roster(game_db):
     with closing(Court(game_db)) as court:
         court.record(("person", "郭允厚"), [("changed", {})], {"status": "offstage"})

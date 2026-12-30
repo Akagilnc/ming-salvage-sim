@@ -71,9 +71,9 @@ def _average_health(regions: list[EntityView]) -> float:
 
 
 def levers(config: Sequence[Item]) -> list[str]:
-    """Fiscal values the month accounts read; no other value is a decree lever."""
+    """Adjustable fiscal items. Building maintenance uses payment_policy only."""
     return [
-        *(row["key"] for row in config if row["budget_role"] == "fixed"),
+        *(row["key"] for row in config if row["budget_role"] == "fixed" or row["key"] == "建筑维护_base"),
         *(f"{category}_base" for category in REGION_TAXES.values()),
         *(f"{category}_rate" for category in REGION_TAXES.values()),
         "central_taicang_human_loss_rate",
