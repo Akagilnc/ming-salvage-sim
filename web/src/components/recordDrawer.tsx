@@ -95,8 +95,10 @@ function DecreeList(props: { book: Records }) {
 }
 
 function HistoryList(props: { book: Records }) {
+  const nights = props.book.entities.filter(entity => entity.kind === 'night');
+  if (!nights.length) return <div className="empty-note">尚无起居记录。</div>;
   return <>
-    {props.book.entities.filter(entity => entity.kind === 'night').map(entity => {
+    {nights.map(entity => {
       const record = entity.data as unknown as Night;
       return <details key={entity.id} className="right-drawer-row">
         <summary>

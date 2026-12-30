@@ -174,7 +174,7 @@ class Game:
 
     @staticmethod
     def blocked(facts: ActionFacts) -> bool:
-        """No audience and no press until the month has come in and its every matter is ruled."""
+        """The next month waits for every matter to be ruled."""
         return "month" in facts.interactions or not facts.desk.closed
 
     def face(self, facts: ActionFacts) -> str:
@@ -339,10 +339,10 @@ class Game:
 
     def open_night(self, facts: ActionFacts, *, automatic: bool = False) -> tuple[NightHeader | None, bool]:
         latest = facts.night
-        if (automatic and facts.failures) or self.blocked(facts):
+        if (automatic and facts.failures) or "month" in facts.interactions or not facts.desk.filled:
             if automatic:
                 return latest, False
-            raise InvalidAction("核账期间不能新开召对" if "month" in facts.interactions else "案头的事还没批完，不能召对")
+            raise InvalidAction("核账期间不能新开召对")
         night = self.court.create_night(facts.calendar.data) if latest is None or latest.closed else latest
         self.audience.open(night, facts.calendar)
         return night, night is not latest

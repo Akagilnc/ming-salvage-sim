@@ -114,8 +114,16 @@
   gap: 4px 10px;
   margin: 6px 0;
 }
-.petition-signer-office,
-.decision-document-section .petition-sibling-hint {
+.petition-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+.petition-comparison > .decision-document-section { margin-top: 0; }
+@media (max-width: 760px) {
+  .petition-comparison { grid-template-columns: 1fr; }
+}
+.petition-signer-office {
   color: #76521d;
   font-size: 0.9rem;
   font-weight: 400;
@@ -187,5 +195,4 @@
   25% { outline: 3px solid #a43b23; outline-offset: -3px; }
   100% { outline: 3px solid transparent; outline-offset: -3px; }
 }
-.matter-hint, .reign-stats { padding: 8px; text-align: center; background: #98622318; }
-.matter-hint button { margin-left: 10px; color: #fff1ca; background: #812f23; }
+.reign-stats { padding: 8px; text-align: center; background: #98622318; }

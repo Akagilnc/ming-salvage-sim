@@ -123,10 +123,10 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     for given in voices:
         linked, = given["context"]["linked"]["state"]
         assert linked["key"] == "黄立极" and "dossier" not in linked["data"]
-    # An unanswered petition keeps the emperor at his desk, after a restart as well.
+    # An unanswered petition blocks the next month, after a restart as well.
     for _ in range(2):
         before = audit(game_db)
-        assert [player.act("open"), player.act("month")] == [409, 409]
+        assert player.act("month") == 409
         assert audit(game_db) == before
         assert player.reopen()["desk"] == desk
     for records in (player.client.get("/records").json(), audit(game_db, identity="emperor", replay=True)):
@@ -221,7 +221,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
         {"title": m["title"], "petitions": [
             {**p, "options": [*p["options"], RETURNED.model_dump(), HELD.model_dump()]} for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
     before = audit(game_db)
-    assert [player.act("open"), player.act("month")] == [409, 409]
+    assert player.act("month") == 409
     assert audit(game_db) == before
     # Nothing was pressed, so the month is not settling, though the desk is still to be ruled.
     assert (player.state["face"], desk["closed"]) == ("desk", False)
