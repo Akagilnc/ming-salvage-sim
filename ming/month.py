@@ -44,13 +44,16 @@ class Month:
         reports = [f for f in desk.facts["secret_report"] if f.detail["text"]]
         told = {f.entity_id for f in reports}
         handlers = {e.id: e.data["handler"] for e in self.court.read.entities("audit", ids=list(told))} if told else {}
+        memorials: dict[tuple[str, str], FactView] = {}
+        for f in reports:
+            memorials.setdefault((handlers[f.entity_id], f.detail["text"]), f)
         return {
             "date": desk.date,
             "rumour": desk.rumour.detail["text"] if desk.rumour else None,
             "echoes": [{"decree_id": str(f.entity_id), **{k: f.detail[k] for k in ("title", "line", "detail")}}
                        for f in desk.section("echo")],
-            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handlers[f.entity_id], "text": f.detail["text"]}
-                        for f in reports],
+            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handler, "text": text}
+                        for (handler, text), f in memorials.items()],
             "matters": [m.presentation() for m in desk.matters.values()],
             **{name: [{"line": f.detail["line"]} for f in desk.section(name)] for name in ("world", "waiting")},
             "delayed": sorted(self.delayed) if pressed else [],

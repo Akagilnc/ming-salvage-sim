@@ -162,5 +162,9 @@ def test_secret_orders_share_one_memorial_per_handler_after_reopening(player, st
     assert player.reopen()["desk"] == desk and desk["filled"]
     court = player.client.app.state.web.game.court
     reports = court.read.facts("audit", kind="secret_report")
-    assert {f.detail["item_id"] for f in reports} == {str(e.id) for e in court.read.entities("audit", kind="decree")}
-    assert sum(bool(f.detail["text"]) for f in reports) == 2
+    handlers = {e.id: e.data["handler"] for e in court.read.entities("audit", kind="decree")}
+    assert {f.detail["item_id"] for f in reports} == {str(key) for key in handlers}
+    assert all(f.detail["text"] for f in reports)
+    assert {(handlers[f.entity_id], f.detail["text"]) for f in reports} == {
+        (handler, RECORDED_REPLIES["secret_report"]) for handler in contexts
+    }

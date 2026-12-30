@@ -50,9 +50,8 @@ class Secrets:
         errands = [errand(self.court, decree, identity, date, item) for item, decree in orders.items()]
         inputs = prompt(self.court, identity, errands[0] if len(errands) == 1 else {"errands": errands}, date=date)
         text = await ask(self.agent, inputs, Materials(self.court, identity), self.model(), watch)
-        # Mark every item in the same commit, storing the memorial only on the first.
         notes = [(FactView(entity_id=decree.id, kind="secret_report", emperor_words="", detail={
-            "text": text if index == 0 else "", "date": date, "item_id": str(item),
-        }), None) for index, (item, decree) in enumerate(orders.items())]
+            "text": text, "date": date, "item_id": str(item),
+        }), None) for item, decree in orders.items()]
         self.court.record(notes[0][0].entity_id, [], related=notes)
         written()
