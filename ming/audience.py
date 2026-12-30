@@ -28,8 +28,14 @@ from ming.middle.view import EntityView, Officials
 from ming.middle.watch import Watch
 
 
-def speech(text: str) -> str:
-    return f"皇帝口谕：「{text}」"
+def speech(text: str, label: str | None = None, excerpt: str = "") -> str:
+    words = f"皇帝口谕：「{text}」"
+    if label is None:
+        return words
+    document = f"[皇帝指着案头「{label}」问道]"
+    if excerpt:
+        document += f"\n{excerpt}"
+    return f"{document}\n\n{words}"
 
 
 class Audience:
@@ -117,7 +123,8 @@ class Audience:
             self.court.land(result)
 
     async def say(
-        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None = None
+        self, night: NightView, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None = None,
+        *, context: dict[str, str] | None = None,
     ) -> str:
         # A recovered turn may still owe the dismissal, even if its reply landed.
         if not night.closed and self.court.read.has_facts(night.id, "dismiss_requested", date=None):
@@ -128,18 +135,18 @@ class Audience:
                 return turn.scene
         if night.closed:
             raise ValueError("night already closed")
-        self._turn = asyncio.create_task(self._generate(words, turn_id, on_delta, night))
+        self._turn = asyncio.create_task(self._generate(words, turn_id, on_delta, night, context))
         return await self._turn
 
     async def _generate(
         self, words: str, turn_id: str, on_delta: Callable[[TextUpdate], None] | None,
-        night: NightView,
+        night: NightView, context: dict[str, str] | None = None,
     ) -> str:
         assert self._system is not None
         history: list[ModelMessage] = [self._system]
         for turn in night.turns:
             history.extend([
-                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words))]),
+                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words, turn.context_label, turn.context_excerpt))]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
         count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
@@ -148,7 +155,7 @@ class Audience:
         try:
             result = await invoke(
                 scene,
-                speech(words),
+                speech(words, **(context or {})),
                 deps=self, model=self.model, conversation_id=str(session),
                 message_history=history,
                 on_delta=on_delta,
@@ -156,7 +163,7 @@ class Audience:
             declared = self.turn_setting
             self.court.record(
                 self.night_id,
-                [("turn", {"id": turn_id, "scene": result.output})],
+                [("turn", {"id": turn_id, "scene": result.output, **{f"context_{k}": v for k, v in (context or {}).items()}})],
                 {"setting": declared.model_dump()} if night.setting is None and declared is not None else None,
                 words=words,
             )

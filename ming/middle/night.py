@@ -29,6 +29,8 @@ class TurnView(BaseModel):
     id: str
     emperor_words: str
     scene: str
+    context_label: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    context_excerpt: str = Field(default='', exclude=True)
     hall: tuple[str, ...]
 
 
