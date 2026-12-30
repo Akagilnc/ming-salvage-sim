@@ -20,7 +20,7 @@ from ming.middle.appointments import (
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.dispatch import affair_funds
-from ming.middle.fiscal import WAN, payable_army
+from ming.middle.fiscal import WAN, active_policy, payable_army
 from ming.middle.night import known_people
 from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
@@ -354,20 +354,27 @@ class Records:
         gates = {key for row in due for key in row["data"]["trigger_gate"]}
         names = {key.split(".")[1] for key in gates if key.startswith("character.")}
         wanted = [("person", name) for name in names]
-        wanted.extend(("fiscal", key.split(".")[1]) for key in gates if key.startswith("fiscal."))
+        fiscal_keys = {key.split(".")[1] for key in gates if key.startswith("fiscal.")}
+        bases = {key: f"{key.removesuffix('_rate')}_base" for key in fiscal_keys if key.endswith("_rate")}
+        wanted.extend(("fiscal", key) for key in fiscal_keys.union(bases.values()))
         rows = self._ledger.read(ENTITY_ROWS.where(tuple_(E.kind, E.key).in_(wanted))) if wanted else ()
         seats = self._ledger.entities(
             kind="incumbency", query=SEAT_ROWS.where(HELD_BY), parameters={"appointed_people": list(names)},
         ) if names else ()
         appointed = {name for seat in seats for role in APPOINTMENT_ROLES for name in seat["data"][role]}
         values: Item = {}
+        fiscal: dict[str, Item] = {}
         for row in rows:
             key, data = row["key"], row["data"]
             if row["kind"] == "person":
                 values[f"character.{key}.status"] = data.get("status") or "active"
                 values[f"character.{key}.has_office"] = "true" if key in appointed else "false"
             else:
-                values[f"fiscal.{key}"] = float(data["value"])
+                fiscal[key] = data
+        for key in fiscal_keys:
+            values[f"fiscal.{key}"] = float(fiscal[key]["value"])
+            if key in bases and bases[key] in fiscal:
+                values[f"fiscal.{key}"] *= active_policy(fiscal[bases[key]], date).factor
 
         def matches(key: str, condition: str) -> bool:
             op = condition[:2] if condition[1] == "=" else condition[0]

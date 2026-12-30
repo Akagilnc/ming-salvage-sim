@@ -46,6 +46,18 @@ def test_stipend_protest_threshold(game_db):
         assert protest in due(court, JANUARY)
 
 
+def test_stipend_protest_uses_payment_policy_until_expiry(game_db):
+    with closing(Court(game_db)) as court:
+        rate, = court.read.entities("audit", kind="fiscal", key="宗室禄米_rate")
+        assert rate.data["value"] == 55
+        court.record(("fiscal", "宗室禄米_base"), [("changed", {})], {
+            "payment_policy": {"factor": 0.5, "until": JANUARY},
+        })
+        protest = "princes_stipend_protest_1628"
+        assert protest in due(court, JANUARY)
+        assert protest not in due(court, {"year": 1628, "month": 2})
+
+
 def test_world_front_receives_and_closes_impeachment(player, steps):
     event = fact("historical_event", "钱嘉征疏劾魏忠贤十大罪", terminal_reason="已发")
     work = works(({"kind": "天下事"}, {"facts": [event]}))
