@@ -130,12 +130,13 @@
   text-align: left;
 }
 
-/* 右侧竖排导航 */
+/* 右侧导航 */
 .hud2-nav {
   font-size: 2.2cqh;
   font-weight: 700;
   color: #ecd9a8;
-  writing-mode: vertical-rl;
+  writing-mode: horizontal-tb;
+  white-space: nowrap;
   width: auto;
   height: auto;
   padding: 0.35cqh 0.25cqh;
@@ -149,7 +150,7 @@
 .hud2-nav-badge {
   position: absolute;
   top: -0.6cqh;
-  right: -1.6cqh;
+  left: calc(100% + 0.2cqh);
   width: 1.8cqh;
   border-radius: 50%;
   background: #b63724;

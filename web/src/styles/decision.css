@@ -81,7 +81,7 @@
 
 .ming-term {
   text-decoration: none;
-  border-bottom: 1.5px dotted rgba(168, 42, 30, 0.78);
+  border-bottom: 1px dotted rgba(138, 55, 34, 0.55);
   padding-bottom: 1px;
   position: relative;
   cursor: help;
@@ -97,7 +97,8 @@
   white-space: normal;
   padding: 6px 10px;
   border-radius: 5px;
-  background: rgba(38, 25, 15, 0.95);
+  background: #26190f;
+  text-shadow: none;
   color: #f6e7c3;
   font-size: 0.82rem;
   font-weight: 400;

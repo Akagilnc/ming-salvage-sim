@@ -290,3 +290,30 @@ details.right-drawer-row {
 .modal-bg-state .p-sysline :is(span, div, details, summary, code) {
   color: #82291f;
 }
+
+.situation-subtitle {
+  margin: 4px 0 0;
+  border-bottom: 1px solid rgba(113, 63, 24, 0.25);
+  color: #783d28;
+  font-size: 1.35cqh;
+  letter-spacing: 0.15em;
+}
+
+.decision-document .decision-option[aria-pressed="true"] {
+  border-color: #972e20;
+  background: #f8e2b6;
+  box-shadow: inset 3px 0 #972e20;
+}
+
+.decision-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: #71251c;
+}
+
+.decision-confirm > span {
+  flex: 1 1 12em;
+  color: inherit;
+}

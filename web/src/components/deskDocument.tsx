@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Desk, Entity, Matter, Petition, Snapshot, Treasury } from '../types';
+import type { Desk, Entity, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
@@ -9,19 +9,28 @@ export function formatTaels(amount: number): string {
   return `${Math.round(amount)} 两`;
 }
 
-export function treasuryDisplay(account: Treasury, balance: number, committed: number) {
+export function totalSpend(options: PetitionOption[]) {
+  const total: Record<Treasury, number> = { 国库: 0, 内库: 0 };
+  for (const { cost_wan } of options) {
+    total.国库 += (cost_wan?.国库 ?? 0) * 10000;
+    total.内库 += (cost_wan?.内库 ?? 0) * 10000;
+  }
+  return total;
+}
+
+export function treasuryDisplay(account: Treasury, balance: number, committed: number, preview = false) {
   const warning = (account === '国库' && balance <= 0) || (committed > 0 && committed > balance);
   const wan = (taels: number) => Number((taels / 10000).toFixed(4));
   return {
     label: account === '国库' ? '太仓' : account,
     className: warning ? 'treasury-warning' : undefined,
-    summary: committed > 0 ? `已批出 ${wan(committed)} 万 · 余约 ${wan(balance - committed)} 万` : '',
+    summary: committed > 0 ? `${preview ? '含拟选' : '已批出'} ${wan(committed)} 万 · 余约 ${wan(balance - committed)} 万` : '',
   };
 }
 
-function Balance({ account, amount, committed }: { account: Treasury; amount: number; committed: number }) {
+function Balance({ account, amount, committed, draft = 0 }: { account: Treasury; amount: number; committed: number; draft?: number }) {
   const Tag = account === '国库' ? 'b' : 'span';
-  const { label, className, summary } = treasuryDisplay(account, amount, committed);
+  const { label, className, summary } = treasuryDisplay(account, amount, committed + draft, draft > 0);
   return <Tag className={className}>
     {label} {formatTaels(amount)}{summary && `（${summary}）`}
   </Tag>;
@@ -59,7 +68,12 @@ export function formatMingDate(year: number, month: number, day?: number): strin
   return `${era}${months[month]}月${suffix}`;
 }
 
+type Answer = { paper: Petition; index: number };
+type Draft = { matterId: string; title: string; selected?: Answer; cost: Record<Treasury, number> };
+type DraftProps = { draft: Draft | null; setDraft: (draft: Draft | null) => void };
+
 export function DeskModal(props: DeskModalProps) {
+  const [draft, setDraft] = useState<Draft | null>(null);
   const { desk, target, treasury, committed } = props;
   useEffect(() => {
     if (!target) return;
@@ -86,9 +100,9 @@ export function DeskModal(props: DeskModalProps) {
             <h1>奏疏</h1>
             <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 件待览`} · {date}</span>
             {treasury && <span>
-              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} />}
+              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={draft?.cost.国库} />}
               {treasury.国库 != null && treasury.内库 != null && ' · '}
-              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} />}
+              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} draft={draft?.cost.内库} />}
             </span>}
           </div>
         </div>
@@ -111,9 +125,10 @@ export function DeskModal(props: DeskModalProps) {
         <Paper kicker={kicker} title="天下事" late={late('world')} entries={lines(worldEntries)} />
         {desk.whisper?.trim() && <Paper kicker={kicker} title="御前低语 · 王承恩" late={false}
           entries={[<Entry key="whisper" text={desk.whisper} />]} />}
-        {!props.settling && <BulkHold {...props} />}
+        {!props.settling && <BulkHold {...props} setDraft={setDraft} />}
         {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
-          late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))} entries={petitions(matter, props)} />)}
+          late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
+          entries={petitions(matter, props, { draft: draft?.matterId === matter.id ? draft : null, setDraft })} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
           <strong>案头奏疏已批毕</strong>
@@ -157,27 +172,37 @@ function SettlingProgress({ desk, settlingSince }: { desk: Desk; settlingSince: 
 const hold = '留中';
 const revise = '发回改票';
 
-function matterHolds(matter: Matter) {
-  if (matter.ruled || matter.petitions.length < matter.signers.length) return [];
-  const holds = [];
-  for (const petition of matter.petitions) {
-    if (petition.choice != null) continue;
-    const index = petition.options.findIndex(option => option.title === hold);
-    if (index >= 0) holds.push({ id: petition.id, index });
+function answers(open: Petition[], title: string, selected?: Answer) {
+  const result = selected ? [selected] : [];
+  const remainingTitle = selected ? hold : title;
+  for (const paper of open) {
+    if (paper.id === selected?.paper.id) continue;
+    const index = paper.options.findIndex(option => option.title === remainingTitle);
+    if (index >= 0) result.push({ paper, index });
   }
-  return holds;
+  return result;
 }
 
-function BulkHold({ desk, choosePending, acting, onChoose }: DeskModalProps) {
+function matterHolds(matter: Matter) {
+  if (matter.ruled || matter.petitions.length < matter.signers.length) return [];
+  return answers(matter.petitions.filter(p => p.choice === null), hold);
+}
+
+async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose']) {
+  for (const { paper, index } of choices) {
+    if (!await onChoose(paper.id, index)) break;
+  }
+}
+
+function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps & Pick<DraftProps, 'setDraft'>) {
   const [bulkHolding, setBulkHolding] = useState(false);
   const groups = desk.matters.map(matterHolds).filter(holds => holds.length > 0);
   if (groups.length < 2 && !bulkHolding) return null;
   async function holdAll() {
+    setDraft(null);
     setBulkHolding(true);
     try {
-      for (const { id, index } of groups.flat()) {
-        if (!await onChoose(id, index)) break;
-      }
+      await apply(groups.flat(), onChoose);
     } finally {
       setBulkHolding(false);
     }
@@ -194,7 +219,7 @@ function isApproval(title: string) {
   return title !== hold && title !== revise;
 }
 
-function petitions({ petitions: papers, signers }: Matter, props: DeskModalProps) {
+function petitions({ id, petitions: papers, signers }: Matter, props: DeskModalProps, draftProps: DraftProps) {
   if (!papers.length) return [];
   const copies = papers.map(p => <PetitionCopy key={p.id} petition={p} people={props.people} />);
   const multi = Math.max(papers.length, signers.length) > 1;
@@ -208,7 +233,7 @@ function petitions({ petitions: papers, signers }: Matter, props: DeskModalProps
       {pending ? <p role="status">同案诸疏尚在呈递，待齐后一并圣断。</p> : <>
         {open.length === 0 && ruling(papers)}
         {open.length > 0 && decided.length > 0 && ruling(decided, true)}
-        {open.length > 0 && <Options open={open} multi={multi} props={props}
+        {open.length > 0 && <Options {...draftProps} matterId={id} open={open} multi={multi} props={props}
           siblingApproved={multi && decided.some(p => isApproval(p.options[p.choice!].title))} />}
       </>}
     </div>,
@@ -230,7 +255,12 @@ function ruling(papers: Petition[], partial = false) {
     <MarkdownText key={paper.id} glossary>{`已批：${source(paper)}${title}`}</MarkdownText>);
 }
 
-function Options({ open, multi, siblingApproved, props }: {
+function groupLabel(title: string) {
+  return title === hold ? '全案留中' : title;
+}
+
+function Options({ matterId, open, multi, siblingApproved, props, draft, setDraft }: DraftProps & {
+  matterId: string;
   open: Petition[];
   multi: boolean;
   siblingApproved: boolean;
@@ -238,16 +268,16 @@ function Options({ open, multi, siblingApproved, props }: {
 }) {
   const inFlight = useRef(false);
   const disabled = props.choosePending || open.some(p => props.choosing.has(p.id));
-  async function apply(title: string, selected?: { paper: Petition; index: number }) {
-    if (disabled || inFlight.current) return;
+  function select(title: string, selected?: Answer) {
+    const cost = totalSpend(answers(open, title, selected).map(({ paper, index }) => paper.options[index]));
+    setDraft({ matterId, title, selected, cost });
+  }
+  async function confirm() {
+    if (!draft || disabled || inFlight.current) return;
     inFlight.current = true;
+    setDraft(null);
     try {
-      if (selected && !await props.onChoose(selected.paper.id, selected.index)) return;
-      for (const p of open) {
-        if (p === selected?.paper) continue;
-        const index = p.options.findIndex(option => option.title === title);
-        if (index >= 0 && !await props.onChoose(p.id, index)) break;
-      }
+      await apply(answers(open, draft.title, draft.selected), props.onChoose);
     } finally {
       inFlight.current = false;
     }
@@ -261,14 +291,23 @@ function Options({ open, multi, siblingApproved, props }: {
       <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
     {!siblingApproved && open.map(p => p.options.map(({ title, note }, index) => {
       if (multi && !isApproval(title)) return null;
-      return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`} onClick={() => apply(hold, { paper: p, index })}>
+      return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`}
+        aria-pressed={draft?.selected?.paper.id === p.id && draft.selected.index === index}
+        onClick={() => select(title, { paper: p, index })}>
         <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + title}</MarkdownText></span>
         <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
       </button>;
     }))}
     {multi && [hold, revise].map(title => <button type="button" className="decision-option" key={title}
       disabled={disabled || !open.some(p => p.options.some(o => o.title === title))}
-      onClick={() => apply(title)}>{title === hold ? '全案留中' : title}</button>)}
+      aria-pressed={draft?.title === title && !draft.selected}
+      onClick={() => select(title)}>{groupLabel(title)}</button>)}
+    {draft && <div className="decision-confirm">
+      <span>拟批：{multi && draft.selected && source(draft.selected.paper)}
+        {draft.selected ? draft.title : groupLabel(draft.title)}</span>
+      <button type="button" className="primary-action" disabled={disabled} onClick={confirm}>落朱批</button>
+      <button type="button" className="secondary-action" onClick={() => setDraft(null)}>取消</button>
+    </div>}
   </div>;
 }
 
