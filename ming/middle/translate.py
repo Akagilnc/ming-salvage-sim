@@ -26,14 +26,14 @@ from ming.middle.declaration import (
 )
 from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
-    APPOINTMENT_ROLES, incumbency_record, office_feedback, office_pairs, office_resolution,
+    SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, check_appointment,
 )
 from ming.middle.rules import (
     MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
     require_location, require_reference,
 )
 from ming.middle.dispatch import (
-    SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, Translation, check_decree_links, funding_recipient, prepare,
+    Translation, check_decree_links, funding_recipient, prepare,
 )
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
@@ -152,7 +152,7 @@ def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> Non
     check_decree_links(out, len(decrees))
     for i, fact in enumerate(out.facts):
         if fact.entity_type == "incumbency":
-            check_appointment(ledger, out, i)
+            check_appointment(ledger, out, i, require_reference)
         else:
             key = reference_key(ledger, fact.entity_type, fact.entity, out.facts[:i])
             if (key is not None) == fact.create:
@@ -265,25 +265,6 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
                         choices,
                         "按 expected 的项目引用交完整顺序，每个一次，重交整份。",
                     )
-
-
-def check_appointment(ledger: Ledger, out: Declaration, i: int) -> None:
-    """Staffing and territory follow the declared order and are checked when the facts land."""
-    fact = out.facts[i]
-    matches = office_pairs(ledger, fact.entity, out.facts)
-    if (pair := office_resolution(matches)) is None:
-        fail(f"facts[{i}].entity", fact.entity, office_feedback(ledger, matches),
-             "按 expected 核对官名与属地；用 read_records 查询，须带属地时写候选属地全名，重交整份。")
-    fact.entity = incumbency_record(pair, [])[0]
-    for j, change in enumerate(fact.changes):
-        if change.field not in APPOINTMENT_ROLES:
-            if not pair[1]:
-                fail(f"facts[{i}].entity_type", fact.entity_type, "office", "京官员额改用 office.multiple，重交整份。")
-            continue
-        path = f"facts[{i}].changes[{j}].value"
-        for k, person in enumerate(change.value):
-            change.value[k] = require_reference(ledger, ("person", person), f"{path}[{k}]",
-                                                "在任者用 read_records 查 person 正名，重交整份。", out.facts[:i])
 
 
 def check_references(out: Declaration, ledger: Ledger) -> None:

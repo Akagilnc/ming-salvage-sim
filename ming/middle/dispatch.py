@@ -19,9 +19,9 @@ from ming.middle.declaration import (
     changed_entities,
 )
 from ming.middle.night import NightView
-from ming.middle.rules import check_chief, check_journey, fail, field_values, owned, require_reference
+from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
 from ming.middle.money import load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
-from ming.middle.appointments import APPOINTMENT_ROLES, OFFICE_ROWS, cabinet_members, cabinet_office, incumbency_record, missing_seats
+from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
 
 
@@ -122,12 +122,7 @@ def prepare(
             if target is None:
                 data: Item = {}
                 if kind == "incumbency" and isinstance(result, Declaration):
-                    # A report or payment may load the seat before its first appointment or local rule.
-                    i, first = next((i, f) for i, f in enumerate(result.facts) if (f.entity_type, f.entity) == pair)
-                    if not any(change.field == "multiple" or change.value for change in first.changes):
-                        fail(f"facts[{i}].entity", key, {"status": "vacant"},
-                             "此处尚无在任记录。首次须有正任、暂署或单地定额，纯记事请指向已有实体，重交整份。")
-                    data = incumbency_record(key, [])[1]
+                    data = initial_seat(key, result.facts)
                 target = Entity(*pair, "", data)
             work.targets[pair] = target
             existing[pair] = target.snapshot()
@@ -149,42 +144,11 @@ def prepare(
         work.targets[(entity.kind, entity.key)] = entity
         existing[(entity.kind, entity.key)] = entity.snapshot()
 
-    def change_seat(row: Item, changes: Item, association: Item) -> None:
-        seat = known("incumbency", row["key"], row["id"])
-        displace(seat, changes, known, record, association)
-        record(seat, "changed", {**association, "changes": changes}, changes)
-
-    def update_chief(fact: Fact, index: int, before: Item, association: Item) -> None:
-        after = existing[fact.entity_type, fact.entity]["data"]
-        appointment = fact.entity_type == "incumbency" and after["office"] == "内阁首辅"
-        if appointment:
-            if not any(c.value for c in fact.changes):
-                return
-        elif fact.entity_type == "office":
-            if cabinet_office(fact.entity, before) == cabinet_office(fact.entity, after):
-                return
-        else:
-            if before == after:
-                return
-            office = office_rules(ledger, existing, after["office"])
-            if not cabinet_office(after["office"], office):
-                return
-        chief_key, eligible = appointment_context(ledger, existing)
-        if appointment:
-            check_chief(fact, index, eligible)
-            return
-        if chief_key is None:
-            return
-        chief = existing["incumbency", chief_key]
-        changes: Item = {role: [] for role in APPOINTMENT_ROLES
-                         if chief["data"][role] and chief["data"][role][0] not in eligible}
-        if changes:
-            change_seat(chief, changes, association)
-
     decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
     if isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(ledger, result, entries, existing, known)
+        appointments = AppointmentLanding(ledger, existing, known, record)
         regions = journey_distances(ledger, result.facts, existing)
         for i, payment, fact in entries:
             entity = known(fact.entity_type, fact.entity)
@@ -203,19 +167,13 @@ def prepare(
                 move_person(entity, detail["changes"], check_journey(
                     journey_route(existing, regions, entity.data, detail["nominal"]), fact, f"facts[{i}]", entity, detail["nominal"],
                 ), record, work.date)
-            association["text"] = fact.text
-            appointment = entity.kind == "incumbency" and not detail["changes"].keys().isdisjoint(APPOINTMENT_ROLES)
-            if appointment:
-                displace(entity, detail["changes"], known, record, association)
-            before = entity.data
-            record(entity, "changed", detail, detail["changes"])
-            if appointment or (entity.kind == "office" and "department" in detail["changes"]):
-                update_chief(fact, i, before, association)
+            if entity.kind in ("incumbency", "office"):
+                association["text"] = fact.text
+                appointments.apply(entity, fact, i, association, values[i])
+            else:
+                record(entity, "changed", detail, detail["changes"])
             if payment:
                 record_receipts(fact, detail, receipt, known, record)
-                continue
-            for row in values[i][1]:
-                change_seat(row, {"multiple": detail["changes"]["multiple"]}, association)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         if owner.kind == "calendar":
@@ -250,76 +208,20 @@ def project_facts(
 ) -> FactValues:
     """Apply facts in declaration order; every seat reference meets the office rules in force at that point."""
     values: FactValues = {}
-    seats = reformed_seats(ledger, result.facts, projected)
+    seats = SeatProjection(ledger, result.facts, projected)
     for i, payment, fact in entries:
         if payment:
             target = fact.changes[0].counterpart
             if target is not None and target.entity_type == "incumbency":
                 j = next(j for j, c in enumerate(result.facts[i].changes) if c is fact.changes[0])
-                seat = projected["incumbency", target.entity]["data"]
-                check_seat(office_rules(ledger, projected, seat["office"]), seat, {}, f"facts[{i}].changes[{j}].counterpart")
+                seats.check_reference(target.entity, f"facts[{i}].changes[{j}].counterpart")
             continue
         data = projected[fact.entity_type, fact.entity]["data"]
         detail = field_values(fact, data, None)
         data.update(detail["changes"])
-        overridden: list[Item] = []
-        if fact.entity_type == "incumbency":
-            check_seat(office_rules(ledger, projected, data["office"]), data, detail["nominal"], f"facts[{i}]")
-        elif fact.entity_type == "office" and data["external"] and "multiple" in detail["changes"]:
-            for row in seats:
-                seat = row["data"]
-                if seat["office"] == fact.entity and "multiple" in seat and seat["multiple"] != data["multiple"]:
-                    seat["multiple"] = data["multiple"]
-                    overridden.append(row)
-        values[i] = detail, overridden
-    for i, report in enumerate(result.reports):
-        if report.entity_type == "incumbency":
-            seat = projected["incumbency", report.entity]["data"]
-            check_seat(office_rules(ledger, projected, seat["office"]), seat, {}, f"reports[{i}]")
-    # At settlement only occupied roles of reformed offices matter.
-    for row in seats:
-        seat = row["data"]
-        if occupied := {role: seat[role] for role in APPOINTMENT_ROLES if seat[role]}:
-            check_seat(office_rules(ledger, projected, seat["office"]), seat, occupied, f"incumbency{row['key']}", settlement=True)
+        values[i] = detail, seats.project(fact, i, data, detail)
+    seats.settle(result)
     return values
-
-
-SEAT_TERRITORY = "外官用属地加官名，京官只写官名。京外互改时，改制前只用空名单腾空将失效的原席（京改外为京席，外改京为各属地席），改制后再迁入新席或任命新人。"
-SEAT_CAPACITY = "只改员额（一员／多员）时，先改制，再在同单明确留谁。"
-SEAT_INTENT = "照皇帝原意交代旧任去留和属地；原意未定则原样保留冲突，不得擅免、擅迁。"
-SEAT_RETRY = SEAT_INTENT + "重交整份，不得删去改制或只记文字。"
-
-
-def office_rules(ledger: Ledger, rows: dict[tuple[str, str], Item], title: str) -> Item:
-    """Read the office at the caller's current step, falling back to the ledger."""
-    row = rows.get(("office", title)) or ledger.entities(kind="office", key=title, query=OFFICE_ROWS)[0]
-    return row["data"]
-
-
-def check_seat(office: Item, seat: Item, roles: Item, path: str, *, settlement: bool = False) -> None:
-    """Compare a seat with its office's current rules directly at each reference."""
-    external = bool(office.get("external"))
-    if bool(seat["territory"]) != external:
-        fail(path + ".entity", {"office": seat["office"], "territory": seat["territory"], **roles},
-             {"territory": "required" if external else ""},
-             SEAT_TERRITORY + SEAT_RETRY)
-    if not seat.get("multiple", office.get("multiple")):
-        for j, (role, holders) in enumerate(roles.items()):
-            if role in APPOINTMENT_ROLES and len(holders) > 1:
-                field = f"{path}.{role}" if settlement else f"{path}.changes[{j}].value"
-                fail(field, holders, {"maxItems": 1}, "一员只能任一人。" + SEAT_CAPACITY + SEAT_RETRY)
-
-
-def reformed_seats(ledger: Ledger, facts: list[Fact], projected: dict[tuple[str, str], Item]) -> list[Item]:
-    """Local rules already have a projected seat. Only office reforms reach unmentioned seats."""
-    offices = changed_entities(facts, "office", "multiple", "external") - {"内阁首辅"}
-    local = changed_entities(facts, "incumbency", "multiple")
-    if not offices:
-        return [projected["incumbency", key] for key in local]
-    seats = [row for (kind, key), row in projected.items()
-             if kind == "incumbency" and (key in local or row["data"]["office"] in offices)]
-    seats.extend(ledger.entities(kind="incumbency", query=missing_seats(offices, (row["key"] for row in seats))))
-    return seats
 
 
 def funding_recipient(name: str) -> Item:
@@ -420,45 +322,3 @@ def record_decrees(
         for person in decree["people"]:
             record(known("person", person), "decreed", {"decree_id": str(entity.id)})
     return decrees
-
-
-def appointment_context(ledger: Ledger, existing: dict[tuple[str, str], Item]) -> tuple[str | None, set[str]]:
-    """Fill in missing cabinet rows without overwriting changes already applied."""
-    offices = {key: row["data"] for (kind, key), row in existing.items() if kind == "office"}
-    cabinet = {key for key, data in offices.items() if cabinet_office(key, data)}
-    for row in ledger.entities(kind="office", query=OFFICE_ROWS.where(
-        cabinet_office(E.key, {"department": E.data["department"].as_string()}), E.key.not_in(offices.keys()),
-    )):
-        existing["office", row["key"]] = row
-        cabinet.add(row["key"])
-    seats = missing_seats(cabinet | {"内阁首辅"}, (key for kind, key in existing if kind == "incumbency"))
-    for row in ledger.entities(kind="incumbency", query=seats):
-        existing["incumbency", row["key"]] = row
-    chief = next((key for (kind, key), row in existing.items()
-                  if kind == "incumbency" and row["data"]["office"] == "内阁首辅"), None)
-    return chief, cabinet_members(existing, cabinet)
-
-
-# Night facts and month items share this rule, not a second dispatch path.
-def displace(
-    appointment: Entity,
-    changes: Item,
-    known: Callable[[str, str], Entity],
-    record: Callable[[Entity, str, Item, Item], None],
-    association: Item,
-) -> None:
-    for field in APPOINTMENT_ROLES:
-        if field not in changes:
-            continue
-        previous = appointment.data[field]
-        holders = changes[field]
-        for person in dict.fromkeys([*previous, *holders]):
-            if (person in previous) != (person in holders):
-                record(known("person", person), "appointed" if person in holders else "displaced", {
-                    "incumbency_id": str(appointment.id),
-                    "office": appointment.data["office"],
-                    "territory": appointment.data["territory"],
-                    field: holders,
-                    "role": field,
-                    **association,
-                }, {})
