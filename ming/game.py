@@ -187,15 +187,20 @@ class Game:
         pressed = "month" in facts.interactions or facts.desk.opened
         return "month" if pressed and self.blocked(facts) else "desk"
 
-    def _waiting_people(self, facts: ActionFacts) -> list[str]:
+    def _waiting_people(self, facts: ActionFacts, desk: dict[str, Any]) -> list[str]:
         read = self.court.read
-        waiting = read.waiting_audience()
-        lines = "\n".join(f.detail["line"] for f in facts.desk.section("waiting"))
+        people = read.entities("emperor", kind="person")
+        # The emperor projection omits active status.
+        explicit = [
+            p.key for p in people
+            if p.data.get("waiting_audience") is True and p.data.get("status") in (None, "active")
+        ]
+        lines = "\n".join(w["line"] for w in desk["waiting"])
         if not lines:
-            return waiting
+            return explicit
         candidates = {
-            p.id: p.key for p in read.entities("emperor", kind="person")
-            if p.key != "王承恩" and p.key in lines and p.key not in waiting
+            p.id: p.key for p in people
+            if p.key != "王承恩" and p.key in lines and p.key not in explicit
             and p.data.get("location") == CAPITAL and p.data.get("status") in (None, "active")
             and not p.data.get("transit_to")
         }
@@ -203,7 +208,7 @@ class Game:
         nights = read.entities("emperor", kind="night", ids=[UUID(f.detail["night_id"]) for f in admissions])
         this_month = {str(n.id) for n in nights if in_month(n.data, facts.calendar.data)}
         admitted = {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
-        return [*waiting, *(name for person, name in candidates.items() if person not in admitted)]
+        return [*explicit, *(name for person, name in candidates.items() if person not in admitted)]
 
     def presentation(
         self, facts: ActionFacts | None = None, *,
@@ -219,6 +224,7 @@ class Game:
         night = latest.model_dump(mode="json") if latest else None
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
+        desk = self.month.presentation(facts.desk, pressed="month" in interactions)
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
             "treasury_detail": self.court.read.treasury_breakdown(),
@@ -226,8 +232,8 @@ class Game:
                 live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)
             ),
             "petitions": [petition_view(p) for p in facts.desk.pending],
-            "waiting_people": self._waiting_people(facts),
-            "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
+            "waiting_people": self._waiting_people(facts, desk),
+            "desk": desk,
             # The same answer an action gets: a step still finishing takes no other.
             "game_over": facts.game_over,
             "reign_stats": self.court.read.reign_stats() if facts.game_over is not None else None,
