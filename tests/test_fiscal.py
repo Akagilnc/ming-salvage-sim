@@ -88,6 +88,26 @@ def test_cleared_land_uses_provincial_rate_or_fallback(game_db, registered):
         assert receipts[name]["pool"] == pytest.approx(quota * (1 + 100 * rate / base))
 
 
+def test_salary_arrears_drop_after_partial_and_full_repayment(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("fiscal", "官俸_base"), [("changed", {})], {"payment_policy": {"defer": 1}})
+        calendar = court.read.calendar()
+        court.settle(calendar, next_month(calendar.data))
+        calendar = court.read.calendar()
+        for taels, remaining in ((100000, 15), (150000, 0)):
+            payment = fact("account", "国库", "补发官俸", taels=-taels)
+            payment["changes"][0].update(purpose="补欠", counterpart={"entity_type": "fiscal", "entity": "官俸_base"})
+            bench = Bench(court, "world", calendar.id, world_front(calendar))
+            row = {"id": str(calendar.id), "declaration": {"facts": [payment]}}
+            assert bench.propose(bench.pending[calendar.id], [row])["recorded"]
+            for identity in ("audit", "open"):
+                summary = court.read.arrears_summary(calendar.data, identity)
+                if remaining:
+                    assert summary["official_salary_arrears"] == {"total_wan": remaining, "months": 1}
+                else:
+                    assert "official_salary_arrears" not in summary
+
+
 def test_salary_arrears_accumulate_across_months(game_db):
     with closing(Court(game_db)) as court:
         date = court.read.calendar().data

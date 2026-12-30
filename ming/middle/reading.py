@@ -153,13 +153,13 @@ class Records:
         return dict(cast(Item, data)) if isinstance(data, dict) else None
 
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
-        """Include cumulative official salary arrears only when visible unpaid salary exists."""
-        sources, _ = self._sources(identity, kind="monthly_payment")
+        """Report visible salary shortfalls net of visible repayments."""
+        sources, _ = self._sources(identity)
         treasury = (E.kind == "account") & (E.key == "国库")
         category = F.detail["category"].as_string()
         # Count final payments once, excluding transfers to provincial treasuries.
         payments = sources.where(
-            facts_in_month(previous_month(date)),
+            F.kind == "monthly_payment", facts_in_month(previous_month(date)),
             (treasury & (category != "京运补")) | ((E.kind == "region") & (category == "军饷")),
         )
         unpaid: defaultdict[str, float] = defaultdict(float)
@@ -176,17 +176,22 @@ class Records:
         }
         # Routine settlement uses the fiscal item's key as its category.
         shortfall = F.detail["unpaid"].as_float()
-        salary = sources.where(
-            treasury, shortfall > 1e-6,
-            (category == "官俸") | ((category == "官俸_base") & (F.detail["recipient"].as_string() == "官俸_base")),
-        )
+        salary = sources.where(or_(
+            (F.kind == "monthly_payment") & treasury & (shortfall > 1e-6) & (
+                (category == "官俸") | ((category == "官俸_base") & (F.detail["recipient"].as_string() == "官俸_base"))
+            ),
+            (F.kind == "received") & (E.kind == "fiscal") & (E.key == "官俸_base") & (F.detail["purpose"].as_string() == "补欠"),
+        ))
         visible = visible_facts(identity, salary)
         totals = visible.where(visible.selected_columns.exposure == "full").order_by(None).with_only_columns(
-            func.sum(shortfall).label("total"), func.count().label("months"),
+            func.sum(shortfall).filter(F.kind == "monthly_payment").label("total"),
+            func.count().filter(F.kind == "monthly_payment").label("months"),
+            func.sum(F.detail["actual"].as_float()).filter(F.kind == "received").label("repaid"),
         )
         row = self._ledger.read(totals, view_parameters(self._ledger, identity, history=salary))[0]
-        if row["total"]:
-            result["official_salary_arrears"] = {"total_wan": round(row["total"], 2), "months": int(row["months"])}
+        remaining = (row["total"] or 0) - (row["repaid"] or 0) / WAN
+        if remaining > 1e-6:
+            result["official_salary_arrears"] = {"total_wan": round(remaining, 2), "months": int(row["months"])}
         return result
 
     def _army_arrears(self, identity: Identity) -> list[Item]:
