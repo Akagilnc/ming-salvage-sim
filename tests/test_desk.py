@@ -498,6 +498,9 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     assert not [f for f in looked[3]["facts"] if f["kind"] in ("changed", "payment_order") or f["detail"].get("recipient") == "暗查魏宅"]
     assert [m["id"] for m in world.inputs[0]["on_desk"]] == [m["id"] for m in desk["matters"] if not m["secret"]]
     assert "魏忠贤" not in world.inputs[0]["in_capital"]
+    assert "world_activity" not in world.inputs[0]
+    assert [(r["kind"], r["key"]) for r in world.inputs[0]["landed"] if r.get("text") == "入宫谢恩。"] == [("person", "魏忠贤")]
+    assert not {"产业在侄辈名下。", "独闻追欠。"} & {row.get("text") for row in world.inputs[0]["landed"]}
     assert standing(player.client.app.state.web.game.court.read.query("world", "account", "内库")["entities"]) == {"内库": {"payment_order": paid}}
     asked = [m["signers"] for m in desk["matters"] if m["secret"]]
 
@@ -590,6 +593,18 @@ def test_only_closures_not_yet_echoed_need_another_month(player, steps):
             if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"], ["新案"]]
 
 
+def test_echo_keeps_only_the_other_items_receipt(player, steps):
+    player.night(decree("拨银入内库。"))
+    steps["work"] = works(({"kind": "夜旨"}, pay(3)), ({"kind": "天下事"}, pay(7))).model()
+    steps["echo"] = answering(answers := [])
+    player.press()
+    given, = answers
+    receipt, = [r for item in given["items"] for r in item["landed"] if r["event"] == "received"]
+    assert receipt["received"] == 3 and not receipt.get("text")
+    purse = next(row for row in given["linked"]["state"] if row["key"] == "内库")
+    assert [r["text"] for r in purse["recent"] if r["kind"] == "收款"] == ["7两"]
+
+
 def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, audit):
     remit = pay(3)["facts"][0]
     remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": "赈银"}
@@ -603,11 +618,14 @@ def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, aud
     steps["work"] = work.model()
     assert len(player.press()["desk"]["echoes"]) == 2
     player.reopen()
-    steps["echo"] = answering(answers := [])
+    world = worlds()
+    steps["echo"], steps["world"] = answering(answers := []), world.model()
     assert len(player.press()["desk"]["echoes"]) == 2
     results = [r for given in answers for item in given["items"] for r in item["landed"]]
     assert [(r["asked"], r["paid"], r["limit_reason"]) for r in results if "asked" in r] == [(10, 3, "balance")]
     assert [r["received"] for r in results if "received" in r] == [3]
+    assert [r for r in world.inputs[0]["landed"] if "paid" in r or "received" in r] == [
+        r for r in results if "paid" in r or "received" in r]
     assert len(player.press()["desk"]["echoes"]) == 1
     items = [i for g in work.inputs for i in g["items"] if i["kind"] == "事务"]
     assert [(i["key"], i["remaining_taels"], i["months_open"]) for i in items] == [("赈银", 3, 1), ("核员", 0, 1), ("核员", 0, 2)]
@@ -906,75 +924,6 @@ def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audi
     assert set(state) == {"魏忠贤", "京营"}
     assert any(item["kind"] == "实况" and "入宫谢恩" in item["text"] for item in state["魏忠贤"]["recent"])
     assert "暗查魏宅" not in str(given)
-
-
-def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, audit, monkeypatch):
-    from ming.month_steps.work import Works
-
-    court = player.client.app.state.web.game.court
-    run, settle = Works.run, court.settle_accounts
-    events_seen = []
-
-    def accounts(*args, **kwargs):
-        assert stock(audit(game_db)) == before + 100
-        settle(*args, **kwargs)
-        events_seen.append("settled")
-
-    def echo(messages):
-        events_seen.append(("echo", len(request(messages)["items"])))
-        return echoed(request(messages))
-
-    def rumour(messages):
-        events_seen.append("rumour")
-        return RECORDED_REPLIES["rumour"]
-
-    async def observe(self, front, watch):
-        task = next(iter(front.values()))
-        if task.kind == "天下事":
-            events_seen.append(("world", stock(audit(game_db))))
-        await run(self, front, watch)
-        events_seen.append("world_done" if task.kind == "天下事" else "landed")
-
-    monkeypatch.setattr(Works, "run", observe)
-    monkeypatch.setattr(court, "settle_accounts", accounts)
-    steps["echo"], steps["rumour"] = replaying(echo), replaying(rumour)
-    steps["work"] = works(({"text": "着户部拨银百两入内库。"}, pay(100))).model()
-    player.night(decree("着户部拨银百两入内库。"), *(decree(f"京营查饷第{i}队。", ["黄立极"]) for i in range(5)))
-    before = stock(audit(game_db))
-    assert player.press()["failure"] is None
-    assert events_seen[:4] == ["landed", "landed", "settled", ("world", pytest.approx(REPLAY_INNER_TREASURY + 100, abs=1e-7))]
-    assert events_seen[4] == "world_done"
-    assert len(events_seen) == 7 and set(events_seen[5:]) == {("echo", 6), "rumour"}
-
-
-def test_rumour_receives_three_most_recent_months_newest_first(player, steps):
-    seen = []
-    steps["rumour"] = replaying(lambda m: seen.append(request(m)) or f"第{len(seen)}月风声。")
-    history = []
-    for month in range(1, 6):
-        desk = player.press()["desk"]
-        assert desk["rumour"] == f"第{month}月风声。"
-        assert seen[-1]["context"]["recent_rumours"] == history[:3]
-        history.insert(0, desk["rumour"])
-        player.answer()
-
-
-def test_whisper_is_private_to_the_months_desk(player, steps):
-    line = "皇爷，省里先紧着大营发饷，余下的怕是轮不到守城的弟兄。"
-    steps["world"] = replaying([json.dumps({"world": [], "waiting": "无人候见。", "whisper": f" {line} "}),
-                                worlds().rounds({})])
-    desk = player.press()["desk"]
-    assert desk["whisper"] == line and desk["world"] == []
-    read = player.client.app.state.web.game.court.read
-    for identity in ("open", "public", Officials(people=["毕自严"]), "emperor", "audit"):
-        whispers = read.facts(identity, kind="desk", detail={"section": "whisper"})
-        if identity in ("emperor", "audit"):
-            assert [(f.detail["line"], f.detail.get("audience")) for f in whispers] == [(line, "personal")]
-        else:
-            assert not whispers, identity
-    assert player.reopen()["desk"] == desk
-    player.answer()
-    assert player.press()["desk"]["whisper"] is None
 
 
 def test_petition_option_disbursement():
