@@ -186,3 +186,72 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         land(court, transfer("浙江", "火耗", "region", "浙江", .5))
         assert stores(court)["浙江"]["省库库银"] == .5
         assert cash(court) == pytest.approx(before - 1)
+
+
+@pytest.mark.parametrize("army_first", [True, False])
+def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first):
+    with closing(Court(game_db)) as court:
+        fiscal = data(court, "region")["浙江"]["fiscal"]
+        fiscal["settle"]["st"]["省库库银"] = 20
+        court.record(("region", "浙江"), [("changed", {})], {"fiscal": fiscal})
+        court.record(("account", "国库"), [("changed", {})], {"taels": 0})
+        court.record(("army", "陕西边军"), [("changed", {})], {"arrears": 12})
+        remit = transfer("浙江", "省库", "account", "国库", 10)
+        direct = transfer("浙江", "省库", "army", "陕西边军", 10)
+        pay = fact("account", "国库", taels=-100000)
+        pay["changes"][0].update(purpose="补欠", counterpart={"entity_type": "army", "entity": "陕西边军"})
+        before = cash(court)
+        # A payment before remittance must not borrow against the later credit.
+        result = land(court, pay, *([direct, remit, pay] if army_first else [remit, pay, direct]))
+        # 京运 loses 6% of the treasury payment. Direct provincial payments arrive in full.
+        gross = 2 / .94 if army_first else 10
+        local = 12 - gross * .94
+        early, treasury = [r for r in result if r["key"] == "国库" and "paid" in r]
+        assert early["paid"] == 0 and early["limit_reason"] == "balance"
+        assert treasury["paid"] == pytest.approx(gross * 10000)
+        assert treasury["limit_reason"] == ("obligation" if army_first else None)
+        payments = [r for r in result if r["key"] == "浙江" and "paid" in r]
+        provincial = payments[0 if army_first else 1]
+        assert provincial["paid"] == pytest.approx(local * 10000)
+        assert provincial["limit_reason"] == (None if army_first else "obligation")
+        assert stores(court)["浙江"]["省库库银"] == pytest.approx(10 - local)
+        assert data(court, "army")["陕西边军"]["arrears"] == 0
+        assert before - cash(court) == pytest.approx(12 + gross * .06)
+
+
+@pytest.mark.parametrize("silver", [0, 5])
+def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silver):
+    with closing(Court(game_db)) as court:
+        region, = court.read.entities("audit", kind="region", key="浙江")
+        fiscal = region.data["fiscal"]
+        pools = {"省库库银": silver, "C_地方截留": 2, "C_中饱": 3}
+        fiscal["settle"]["st"].update(pools)
+        court.record(("region", region.key), [("changed", {})], {"fiscal": fiscal, "controlled_by": "后金"})
+        for bad in (transfer("浙江", "火耗", "account", "国库"), transfer("江西", "省库", "region", "浙江")):
+            with pytest.raises(ModelRetry):
+                land(court, bad)
+        court.settle_accounts(court.read.calendar())
+        store = stores(court)["浙江"]
+        assert all(store[key] == 0 for key in pools)
+        loss, = court.read.facts("audit", kind="province_lost", entity_id=region.id)
+        assert loss.detail["lost"] == silver
+        assert loss.detail["C_地方截留"] == 2
+        assert loss.detail["C_中饱"] == 3
+
+
+def test_old_save_rebuilds_missing_levies_from_remaining_land_records(game_db):
+    with closing(Court(game_db)) as court:
+        regions = data(court, "region")
+        for key, registered in (("浙江", 200), ("江西", None)):
+            fiscal = regions[key]["fiscal"]
+            fiscal["settle"].pop("_meta", None)
+            fiscal["settle"]["st"]["官民田"] = 100
+            court.record(("region", key), [("changed", {})], {
+                "fiscal": fiscal, "opening_registered_land": None, "registered_land": registered,
+            })
+        court.settle_accounts(court.read.calendar())
+        settled = data(court, "region")
+        for levy in ("剿饷基线", "练饷基线"):
+            jiangxi = settled["江西"]["fiscal"]["settle"]["_meta"][levy]
+            assert jiangxi > 0
+            assert settled["浙江"]["fiscal"]["settle"]["_meta"][levy] == pytest.approx(2 * jiangxi)

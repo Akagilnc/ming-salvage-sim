@@ -13,7 +13,7 @@ from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
-    MING, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
+    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
     paid_in, payable_army as payable_army, Payment, allocate, active_policy,
 )
 
@@ -23,11 +23,6 @@ OUTPUT_METRICS = ["国库", "内库", *OUTPUT_SCALES, ""]
 # Provincial taxes collected at a national rate, and the estate's own route.
 REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
 ESTATE = "皇庄"
-
-
-def remitting_region(data: Item) -> bool:
-    """Land, salt and commerce remit only from a region 大明 still holds."""
-    return data.get("controlled_by") == MING
 
 
 def settling(fiscal_keys: Container[str]) -> bool:
@@ -181,10 +176,14 @@ class Accounts:
             for e in self.rows
             if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
-        # Only incomplete openings need a land-share fallback. Never apportion live cleared land.
+        # Prefer opening land. Older saves may only have current registration or the provincial register.
         areas: dict[str, float] = {}
         if any(row.meta.剿饷基线 is None or row.meta.练饷基线 is None for _, row in regions):
-            areas = {r.key: float(r.data.get("opening_registered_land") or 0) for r, row in regions if row.p.正赋应征 > 0}
+            areas = {
+                r.key: float(r.data.get("opening_registered_land") or r.data.get("registered_land")
+                             or (row.st.model_extra or {}).get("官民田") or 0)
+                for r, row in regions if row.p.正赋应征 > 0
+            }
         land = sum(areas.values())
         jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
         lian = events["练饷开征"] == "已准"
@@ -233,6 +232,15 @@ class Accounts:
                 "treasury": updated.st.省库库银, "unit": "万两",
             }, updated.changes(region))
 
+    def lose_province(self, region: EntityView) -> None:
+        row = RegionFiscal.read(region)
+        pools = {key: getattr(row.st, key) for key in POOLS.values()}
+        if any(amount > 0 for amount in pools.values()):
+            # Keep the original "lost" field for treasury silver.
+            detail = {"date": self.date, "lost": pools.pop("省库库银"), "unit": "万两"}
+            detail.update({key: amount for key, amount in pools.items() if amount})
+            self.record(region, "province_lost", detail, row.with_store(**dict.fromkeys(POOLS.values(), 0.0)).changes(region))
+
     def revenues(self) -> None:
         regions = self.regions_by_key.values()
         remitting: list[EntityView] = []
@@ -240,10 +248,8 @@ class Accounts:
         for region in regions:
             fiscal = region.data.get("fiscal", {})
             if not remitting_region(region.data):
-                if settling(fiscal) and (row := RegionFiscal.read(region)).st.省库库银 > 0:
-                    self.record(region, "province_lost", {
-                        "date": self.date, "lost": row.st.省库库银, "unit": "万两",
-                    }, row.with_store(省库库银=0).changes(region))
+                if settling(fiscal):
+                    self.lose_province(region)
                 continue
             remitting.append(region)
             if settling(fiscal):

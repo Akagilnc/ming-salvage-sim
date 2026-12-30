@@ -105,6 +105,7 @@ def prepare(
     owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
+    projected: dict[tuple[str, str], Item] = {}
     work = Translation(
         # First: it writes the full names of the people a decree names into what the snapshot keeps.
         words=check_decrees(ledger, result, origin),
@@ -141,8 +142,13 @@ def prepare(
             work.owner_events.append((kind, detail, changes))
             return
         entity.record(kind, work.words, detail, changes)
-        work.targets[(entity.kind, entity.key)] = entity
-        existing[(entity.kind, entity.key)] = entity.snapshot()
+        pair = entity.kind, entity.key
+        work.targets[pair] = entity
+        existing[pair] = entity.snapshot()
+        # Preserve non-payment fields already projected by project_facts.
+        if changes and pair in projected:
+            for key in changes.keys() & {"taels", "arrears", "fiscal"}:
+                projected[pair]["data"][key] = changes[key]
 
     decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
     if isinstance(result, Declaration):

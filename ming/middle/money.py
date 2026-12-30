@@ -93,6 +93,11 @@ def central_loss(route: str, existing: dict[tuple[str, str], Item]) -> float:
     return min(1.0, sum(max(0.0, rate) for rate in rates) / 100)
 
 
+def remitting_region(data: Item) -> bool:
+    """Land, salt and commerce remit only from a region 大明 still holds."""
+    return data.get("controlled_by") == MING
+
+
 def payable_army(data: Item) -> bool:
     """Pay an army only when 大明 owns it and it already has a salary rate."""
     return data.get("owner_power") == MING and "salary_rate" in data
@@ -250,6 +255,12 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
              "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
 
 
+def arrears_taels(row: Item) -> Decimal:
+    if "arrears_taels" not in row:
+        row["arrears_taels"] = Decimal(str(max(0, row["data"].get("arrears", 0)))) * WAN
+    return row["arrears_taels"]
+
+
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
@@ -272,8 +283,10 @@ def money_amounts(
             limit = "arrears_taels" if change.purpose == "补欠" else "month_remaining"
             date = projected["calendar", "world"]["data"]
             prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
-            if limit not in row:
-                due = 0 if not owes else row["data"]["arrears"] if change.purpose == "补欠" else obligation(recipient, projected) - prior
+            if change.purpose == "补欠":
+                arrears_taels(row)
+            elif limit not in row:
+                due = obligation(recipient, projected) - prior if owes else 0
                 row[limit] = Decimal(str(max(0, due))) * WAN
             if rate >= 1 and -amount > row[limit]:
                 amount, reason = -row[limit], "obligation"
@@ -306,32 +319,39 @@ def region_transfer(
     ref = req["target"]
     target = known(ref["entity_type"], ref["entity"])
     fiscal = changes.get("fiscal", payer.data.get("fiscal", {}))
-    if SETTLEMENT not in fiscal:
-        fail("region.fund_transfer", payer.key, "有省库的地区", "核对出款省。")
+    if SETTLEMENT not in fiscal or not remitting_region({**payer.data, **changes}):
+        fail("region.fund_transfer", payer.key, "大明控制且有省库的地区", "核对出款省。")
     if not ((target.kind == "account" and target.key == "国库")
-            or (target.kind == "region" and SETTLEMENT in target.data.get("fiscal", {}))
+            or (target.kind == "region" and remitting_region(target.data) and SETTLEMENT in target.data.get("fiscal", {}))
             or (target.kind == "army" and payable_army(target.data))):
-        fail("region.fund_transfer.target", ref, "国库、有省库的地区或可领饷的明军", "核对收方。")
+        fail("region.fund_transfer.target", ref, "国库、大明控制且有省库的地区或可领饷的明军", "核对收方。")
     row = RegionFiscal.model_validate(fiscal[SETTLEMENT])
     pool = POOLS[req["source"]]
-    balance = max(0.0, getattr(row.st, pool))
-    amount = min(req["amount_wan"], balance)
-    detail["actual"]["fund_transfer"] = {**req, "amount_wan": amount}
-    detail["limit_reason"] = "balance" if amount < req["amount_wan"] else None
-    changes.update(row.with_store(**{pool: balance - amount}).changes(payer))
+    balance = Decimal(str(max(0.0, getattr(row.st, pool)))) * WAN
+    amount = Decimal(str(req["amount_wan"])) * WAN
+    detail["limit_reason"] = None
+    if amount > balance:
+        amount = balance
+        detail["limit_reason"] = "balance"
+    pair = target.kind, target.key
+    if pair not in projected:
+        projected[pair] = {**target.snapshot(), "data": dict(target.data)}
+    receipt: Item = {}
+    if target.kind == "army":
+        due = arrears_taels(projected[pair])
+        if amount > due:
+            amount = due
+            detail["limit_reason"] = "obligation"
+        projected[pair]["arrears_taels"] = due - amount
+        receipt["arrears"] = float(projected[pair]["arrears_taels"] / WAN)
+    detail["actual"]["fund_transfer"] = {**req, "amount_wan": float(amount / WAN)}
+    changes.update(row.with_store(**{pool: float((balance - amount) / WAN)}).changes(payer))
     record(payer, "changed", detail, changes)
     if target.kind == "region":
         dest = RegionFiscal.read(target)
-        receipt = dest.with_store(省库库银=dest.st.省库库银 + amount).changes(target)
-    elif target.kind == "army":
-        remaining = max(0.0, target.data.get("arrears", 0) - amount)
-        receipt = {"arrears": remaining}
-        if army := projected.get((target.kind, target.key)):
-            army["arrears_taels"] = Decimal(str(remaining)) * WAN
-    else:
-        receipt = {}
+        receipt = dest.with_store(省库库银=dest.st.省库库银 + float(amount / WAN)).changes(target)
     record_receipt(target, {
-        "nominal": req["amount_wan"] * WAN, "actual": amount * WAN, "source": payer.key,
+        "nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key,
         "purpose": "补欠" if target.kind == "army" else "专项",
     }, receipt, detail, record)
 
