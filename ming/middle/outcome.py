@@ -28,6 +28,10 @@ def landed(ledger: Ledger, identity: Identity, ids: Sequence[str], date: Item) -
                    **({"text": detail["text"]} if detail.get("text") else {}), **said}
 
 
+def net_payment(detail: Item) -> float:
+    return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
+
+
 def figures(kind: str, key: str, detail: Item) -> Item | None:
     """What an event of this entity says beside the fields it wrote; None for one that is no part of a result."""
     if kind == "changed":
@@ -41,7 +45,7 @@ def figures(kind: str, key: str, detail: Item) -> Item | None:
         return {field: detail[field] for field in JOURNEY}
     if kind == "monthly_payment" and detail["recipient"] == key:
         return {field: detail[field] for field in PAYMENT} | {
-            "received": detail.get("net", detail["paid"] - detail.get("loss", 0)),
+            "received": net_payment(detail),
             **({"loss": detail["loss"]} if "loss" in detail else {}),
         }
     return {} if kind in ("handled", "completed") else None

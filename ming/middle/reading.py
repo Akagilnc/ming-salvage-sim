@@ -21,7 +21,7 @@ from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_mon
 from ming.middle.declaration import LandingMode
 from ming.middle.money import WAN, active_policy, affair_funds, payable_army
 from ming.middle.night import known_people
-from ming.middle.outcome import landed
+from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
@@ -54,7 +54,7 @@ def payment_totals(payments: Iterable[FactView], identity: Identity) -> dict[str
         detail = payment.detail
         row = totals[detail["category"]]
         row["due_wan"] += detail.get("due", 0)
-        row["paid_wan"] += detail.get("paid", 0) + detail.get("prior_paid", 0)
+        row["paid_wan"] += net_payment(detail) + detail.get("prior_paid", 0)
         # A loss-only payment counts towards public due and paid, but not public arrears.
         if detail["unpaid"] > (detail.get("loss", 0) + 1e-6 if identity == "open" else 0):
             row["unpaid_wan"] += detail["unpaid"]
