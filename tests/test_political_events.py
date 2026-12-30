@@ -1,0 +1,56 @@
+from contextlib import closing
+
+from ming.middle.court import Court
+from tests.desk_models import works
+from tests.test_court import fact
+from tests.test_desk import player
+
+__all__ = ["player"]
+
+NOVEMBER = {"year": 1627, "month": 11}
+JANUARY = {"year": 1628, "month": 1}
+
+
+def due(court, date):
+    return {event["data"]["id"] for event in court.read.political_events_due(date)}
+
+
+def test_impeachment_and_return_follow_current_office(game_db):
+    with closing(Court(game_db)) as court:
+        assert {p.key for p in court.read.entities("audit", kind="person", key=["钱嘉征", "杨维垣"])} == {"钱嘉征", "杨维垣"}
+        assert not due(court, court.read.calendar().data)
+        assert due(court, NOVEMBER) == {"wei_impeachment_1627"}
+        court.record(("person", "魏忠贤"), [("changed", {})], {"status": "dead"})
+        assert not due(court, JANUARY)
+        court.record(("person", "魏忠贤"), [("changed", {})], {"status": "active"})
+        seats = [s for s in court.read.entities("audit", kind="incumbency") if "魏忠贤" in s.data["holders"]]
+        first, second = seats
+        court.record(first.id, [("changed", {})], {"holders": []})
+        assert due(court, NOVEMBER) == {"wei_impeachment_1627"}
+        court.record(second.id, [("changed", {})], {"holders": []})
+        assert not due(court, NOVEMBER)
+        assert due(court, JANUARY) == {"donglin_return_1628"}
+        court.record(first.id, [("changed", {})], {"acting": ["魏忠贤"]})
+        assert due(court, JANUARY) == {"wei_impeachment_1627", "eunuch_obstruction_1627"}
+
+
+def test_stipend_protest_threshold(game_db):
+    with closing(Court(game_db)) as court:
+        rate, = court.read.entities("audit", kind="fiscal", key="宗室禄米_rate")
+        assert rate.data["value"] == 55
+        protest = "princes_stipend_protest_1628"
+        assert protest not in due(court, JANUARY)
+        court.record(rate.id, [("changed", {})], {"value": 50})
+        assert protest not in due(court, JANUARY)
+        court.record(rate.id, [("changed", {})], {"value": 49})
+        assert protest in due(court, JANUARY)
+
+
+def test_world_front_receives_and_closes_impeachment(player, steps):
+    event = fact("historical_event", "钱嘉征疏劾魏忠贤十大罪", terminal_reason="已发")
+    work = works(({"kind": "天下事"}, {"facts": [event]}))
+    steps["work"] = work.model()
+    assert player.press()["failure"] is None
+    node, = work.inputs[0]["due_events"]
+    assert node["data"]["id"] == "wei_impeachment_1627"
+    assert due(player.client.app.state.web.game.court, JANUARY) == {"eunuch_obstruction_1627"}

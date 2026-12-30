@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterable, Sequence
 from functools import partial
+from operator import eq, ge, gt, le, lt, ne
 from typing import Any, TypedDict, Unpack, cast
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from ming.ledger import (
 )
 from ming.middle import queries
 from ming.middle.appointments import (
-    ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
+    ALIASES, APPOINTMENT_ROLES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_pairs, office_resolution,
 )
 from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
@@ -26,7 +27,7 @@ from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
 from ming.middle.view import (
-    EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
+    EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, HELD_BY, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, standing, visible_appointments,
     view_parameters,
 )
@@ -343,6 +344,39 @@ class Records:
             E.data["status"].as_string() == "active",
         )
         return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
+
+    def political_events_due(self, date: Item) -> list[Item]:
+        due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
+            E.data["category"].as_string() == "political",
+            E.data["terminal_reason"].as_string().is_(None),
+            tuple_(E.data["trigger_year"].as_integer(), E.data["trigger_month"].as_integer()) <= (date["year"], date["month"]),
+        ))
+        gates = {key for row in due for key in row["data"]["trigger_gate"]}
+        names = {key.split(".")[1] for key in gates if key.startswith("character.")}
+        wanted = [("person", name) for name in names]
+        wanted.extend(("fiscal", key.split(".")[1]) for key in gates if key.startswith("fiscal."))
+        rows = self._ledger.read(ENTITY_ROWS.where(tuple_(E.kind, E.key).in_(wanted))) if wanted else ()
+        seats = self._ledger.entities(
+            kind="incumbency", query=SEAT_ROWS.where(HELD_BY), parameters={"appointed_people": list(names)},
+        ) if names else ()
+        appointed = {name for seat in seats for role in APPOINTMENT_ROLES for name in seat["data"][role]}
+        values: Item = {}
+        for row in rows:
+            key, data = row["key"], row["data"]
+            if row["kind"] == "person":
+                values[f"character.{key}.status"] = data.get("status") or "active"
+                values[f"character.{key}.has_office"] = "true" if key in appointed else "false"
+            else:
+                values[f"fiscal.{key}"] = float(data["value"])
+
+        def matches(key: str, condition: str) -> bool:
+            op = condition[:2] if condition[1] == "=" else condition[0]
+            target = condition[len(op):]
+            compare = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}[op]
+            return compare(values[key], float(target) if key.startswith("fiscal.") else target)
+
+        return [{"entity": row["key"], "data": row["data"]} for row in due
+                if all(matches(key, condition) for key, condition in row["data"]["trigger_gate"].items())]
 
     def levies_due(self, date: Item) -> list[Item]:
         due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
