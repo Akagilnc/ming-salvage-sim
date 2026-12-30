@@ -80,6 +80,10 @@
   box-shadow: inset 0 0 0 5px rgba(92, 54, 20, 0.12), 0 2px 12px rgba(0, 0, 0, 0.25);
 }
 
+.modal-bg-state .decision-confirm .primary-action {
+  color: #f6e7c3;
+}
+
 .modal-bg-state .bulk-hold {
   display: flex;
   align-items: center;

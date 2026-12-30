@@ -72,9 +72,19 @@ type Answer = { paper: Petition; index: number };
 type Draft = { matterId: string; title: string; selected?: Answer; cost: Record<Treasury, number> };
 type DraftProps = { draft: Draft | null; setDraft: (draft: Draft | null) => void };
 
+function currentDraft(draft: Draft | null, matters: Matter[]) {
+  if (!draft) return null;
+  const matter = matters.find(m => m.id === draft.matterId);
+  if (!matter || matter.ruled) return null;
+  const selected = draft.selected;
+  if (selected && !matter.petitions.some(p => p.id === selected.paper.id && p.choice === null)) return null;
+  return draft;
+}
+
 export function DeskModal(props: DeskModalProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const { desk, target, treasury, committed } = props;
+  const activeDraft = currentDraft(draft, desk.matters);
   useEffect(() => {
     if (!target) return;
     const node = document.querySelector(`[data-${target.kind}-id="${CSS.escape(target.id)}"]`);
@@ -100,9 +110,9 @@ export function DeskModal(props: DeskModalProps) {
             <h1>奏疏</h1>
             <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 件待览`} · {date}</span>
             {treasury && <span>
-              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={draft?.cost.国库} />}
+              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={activeDraft?.cost.国库} />}
               {treasury.国库 != null && treasury.内库 != null && ' · '}
-              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} draft={draft?.cost.内库} />}
+              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} draft={activeDraft?.cost.内库} />}
             </span>}
           </div>
         </div>
@@ -128,7 +138,7 @@ export function DeskModal(props: DeskModalProps) {
         {!props.settling && <BulkHold {...props} setDraft={setDraft} />}
         {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
           late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
-          entries={petitions(matter, props, { draft: draft?.matterId === matter.id ? draft : null, setDraft })} />)}
+          entries={petitions(matter, props, { draft: activeDraft?.matterId === matter.id ? activeDraft : null, setDraft })} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
           <strong>案头奏疏已批毕</strong>
