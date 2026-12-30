@@ -1,10 +1,7 @@
 """Writable entity fields: one authority for model input and numeric landing."""
 
-import json
 from dataclasses import dataclass
 from typing import Literal
-
-from ming.middle.opening import CONTENT
 
 
 @dataclass(frozen=True)
@@ -137,7 +134,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "controlled_by"): FieldRule("控制本地区的势力账本正名。"),
     ("region", "gentry_resistance"): FieldRule("士绅阻力。", "量表点，原样记新值"),
     ("region", "grain_security"): FieldRule("地区总粮储。", "万石"),
-    ("region", "hidden_land"): FieldRule("隐田面积。", "万亩"),
+    ("region", "hidden_land"): FieldRule("省隐田面积（万亩新值，不交增减）；清丈隐田压低此值时，清出田亩按亩折银新增田赋并按本省起运占比增解太仓。", "万亩", "value", (0, 2000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
     ("region", "id"): FieldRule("地区标识资料，不改实体键。"),
     ("region", "kind"): FieldRule("地区类别。"),
@@ -178,10 +175,9 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("relationship_summary", "founding_lines"): FieldRule("关系底色材料列表。"),
     ("relationship_summary", "source"): FieldRule("关系发起方。"),
     ("relationship_summary", "target"): FieldRule("关系所向方。"),
-    **{("distance", region["name"]): FieldRule("从本行出发地到此目的地的最短路里程。", "里")
-       for region in json.loads((CONTENT / "regions.json").read_text())["regions"]},
 }
 
 FIELDS_BY_KIND: dict[str, dict[str, FieldRule]] = {}
 for (kind, field), rule in FIELDS.items():
     FIELDS_BY_KIND.setdefault(kind, {})[field] = rule
+FIELDS_BY_KIND["distance"] = {}  # Read-only mileage table.

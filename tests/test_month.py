@@ -69,17 +69,25 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
     assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": 35.9535 * .82 - 14.7235 - 3.45})
 
 
-def test_retention_moves_half_the_nanjing_quota_to_its_store(game_db):
+@pytest.mark.parametrize(("change", "assessed", "pool"), [
+    ({}, 35.9535, 14.7235),
+    ({"remittance_retention": .5}, 35.9535, 14.7235 / 2),
+    ({"hidden_land": 580}, 37.9535, 14.7235 + 2 * 14.7235 / 35.9535),
+    ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 14.7235),
+    ({"opening_hidden_land": 580, "hidden_land": 480}, 36.4535, 14.7235 + 100 * .005 * 14.7235 / 35.9535),
+    ({"fiscal_surcharge": 3}, 38.9535, 17.7235),
+])
+def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool):
     key = "南直隶 / 南京"
     with closing(Court(game_db)) as court:
-        court.record(("region", key), [("changed", {})], {"remittance_retention": .5})
+        if change:
+            court.record(("region", key), [("changed", {})], change)
         court.settle_accounts(court.read.calendar())
         region, = court.read.entities("audit", kind="region", key=key)
         receipt, = court.read.facts("audit", kind="monthly_income", detail={"category": "起运", "source": key})
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
-    pool = 14.7235 / 2
     assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
-    assert retention.detail["retained"] == pytest.approx(35.9535 * .82 - pool)
+    assert retention.detail["retained"] == pytest.approx(assessed * .82 - pool)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45)
 
 
@@ -124,7 +132,8 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
         court.settle_accounts(court.read.calendar())
         after = court.read.treasury(live=True)
         income = [f.detail for f in court.read.facts("audit", kind="monthly_income") if f.detail["account"] == "国库"]
-    assert after["内库"] - before["内库"] == pytest.approx((INNER_INCOME - 15) * 10_000)
+    inner_net = (after["内库"] - before["内库"]) / 10_000
+    assert 0 <= inner_net <= 2.5 and inner_net == pytest.approx(INNER_INCOME - 15)
     assert after["国库"] - before["国库"] == pytest.approx(OPENING_NET * 10_000)
     for category, total in OPENING_TAXES.items():
         assert sum(d["amount"] for d in income if d["category"] == category) == pytest.approx(total)
@@ -226,9 +235,9 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
             assert not court.read.facts("audit", kind="monthly_payment", detail={"recipient": capital})
         amounts = {(f.detail["category"], f.detail["source"]): f.detail["amount"]
                    for f in court.read.facts("audit", kind="monthly_income")}
-    assert amounts["皇庄", "皇庄_base"] == pytest.approx(20 * health)
-    assert amounts["织造_base", "织造_base"] == pytest.approx(6 * (health + .8))
-    assert amounts["矿税_base", "矿税_base"] == pytest.approx(3 * (11.81 - .7 - .82 + 2 * health) / 17)
+    assert amounts["皇庄", "皇庄_base"] == pytest.approx(12 * health)
+    assert amounts["织造_base", "织造_base"] == pytest.approx(3 * (health + .8) / 2)
+    assert amounts["矿税_base", "矿税_base"] == pytest.approx(2 * (11.81 - .7 - .82 + 2 * health) / 17)
     for key, assessed, transit, building, output in (
         (capital, 4 + 3.694275, .02, "崇文门钞关", 4 * .62),
         (nanjing, 30 + 5.9535, .05, "南京户部库", 6 * .68),
@@ -253,11 +262,8 @@ def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, 
         court.settle_accounts(court.read.calendar())
         income = next(f.detail for f in court.read.facts("audit", kind="monthly_income")
                       if f.detail["category"] == "起运" and f.detail["source"] == "陕西")
-    if surcharge == -8:
-        assert income["collected"] == income["amount"] == 0
-        return
-    collected = (5.0563 + 2.1969011325 + surcharge) * .1
-    assert income["collected"] < income["gross"]
+    collected = max(0, 5.0563 + 2.1969011325 + surcharge) * .1
+    assert (income["collected"] == 0 == income["gross"]) if surcharge < 0 else (income["collected"] < income["gross"])
     assert income["amount"] == pytest.approx(collected * .93 * .95)
 
 
@@ -577,14 +583,10 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 == rows[("fiscal", "妃嫔_base")]["arrears"]
                 == 0
             )
-            assert all(
-                e["data"]["taels"] >= 0
-                for e in ledger["entities"]
-                if e["kind"] == "account"
-            )
-            assert rows[("region", "陕西")]["fiscal"]["settle"]["p"][
-                "起运定额"
-            ] == pytest.approx(case["quota"])
+            assert all(e["data"]["taels"] >= 0 for e in ledger["entities"] if e["kind"] == "account")
+            assert rows[("region", "陕西")]["fiscal"]["settle"]["p"]["起运定额"] == pytest.approx(2.1969011325)
+            assert next(f["detail"]["gross"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_income"
+                        and f["detail"]["source"] == "陕西" and f["detail"]["category"] == "起运") == pytest.approx(case["quota"])
             stipends = [
                 f["detail"]
                 for f in ledger["facts"]

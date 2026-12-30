@@ -47,6 +47,17 @@ def _arrears_rate(region: EntityView, p: Item) -> float:
     return min(1.0, max(0.0, region.data.get("arrears_rate", p.get("逋赋率", 0))))
 
 
+def _land_tax(region: EntityView, p: Item) -> tuple[float, float]:
+    """Monthly assessment and gross remittance before arrears and retention."""
+    opening = float(region.data.get("opening_hidden_land", region.data.get("hidden_land", 0.0)))
+    cleared = max(0.0, opening - float(region.data.get("hidden_land", opening)))
+    hidden_revenue = cleared * 0.005  # 游戏设定：每亩每年折银 0.06 两
+    surcharge = float(region.data.get("fiscal_surcharge", 0))
+    base_assessed = p.get("正赋应征", 0) + p.get("三饷应征", 0)
+    remit_share = min(1.0, p["起运定额"] / base_assessed) if base_assessed > 0 else 0.0
+    return max(0.0, base_assessed + surcharge + hidden_revenue), max(0.0, p["起运定额"] + surcharge + hidden_revenue * remit_share)
+
+
 def _region_health(region: EntityView) -> float:
     if not remitting_region(region.data):
         return 0.0
@@ -240,12 +251,7 @@ class Accounts:
             settle["p"].update(
                 {
                     "三饷应征": levies,
-                    "起运定额": max(
-                        0,
-                        settle["_meta"]["正赋起运基线"]
-                        + levies
-                        + region.data.get("fiscal_surcharge", 0),
-                    ),
+                    "起运定额": max(0, settle["_meta"]["正赋起运基线"] + levies),
                 }
             )
             self.record(
@@ -263,16 +269,16 @@ class Accounts:
 
     def remittance(self, region: EntityView, p: Item, central_loss: float) -> None:
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.get("漂没率", 0))))
-        assessed = max(0, p.get("正赋应征", 0) + p.get("三饷应征", 0) + region.data.get("fiscal_surcharge", 0))
+        assessed, gross = _land_tax(region, p)
         collected = assessed * (1 - _arrears_rate(region, p))
         retention = min(1.0, max(0.0, region.data.get("remittance_retention", 0)))
-        quota = p["起运定额"] * (1 - retention)
+        quota = gross * (1 - retention)
         pool = min(collected, quota)
         retained = max(0.0, collected - pool)
         arrived = pool * (1 - transit_rate)
         net = arrived * (1 - central_loss)
         self._record_income(region, "国库", net, {
-            "category": "起运", "gross": p["起运定额"],
+            "category": "起运", "gross": gross,
             "collected": collected, "pool": pool,
             "transit_loss": pool - arrived, "central_loss": arrived - net,
         })
