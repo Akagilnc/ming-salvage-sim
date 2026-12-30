@@ -1,62 +1,78 @@
 /* The study vignette covers the stage. The audience modal stacks above it; drawers stay above that. */
-.audience-face .fullscreen-modal {
+.audience-face > .modal-bg-chat {
   z-index: 2;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(48, 39, 28, 0.98), rgba(23, 20, 16, 0.98));
+  background:
+    linear-gradient(180deg, rgba(20, 14, 10, 0.70), rgba(24, 16, 11, 0.84)),
+    url("/bg_chat_night.png") center / cover no-repeat;
 }
 
-/* Light header on the dark hall: the date is ink, and the five buttons sit on the right. */
-.audience-face .modal-header {
+/* Match the shared header's :not(.modal-header-bare) specificity without styling sibling drawers. */
+.audience-face .modal-bg-chat .modal-header {
   justify-content: space-between;
   flex-wrap: wrap;
-  background: rgba(244, 237, 221, 0.86);
+  background: rgba(26, 18, 13, 0.88);
+  border-bottom: 1px solid rgba(214, 175, 89, 0.35);
 }
-.audience-face .modal-title span {
-  color: #1a1410;
-  text-shadow: none;
+.audience-face .modal-bg-chat .modal-title span {
+  color: #f4e2b8;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
-.audience-face .modal-header-actions {
+.audience-face .modal-bg-chat .modal-header-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   margin-left: auto;
 }
-.audience-face .modal-header-actions button {
-  color: #1a1410;
-  background: rgba(252, 249, 240, 0.92);
-  border: 1px solid rgba(0, 0, 0, 0.28);
+.audience-face .modal-bg-chat .modal-header-actions button {
+  color: #f4e2b8;
+  background: rgba(54, 38, 25, 0.82);
+  border: 1px solid rgba(214, 175, 89, 0.36);
 }
-.audience-face .modal-header-actions .header-menu-btn {
+.audience-face .modal-bg-chat .modal-header-actions .header-menu-btn {
   margin-left: 12px;
-  color: #655646;
-  background: rgba(252, 249, 240, 0.48);
+  color: #d8c39b;
+  background: rgba(38, 27, 19, 0.68);
 }
-.audience-face .modal-header-actions button:hover {
-  background: rgba(255, 235, 190, 0.96);
+.audience-face .modal-bg-chat .modal-header-actions button:hover {
+  background: rgba(143, 47, 37, 0.92);
+  color: #ffe4b0;
+  border-color: rgba(226, 180, 86, 0.55);
+}
+
+.audience-face .chat-full-grid {
+  background: transparent;
 }
 
 /* The heading and the portrait stay fixed. The roster scrolls in its own cell, and a chip does not grow the row. */
 .audience-face .minister-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   overflow: hidden;
-  min-height: 0;
+  padding: 12px;
+  background: rgba(26, 18, 12, 0.80);
+  border: 1px solid rgba(214, 175, 89, 0.28);
+  border-radius: 6px;
 }
 .audience-face .minister-profile {
   flex: none;
-  --paper: #26190f;
-  --muted: #725f42;
+  --paper: #f4e2b8;
+  --muted: #c8b288;
 }
-/* The cap rounds down to whole rows (a 44px row on a 6px gap), so the last row in view is never cut. */
+/* Allow one column when two avatars and names no longer fit. Cap at whole 44px rows plus 6px gaps. */
 .audience-face .p-roster {
   flex: 0 0 auto;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
   max-height: calc(round(down, 45% + 6px, 50px) - 6px);
   overflow-y: auto;
   align-content: start;
 }
 .audience-face .p-roster-item {
   min-width: 0;
-  background: rgba(255, 248, 230, 0.6);
+  background: rgba(244, 226, 184, 0.12);
+  color: #f4e2b8;
+  border: 1px solid rgba(214, 175, 89, 0.24);
+}
+.audience-face .p-avatar {
+  background: rgba(44, 30, 20, 0.9);
+  border: 1px solid rgba(214, 175, 89, 0.45);
 }
 .audience-face .p-roster-item > div {
   min-width: 0;
@@ -80,81 +96,102 @@
   max-height: none;
   margin: 0;
 }
-/* The emperor's line keeps a warm fill and a thin red edge, and sits on the right. The portrait caption keeps a dark fill, and wraps. */
-.audience-face .chat-message.user {
-  align-self: flex-end;
-  border: 1px solid rgba(143, 47, 37, 0.24);
-  background: linear-gradient(90deg, rgba(143, 47, 37, 0.1), transparent 34%), rgba(255, 230, 189, 0.82);
-}
-.modal-bg-chat .p-portrait-cap {
+.audience-face .p-portrait-cap {
   max-width: calc(100% - 20px);
   overflow-wrap: anywhere;
   background: rgba(20, 14, 8, 0.74);
 }
 
+/* Both panes also carry .modal-pane, which the shared modal theme paints white. */
+.audience-face .chat-main {
+  background: rgba(235, 220, 184, 0.94);
+  border: 1px solid #9e783a;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 4px rgba(92, 54, 20, 0.10), 0 6px 24px rgba(0, 0, 0, 0.38);
+  color: #2f2014;
+}
+.audience-face .p-scroll {
+  background: rgba(253, 246, 226, 0.82);
+  border: 1px solid rgba(111, 83, 46, 0.28);
+}
+.audience-face .p-scroll .p-speech.p-first::before,
+.audience-face .p-scroll .p-whisper::before,
+.audience-face .chat-message.user span {
+  color: #7c2419;
+}
+.audience-face .chat-message.user {
+  border: 1px solid rgba(143, 47, 37, 0.36);
+  background: linear-gradient(90deg, rgba(143, 47, 37, 0.12), transparent 36%), rgba(252, 238, 208, 0.92);
+  color: #2f2014;
+}
+
 /* MarkdownText emits p and strong. Colour on the block has to reach those inner nodes. */
-.p-scroll .p-narr p,
-.p-scroll .p-whisper p {
+.audience-face .chat-message.user p,
+.audience-face .p-scroll .p-narr p,
+.audience-face .p-scroll .p-whisper p {
   color: inherit;
   font-style: inherit;
 }
 
 /* The scroll's 6px gap between paragraphs, for the paragraphs MarkdownText puts inside one block. */
-.p-scroll > div > p + p {
+.audience-face .p-scroll > div > p + p {
   margin-top: 6px;
 }
 .audience-face .p-scroll p,
 .audience-face .chat-message p {
   overflow-wrap: anywhere;
 }
-.p-scroll strong,
-.chat-message strong {
+.audience-face .p-scroll strong,
+.audience-face .chat-message strong {
   background: none;
   color: #8f2f25;
   font-weight: 700;
   padding: 0;
 }
 
-/* The input border sat on a bare textarea. A global rule would be too broad, so it applies only to the question box. */
 .audience-face .chat-input textarea {
   width: 100%;
-  color: var(--paper);
-  border: 1px solid rgba(80, 52, 24, 0.28);
+  background: rgba(255, 249, 234, 0.92);
+  color: #26190f;
+  border: 1px solid rgba(111, 83, 46, 0.38);
   border-radius: 4px;
   resize: vertical;
   padding: 9px;
 }
-
-/* The colour wildcard clears the secondary button fill. 散夜 keeps its own fill. */
-.modal-bg-chat .composer-actions .composer-retreat {
-  color: #573d1f;
-  background: rgba(255, 250, 235, 0.56);
-  border: 1px solid rgba(111, 83, 46, 0.24);
-  border-radius: 6px;
-  min-height: 38px;
+.audience-face .chat-input textarea::placeholder {
+  color: #7c6342;
+  opacity: 1;
 }
-.modal-bg-chat .composer-actions .composer-retreat:hover {
-  border-color: rgba(150, 91, 42, 0.48);
-  background: rgba(255, 245, 215, 0.84);
+
+.audience-face .composer-actions .secondary-action,
+.audience-face .chat-failure-note button {
+  background: rgba(255, 248, 230, 0.72);
+  color: #4a2e16;
+  border: 1px solid rgba(111, 83, 46, 0.38);
+}
+.audience-face .composer-actions .secondary-action:enabled:hover,
+.audience-face .chat-failure-note button:hover {
+  background: rgba(255, 238, 196, 0.92);
+  border-color: rgba(143, 47, 37, 0.45);
 }
 
 /* The plain button:disabled fade is gone. The send button still greys out. */
-.audience-face .primary-action:disabled {
+.audience-face .composer-actions .primary-action:disabled {
   opacity: 0.45;
   cursor: wait;
 }
 
 /* The modal theme sets the system-note radius to 6px. A short note stays a pill. A failure row wraps a long path and then uses a rounded box. */
 .audience-face .chat-system-note {
+  background: rgba(255, 248, 230, 0.56);
   border-radius: 999px;
   overflow-wrap: anywhere;
 }
-/* The mock's danger fill. The chat theme paints every note white. */
 .audience-face .chat-failure-note {
   border-radius: 18px;
   align-items: center;
 }
-.modal-bg-chat .chat-system-note.danger {
+.audience-face .chat-system-note.danger {
   background: rgba(185, 73, 55, 0.1);
 }
 .audience-face .chat-failure-note > :is(span, div) {
@@ -175,7 +212,7 @@
 
 /* At 820px and narrower the portrait column and the talk column both stay on screen. This rule sits here because it must follow the base rule in mock-audience.css. */
 @media (max-width: 820px) {
-  .chat-full-grid {
+  .audience-face .chat-full-grid {
     grid-template-columns: minmax(120px, 38%) minmax(0, 1fr);
   }
 }
