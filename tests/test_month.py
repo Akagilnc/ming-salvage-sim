@@ -754,15 +754,20 @@ def test_parallel_deliberations_finish_before_any_front_works(player, steps):
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_rumour_receives_only_public_closing_decrees(player, steps, audit):
-    seen = []
+def test_rumour_receives_only_current_public_reports(player, steps):
+    seen, secret = [], []
     steps["rumour"] = replaying(lambda m: seen.append(request(m)) or "户部正忙着办饷。")
+    steps["secret_report"] = replaying(lambda m: secret.append(request(m)) or "臣奉命查饷。")
     steps["deliberation"] = replaying([REJECTED])
+    steps["work"] = works(({"kind": "天下事"}, {"facts": [], "reports": [
+        {"entity_type": "army", "entity": "京营", "text": "京营哗变。", "audience": "public"},
+        {"entity_type": "army", "entity": "京营", "text": "查问营官。", "audience": "official"},
+    ]})).model()
     player.answer()
-    rulings = [e["data"]["text"] for e in audit(player.save)["entities"] if e["kind"] == "decree"]
-    assert rulings
     player.night(decree("着户部拨发边饷。"), decree("暗查侵饷。", handler="李若琏"))
     player.settle()
     assert player.press()["failure"] is None
-    assert seen[0]["context"]["fiscal_pressure"]["army_arrears"]
-    assert sorted(seen[0]["context"]["recent_decrees"]) == sorted(rulings)
+    assert seen[0]["context"] == {"public_reports": ["京营哗变。"], "recent_rumours": []}
+    decrees = secret[0]["context"]["public_decrees"]
+    assert [(d["text"], d["verdict"]) for d in decrees if "verdict" in d] == [("着户部拨发边饷。", "驳")]
+    assert all(d["text"] != "暗查侵饷。" for d in decrees)

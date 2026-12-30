@@ -60,13 +60,16 @@ class Echoes:
         links = self.court.read.links(entities)
         undone = {f.entity_id for f in worked if f.detail.get("unhandled")}
         deps = Answers(self.court, "open", set(ids))
+        linked = linked_state(self.court, (key for found in links.values() for key in found), date, "open")
+        for entity in linked["state"]:
+            entity["recent"] = [entry for entry in entity["recent"] if entry.get("month") != date["month"]]
         inputs = encode_inputs({
             "today": desk_day(date), "since": desk_day(closing), "date": {k: date[k] for k in ("year", "month")},
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.court.read.treasury(live=True).items()},
             "items": [{"id": str(e.id), "key": e.key, "kind": e.kind, "unhandled": e.id in undone,
                        **(stood(e, events[e.id]) if e.kind == "decree" else {"text": e.key}),
                        "landed": results.get(e.id, [])} for e in entities],
-            "linked": linked_state(self.court, (key for found in links.values() for key in found), date, "open"),
+            "linked": linked,
         })
         result = await watch.run(lambda: invoke(
             self.agent, inputs, deps=replace(deps, watch=watch), model=self.model()))

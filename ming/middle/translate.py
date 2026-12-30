@@ -298,7 +298,7 @@ def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translat
         name=NightDeclaration.__name__,
         deps_type=TranslationMaterials,
         output_type=PromptedOutput(accept),
-        instructions=instructions + "\n" + APPOINTMENT_RULES + "\n输入 catalogue 是根目录；需要核对官名、地名、别名、所属衙门或员额时，用 read_records 带类 office、territory 或正名查询；空参查根目录，按目录下钻，next 续页，字段的 read 续取长文本。",
+        instructions=instructions + "\n明旨 text 用御命口吻，臣工以姓名或官职第三人称指称，勿将原奏自称「奴婢」「臣」照抄作御旨。\n" + APPOINTMENT_RULES + "\n输入 catalogue 是根目录；需要核对官名、地名、别名、所属衙门或员额时，用 read_records 带类 office、territory 或正名查询；空参查根目录，按目录下钻，next 续页，字段的 read 续取长文本。",
         retries=1,
     )
 

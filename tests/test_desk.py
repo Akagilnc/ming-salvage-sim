@@ -498,6 +498,11 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     assert not [f for f in looked[3]["facts"] if f["kind"] in ("changed", "payment_order") or f["detail"].get("recipient") == "暗查魏宅"]
     assert [m["id"] for m in world.inputs[0]["on_desk"]] == [m["id"] for m in desk["matters"] if not m["secret"]]
     assert "魏忠贤" not in world.inputs[0]["in_capital"]
+    assert "world_activity" not in world.inputs[0]
+    assert {"event": "changed", "text": "入宫谢恩。"} in world.inputs[0]["landed"]
+    assert not {"产业在侄辈名下。", "独闻追欠。"} & {row["text"] for row in world.inputs[0]["landed"]}
+    assert all(entry.get("month") != given["date"]["month"] for given in answers
+               for row in given["linked"]["state"] for entry in row["recent"])
     assert standing(player.client.app.state.web.game.court.read.query("world", "account", "内库")["entities"]) == {"内库": {"payment_order": paid}}
     asked = [m["signers"] for m in desk["matters"] if m["secret"]]
 
