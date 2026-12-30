@@ -254,7 +254,7 @@ class Game:
             resume(facts, running)
         if latest is not None and not isinstance(latest, NightView):
             latest = self.court.night(latest)
-        night = latest.model_dump(mode="json") if latest else None
+        night = latest.presentation() if latest else None
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
         desk = self.month.presentation(facts.desk, pressed="month" in interactions)

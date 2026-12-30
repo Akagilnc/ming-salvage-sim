@@ -30,7 +30,7 @@ class TurnView(BaseModel):
     emperor_words: str
     scene: str
     context_label: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    context_excerpt: str = Field(default='', exclude=True)
+    context_excerpt: str = Field(default="", exclude_if=lambda v: not v)
     hall: tuple[str, ...]
 
 
@@ -50,6 +50,9 @@ class NightHeader(BaseModel):
 class NightView(NightHeader):
     turns: tuple[TurnView, ...] = ()
     result: Literal["translated", "unhandled"] | None = None
+
+    def presentation(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"turns": {"__all__": {"context_excerpt"}}})
 
 
 def change_hall(hall: list[str], add: list[str], remove: list[str]) -> list[str]:

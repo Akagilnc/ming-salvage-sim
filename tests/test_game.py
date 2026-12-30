@@ -1,3 +1,5 @@
+import json
+
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import speech
@@ -21,6 +23,9 @@ def test_ask_about_document_retries_and_replays_in_its_own_turn(player, steps):
     turn, = player.settle()["night"]["turns"]
     assert turn["emperor_words"] == "何意？" and turn["context_label"] == label
     assert "context_excerpt" not in turn
+    records = player.client.get("/records").json()
+    recorded, = (e["data"] for e in records["entities"] if e["kind"] == "night")
+    assert recorded["turns"] == [turn]
     first = f"[皇帝指着案头「{label}」问道]\n{excerpt}\n\n{speech('何意？')}"
     assert messages[-1].parts[-1].content == first
     player.reopen()
@@ -30,6 +35,11 @@ def test_ask_about_document_retries_and_replays_in_its_own_turn(player, steps):
     second = f"[皇帝指着案头「另一疏」问道]\n\n{speech('再说。')}"
     messages.clear()
     assert player.act("say", words="好。", context={"label": " ", "excerpt": ""}) == 204
+    player.settle()
+    night, = player.client.app.state.web.game.court.nights()
+    attached, blank, plain = json.loads(night.model_dump_json())["turns"]
+    assert attached["context_excerpt"] == excerpt
+    assert "context_excerpt" not in blank and "context_excerpt" not in plain
     parts = [part for m in messages for part in m.parts]
     assert [p.content for p in parts if p.part_kind == "user-prompt"] == [first, second, speech("好。")]
     assert all(label not in p.content and excerpt not in p.content for p in parts if p.part_kind == "system-prompt")
