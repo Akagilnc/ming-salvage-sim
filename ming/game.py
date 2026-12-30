@@ -10,9 +10,10 @@ from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import Audience
-from ming.middle.calendar import previous_month
+from ming.middle.calendar import CAPITAL, previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
+from ming.middle.reading import in_month
 from ming.middle.view import EntityView, FactView
 from ming.middle.night import NightHeader, NightView
 from ming.month import Month
@@ -186,6 +187,24 @@ class Game:
         pressed = "month" in facts.interactions or facts.desk.opened
         return "month" if pressed and self.blocked(facts) else "desk"
 
+    def _waiting_people(self, facts: ActionFacts) -> list[str]:
+        read = self.court.read
+        waiting = read.waiting_audience()
+        lines = "\n".join(f.detail["line"] for f in facts.desk.section("waiting"))
+        if not lines:
+            return waiting
+        candidates = {
+            p.id: p.key for p in read.entities("emperor", kind="person")
+            if p.key != "王承恩" and p.key in lines and p.key not in waiting
+            and p.data.get("location") == CAPITAL and p.data.get("status") in (None, "active")
+            and not p.data.get("transit_to")
+        }
+        admissions = read.facts("emperor", kind="audience_admitted", entity_id=list(candidates))
+        nights = read.entities("emperor", kind="night", ids=[UUID(f.detail["night_id"]) for f in admissions])
+        this_month = {str(n.id) for n in nights if in_month(n.data, facts.calendar.data)}
+        admitted = {f.entity_id for f in admissions if f.detail["night_id"] in this_month}
+        return [*waiting, *(name for person, name in candidates.items() if person not in admitted)]
+
     def presentation(
         self, facts: ActionFacts | None = None, *,
         resume: Callable[[ActionFacts, tuple[dict[str, Any], ...]], None] | None = None,
@@ -207,6 +226,7 @@ class Game:
                 live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)
             ),
             "petitions": [petition_view(p) for p in facts.desk.pending],
+            "waiting_people": self._waiting_people(facts),
             "desk": self.month.presentation(facts.desk, pressed="month" in interactions),
             # The same answer an action gets: a step still finishing takes no other.
             "game_over": facts.game_over,
