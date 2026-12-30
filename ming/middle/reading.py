@@ -54,9 +54,10 @@ def payment_totals(payments: Iterable[FactView], identity: Identity) -> dict[str
         detail = payment.detail
         row = totals[detail["category"]]
         row["due_wan"] += detail.get("due", 0)
-        row["paid_wan"] += net_payment(detail) + detail.get("prior_paid", 0)
         # A loss-only payment counts towards public due and paid, but not public arrears.
-        if detail["unpaid"] > (detail.get("loss", 0) + 1e-6 if identity == "open" else 0):
+        loss_only = identity == "open" and detail["unpaid"] <= detail.get("loss", 0) + 1e-6
+        row["paid_wan"] += (detail.get("paid", 0) if loss_only else net_payment(detail)) + detail.get("prior_paid", 0)
+        if not loss_only and detail["unpaid"] > 0:
             row["unpaid_wan"] += detail["unpaid"]
     return {
         category: {key: round(value, 2) for key, value in row.items()}

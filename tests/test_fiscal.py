@@ -142,6 +142,17 @@ def test_last_month_payments_count_net_army_pay_with_prior_payment(game_db):
                 "due_wan": 10, "paid_wan": 7, "unpaid_wan": 3,
             }
 
+        date = next_month(date)
+        court.record(("account", "国库"), [
+            ("monthly_payment", {"date": date, "category": "军饷", "due": 10, "paid": 10, "loss": 1, "unpaid": 1}),
+            ("monthly_payment", {"date": date, "category": "军饷", "due": 10, "paid": 5, "loss": 0, "unpaid": 5}),
+        ])
+        for identity, paid, unpaid in (("audit", 14, 6), ("open", 15, 5)):
+            summary = court.read.arrears_summary(next_month(date), identity)
+            assert summary["last_month_payments_wan"]["军饷"] == {
+                "due_wan": 20, "paid_wan": paid, "unpaid_wan": unpaid,
+            }
+
 
 def test_salary_arrears_accumulate_across_months(game_db):
     with closing(Court(game_db)) as court:

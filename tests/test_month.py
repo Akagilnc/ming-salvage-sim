@@ -52,10 +52,10 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     # World sees deferred pay and provincial shortfalls. Works also sees direct transport losses.
     assert unpaid["军饷"] == 21.82
     payments = pressure["last_month_payments_wan"]
-    assert payments["军饷"]["unpaid_wan"] == unpaid["军饷"]
+    assert payments["军饷"] == {"due_wan": 66.53, "paid_wan": 44.71, "unpaid_wan": unpaid["军饷"]}
     assert work.inputs[0]["fiscal_pressure"] == {
         **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 22.15},
-        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "unpaid_wan": 22.15}},
+        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 44.38, "unpaid_wan": 22.15}},
     }
     assert unpaid["官俸_base"] == round(2000 * (1 - (SHORTAGE_AVAILABLE + 14.4) / SHORTAGE_DUE), 2)
     assert "宫廷_base" not in unpaid
