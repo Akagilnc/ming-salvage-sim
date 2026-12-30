@@ -10,7 +10,7 @@ from sqlalchemy import JSON, LargeBinary, Select, case, cast as sql_cast, func, 
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.appointments import (
-    ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, OFFICE_ROWS, catalogue, incumbency_record, office_pairs, office_resolution,
+    ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, catalogue, check_office_rules, incumbency_record, office_pairs, office_resolution,
     named, reference_rows,
 )
 from ming.middle.calendar import CAPITAL
@@ -113,12 +113,8 @@ def check_rules(out: Declaration, ledger: Ledger) -> None:
         if fact.affair is not None:
             require_reference(ledger, ("affair", fact.affair), f"facts[{i}].affair",
                               "事务正名用 read_records 查 affair，或在本份先 create 该事务，重交整份。", out.facts)
-        chief: Item = ledger.entities(kind="office", key="内阁首辅", query=OFFICE_ROWS)[0]["data"] if (
-            fact.entity_type, fact.entity) == ("office", "内阁首辅") else {}
+        check_office_rules(ledger, fact, i)
         for j, change in enumerate(fact.changes):
-            if change.field in chief and (type(change.value) is not type(chief[change.field]) or change.value != chief[change.field]):
-                fail(f"facts[{i}].changes[{j}].value", change.value, chief[change.field],
-                     "内阁首辅固定为内阁单员京官，删除该项变更，重交整份。")
             if recipient := change.counterpart:
                 recipient.entity = require_reference(
                     ledger, (recipient.entity_type, recipient.entity), f"facts[{i}].changes[{j}].counterpart.entity",
@@ -180,11 +176,3 @@ def check_journey(
         fail(path + ".departure_day", None, {"field": "departure_day", "type": "integer"},
              "本条启程缺启程日；按戏文补交 departure_day 字段，重交整份。")
     return route
-
-
-def check_chief(fact: Fact, index: int, eligible: set[str]) -> None:
-    for j, change in enumerate(fact.changes):
-        for k, person in enumerate(change.value):
-            if person not in eligible:
-                fail(f"facts[{index}].changes[{j}].value[{k}]", person, sorted(eligible),
-                     "首辅须为在任阁臣；可在同份声明中先任大学士，再任首辅。重交整份。")
