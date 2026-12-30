@@ -109,6 +109,51 @@ def test_salary_arrears_drop_after_partial_and_full_repayment(game_db):
                     assert "official_salary_arrears" not in summary
 
 
+def test_last_month_payments_include_fully_paid_rows_and_prior_payments(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("fiscal", "官俸_base"), [("changed", {})], {"payment_policy": {"defer": .2}})
+        calendar = court.read.calendar()
+        date = next_month(calendar.data)
+        court.settle(calendar, date)
+        for identity in ("audit", "open"):
+            summary = court.read.arrears_summary(date, identity)
+            assert summary["unpaid_last_month_wan"]["官俸_base"] == 5
+            assert summary["last_month_payments_wan"]["官俸_base"] == {
+                "due_wan": 25, "paid_wan": 20, "unpaid_wan": 5,
+            }
+        court.record(("account", "国库"), [("monthly_payment", {
+            "date": calendar.data, "category": "官俸_base", "due": 4, "prior_paid": 1, "paid": 3, "unpaid": 0,
+        })])
+        for identity in ("audit", "open"):
+            assert court.read.arrears_summary(date, identity)["last_month_payments_wan"]["官俸_base"] == {
+                "due_wan": 29, "paid_wan": 24, "unpaid_wan": 5,
+            }
+
+
+def test_last_month_payments_count_net_army_pay_with_prior_payment(game_db):
+    with closing(Court(game_db)) as court:
+        date = court.read.calendar().data
+        court.record(("account", "国库"), [("monthly_payment", {
+            "date": date, "category": "军饷", "due": 10, "prior_paid": 2, "paid": 6, "loss": 1, "unpaid": 3,
+        })])
+        for identity in ("audit", "open"):
+            summary = court.read.arrears_summary(next_month(date), identity)
+            assert summary["last_month_payments_wan"]["军饷"] == {
+                "due_wan": 10, "paid_wan": 7, "unpaid_wan": 3,
+            }
+
+        date = next_month(date)
+        court.record(("account", "国库"), [
+            ("monthly_payment", {"date": date, "category": "军饷", "due": 10, "paid": 10, "loss": 1, "unpaid": 1}),
+            ("monthly_payment", {"date": date, "category": "军饷", "due": 10, "paid": 5, "loss": 0, "unpaid": 5}),
+        ])
+        for identity, paid, unpaid in (("audit", 14, 6), ("open", 15, 5)):
+            summary = court.read.arrears_summary(next_month(date), identity)
+            assert summary["last_month_payments_wan"]["军饷"] == {
+                "due_wan": 20, "paid_wan": paid, "unpaid_wan": unpaid,
+            }
+
+
 def test_salary_arrears_accumulate_across_months(game_db):
     with closing(Court(game_db)) as court:
         date = court.read.calendar().data

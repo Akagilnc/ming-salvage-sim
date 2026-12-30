@@ -17,6 +17,7 @@ from ming.middle.outcome import figures
 from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
+from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
 from tests.desk_models import choose_all, decree, nightly, recorded_declarations, request, works, worlds
@@ -50,8 +51,11 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     unpaid = pressure["unpaid_last_month_wan"]
     # World sees deferred pay and provincial shortfalls. Works also sees direct transport losses.
     assert unpaid["军饷"] == 21.82
+    payments = pressure["last_month_payments_wan"]
+    assert payments["军饷"] == {"due_wan": 66.53, "paid_wan": 44.71, "unpaid_wan": unpaid["军饷"]}
     assert work.inputs[0]["fiscal_pressure"] == {
         **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 22.15},
+        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 44.38, "unpaid_wan": 22.15}},
     }
     assert unpaid["官俸_base"] == round(2000 * (1 - (SHORTAGE_AVAILABLE + 14.4) / SHORTAGE_DUE), 2)
     assert "宫廷_base" not in unpaid
@@ -700,8 +704,26 @@ def test_recent_keeps_public_report_text_when_officials_cannot_see_date(player):
     person = court.record(("person", "毕自严"), [("reported", report)])
     officials = Officials(people=["黄立极"])
     assert court.read.facts(officials, entity_id=person.id, kind="reported")[-1].detail == {"text": report["text"]}
-    assert court.read.recent(officials, [person.id], [date])[1][person.id] == [report["text"]]
-    assert court.read.recent("audit", [person.id], [date])[1][person.id] == [f"{date['month']}月：{report['text']}"]
+    item = {"kind": "奏报", "text": report["text"]}
+    assert court.read.recent(officials, [person.id], [date])[1][person.id] == [item]
+    assert court.read.recent("audit", [person.id], [date])[1][person.id] == [{**item, "month": date["month"]}]
+
+
+def test_linked_state_preserves_vacancy_and_distinct_recent_facts(player):
+    court = player.client.app.state.web.game.court
+    date = court.read.calendar().data
+    detail = {"date": date, "text": "边饷已发。"}
+    person = court.record(("person", "毕自严"), [
+        ("changed", detail), ("reported", detail), ("reported", detail),
+        ("received", {"date": date, "actual": 1200000.0, "purpose": "补欠", "category": "军饷"}),
+        ("received", {"date": date, "text": " "}),
+    ])
+    state, = linked_state(court, [person.id], date)["state"]
+    assert state["data"]["appointments"] == []
+    assert state["recent"] == [
+        {"month": date["month"], "kind": kind, "text": text}
+        for kind, text in [("实况", detail["text"]), ("奏报", detail["text"]), ("收款", "1200000两，补欠，军饷")]
+    ]
 
 
 def test_parallel_deliberations_finish_before_any_front_works(player, steps):

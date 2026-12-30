@@ -904,7 +904,7 @@ def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audi
     assert seat["kind"] == "incumbency"
     assert seat["data"]["holders"] == ["崔呈秀"]
     assert set(state) == {"魏忠贤", "京营"}
-    assert any("入宫谢恩" in text for text in state["魏忠贤"]["recent"])
+    assert any(item["kind"] == "实况" and "入宫谢恩" in item["text"] for item in state["魏忠贤"]["recent"])
     assert "暗查魏宅" not in str(given)
 
 

@@ -21,7 +21,7 @@ from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_mon
 from ming.middle.declaration import LandingMode
 from ming.middle.money import WAN, active_policy, affair_funds, payable_army
 from ming.middle.night import known_people
-from ming.middle.outcome import landed
+from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import RecordQuery
@@ -34,6 +34,35 @@ from ming.middle.view import (
 
 TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
+RECENT_KINDS = {
+    "changed": "实况", "received": "收款", "reported": "奏报", "handled": "经办",
+    "completed": "办结", "arrived": "抵任", "departed": "启程",
+}
+
+
+def receipt_text(detail: Item) -> str:
+    actual = detail.get("actual")
+    amount = str(actual).removesuffix(".0") + "两" if actual is not None else ""
+    return "，".join(part for part in (amount, detail.get("purpose"), detail.get("category")) if part)
+
+
+def payment_totals(payments: Iterable[FactView], identity: Identity) -> dict[str, dict[str, float]]:
+    totals: defaultdict[str, dict[str, float]] = defaultdict(
+        lambda: {"due_wan": 0.0, "paid_wan": 0.0, "unpaid_wan": 0.0}
+    )
+    for payment in payments:
+        detail = payment.detail
+        row = totals[detail["category"]]
+        row["due_wan"] += detail.get("due", 0)
+        # A loss-only payment counts towards public due and paid, but not public arrears.
+        loss_only = identity == "open" and detail["unpaid"] <= detail.get("loss", 0) + 1e-6
+        row["paid_wan"] += (detail.get("paid", 0) if loss_only else net_payment(detail)) + detail.get("prior_paid", 0)
+        if not loss_only and detail["unpaid"] > 0:
+            row["unpaid_wan"] += detail["unpaid"]
+    return {
+        category: {key: round(value, 2) for key, value in row.items()}
+        for category, row in totals.items() if row["unpaid_wan"] > 1e-6
+    }
 
 
 class FactSelection(TypedDict, total=False):
@@ -162,16 +191,11 @@ class Records:
             F.kind == "monthly_payment", facts_in_month(previous_month(date)),
             (treasury & (category != "京运补")) | ((E.kind == "region") & (category == "军饷")),
         )
-        unpaid: defaultdict[str, float] = defaultdict(float)
-        for payment in project_facts(self._ledger, identity, payments):
-            detail = payment.detail
-            if identity == "open" and detail["unpaid"] <= detail.get("loss", 0) + 1e-6:
-                continue
-            if detail["unpaid"] > 0:
-                unpaid[detail["category"]] += detail["unpaid"]
+        monthly = payment_totals(project_facts(self._ledger, identity, payments), identity)
         result: Item = {
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
-            "unpaid_last_month_wan": {k: amount for k, v in unpaid.items() if (amount := round(v, 2))},
+            "unpaid_last_month_wan": {k: row["unpaid_wan"] for k, row in monthly.items() if row["unpaid_wan"]},
+            "last_month_payments_wan": monthly,
             "army_arrears": self._army_arrears(identity),
         }
         # Routine settlement uses the fiscal item's key as its category.
@@ -515,19 +539,23 @@ class Records:
 
     def recent(
         self, identity: Identity, ids: list[UUID], months: Sequence[Item],
-    ) -> tuple[tuple[EntityView, ...], dict[UUID, list[str]]]:
+    ) -> tuple[tuple[EntityView, ...], dict[UUID, list[Item]]]:
         """Entities as they stand, and what their history says of these months."""
-        texts: dict[UUID, list[str]] = defaultdict(list)
+        recent: dict[UUID, list[Item]] = defaultdict(list)
         if ids:
             for fact in project_facts(self._ledger, identity, FACT_ROWS.where(
-                F.entity_id.in_(ids), F.kind.in_(("changed", "reported", "handled", "completed", "arrived", "departed")),
-                F.detail["text"].as_string() != "", or_(*(facts_in_month(month) for month in months)),
+                F.entity_id.in_(ids), F.kind.in_(tuple(RECENT_KINDS)), or_(*(facts_in_month(month) for month in months)),
             )):
-                date: Item = fact.detail.get("date") or {}
-                month = date.get("month")
-                text = fact.detail["text"]
-                texts[fact.entity_id].append(f"{month}月：{text}" if month is not None else text)
-        return self.entities(identity, ids=ids), texts
+                text = fact.detail.get("text") or ""
+                if fact.kind == "received" and not text.strip():
+                    text = receipt_text(fact.detail)
+                if text.strip():
+                    date: Item = fact.detail.get("date") or {}
+                    month = date.get("month")
+                    recent[fact.entity_id].append({
+                        "kind": RECENT_KINDS[fact.kind], "text": text, **({"month": month} if month is not None else {}),
+                    })
+        return self.entities(identity, ids=ids), recent
 
     def decree_events(self, decrees: list[UUID], date: Item) -> dict[UUID, dict[str, Item]]:
         events: dict[UUID, dict[str, Item]] = defaultdict(dict)
