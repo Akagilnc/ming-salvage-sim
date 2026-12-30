@@ -3,13 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
-import { DeskModal, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
+import { DeskModal, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
 import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
 import { EmperorLine, lastSpeaker, sceneBlocks, Turns } from './components/scrollMessages';
-import type { Action, Desk, Panel, Records, Snapshot, TextUpdate, Treasury } from './types';
+import type { Action, Desk, Panel, Records, Snapshot, TextUpdate } from './types';
 import './styles.css';
 
 // Owns the event stream and the text it carries: a new chunk re-renders this component and what `children` returns, nothing above it.
@@ -76,32 +76,16 @@ function Stream(props: {
   return props.children(delta);
 }
 
-function recentSituations(book: Records, desk: Desk) {
-  const situations = new Map<string, Situation>();
-  for (const { id, title: name, petitions } of desk.matters) {
-    if (!petitions.length) continue;
-    if (petitions.every(p => p.choice !== null && p.options[p.choice].title === '留中')) continue;
-    situations.set(name, { id: `matter-${id}`, name, target: { kind: 'matter', id } });
-  }
+function recentSituations(book: Records, pending: Desk['matters'], echoes: Desk['echoes']) {
+  const situations: Situation[] = pending.map(({ id, title: name }) => ({
+    kind: 'matter', id: `matter-${id}`, name, target: { kind: 'matter', id },
+  }));
   for (const { kind, data, key: name, id } of book.entities) {
-    if (kind !== 'affair' || data.status === '往事' || situations.has(name)) continue;
-    const echo = desk.echoes.find(e => e.decree_id === id || e.title === name);
-    if (echo) situations.set(name, { id, name, target: { kind: 'echo', id: echo.decree_id } });
+    if (kind !== 'affair' || data.status === '往事') continue;
+    const echo = echoes.find(e => e.decree_id === id || e.title === name);
+    if (echo) situations.push({ kind: 'echo', id, name, target: { kind: 'echo', id: echo.decree_id } });
   }
-  return [...situations.values()];
-}
-
-function committedSpend(matters: Desk['matters']) {
-  const committed: Record<Treasury, number> = { 国库: 0, 内库: 0 };
-  for (const { petitions } of matters) {
-    for (const { choice, options } of petitions) {
-      if (choice === null) continue;
-      const cost = options[choice].cost_wan;
-      committed.国库 += (cost?.国库 ?? 0) * 10000;
-      committed.内库 += (cost?.内库 ?? 0) * 10000;
-    }
-  }
-  return committed;
+  return situations;
 }
 
 function useSettlingSince(snapshot: Snapshot | null, settling: boolean) {
@@ -257,11 +241,12 @@ export function App() {
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
-  const situations = recentSituations(book, game.desk);
+  const pendingMatters = game.desk.matters.filter(matter => !matter.ruled && matter.petitions.some(p => p.choice === null));
+  const situations = recentSituations(book, pendingMatters, game.desk.echoes);
   const drawerOpen = panelTitle(panel) !== null;
-  const committed = committedSpend(game.desk.matters);
-  const count = game.desk.matters.filter(matter =>
-    matter.petitions.length > 0 && !matter.ruled && matter.petitions.some(p => p.choice === null)).length;
+  const committed = totalSpend(game.desk.matters.flatMap(matter =>
+    matter.petitions.flatMap(p => p.choice === null ? [] : [p.options[p.choice]])));
+  const count = pendingMatters.length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
   // The chat row is the audience. Every other landing uses the desk row.
   const form = onScroll ? 'chat-system-note danger chat-failure-note' : 'p-sysline';

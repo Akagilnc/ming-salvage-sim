@@ -12,6 +12,7 @@ const CMD = {
 } as const;
 
 export interface Situation {
+  kind: 'matter' | 'echo';
   id: string;
   name: string;
   target?: DeskTarget;
@@ -207,7 +208,13 @@ function SituationScroll(props: SituationProps) {
       <div className="situation-group">
         <div className="situation-group-title">近期局势</div>
         <div className="situation-list">
-          {props.situations.map(item => <SituationRow key={item.id} item={item} onJump={props.onJump} />)}
+          {(['matter', 'echo'] as const).map(kind => {
+            const items = props.situations.filter(item => item.kind === kind);
+            return items.length > 0 && <section className="situation-list" key={kind}>
+              <h3 className="situation-subtitle">{kind === 'matter' ? '待批' : '回音'}</h3>
+              {items.map(item => <SituationRow key={item.id} item={item} onJump={props.onJump} />)}
+            </section>;
+          })}
           {props.nightUnhandled && <SituationRow item={{ id: 'night', name: '接不住', note: '召对记录' }} onJump={props.onJump} />}
         </div>
       </div>
@@ -215,7 +222,7 @@ function SituationScroll(props: SituationProps) {
   </div>;
 }
 
-function SituationRow({ item, onJump }: { item: Situation; onJump: SituationProps['onJump'] }) {
+function SituationRow({ item, onJump }: { item: Omit<Situation, 'kind'>; onJump: SituationProps['onJump'] }) {
   const { target, name, note } = item;
   const label = <span className="situation-row-head"><span className="situation-name" title={note || name}>{name}</span></span>;
   return target

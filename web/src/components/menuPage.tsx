@@ -36,11 +36,6 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
   </form>;
 }
 
-function currentBackend(settings: Settings): string {
-  if (settings.backend === 'api') return `${settings.base_url} · ${settings.model}`;
-  return `CLI · ${settings.backend}${settings.model ? ` · ${settings.model}` : ''}`;
-}
-
 export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
   snapshot: Snapshot; onAction: (action: Action) => void; busy: boolean; alert: React.ReactNode;
   panel: Panel; setPanel: (panel: Panel) => void;
@@ -76,7 +71,6 @@ export function MenuPage({ snapshot, onAction, busy, alert, panel, setPanel }: {
         <div className="menu-divider" />
         <button className="menu-btn subtle" disabled={busy} onClick={() => setPanel('settings')}>设置</button>
       </nav>
-      {snapshot.missing_settings.length === 0 && <div className="menu-llm-info">当前后端：{currentBackend(snapshot.settings)}</div>}
     </div>
     {panel === 'settings' && <div className="menu-modal-bg">
       <div className="menu-modal">
