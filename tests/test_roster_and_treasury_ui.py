@@ -51,6 +51,23 @@ def test_emperor_roster(game_db):
         check_roster()
 
 
+def test_treasury_award_credits_person(player):
+    read = player.client.app.state.web.game.court.read
+
+    def balance(kind, key):
+        entity, = read.entities("audit", kind=kind, key=key)
+        return entity.data["taels"]
+
+    treasury = balance("account", "国库")
+    wei = balance("person", "魏忠贤")
+    award = pay(600)["facts"]
+    award[0]["changes"][0]["counterpart"] = {"entity_type": "person", "entity": "魏忠贤"}
+    player.night(facts=award)
+    assert player.settle()["failure"] is None
+    assert balance("account", "国库") == treasury - 600
+    assert balance("person", "魏忠贤") == wei + 600
+
+
 def test_treasury_breakdown(game_db):
     with closing(Court(game_db)) as court:
         read = court.read
@@ -118,3 +135,25 @@ def test_reign_stats_count_petitions_and_forced_rulings_once(player, steps):
     assert player.client.app.state.web.game.court.read.reign_stats() == {
         "months": 2, "approved": 1, "held": 1, "returned": 1, "forced": 1, "audiences": 1,
     }
+
+
+@pytest.mark.parametrize("asked,paid,limit", [(600_000, 600_000, None), (5_000_000, 2_000_000, "balance")])
+def test_confiscation_reconciles_person_and_treasury(player, steps, asked, paid, limit):
+    read = player.client.app.state.web.game.court.read
+    before = read.treasury()["国库"]
+    seizure = pay(asked, entity_type="person", entity="魏忠贤")
+    seizure["facts"][0]["changes"][0]["counterpart"]["entity"] = "国库"
+    steps["work"] = works(({"kind": "夜旨"}, seizure)).model()
+    player.night(decree("查抄魏忠贤家产解入国库。"))
+    state = player.press()
+    assert state["failure"] is None
+    wei, = read.entities("audit", kind="person", key="魏忠贤")
+    assert wei.data["taels"] == 2_000_000 - paid
+    change, = read.facts("audit", entity_id=wei.id, kind="changed")
+    assert change.detail["limit_reason"] == limit
+    assert change.detail["actual"]["taels"] == -paid
+    receipt, = read.facts("audit", kind="received")
+    assert receipt.detail["actual"] == paid
+    statement = read.treasury_breakdown()["国库"]
+    assert statement["income"]["御批调入"] == paid / 10_000
+    assert statement["net"] == round((read.treasury()["国库"] - before) / 10_000, 2)

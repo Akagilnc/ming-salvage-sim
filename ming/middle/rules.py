@@ -289,7 +289,7 @@ def field_values(
                                     for key, value in actual["payment_policy"].items()}
     changes = dict(actual)
     if amount is not None:
-        if fact.entity_type == "account":
+        if fact.entity_type in ("account", "person"):
             changes["taels"] += data.get("taels", 0)
         else:
             del changes["taels"]

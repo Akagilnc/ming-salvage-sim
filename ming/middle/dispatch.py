@@ -485,8 +485,8 @@ def record_receipts(
         return
     amount = detail["actual"]["taels"]
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
-    if recipient.kind == "account":
-        changes["taels"] = recipient.data["taels"] - amount
+    if recipient.kind in ("account", "person"):
+        changes["taels"] = recipient.data.get("taels", 0) - amount
     received = detail.get("received", -amount)
     record(recipient, "received", {
         "nominal": -change.value,

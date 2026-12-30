@@ -579,14 +579,13 @@ def test_only_closures_not_yet_echoed_need_another_month(player, steps):
 
 
 def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, audit):
-    fund = fact("affair", "赈银", create=True, theater="西北")
     remit = pay(3)["facts"][0]
     remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": "赈银"}
     spend = pay(10)["facts"][0] | {"entity_type": "affair", "entity": "赈银"}
     player.night(decree("开案"), decree("另旨"))
     player.settle()
     issued = next(e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree")
-    work = works(({"id": issued}, {"facts": [fund, remit, fact("affair", "核员", create=True)],
+    work = works(({"id": issued}, {"facts": [fact("affair", "赈银", create=True, theater="西北"), remit, fact("affair", "核员", create=True)],
                           "decree_events": [{"kind": "completed", "text": "款到。"}]}),
                  ({"key": "赈银"}, {"facts": [spend, fact("affair", "赈银", "分领。" * 16000, status="往事")]}))
     steps["work"] = work.model()
@@ -598,8 +597,9 @@ def test_affair_keeps_the_balance_not_the_old_decree(player, steps, game_db, aud
     assert [(r["asked"], r["paid"], r["limit_reason"]) for r in results if "asked" in r] == [(10, 3, "balance")]
     assert [r["received"] for r in results if "received" in r] == [3]
     assert len(player.press()["desk"]["echoes"]) == 1
-    assert [(i["key"], i["remaining_taels"]) for g in work.inputs for i in g["items"] if i["kind"] == "事务"] == [
-        ("赈银", 3), ("核员", 0), ("核员", 0)]
+    items = [i for g in work.inputs for i in g["items"] if i["kind"] == "事务"]
+    assert [(i["key"], i["remaining_taels"], i["months_open"]) for i in items] == [("赈银", 3, 1), ("核员", 0, 1), ("核员", 0, 2)]
+    assert [i["started"] for i in items] == [{"year": 1627, "month": 11}] * 3
     ledger = audit(game_db)
     assert [f["detail"]["actual"] for f in kinds(ledger, "received")] == [3, 3]
     assert all("remaining_taels" not in e["data"] for e in ledger["entities"] if e["kind"] == "affair")
