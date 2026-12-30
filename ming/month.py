@@ -15,7 +15,7 @@ from ming.middle.watch import Watch
 from ming.month_steps.agenda import agenda, partition_fronts, world_front
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
-from ming.month_steps.echoes import Echoes, batches
+from ming.month_steps.echoes import Echoes
 from ming.month_steps.materials import DESK_DAY
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
@@ -41,15 +41,19 @@ class Month:
     def presentation(self, desk: Desk, *, pressed: bool) -> dict[str, Any]:
         if pressed and desk.filled:
             desk = Desk(self.court.read, next_month(desk.date))
-        told = {f.entity_id for f in desk.facts["secret_report"]}
+        reports = [f for f in desk.facts["secret_report"] if f.detail["text"]]
+        told = {f.entity_id for f in reports}
         handlers = {e.id: e.data["handler"] for e in self.court.read.entities("audit", ids=list(told))} if told else {}
+        memorials: dict[tuple[str, str], FactView] = {}
+        for f in reports:
+            memorials.setdefault((handlers[f.entity_id], f.detail["text"]), f)
         return {
             "date": desk.date,
             "rumour": desk.rumour.detail["text"] if desk.rumour else None,
             "echoes": [{"decree_id": str(f.entity_id), **{k: f.detail[k] for k in ("title", "line", "detail")}}
                        for f in desk.section("echo")],
-            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handlers[f.entity_id], "text": f.detail["text"]}
-                        for f in desk.facts["secret_report"]],
+            "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handler, "text": text}
+                        for (handler, text), f in memorials.items()],
             "matters": [m.presentation() for m in desk.matters.values()],
             **{name: [{"line": f.detail["line"]} for f in desk.section(name)] for name in ("world", "waiting")},
             "delayed": sorted(self.delayed) if pressed else [],
@@ -134,11 +138,12 @@ class Month:
         # World activity can still change the armies and regions read by the open reports.
         items = resumed | {key for front in fronts for key in front}
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
-        await gather_or_raise(self.present(Desk(self.court.read, date)),
-                              *(self.answer(date, batch) for batch in batches(worked, fronts)))
+        await gather_or_raise(self.present(Desk(self.court.read, date)), self.answer(date, worked))
 
-    async def answer(self, date: dict[str, Any], batch: tuple[FactView, ...]) -> None:
-        await self.echoes.write(date, batch, self.watch(f"echo:{min(f.entity_id for f in batch)}"))
+    async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...]) -> None:
+        if not worked:
+            return
+        await self.echoes.write(date, worked, self.watch("echo"))
         self.shown(date=date)
 
     async def present(self, desk: Desk) -> None:
