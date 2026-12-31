@@ -41,7 +41,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
     ("fiscal", "payment_policy"): FieldRule(
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
-        "停修用建筑维护_base（月约32万两）defer=1，半缓用0.5，勿扣工程_base。"
+        "建筑维护_base 是建筑月度修缮养护用度。"
     ),
     ("fiscal", "value"): FieldRule("财政科目的新值，不累加；具体科目按账本目录。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_reason"): FieldRule("历史事件结局，据实写非空文字；留中的办理见留中。"),
