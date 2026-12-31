@@ -163,10 +163,11 @@ def prepare(
                 else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
+            amounts = money_amounts(fact, entity, projected) if payment else None
             if entity.kind == "region":
-                detail, receipt = field_values(fact, entity.data, None), {}
+                detail = field_values(fact, entity.data, None)
             else:
-                detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i][0], {})
+                detail = amounts[0] if amounts else values[i][0]
             detail.update(association)
             fact_origin = {
                 "discovered": fact.discovered,
@@ -184,8 +185,8 @@ def prepare(
                 appointments.apply(entity, fact, i, association, values[i])
             else:
                 record(entity, "changed", detail, detail["changes"])
-            if payment:
-                record_receipts(fact, (detail, receipt), projected, known, record)
+            if amounts:
+                record_receipts(fact, amounts, projected, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         if owner.kind == "calendar":

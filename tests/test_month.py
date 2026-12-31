@@ -98,6 +98,20 @@ def test_open_arrears_exclude_secret_grants(player, steps):
     assert "暗查魏宅" not in read.arrears_summary(date, "open")["unpaid_last_month_wan"]
 
 
+def test_secret_monthly_parcels(player, steps):
+    player.night(decree("暗查魏宅。", handler="李若琏"))
+    grant = fact("affair", "暗查魏宅", "按月支给。", True, monthly_funding={"amount": 5000, "account": "国库"})
+    steps["work"] = works(({"secret": True}, {"facts": [grant]})).model()
+    assert player.press()["failure"] is None
+    court = player.client.app.state.web.game.court
+    calendar = court.read.calendar()
+    court.settle(calendar, next_month(calendar.data))
+    court.settle_accounts(court.read.calendar())
+    parcels = court.read.read_records("audit", "transfer")["entities"]
+    assert [p["data"]["taels"] for p in parcels] == [5000, 5000]
+    assert court.read.read_records("open", "transfer") == {"entities": [], "facts": []}
+
+
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
 SHORT_SHARE = 1 - SHORTAGE_AVAILABLE / SHORTAGE_DUE
 def assert_jiangxi_stipends(ledger, rows, case, index):

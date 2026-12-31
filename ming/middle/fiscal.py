@@ -83,9 +83,11 @@ class Accounts:
     def __init__(self, ledger: Ledger, date: Item | None = None) -> None:
         self.ledger = ledger
         self.changed: dict[tuple[str, str], Entity] = {}
+        funded = ledger.entities(query=FUNDED_AFFAIRS)
+        self.origins = {str(row["id"]): row["origin"] for row in funded}
         self.rows = [
             EntityView.model_validate(row)
-            for row in [*ledger.entities(query=FUNDED_AFFAIRS), *ledger.entities(
+            for row in [*funded, *ledger.entities(
                 kind=(
                     "calendar",
                     "account",
@@ -140,6 +142,8 @@ class Accounts:
         if pair not in self.changed:
             self.changed[pair] = row if isinstance(row, Entity) else self.ledger.get(row.id)
         entity = self.changed[pair]
+        if kind == "arrived":
+            detail["origin_ref"] = self.origins[detail["affair_id"]]
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
         row.data = entity.data

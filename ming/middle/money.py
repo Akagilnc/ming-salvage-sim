@@ -254,13 +254,14 @@ def change_possession(region: Entity, projected: dict[tuple[str, str], Item], kn
 
 
 def distribute(row: Item, amount: Decimal, recipient: Entity, known: Callable[..., Entity], record: Callable[..., None]) -> None:
-    row["funds"] -= amount
     while amount > 0:
         parcel = next(iter(row["parcels"].values()))
         cargo = known("transfer", parcel["key"], parcel["id"])
         balance = Decimal(str(cargo.data["taels"]))
         paid = min(amount, balance)
-        record(cargo, "distributed", {"target_id": str(recipient.id), "actual": float(paid)}, {"taels": float(balance - paid)})
+        remaining = float(balance - paid)
+        record(cargo, "distributed", {"target_id": str(recipient.id), "actual": float(paid)}, {"taels": remaining})
+        row["funds"] += Decimal(str(remaining)) - balance
         if paid == balance:
             del row["parcels"][cargo.id]
         amount -= paid
@@ -360,7 +361,7 @@ def reduce_debt(
 
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
-) -> tuple[Item, Item]:
+) -> tuple[Item, Item, Decimal]:
     """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
     change = fact.changes[0]
     balance = projected[payer.kind, payer.key]["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
@@ -368,7 +369,7 @@ def money_amounts(
     amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
     if change.field == "forgiven_taels" or change.purpose == "归还":
-        return reduce_debt(fact, payer, amount, reason), {}
+        return reduce_debt(fact, payer, amount, reason), {}, amount
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
     rate = Decimal(0)
@@ -395,7 +396,7 @@ def money_amounts(
             elif owes:
                 receipt["arrears"] = remaining_arrears(row["data"], float(delivered))
     return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
-            **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt
+            **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt, amount
 
 
 POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
@@ -508,12 +509,12 @@ def receipt_detail(flow: Item, detail: Item) -> Item:
 
 def record_receipts(
     fact: Fact,
-    payment: tuple[Item, Item],
+    payment: tuple[Item, Item, Decimal],
     projected: dict[tuple[str, str], Item],
     known: Callable[..., Entity],
     record: Callable[..., None],
 ) -> None:
-    detail, changes = payment
+    detail, changes, debit = payment
     change = fact.changes[0]
     if not change.counterpart or change.field == "forgiven_taels":
         return
@@ -539,7 +540,7 @@ def record_receipts(
         **({"changes": changes} if change.purpose == "借支" else {}),
     }, detail)
     if fact.entity_type == "affair":
-        distribute(projected["affair", fact.entity], Decimal(str(received)), recipient, known, record)
+        distribute(projected["affair", fact.entity], -debit, recipient, known, record)
     if fact.entity_type == "affair" or is_loan(change):
         record(recipient, "received", receipt, changes)
     else:
@@ -611,7 +612,7 @@ class Payment:
             location = affair_region(target.data.get("region")) or CAPITAL_REGION
             cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
                                     "purpose": "按月专款", "affair_id": str(target.id)}, location, {})
-            record(cargo, "arrived", {"date": detail["date"], "destination": location})
+            record(cargo, "arrived", {"date": detail["date"], "destination": location, "affair_id": str(target.id)})
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:

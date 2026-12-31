@@ -387,3 +387,22 @@ def test_grants_after_province_falls(game_db):
         before = court.read.treasury(live=True)
         land(court, spend)
         assert court.read.treasury(live=True) == before
+
+
+@pytest.mark.parametrize(("grants", "requests", "paid"), [
+    ([100], [0.123456789012345, 100], [0.123456789012345, 99.87654321098765]),
+    ([100], [0.123456789012345, 90, 100], [0.123456789012345, 90, 9.87654321098765]),
+    ([100, 1.2345678901234567], [102], [100, 1.2345678901234567]),
+])
+def test_fractional_distributions(game_db, grants, requests, paid):
+    name = "赈务"
+    deposits = [pay(amount)["facts"][0] for amount in grants]
+    for grant in deposits:
+        grant["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
+    payouts = [pay(amount)["facts"][0] | {"entity_type": "affair", "entity": name} for amount in requests]
+    with closing(Court(game_db)) as court:
+        before = court.read.treasury(live=True)
+        land(court, fact("affair", name, create=True), *deposits, *payouts)
+        assert [t["taels"] for t in data(court, "transfer").values()] == [0] * len(grants)
+        assert court.read.treasury(live=True)["内库"] == before["内库"] + sum(grants)
+        assert sorted(f.detail["actual"] for f in court.read.facts("audit", kind="distributed")) == sorted(paid)

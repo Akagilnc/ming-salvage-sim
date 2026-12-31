@@ -536,11 +536,8 @@ class Records:
         """Only the original decree owns the handler, including on a continuing secret affair."""
         if not ids:
             return {}
-        first = F.position.table.alias().c
-        source = select(first.detail["origin_ref"].as_string()).where(first.entity_id == E.id).order_by(
-            first.position).limit(1).correlate(E.id.table).scalar_subquery()
         refs = {r["id"]: UUID(r["origin"]) if r["kind"] == "affair" else r["id"] for r in self._ledger.read(
-            ENTITY_ROWS.with_only_columns(E.id, E.kind, source.label("origin")).where(E.id.in_(ids)))
+            ENTITY_ROWS.with_only_columns(E.id, E.kind, queries.first_origin(E).label("origin")).where(E.id.in_(ids)))
                 if r["kind"] == "decree" or r["origin"]}
         orders = {d.id: d for d in self.entities("audit", kind="decree", ids=list(set(refs.values()))) if d.data["secret"]}
         return {item: orders[ref] for item, ref in refs.items() if ref in orders}
