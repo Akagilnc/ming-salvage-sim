@@ -65,7 +65,7 @@ export function deskReplies(desk: Desk) {
 }
 
 interface DeskModalProps extends DraftProps {
-  era: Era;
+  eras: Era[];
   displayDate: Desk['date'];
   replies: ReturnType<typeof deskReplies>;
   onAskWang?: AskWang;
@@ -95,11 +95,11 @@ function chineseNumber(value: number): string {
   return `${tens > 1 ? digits[tens] : ''}${tens ? '十' : ''}${digits[value % 10]}`;
 }
 
-export function formatMingDate(era: Era, year: number, month: number, day?: number): string {
+export function formatMingDate(eras: Era[], year: number, month: number, day?: number): string {
+  const era = eras.filter(({ first_year }) => first_year <= year).at(-1)!;
   const count = year - era.first_year + 1;
-  const reign = count < 1 ? `${year} 年` : `${era.name}${count === 1 ? '元' : chineseNumber(count)}年`;
   const suffix = day === undefined ? '' : day === 20 ? '廿日' : `${day}日`;
-  return `${reign}${month === 1 ? '正' : chineseNumber(month)}月${suffix}`;
+  return `${era.name}${count === 1 ? '元' : chineseNumber(count)}年${month === 1 ? '正' : chineseNumber(month)}月${suffix}`;
 }
 
 type Answer = { paper: Petition; index: number };
@@ -172,7 +172,7 @@ export function DeskModal(props: DeskModalProps) {
     node.classList.add('desk-highlight');
     return () => node.classList.remove('desk-highlight');
   }, [target]);
-  const date = `${year} 年 ${month} 月 · ${formatMingDate(props.era, year, month, 20)}`;
+  const date = `${year} 年 ${month} 月 · ${formatMingDate(props.eras, year, month, 20)}`;
   const preview = draftSpend(activeDraft, desk.matters);
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.

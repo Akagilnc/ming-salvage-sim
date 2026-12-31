@@ -30,7 +30,7 @@ export function DeskFurniture(props: SituationProps & {
   committed: Record<Treasury, number>;
   detail: TreasuryDetail | null;
   waitingNote: string;
-  era: Era;
+  eras: Era[];
   year: number;
   month: number;
   settling: boolean;
@@ -47,9 +47,9 @@ export function DeskFurniture(props: SituationProps & {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
-  const date = formatMingDate(props.era, props.year, props.month, 20);
+  const date = formatMingDate(props.eras, props.year, props.month, 20);
   const ledgerProps = {
-    date: formatMingDate(props.era, props.year, props.month), detail: props.detail,
+    date: formatMingDate(props.eras, props.year, props.month), detail: props.detail,
     onAskWang: props.settling || props.audienceDisabled ? undefined : props.onAskWang,
   };
   const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';
