@@ -183,24 +183,47 @@ def transfer(key, pool, kind, target, amount=999):
     })
 
 
-def test_grant_is_spendable_only_after_arrival(game_db):
+@pytest.mark.parametrize("falls", [False, True], ids=["held", "captured"])
+def test_huguang_grant_spending_on_arrival(game_db, falls):
     name = "湖广赈务"
     remit = pay(10000)["facts"][0]
     remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
     spend = pay(6000)["facts"][0] | {"entity_type": "affair", "entity": name}
     with closing(Court(game_db)) as court:
         before = court.read.treasury(live=True)
-        land(court, fact("affair", name, create=True, region="湖广"), remit, spend)
+        opening = fact("affair", name, create=True, region="湖广")
+        if falls:
+            land(court, opening, remit)
+        else:
+            land(court, opening, remit, spend)
         assert court.read.treasury(live=True) == {**before, "国库": before["国库"] - 10000}
         (key, cargo), = data(court, "transfer").items()
         assert (cargo["taels"], cargo["transit_to"]) == (10000, "湖广")
+        if falls:
+            land(court, fact("region", "湖广", controlled_by="后金"))
         court.settle_journeys(cargo["arrival_date"])
+        if not falls:
+            land(court, spend)
+            arrived = data(court, "transfer")[key]
+            assert (arrived["location"], arrived["taels"]) == ("湖广", 4000)
+            land(court, spend)
+            assert data(court, "transfer")[key]["taels"] == 0
+            assert court.read.treasury(live=True)["内库"] == before["内库"] + 10000
+            return
+
+        land(court, fact("affair", name, monthly_funding={"amount": 5000, "account": "国库"}))
+        calendar = court.read.calendar()
+        court.settle(calendar, next_month(calendar.data))
+        court.settle_accounts(court.read.calendar())
+        parcels = data(court, "transfer").values()
+        assert sorted((t["taels"], t["controlled_by"]) for t in parcels) == [(5000, "后金")] * 2 + [(10000, "后金")]
+        handed = court.read.facts("audit", kind="possession_changed")
+        assert sorted(f.detail["taels"] for f in handed) == [5000, 5000, 10000]
+        assert all(f.detail["date"] for f in handed)
+        spend = pay(20000)["facts"][0] | {"entity_type": "affair", "entity": name}
+        before = court.read.treasury(live=True)
         land(court, spend)
-        arrived = data(court, "transfer")[key]
-        assert (arrived["location"], arrived["taels"]) == ("湖广", 4000)
-        land(court, spend)
-        assert data(court, "transfer")[key]["taels"] == 0
-        assert court.read.treasury(live=True)["内库"] == before["内库"] + 10000
+        assert court.read.treasury(live=True) == before
 
 
 def test_huguang_remittances_reach_treasury_together(game_db):
@@ -365,30 +388,6 @@ def test_sealed_meltage_survives_stipends_and_changes_hands(player, game_db, aud
         assert str(change.entity_id) == parcel["id"] and change.detail["to"] == "后金"
         case, = court.read.entities("audit", kind="affair", key=name)
         assert court.read.affair_material([case], court.read.calendar().data)[case.id]["remaining_taels"] == 0
-
-
-def test_grants_after_province_falls(game_db):
-    name = "湖广赈务"
-    remit = pay(10000)["facts"][0]
-    remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
-    with closing(Court(game_db)) as court:
-        land(court, fact("affair", name, create=True, region="湖广"), remit)
-        cargo, = data(court, "transfer").values()
-        land(court, fact("region", "湖广", controlled_by="后金"))
-        court.settle_journeys(cargo["arrival_date"])
-        land(court, fact("affair", name, monthly_funding={"amount": 5000, "account": "国库"}))
-        calendar = court.read.calendar()
-        court.settle(calendar, next_month(calendar.data))
-        court.settle_accounts(court.read.calendar())
-        parcels = data(court, "transfer").values()
-        assert sorted((t["taels"], t["controlled_by"]) for t in parcels) == [(5000, "后金")] * 2 + [(10000, "后金")]
-        handed = court.read.facts("audit", kind="possession_changed")
-        assert sorted(f.detail["taels"] for f in handed) == [5000, 5000, 10000]
-        assert all(f.detail["date"] for f in handed)
-        spend = pay(20000)["facts"][0] | {"entity_type": "affair", "entity": name}
-        before = court.read.treasury(live=True)
-        land(court, spend)
-        assert court.read.treasury(live=True) == before
 
 
 @pytest.mark.parametrize(("grants", "requests", "paid"), [
