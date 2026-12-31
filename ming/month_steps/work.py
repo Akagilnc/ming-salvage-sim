@@ -28,7 +28,7 @@ class Works:
 事务附 started 与 months_open；抄没、追赃、输捐按 person.taels 规则交实款，核对 declare 回执，查封、起解与验收入库分开记，未实收不得写成已入库。家产清讫、查案水落石出或已转入常态之事务，及时记 status 为往事。
 凡报已到任、接印、交印、卸署、罢免、升迁或复职，须在同一份 declaration 的 facts 中交齐相关官职的 incumbency（正任 holders、暂署 acting）。transit_to 尚示赴任在途的，只报在途或待抵，不得报「已到部接印」。
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，并在 proposal_about 列出直接牵涉的实体正名，任免须列人和官缺。密件在 ask 写单行题目；常务有司自办留空。天下事须把真正要紧的危机与取舍呈请皇帝。
-due_events 是本月可能发生的天下事，history 是史实参考，linked 是本局实况和前事结局。是否发生、如何演变由本局局势而定。已定的事在同一份 facts 里有本局实变和 historical_event 的 terminal_state、terminal_reason，尚无定局的仍是候选。
+due_events 是本月可能发生的天下事，history 是史实参考，linked 是本局实况和前事结局。是否发生、如何演变由本局局势而定。已定的事在同一份 facts 里有本局实变和 historical_event 的 terminal_state、terminal_reason，尚无定局的仍是候选。三饷加派与议停由皇帝裁定，大臣上疏是请裁提案，留中仍未定。
 凡兵变、破门、城陷、抄家、罢免、大赦、废科举、重大改制等京城坊间可知之事，须在 declaration.reports 另交 audience="public" 的传闻或告示，只写已传开的部分。
 截留起运济饷须在 facts 改该省 remittance_retention，填截留后的比例。
 奉旨协济、归公或挪借火耗、清查侵冒追赃，在出款 region 交 fund_transfer，source 分别取省库（store_wan）、火耗（meltage_pool_wan，C_地方截留）、中饱（embezzlement_pool_wan，C_中饱）。amount_wan 按所请万两填，target 指向省库、国库或明军，实扣以该池余额为限，补饷又以军欠为限。跨省调拨或解京按押运行程到库，起解不算实收。

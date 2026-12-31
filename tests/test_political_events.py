@@ -1,13 +1,16 @@
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic_ai.messages import SystemPromptPart
 
 from ming.middle.calendar import previous_month
+from ming.middle.court import Court
 from ming.month_steps.agenda import world_front
 from tests.desk_models import ToolScript, matters, works, worlds
 from tests.test_court import fact, replaying
-from tests.test_desk import player
+from tests.test_desk import Player, player
 
 __all__ = ["player"]
 
@@ -20,17 +23,23 @@ MAO = "袁崇焕斩毛文龙"
 YUAN = "袁崇焕下狱"
 
 
-def press(player, *facts):
+def press(player: Player, *facts: dict[str, Any]) -> tuple[set[str], dict[str, dict[str, Any]]]:
     work = works(({"kind": "天下事"}, {"facts": list(facts)}))
     player.steps["work"] = work.model()
     player.steps["matters"] = matters()
-    assert player.press()["failure"] is None
+    state: dict[str, Any] = player.press()
+    assert state["failure"] is None and state["desk"]["filled"]
+    assert not state["desk"]["matters"]
     given, = work.inputs
     return {e["entity"] for e in given.get("due_events", [])}, {e["key"]: e["data"] for e in given["linked"]["state"]}
 
 
-def test_every_gate_resolves_on_opening(player):
-    court = player.client.app.state.web.game.court
+@pytest.fixture
+def court(player: Player) -> Court:
+    return player.client.app.state.web.game.court
+
+
+def test_every_gate_resolves_on_opening(player, court: Court):
     events = court.read.entities("audit", kind="historical_event")
     # At the last opening date every gate is read, even behind a failing prerequisite.
     year, month = max((e.data["trigger_year"], e.data["trigger_month"]) for e in events)
@@ -47,8 +56,7 @@ def test_every_gate_resolves_on_opening(player):
 
 
 @pytest.fixture
-def commander(player):
-    court = player.client.app.state.web.game.court
+def commander(court: Court):
     court.record(court.read.calendar().id, [("changed", {})], {"year": 1629, "month": 10})
     seat = next(s for s in court.read.entities("audit", kind="incumbency") if s.data["office"] == "兵部尚书")
     court.record(seat.id, [("changed", {})], {"holders": ["袁崇焕"]})
@@ -108,8 +116,7 @@ def test_avoided_prerequisite(player, commander):
     assert "terminal_state" not in event.data
 
 
-def test_impeachment_and_return_follow_current_office(player):
-    court = player.client.app.state.web.game.court
+def test_impeachment_and_return_follow_current_office(player, court: Court):
     first, second = [s for s in court.read.entities("audit", kind="incumbency") if "魏忠贤" in s.data["holders"]]
     court.record(first.id, [("changed", {})], {"holders": []})
     assert press(player)[0] == {"钱嘉征疏劾魏忠贤十大罪"}
@@ -122,8 +129,7 @@ def test_impeachment_and_return_follow_current_office(player):
     assert press(player)[0] == {"改元之诏"}
 
 
-def test_stipend_protest_threshold_and_policy(player):
-    court = player.client.app.state.web.game.court
+def test_stipend_protest_threshold_and_policy(player, court: Court):
     court.record(court.read.calendar().id, [("changed", {})], {"year": 1627, "month": 12})
     court.record(("fiscal", "宗室禄米_base"), [("changed", {})], {"payment_policy": {"factor": 0.5, "until": JANUARY}})
     protest = "削宗禄引藩王抗疏"
@@ -195,3 +201,23 @@ def test_malformed_era_is_refused_and_the_corrected_one_lands(player, steps):
     state = player.press()
     assert (state["failure"], state["eras"][1:]) == (None, [good])
     assert len(script.results[0]) == 2
+
+
+@pytest.mark.parametrize("opening_db", [1631], indirect=True)
+def test_unproposed_levy_remains_an_offer(opening_db: Path, player: Player):
+    for month in (1, 2):
+        offered, linked = press(player)
+        assert player.state["date"] == {"id": "world", "year": 1631, "month": month}
+        assert "辽饷升至一分二厘" in offered
+        assert linked["辽饷_rate"]["value"] == 100
+
+
+def test_levies_follow_current_rates(player: Player, court: Court):
+    court.record(court.read.calendar().id, [("changed", {})], {"year": 1639, "month": 12})
+    offered, _ = press(player)
+    assert {"剿饷开征", "练饷开征"} <= offered and "剿饷议停" not in offered
+    for name, rate in [("辽饷", 133.33), ("剿饷", 0.5), ("练饷", 50)]:
+        court.record(("fiscal", f"{name}_rate"), [("changed", {})], {"value": rate})
+    offered, _ = press(player)
+    assert "剿饷议停" in offered
+    assert not {"辽饷升至一分二厘", "剿饷开征", "练饷开征"} & offered

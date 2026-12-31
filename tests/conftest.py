@@ -135,7 +135,7 @@ def opening_node(tmp_path_factory, variant=None):
     elif variant == "prestige":
         opening["world"][0]["imperial_prestige"] = 100
     elif variant is not None:
-        # The month before, so the levies due in the variant's first month reach its desk.
+        # The first press opens January of the levy year.
         opening["calendar"][0].update(year=variant - 1, month=12)
     (content / "opening.json").write_text(json.dumps(opening))
     # Synthetic baseline buildings for recorded fiscal-replay tests; production content/buildings.json omits them.
