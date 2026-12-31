@@ -379,7 +379,11 @@ def test_redraft_is_a_new_ruling_and_only_the_chosen_version_reaches_work(player
         return work.reply(messages, None)
 
     steps["work"] = replaying(consult, seen)
-    assert player.press()["failure"] is None
+    for _ in range(2):
+        state = player.press()
+        assert state["failure"] is None
+        assert not state["petitions"]
+        assert player.act("choose", petition=paper["id"], option=len(drafts)) == 400
     item, = items
     assert (item["kind"], item["id"]) == ("御批", ruling["entity_id"])
     assert drafts[1]["title"] in item["text"]
@@ -391,6 +395,8 @@ def test_redraft_is_a_new_ruling_and_only_the_chosen_version_reaches_work(player
     ledger = audit(player.save)
     assert [f["detail"]["verdict"] for f in kinds(ledger, "deliberation")] == ["驳"]
     assert [f["entity_id"] for f in kinds(ledger, "landed")] == [ruling["entity_id"]]
+    assert [f["entity_id"] for f in kinds(ledger, "decreed")] == [original, ruling["entity_id"]]
+    assert [f["entity_id"] for f in kinds(ledger, "worked")].count(ruling["entity_id"]) == 1
 
 
 @pytest.mark.parametrize("verdict", ["准", "驳"])
