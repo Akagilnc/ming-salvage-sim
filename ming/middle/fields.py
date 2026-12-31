@@ -44,6 +44,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
     ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
+    ("historical_event", "terminal_state"): FieldRule("本局已定的终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
     ("incumbency", "acting"): FieldRule("暂署完整人名名单；按戏文声明撤署时写空名单，含义见暂署。"),
@@ -216,6 +217,8 @@ def field_values(
     amount: float | None,
 ) -> dict[str, Any]:
     nominal = {c.field: c.value for c in fact.changes}
+    if "terminal_state" in nominal and "terminal_state" in data:
+        fail("historical_event.terminal_state", nominal["terminal_state"], data["terminal_state"], "此事已有终态，删去重复的终态声明。")
     if fact.entity_type == "fiscal" and fact.entity == "建筑维护_base" and "value" in nominal:
         fail("fiscal.value", nominal["value"], "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
     if "value" in nominal:

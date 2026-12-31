@@ -70,6 +70,10 @@ class AffairStatus(RootModel[Literal["在办", "往事"]]):
     """事务现状：在办或往事。"""
 
 
+class EventState(RootModel[Literal["已发", "避过"]]):
+    pass
+
+
 class OfficeFlag(RootModel[StrictBool]):
     """官职的 external 和 multiple 只接受布尔值。"""
 
@@ -85,6 +89,7 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
     ("army", "payment_policy"): PaymentPolicy,
     ("fiscal", "payment_policy"): PaymentPolicy,
     ("affair", "status"): AffairStatus,
+    ("historical_event", "terminal_state"): EventState,
     ("office", "external"): OfficeFlag,
     ("office", "multiple"): OfficeFlag,
     ("incumbency", "multiple"): OfficeFlag,
