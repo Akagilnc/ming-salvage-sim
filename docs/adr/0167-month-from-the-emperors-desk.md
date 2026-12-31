@@ -90,7 +90,7 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
 
 1. **Step 1（代码物理结算）**：
    - 先等当夜未转译召对旨意落真账（`translated`），保证夜旨一定在结算前入账。
-   - **月初结算只办理已确定的事**：执行固定收支、按月专款拨付、翻月与在途到达（`settle_journeys`），以及已无需议处或已强颁旨意的生效标记；**新明旨及旧旨「御笔强推（`endorsed`）」复议的生效标记不放在判词之前**（拆分现 `court.settle()` 内置的 `enforce` 依赖）。
+   - **月初结算只办理已确定的事**：翻月与在途到达（`settle_journeys`），以及已无需议处或已强颁旨意的生效标记；固定收支与按月专款在 Step 2 全部战线落账之后才结（`settle_accounts`）；**新明旨及旧旨「御笔强推（`endorsed`）」复议的生效标记不放在判词之前**（拆分现 `court.settle()` 内置的 `enforce` 依赖）。
 2. **Step 2（外廷本人视角议处 + 纯代码分线 + 逐项直落）**：
    - **2a 外廷议处保本人视角（owner 2026-12-27 `1B`）**：不设独立后台队列，只在 Step 2 内对当月带 `deliberator` 的新明旨**以及当月批在旧旨上的「御笔强推（`endorsed`）」复议**，由点名官／原官以本人身份（`Officials(people=[deliberator])`）并行独立出准驳判词（守 `0162` / `#2094`，严禁由看全账的 `world` 模型代判）；**判词落账同时记录该判词决定的生效结果**（与既有强颁共用同一生效规则；**强颁不是强推**，强颁当即生效不走复议）。**仅初驳（无 `decision_key`）**成 `source="deliberation"` 待裁呈给皇帝（保留 `强颁 / 收回 / 留中 / 御笔强推`），题目由**议处官模型**生成**完整单行题目**（严禁 `text[:16]` 截断或含换行），账本只负责记录（严守 `0164`、`P6`、`P7`）；**御笔强推复议只有一次**：准则办、再驳则抗旨不颁，**无论准驳都不再请裁**，只把结果回给皇帝。
    - **2b 纯代码 `partition_fronts` 分线与物理兜底（守 P6）**：
@@ -124,13 +124,13 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
 
    | 调用 | 身份 | 预给材料 | 工具 | 重试 / 增长界 |
    |---|---|---|---|---|
-   | `Rumour` | `public` | 当日日期、公开目录、近三月见闻与当月公开奏报（没有奏报时用公开的回音与天下事） | `read_records` | 1 次逻辑调用／月 |
-   | 外廷议处（2a） | `Officials([deliberator])` | 本旨全文与背书（及强推复议说明） | `read_records` | 沉默 20s×4；按当月带议处人新明旨与御笔强推复议数并行 |
+   | `Rumour` | `public` | 当日日期、公开目录、近三月见闻与当月公开奏报（没有奏报时用公开的回音与天下事） | `read_records` | 沉默 60s×3；1 次逻辑调用／月 |
+   | 外廷议处（2a） | `Officials([deliberator])` | 本旨全文与背书（及强推复议说明） | `read_records` | 沉默 60s×3；按当月带议处人新明旨与御笔强推复议数并行 |
    | 战线推演（2b） | `world` | 由纯代码 `partition_fronts` 切出的本线未办新旨／在办事务（`≤4` 件，或独立 `天下事` 线）、本线实体（含合查 `remaining_taels`）、到达、近三月事实 | `read_records`、`declare` | 批内单件改交一次（ADR 0165）；按独立战线数并行，`pending` 清空即收口 |
-   | 公开待裁汇总 | `open` | 真账上的各线公开提案依据、必列来源清单（严禁含密 `ask`） | `read_records` | 沉默 20s×4；1 次逻辑调用／月，随公开提案数增长 |
-   | `WorldBrief` | `open` | 全部公开已办旨意／事务及各件 `landed`、相关公开实体（近三月）、件外奏报与实变、`on_desk` 公开题、`arrivals`、`in_capital`、`fiscal_pressure`、近月低语 | `read_records` | 1 次逻辑调用／月，随公开已办件数增长 |
-   | `Secrets` | `Officials([handler])` | 单件密旨／密事、本件结果与承办人可见材料（近三月） | `read_records` | 沉默 20s×4；逐件并行，按无 `ask` 未报密件数 |
-   | `Voices` | `Officials([signer], exclude_secrets=not matter.secret)` | 单件题目、public_decrees（或本人密旨）、改票原文、本案先递上的各疏 | `read_records` | 各件并行，同件逐署名人依次 |
+   | 公开待裁汇总 | `open` | 真账上的各线公开提案依据、必列来源清单（严禁含密 `ask`） | `read_records` | 沉默 60s×3；1 次逻辑调用／月，随公开提案数增长 |
+   | `WorldBrief` | `open` | 全部公开已办旨意／事务及各件 `landed`、相关公开实体（近三月）、件外奏报与实变、`on_desk` 公开题、`arrivals`、`in_capital`、`fiscal_pressure`、近月低语 | `read_records` | 沉默 60s×3；1 次逻辑调用／月，随公开已办件数增长 |
+   | `Secrets` | `Officials([handler])` | 单件密旨／密事、本件结果与承办人可见材料（近三月） | `read_records` | 沉默 60s×3；逐件并行，按无 `ask` 未报密件数 |
+   | `Voices` | `Officials([signer], exclude_secrets=not matter.secret)` | 单件题目、public_decrees（或本人密旨）、改票原文、本案先递上的各疏 | `read_records` | 沉默 60s×3；各件并行，同件逐署名人依次 |
 
 5. **一致性与快慢验收口径**：
    - **一致性口径（守 `CLAUDE.md` 总纲、`P6`、`0162`）**：物理账不矛盾、不重付、不越权供料，同一物理事实无因打架判失败；允许大臣因所知与立场不同而说话不一，真跑须逐案核因。
