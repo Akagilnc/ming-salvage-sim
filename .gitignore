@@ -30,9 +30,11 @@ data/
 Thumbs.db
 
 # Local AI assistant workspace
-.claude/
+.claude/*
+!.claude/rules/
 .codex/
-.cursor/
+.cursor/*
+!.cursor/BUGBOT.md
 web/public/portraits/_original_before_cutout
 
 # Test / tooling caches
