@@ -37,16 +37,13 @@ def matching_details(column: ColumnElement[Any], detail: Item) -> tuple[ColumnEl
 def returned_petitions() -> Select[Any]:
     choice = F.position.table.alias().c
     revision = F.position.table.alias().c
-    return FACT_ROWS.where(
+    return FACT_ROWS.join(choice.position.table, and_(
+        choice.kind == "choice",
+        choice.detail["petition_id"].as_string() == F.detail["id"].as_string(),
+        choice.detail["disposition"].as_string() == "returned",
+    )).add_columns(choice.detail["note"].as_string().label("note")).where(
         F.kind == "petition",
         F.detail["secret"].as_boolean().is_(False),
-        select(choice.position)
-        .where(
-            choice.kind == "choice",
-            choice.detail["petition_id"].as_string() == F.detail["id"].as_string(),
-            choice.detail["disposition"].as_string() == "returned",
-        )
-        .exists(),
         ~select(revision.position)
         .where(
             revision.kind == "petition",

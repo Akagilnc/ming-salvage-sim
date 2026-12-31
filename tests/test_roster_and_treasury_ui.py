@@ -5,6 +5,7 @@ import pytest
 
 from tests.desk_models import decree, matter, matters, works
 from tests.test_court import fact, replaying
+from tests.test_fiscal_conservation import transfer
 from tests.test_desk import REJECTED, pay, player
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.middle.court import Court
@@ -187,7 +188,7 @@ def test_reign_stats_count_petitions_and_rulings_once(player, steps, ruling, app
     }
 
 
-@pytest.mark.parametrize("asked,paid,limit", [(600_000, 600_000, None), (5_000_000, 2_000_000, "balance")])
+@pytest.mark.parametrize("asked,paid,limit", [(48_000, 48_000, None), (600_000, 600_000, None), (5_000_000, 2_000_000, "balance")])
 def test_confiscation_reconciles_person_and_treasury(player, steps, asked, paid, limit):
     read = player.client.app.state.web.game.court.read
     before = read.treasury()["国库"]
@@ -207,6 +208,33 @@ def test_confiscation_reconciles_person_and_treasury(player, steps, asked, paid,
     statement = read.treasury_breakdown()["国库"]
     assert statement["income"]["御批调入"] == paid / 10_000
     assert statement["net"] == round((read.treasury()["国库"] - before) / 10_000, 2)
+
+
+def test_confiscation_at_night_and_later_remittance_close_together_once(player, steps):
+    read = player.client.app.state.web.game.court.read
+    before = read.treasury()["国库"]
+    seizure = fact("person", "魏忠贤", "验收抄银四万八千两。", taels=-48_000)
+    seizure["changes"][0]["counterpart"] = {"entity_type": "account", "entity": "国库"}
+    extra = fact("account", "国库", "另收无主银二百两。", taels=200)
+    steps["work"] = works(({"kind": "夜旨"}, {"facts": [extra]})).model()
+    player.night(decree("无主银解入太仓。"), facts=[seizure])
+    state = player.press()
+    statement = state["treasury_detail"]["国库"]
+    assert statement["income"]["御批调入"] == 4.82
+    assert statement["net"] == round((state["treasury"]["国库"] - before) / 10_000, 2)
+    assert "御批调入" not in player.press()["treasury_detail"]["国库"]["income"]
+
+
+@pytest.mark.parametrize("province", ["山西", "河南"])
+def test_silver_arriving_between_desks_is_reported_once(player, province):
+    # 1200 and 1580 li put arrivals on opposite sides of the calendar boundary.
+    before = player.press()["treasury"]["国库"]
+    player.night(facts=[transfer(province, "火耗", "account", "国库", .1)])
+    state = player.press()
+    statement = state["treasury_detail"]["国库"]
+    assert statement["income"]["御批调入"] == .1
+    assert statement["net"] == round((state["treasury"]["国库"] - before) / 10_000, 2)
+    assert "御批调入" not in player.press()["treasury_detail"]["国库"]["income"]
 
 
 def test_extra_salt_receipt_credits_treasury_once(player, steps):

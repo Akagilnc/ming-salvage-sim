@@ -275,7 +275,8 @@ class Court:
         self._commit(work)
 
     def returned_petitions(self) -> tuple[FactView, ...]:
-        return tuple(FactView(**f) for f in self._ledger.read(queries.returned_petitions()))
+        return tuple(FactView.model_validate(f | {"detail": f["detail"] | {"note": f["note"]}})
+                     for f in self._ledger.read(queries.returned_petitions()))
 
     def interactions(self, date: Item) -> dict[str, Item]:
         return {

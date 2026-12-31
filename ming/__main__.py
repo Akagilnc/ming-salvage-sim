@@ -35,6 +35,7 @@ def parser() -> argparse.ArgumentParser:
     )
     choose.add_argument("--petition", type=UUID, required=True)
     choose.add_argument("--option", type=int, required=True)
+    choose.add_argument("--note", default="", help="Instructions when returning a petition")
     for sub in (read, audience, month, choose):
         sub.add_argument("--db", type=Path, required=True)
     read.add_argument("--replay", action="store_true")
@@ -124,7 +125,7 @@ async def month_action(court: Court, args: argparse.Namespace) -> None:
     game = Game(court, args.settings, month_model=args.settings.month_model, light_model=args.settings.light_model)
     state = await game.command(
         args.command,
-        {"petition": str(args.petition), "option": args.option} if args.command == "choose" else {},
+        {"petition": str(args.petition), "option": args.option, "note": args.note} if args.command == "choose" else {},
     )
     print(
         json.dumps(

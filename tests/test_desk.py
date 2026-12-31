@@ -137,21 +137,22 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert [e["data"]["month"] for e in records["entities"] if e["kind"] == "calendar"] == [11]
     assert desk["rumour"] in [f["detail"]["text"] for f in kinds(records, "reported")[report_count:]]
     first, second = desk["matters"][0]["petitions"]
-    assert player.act("choose", petition=first["id"], option=0) == 204
+    assert player.act("choose", petition=first["id"], option=0, note="无关附言") == 204
     assert not player.desk["matters"][0]["ruled"]
     assert not kinds(audit(game_db), "ruled")
     # A petition is answered once.
     assert [player.act("choose", petition=first["id"], option=option) for option in (1, 0)] == [409, 409]
-    assert player.act("choose", petition=second["id"], option=2) == 204
+    assert player.act("choose", petition=second["id"], option=2, note="  改拟银源。  ") == 204
     prepared = player.settle()
     assert (prepared["face"], prepared["petitions"]) == ("desk", [])
     assert [e["data"]["month"] for e in player.client.get("/records").json()["entities"] if e["kind"] == "calendar"] == [11]
     assert not [g for g in work.inputs if any(i["kind"] != "天下事" for i in g["items"])] and stock(audit(game_db)) == pytest.approx(REPLAY_INNER_TREASURY, abs=1e-7) and prepared["desk"]["echoes"] == []
     answered = player.press()
-    assert {p["id"]: p["answer"]["disposition"] for p in next(
+    assert voices[-1]["context"]["original"][0]["note"] == "改拟银源。"
+    assert {p["id"]: (p["answer"]["disposition"], p["answer"]["note"]) for p in next(
         i for g in work.inputs for i in g["items"] if i["kind"] == "御批"
     )["petitions"]} == {
-        first["id"]: None, second["id"]: "returned"}
+        first["id"]: (None, "由户部办。"), second["id"]: ("returned", "改拟银源。")}
     ledger = audit(game_db)
     assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [kinds(ledger, "ruled")[0]["entity_id"]]
     assert worked(work) == [("御批", "毕自严")]
@@ -286,6 +287,7 @@ def test_only_the_original_signer_can_redraft_a_returned_petition(player, steps,
         (p["id"], p["signer"]) for p in originals)
     assert {request([m])["context"]["original"][0]["signer"] for m in written[len(originals):]} == {p["signer"] for p in originals}
     context = request(written[-1:])["context"]
+    assert context["original"][0]["note"] == ""
     # Last month's decrees only: the ruling that sent it back never went to the outer court.
     assert [d.get("verdict") for d in context["public_decrees"]] == [None]
 

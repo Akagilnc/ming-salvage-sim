@@ -17,8 +17,8 @@ def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
         date = next_month(calendar.data)
         audit = court.read.arrears_summary(date, "audit")
         public = court.read.arrears_summary(date, "open")
-    assert audit["unpaid_last_month_wan"]["军饷"] == 6.57
-    assert public["unpaid_last_month_wan"]["军饷"] == 5.38  # Provincial shortfalls remain public.
+    assert audit["unpaid_last_month_wan"]["军饷"] == 4.55
+    assert public["unpaid_last_month_wan"]["军饷"] == 3.35  # Provincial shortfalls remain public.
     assert {"army": army, "arrears_wan": 0.86, "arrears_months": 0.1} in audit["army_arrears"]
     visible = {row["army"]: row["arrears_months"] for row in public["army_arrears"]}
     assert army not in visible

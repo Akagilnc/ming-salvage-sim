@@ -55,7 +55,7 @@ def stood(decree: EntityView, history: dict[str, dict[str, Any]]) -> dict[str, A
     return found
 
 
-def answer(court: Court, matter: Matter, petition: FactView, option: int) -> None:
+def answer(court: Court, matter: Matter, petition: FactView, option: int, note: str = "") -> None:
     """Record one answer and, on the last answer, the matter's ruling in the same commit."""
     date = petition.detail["date"]
     chosen = petition.detail["options"][option]
@@ -64,6 +64,8 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
         "petition_id": petition.detail["id"], "matter_id": matter.id, "option": option, **chosen,
         "disposition": decided, "secret": matter.secret, "date": date,
     }
+    if decided == "returned":
+        choice["note"] = note.strip()
     related = [(FactView(entity_id=petition.entity_id, kind="choice", emperor_words="", detail=choice), None)]
     if [p.detail["id"] for p in matter.open] != [petition.detail["id"]] or matter.missing:
         court.record(petition.entity_id, [], related=related)

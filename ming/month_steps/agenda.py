@@ -43,11 +43,7 @@ class Task:
             **self.outline(),
             **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
             **({"order": self.origin.data["text"]} if self.origin else {}),
-            **({"petitions": [
-                {"id": p.detail["id"], "signer": p.detail["signer"], "text": p.detail["text"],
-                 "answer": {k: matter.answers[p.detail["id"]][k] for k in ("title", "note", "disposition")}}
-                for p in matter.petitions
-            ]} if matter else {}),
+            **({"petitions": matter.answered_petitions()} if matter else {}),
             **({"verdict": self.verdict} if self.verdict else {}),
             **({"endorsed": self.backing} if self.backing else {}),
         }

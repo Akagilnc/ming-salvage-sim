@@ -42,6 +42,13 @@ class Matter:
     def ruled(self) -> bool:
         return not self.missing and not self.open
 
+    def answered_petitions(self) -> list[dict[str, Any]]:
+        return [
+            {"id": p.detail["id"], "signer": p.detail["signer"], "text": p.detail["text"],
+             "answer": {k: self.answers[p.detail["id"]][k] for k in ("title", "note", "disposition")}}
+            for p in self.petitions
+        ]
+
     def presentation(self) -> dict[str, Any]:
         order = {name: index for index, name in enumerate(self.signers)}
         return {

@@ -18,7 +18,7 @@ from pydantic_ai.messages import (
 )
 
 from ming.middle.court import Court
-from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, INTERIM, PEOPLE, SECRET
+from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, FISCAL_SUBSTRATE, HANDLER, HELD, INTERIM, LAND_SURVEY, PEOPLE, SECRET
 from ming.middle.translate import INSTRUCTIONS, declaration_agent
 from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightView
@@ -195,7 +195,7 @@ async def dismiss(ctx: RunContext[Audience]) -> None:
     ctx.deps.dismiss(ctx.deps.night_id)
 
 
-SCENE_RULES = "\n".join(((CONTENT / "prompts/scene_agent.md").read_text(), DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM))
+SCENE_RULES = "\n".join(((CONTENT / "prompts/scene_agent.md").read_text(), DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, LAND_SURVEY, FISCAL_SUBSTRATE))
 
 scene = Agent(
     name="scene",

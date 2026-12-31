@@ -1,5 +1,24 @@
 [
   {
+    "id": "new_era_1628",
+    "title": "改元之诏",
+    "kind": "朝政",
+    "category": "political",
+    "summary": "正月朔，礼部请行新春朝贺，颁改元之诏。循前议用崇祯，或奉御定别号，诏中所宣新政亦候圣裁。若已有定旨，照旨宣行。",
+    "urgency": 85,
+    "severity": 65,
+    "credibility": 100,
+    "interests": ["礼部", "内阁"],
+    "audiences": ["王承恩"],
+    "resolve_condition": "奉旨颁诏，晓谕天下",
+    "fail_condition": "朝贺或颁诏因故中止",
+    "trigger_year": 1628,
+    "trigger_month": 1,
+    "open_window": true,
+    "trigger_gate": {},
+    "event_type": "node"
+  },
+  {
     "id": "mao_wenlong",
     "title": "袁崇焕斩毛文龙",
     "kind": "朝政",
