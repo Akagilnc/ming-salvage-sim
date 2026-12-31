@@ -1,9 +1,9 @@
 import json
-from contextlib import closing
 
+import pytest
 from pydantic_ai.messages import SystemPromptPart
 
-from ming.middle.court import Court
+from ming.middle.calendar import previous_month
 from tests.desk_models import ToolScript, matters, works, worlds
 from tests.test_court import fact, replaying
 from tests.test_desk import player
@@ -14,61 +14,109 @@ NOVEMBER = {"year": 1627, "month": 11}
 JANUARY = {"year": 1628, "month": 1}
 
 
-def due(court, date):
-    return {event["data"]["id"] for event in court.read.political_events_due(date)}
+JISI = "己巳之变：皇太极绕道入喜峰口"
+MAO = "袁崇焕斩毛文龙"
+YUAN = "袁崇焕下狱"
 
 
-def test_impeachment_and_return_follow_current_office(game_db):
-    with closing(Court(game_db)) as court:
-        assert {p.key for p in court.read.entities("audit", kind="person", key=["钱嘉征", "杨维垣"])} == {"钱嘉征", "杨维垣"}
-        assert not due(court, court.read.calendar().data)
-        assert due(court, NOVEMBER) == {"wei_impeachment_1627"}
-        court.record(("person", "魏忠贤"), [("changed", {})], {"status": "dead"})
-        assert due(court, JANUARY) == {"new_era_1628"}
-        court.record(("person", "魏忠贤"), [("changed", {})], {"status": "active"})
-        seats = [s for s in court.read.entities("audit", kind="incumbency") if "魏忠贤" in s.data["holders"]]
-        first, second = seats
-        court.record(first.id, [("changed", {})], {"holders": []})
-        assert due(court, NOVEMBER) == {"wei_impeachment_1627"}
-        court.record(second.id, [("changed", {})], {"holders": []})
-        assert not due(court, NOVEMBER)
-        assert due(court, JANUARY) == {"new_era_1628", "donglin_return_1628"}
-        court.record(first.id, [("changed", {})], {"acting": ["魏忠贤"]})
-        assert due(court, JANUARY) == {"new_era_1628", "wei_impeachment_1627", "eunuch_obstruction_1627"}
-
-
-def test_stipend_protest_threshold(game_db):
-    with closing(Court(game_db)) as court:
-        rate, = court.read.entities("audit", kind="fiscal", key="宗室禄米_rate")
-        assert rate.data["value"] == 55
-        protest = "princes_stipend_protest_1628"
-        assert protest not in due(court, JANUARY)
-        court.record(rate.id, [("changed", {})], {"value": 50})
-        assert protest not in due(court, JANUARY)
-        court.record(rate.id, [("changed", {})], {"value": 49})
-        assert protest in due(court, JANUARY)
-
-
-def test_stipend_protest_uses_payment_policy_until_expiry(game_db):
-    with closing(Court(game_db)) as court:
-        rate, = court.read.entities("audit", kind="fiscal", key="宗室禄米_rate")
-        assert rate.data["value"] == 55
-        court.record(("fiscal", "宗室禄米_base"), [("changed", {})], {
-            "payment_policy": {"factor": 0.5, "until": JANUARY},
-        })
-        protest = "princes_stipend_protest_1628"
-        assert protest in due(court, JANUARY)
-        assert protest not in due(court, {"year": 1628, "month": 2})
-
-
-def test_world_front_receives_and_closes_impeachment(player, steps):
-    event = fact("historical_event", "钱嘉征疏劾魏忠贤十大罪", terminal_reason="奉诏撤疏，另交廷议")
-    work = works(({"kind": "天下事"}, {"facts": [event]}))
-    steps["work"] = work.model()
+def press(player, *facts):
+    work = works(({"kind": "天下事"}, {"facts": list(facts)}))
+    player.steps["work"] = work.model()
+    player.steps["matters"] = matters()
     assert player.press()["failure"] is None
-    node, = work.inputs[0]["due_events"]
-    assert node["data"]["id"] == "wei_impeachment_1627"
-    assert due(player.client.app.state.web.game.court, JANUARY) == {"new_era_1628", "eunuch_obstruction_1627"}
+    given, = work.inputs
+    return {e["entity"] for e in given.get("due_events", [])}, {e["key"]: e["data"] for e in given["linked"]["state"]}
+
+
+def test_every_gate_resolves_on_opening(player):
+    court = player.client.app.state.web.game.court
+    events = court.read.entities("audit", kind="historical_event")
+    # At the last opening date every gate is read, even behind a failing prerequisite.
+    year, month = max((e.data["trigger_year"], e.data["trigger_month"]) for e in events)
+    court.record(court.read.calendar().id, [("changed", {})], previous_month({"year": year, "month": month}))
+    offered, _ = press(player)
+    assert {"大凌河之围", "林丹汗西迁青海", "松锦决战"} <= offered
+    names = {(row.kind, row.key) for row in court.read.entities("audit")}
+    for event in events:
+        for ref in event.data.get("related", []):
+            assert tuple(ref.split(".")) in names
+        for key, (_, target) in event.data["trigger_gate"].items():
+            if key.endswith((".power_id", ".controlled_by", ".location")):
+                assert ("region" if key.endswith(".location") else "power", target) in names
+
+
+@pytest.fixture
+def commander(player):
+    court = player.client.app.state.web.game.court
+    court.record(court.read.calendar().id, [("changed", {})], {"year": 1629, "month": 10})
+    seat = next(s for s in court.read.entities("audit", kind="incumbency") if s.data["office"] == "兵部尚书")
+    court.record(seat.id, [("changed", {})], {"holders": ["袁崇焕"]})
+    return court
+
+
+@pytest.mark.parametrize("change", [{"loyalty": 70}, {"loyalty": 65}, {"location": "京师"},
+                                    {"transit_to": "京师", "arrival_date": {"year": 1630, "month": 1, "day": 1}}])
+def test_mao_gate(player, commander, change):
+    commander.record(("person", "毛文龙"), [("changed", {})], change)
+    assert MAO not in press(player)[0]
+
+
+@pytest.mark.parametrize("first", [JISI, MAO])
+def test_world_event_chain(player, commander, first):
+    def outcome(event):
+        return fact("historical_event", event, terminal_state="已发", terminal_reason="援军夜至，退兵河西")
+
+    def read(event):
+        row, = commander.read.entities("audit", kind="historical_event", key=event)
+        return row.data
+
+    other = MAO if first == JISI else JISI
+    offered, _ = press(player, outcome(first), fact("army", "蓟镇兵", morale=27))
+    assert {MAO, JISI} <= offered and YUAN not in offered
+    assert read(first)["terminal_state"] == "已发"
+    assert "terminal_state" not in read(other) and "terminal_reason" not in read(other)
+    army, = commander.read.entities("audit", kind="army", key="蓟镇兵")
+    assert army.data["morale"] == 27
+    offered, _ = press(player, outcome(other))
+    assert other in offered and not {first, YUAN} & offered
+    offered, linked = press(player)
+    assert YUAN in offered and not {MAO, JISI} & offered
+    assert linked[JISI]["terminal_reason"] == "援军夜至，退兵河西"
+    assert linked["毛文龙"].get("status", "active") == "active"
+
+
+def test_avoided_prerequisite(player, commander):
+    press(player, fact("historical_event", JISI, terminal_state="避过"),
+          fact("historical_event", MAO, terminal_state="已发"))
+    assert not {MAO, JISI, YUAN} & press(player)[0]
+    event, = commander.read.entities("audit", kind="historical_event", key=YUAN)
+    assert "terminal_state" not in event.data
+
+
+def test_impeachment_and_return_follow_current_office(player):
+    court = player.client.app.state.web.game.court
+    first, second = [s for s in court.read.entities("audit", kind="incumbency") if "魏忠贤" in s.data["holders"]]
+    court.record(first.id, [("changed", {})], {"holders": []})
+    assert press(player)[0] == {"钱嘉征疏劾魏忠贤十大罪"}
+    court.record(second.id, [("changed", {})], {"holders": []})
+    assert not press(player)[0]
+    assert press(player)[0] == {"改元之诏", "抄没魏党家产与东林请复"}
+    court.record(first.id, [("changed", {})], {"acting": ["魏忠贤"]})
+    assert press(player)[0] == {"改元之诏", "钱嘉征疏劾魏忠贤十大罪", "阉党把持会推与厂卫掣肘"}
+    court.record(("person", "魏忠贤"), [("changed", {})], {"status": "身故"})
+    assert press(player)[0] == {"改元之诏"}
+
+
+def test_stipend_protest_threshold_and_policy(player):
+    court = player.client.app.state.web.game.court
+    court.record(court.read.calendar().id, [("changed", {})], {"year": 1627, "month": 12})
+    court.record(("fiscal", "宗室禄米_base"), [("changed", {})], {"payment_policy": {"factor": 0.5, "until": JANUARY}})
+    protest = "削宗禄引藩王抗疏"
+    assert protest in press(player)[0]
+    assert protest not in press(player)[0]
+    for rate in (50, 49):
+        court.record(("fiscal", "宗室禄米_rate"), [("changed", {})], {"value": rate})
+        assert (protest in press(player)[0]) == (rate == 49)
 
 
 def test_reign_name_changes_only_when_a_decree_proclaims_it(player, steps):
