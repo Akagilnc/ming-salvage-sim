@@ -4,6 +4,7 @@ from collections.abc import Callable
 from math import ceil
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
+from ming.middle.calendar import DESK_DAY
 from ming.middle.declaration import Fact
 
 SPEEDS = {"常速": 45, "加急": 85, "押运": 45}
@@ -38,13 +39,16 @@ def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[st
     regions = {row["key"]: row["region"] for row in ledger.entities(kind="territory", query=ENTITY_ROWS.with_only_columns(
         E.key, E.data["region"].as_string().label("region"),
     ).where(E.key.in_(origins | destinations)))}
-    measured = {regions.get(place, place) for place in origins}.difference(
-        key for kind, key in existing if kind == "distance")
+    load_distances(ledger, {regions.get(place, place) for place in origins}, existing)
+    return regions
+
+
+def load_distances(ledger: Ledger, origins: set[str], existing: dict[tuple[str, str], Item]) -> None:
+    measured = origins.difference(key for kind, key in existing if kind == "distance")
     if measured:
         existing.update((("distance", row["key"]), row) for row in ledger.entities(
             kind="distance", query=ENTITY_ROWS.with_only_columns(E.key, E.data).where(E.key.in_(measured)),
         ))
-    return regions
 
 
 def journey_route(
@@ -58,6 +62,19 @@ def journey_route(
         return None
     return destination, existing.get(("distance", regions.get(origin, origin)), {}).get("data", {}).get(
         regions.get(destination, destination))
+
+
+def silver_journey(source: str, destination: str, projected: dict[tuple[str, str], Item]) -> Item | None:
+    distance = projected.get(("distance", source), {}).get("data", {}).get(destination)
+    if source == destination or not distance:
+        return None
+    date = projected["calendar", "world"]["data"]
+    departure = {"year": date["year"], "month": date["month"], "day": 1}
+    arrival = arrival_date(departure, distance, "押运")
+    if (arrival["year"], arrival["month"], arrival["day"]) <= (date["year"], date["month"], date.get("day", DESK_DAY)):
+        return None
+    return {"distance": distance, "transit_to": destination, "departure_date": departure,
+            "arrival_date": arrival, "travel_speed": "押运"}
 
 
 def move_person(

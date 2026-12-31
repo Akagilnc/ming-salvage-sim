@@ -2,10 +2,12 @@
 
 from collections import Counter
 from contextlib import closing
+from math import ceil
 
 import pytest
 from pydantic_ai import ModelRetry
 
+from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
 from tests.test_court import fact
@@ -28,7 +30,8 @@ def stores(court):
 
 
 def cash(court):
-    return court.read.treasury(live=True)["国库"] / 10000 + sum(
+    transit = sum(t["taels"] for t in data(court, "transfer").values())
+    return (court.read.treasury(live=True)["国库"] + transit) / 10000 + sum(
         st[k] for st in stores(court).values() for k in ("省库库银", "C_地方截留", "C_中饱")
     )
 
@@ -169,6 +172,28 @@ def transfer(key, pool, kind, target, amount=999):
     })
 
 
+def test_huguang_remittances_reach_treasury_together(game_db):
+    with closing(Court(game_db)) as court:
+        court.settle_accounts(court.read.calendar())
+        before = cash(court)
+        local = stores(court)["湖广"]["省库库银"]
+        treasury = court.read.treasury(live=True)["国库"]
+        land(court, *(transfer("湖广", "省库", "account", "国库", n) for n in (1, 2)))
+        assert stores(court)["湖广"]["省库库银"] == pytest.approx(local - 3)
+        assert court.read.treasury(live=True)["国库"] == treasury
+        cargo = list(data(court, "transfer").values())
+        assert sorted(t["taels"] for t in cargo) == [10000, 20000]
+        assert all(t["transit_to"] == "北直隶 / 京师" for t in cargo)
+        assert abs(cash(court) - before) < 1e-9
+        date = cargo[0]["arrival_date"]
+        while (calendar := court.read.calendar()).data["month"] != date["month"]:
+            court.settle(calendar, next_month(calendar.data), accounts=False)
+        court.settle_journeys(date)
+        assert court.read.arrivals("open", date) == []
+        assert court.read.treasury(live=True)["国库"] == treasury + 30000
+        assert abs(cash(court) - before) < 1e-9
+
+
 def test_transfers_share_live_balances_and_survive_reopening(game_db):
     with closing(Court(game_db)) as court:
         court.settle_accounts(court.read.calendar())
@@ -183,7 +208,20 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
                       transfer("湖广", "火耗", "account", "国库"), transfer("山西", "中饱", "account", "国库"),
                       fact("region", "山西", jingyun_grant=3))
     with closing(Court(game_db)) as court:
-        assert abs(cash(court) - before) < 1e-6
+        assert abs(cash(court) - before) < 1e-9
+        shipments = data(court, "transfer").values()
+        cargo, = (t for t in shipments if t["transit_to"] == "山西")
+        assert cargo["travel_speed"] == "押运" and cargo["transit_to"] == "山西"
+        assert cargo["distance"] == data(court, "distance")["浙江"]["山西"]
+        elapsed = ceil(cargo["distance"] / 45)
+        for days in (elapsed - 1, elapsed):
+            years, month = divmod(9 + days // 30, 12)
+            court.settle_journeys({"year": 1627 + years, "month": month + 1, "day": days % 30 + 1})
+            assert (stores(court)["山西"]["省库库银"] > 0) == (days == elapsed)
+        for shipment in shipments:
+            court.settle_journeys(shipment["arrival_date"])
+        assert abs(cash(court) - before) < 1e-9
+        assert not any(t["taels"] for t in data(court, "transfer").values())
         expected = [(23 + 3.5025) * .8 - 7.0325 - 3, 0, (34 + 16.6215) * .78 * .14, 10 * .94 * .08]
         assert [r["paid"] / 10000 for r in result if "paid" in r] == pytest.approx(expected)
         assert all(r["limit_reason"] == "balance" for r in result if "paid" in r)
@@ -195,7 +233,17 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         assert sorted(f.detail["actual"] / 10000 for f in receipts) == pytest.approx(sorted(expected))
         assert local["山西"]["省库库银"] == pytest.approx(expected[0])
         arrears = 25 + 5.88 - ((5.0563 + 2.1969011325) * .55 - 2.1969011325 + 4 * .94 * .9)
+        # 380 li from Shanxi takes nine days, already received by desk day.
+        henan = local["河南"]["省库库银"]
+        land(court, transfer("山西", "省库", "region", "河南", 1))
+        assert stores(court)["河南"]["省库库银"] == pytest.approx(henan + 1)
+        assert abs(cash(court) - before) < 1e-9
         land(court, transfer("山西", "省库", "army", "陕西边军", 1))
+        cargo, = (t for t in data(court, "transfer").values() if t["taels"])
+        assert cargo["transit_to"] == "陕西"
+        assert data(court, "army")["陕西边军"]["arrears"] == pytest.approx(arrears)
+        assert abs(cash(court) - before) < 1e-9
+        court.settle_journeys(cargo["arrival_date"])
         assert data(court, "army")["陕西边军"]["arrears"] == pytest.approx(arrears - 1)
         assert cash(court) == pytest.approx(before - 1)
         land(court, transfer("浙江", "火耗", "region", "浙江", .5))
@@ -204,17 +252,18 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
 
 
 @pytest.mark.parametrize("army_first", [True, False])
-def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first):
+@pytest.mark.parametrize("army", ["京营", "陕西边军"])
+def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army):
     with closing(Court(game_db)) as court:
-        fiscal = data(court, "region")["浙江"]["fiscal"]
+        fiscal = data(court, "region")["北直隶 / 京师"]["fiscal"]
         fiscal["settle"]["st"]["省库库银"] = 20
-        court.record(("region", "浙江"), [("changed", {})], {"fiscal": fiscal})
+        court.record(("region", "北直隶 / 京师"), [("changed", {})], {"fiscal": fiscal})
         court.record(("account", "国库"), [("changed", {})], {"taels": 0})
-        court.record(("army", "陕西边军"), [("changed", {})], {"arrears": 12})
-        remit = transfer("浙江", "省库", "account", "国库", 10)
-        direct = transfer("浙江", "省库", "army", "陕西边军", 10)
+        court.record(("army", army), [("changed", {})], {"arrears": 12})
+        remit = transfer("北直隶 / 京师", "省库", "account", "国库", 10)
+        direct = transfer("北直隶 / 京师", "省库", "army", army, 10)
         pay = fact("account", "国库", taels=-100000)
-        pay["changes"][0].update(purpose="补欠", counterpart={"entity_type": "army", "entity": "陕西边军"})
+        pay["changes"][0].update(purpose="补欠", counterpart={"entity_type": "army", "entity": army})
         before = cash(court)
         # A payment before remittance must not borrow against the later credit.
         result = land(court, pay, *([direct, remit, pay] if army_first else [remit, pay, direct]))
@@ -225,12 +274,16 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first):
         assert early["paid"] == 0 and early["limit_reason"] == "balance"
         assert treasury["paid"] == pytest.approx(gross * 10000)
         assert treasury["limit_reason"] == ("obligation" if army_first else None)
-        payments = [r for r in result if r["key"] == "浙江" and "paid" in r]
+        payments = [r for r in result if r["key"] == "北直隶 / 京师" and "paid" in r]
         provincial = payments[0 if army_first else 1]
         assert provincial["paid"] == pytest.approx(local * 10000)
         assert provincial["limit_reason"] == (None if army_first else "obligation")
-        assert stores(court)["浙江"]["省库库银"] == pytest.approx(10 - local)
-        assert data(court, "army")["陕西边军"]["arrears"] == 0
+        assert stores(court)["北直隶 / 京师"]["省库库银"] == pytest.approx(10 - local)
+        if army == "陕西边军":
+            cargo, = data(court, "transfer").values()
+            assert data(court, "army")[army]["arrears"] == pytest.approx(local)
+            court.settle_journeys(cargo["arrival_date"])
+        assert data(court, "army")[army]["arrears"] == 0
         assert before - cash(court) == pytest.approx(12 + gross * .06)
 
 
@@ -252,24 +305,3 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
         assert loss.detail["lost"] == silver
         assert loss.detail["C_地方截留"] == 2
         assert loss.detail["C_中饱"] == 3
-
-
-def test_old_save_rebuilds_missing_levies_from_remaining_land_records(game_db):
-    with closing(Court(game_db)) as court:
-        regions = data(court, "region")
-        for key, registered in (("浙江", 2), ("江西", 100)):
-            fiscal = regions[key]["fiscal"]
-            fiscal["settle"].pop("_meta", None)
-            if key == "浙江":
-                fiscal["settle"]["st"]["官民田"] = 200
-            else:
-                fiscal["settle"]["st"].pop("官民田", None)
-            court.record(("region", key), [("changed", {})], {
-                "fiscal": fiscal, "opening_registered_land": None, "registered_land": registered,
-            })
-        court.settle_accounts(court.read.calendar())
-        settled = data(court, "region")
-        for levy in ("剿饷基线", "练饷基线"):
-            jiangxi = settled["江西"]["fiscal"]["settle"]["_meta"][levy]
-            assert jiangxi > 0
-            assert settled["浙江"]["fiscal"]["settle"]["_meta"][levy] == pytest.approx(2 * jiangxi)

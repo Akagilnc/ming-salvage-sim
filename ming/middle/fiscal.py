@@ -44,9 +44,8 @@ def _arrears_rate(region: EntityView, p: Parameters) -> float:
 
 def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     """Monthly assessment and gross remittance before arrears and retention."""
-    opening = float(region.data.get("opening_hidden_land", region.data.get("hidden_land", 0.0)))
-    cleared = max(0.0, opening - float(region.data.get("hidden_land", opening)))
-    reg = float(region.data.get("opening_registered_land") or region.data.get("registered_land") or 0)
+    cleared = max(0.0, region.data["opening_hidden_land"] - region.data["hidden_land"])
+    reg = region.data["opening_registered_land"]
     rate = (p.正赋应征 / reg) if reg > 0 and p.正赋应征 > 0 else 0.0
     hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
@@ -176,24 +175,11 @@ class Accounts:
             for e in self.rows
             if e.kind == "region" and settling(e.data.get("fiscal", {}))
         ]
-        # Pre-migration saves may still have toy-scale registered_land.
-        areas: dict[str, float] = {}
-        if any(row.meta.剿饷基线 is None or row.meta.练饷基线 is None for _, row in regions):
-            areas = {
-                r.key: float(
-                    r.data.get("opening_registered_land")
-                    or (row.st.model_extra or {}).get("官民田")
-                    or r.data.get("registered_land")
-                    or 0
-                )
-                for r, row in regions if row.p.正赋应征 > 0
-            }
-        land = sum(areas.values())
         jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
         lian = events["练饷开征"] == "已准"
         liao_rate = 4 / 3 if events["辽饷升至一分二厘"] == "已准" else 1
         for region, row in regions:
-            settle, components = row.assess(areas.get(region.key, 0) / land if land > 0 else 0, liao_rate, jiao, lian)
+            settle, components = row.assess(liao_rate, jiao, lian)
             self.record(
                 region, "monthly_assessment",
                 {

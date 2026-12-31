@@ -60,16 +60,13 @@ def record_queries(catalogue):
 def assert_model_read_tools(received, tools, model_invocations, court, continuations):
     expected = {
         "scene": Officials(people=["王承恩"]),
-        "NightDeclaration": "world", "work": "world", "matters": "open", "world": "open", "rumour": "public", "echo": "open",
+        "NightDeclaration": "world", "deliberation": "open", "work": "world", "matters": "open", "world": "open", "rumour": "public", "echo": "open",
         "secret_report": Officials(people=["王承恩"]),
     }
     for name, messages in received.items():
         assert model_invocations[name]
         # A petitioner reads as himself alone, and nothing of any secret.
-        if name == "deliberation":
-            assert {tuple(i.people) for i in model_invocations[name]} == {("郭允厚",), ("黄立极",)}
-            assert not any(i.exclude_secrets for i in model_invocations[name])
-        elif name == "petition":
+        if name == "petition":
             assert sorted(model_invocations[name], key=lambda i: i.people) == [
                 Officials(people=[person], exclude_secrets=True, drafting={"id": "world", "year": 1627, "month": 11})
                 for person in ("王体乾", "黄立极") for _ in range(len(model_invocations[name]) // 2)]
@@ -95,11 +92,11 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                identity in ("world", "open") or name == "deliberation"
+                identity in ("world", "open")
             )
         if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}
-            assert ("satisfaction" in factions["阉党"]) == (name == "deliberation")
+            assert "satisfaction" not in factions["阉党"]
             assert factions["东林"] == {"name": "东林"}
         if name in READERS:
             assert {row["kind"] for row in responses["empty"]["catalogue"]} >= {"office", "territory", "person"}
@@ -144,6 +141,9 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 m for m in messages if m.kind == "request" and m.parts[0].part_kind == "user-prompt"
             ), strict=True):
                 data = json.loads(message.parts[0].content)
+                if name == "deliberation":
+                    assert "speakers" not in data and data["context"]["bench"]
+                    continue
                 # Check speakers against the task identities, not inferred prompt visibility.
                 assert data["speakers"] == [e.model_dump(mode="json") for person in identity.people
                                             for e in court.entities(identity, kind="person", key=person)]
@@ -167,7 +167,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         "NightDeclaration": json.dumps({"facts": [
             {"entity_type": "region", "entity": "陕西", "create": False, "text": "陕旱。", "changes": [], "decree": 0},
         ], "decrees": [
-            *[{"text": origin, "origin": origin, "secret": False, "turn": 1, "people": people, "deliberator": "郭户部"}
+            *[{"text": origin, "origin": origin, "secret": False, "turn": 1, "people": people}
               for origin, people in (("emperor", ["洪承畴", "王承恩"]), ("minister", ["洪承畴"]))],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
         ]}),
@@ -222,7 +222,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         assert state["failure"] is None
         court = client.app.state.web.game.court.read
         refused = next(str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister")
-        assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["郭允厚"])]
+        assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["黄立极"])]
         assert overlap == {"deliberation", "work", "petition"}
         assert all(t == ["read_records"] for name in ("echo", "world", "matters") for t in tools[name])
         office = next(e for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书")

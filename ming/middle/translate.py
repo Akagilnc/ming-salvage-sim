@@ -108,7 +108,7 @@ FIELD_TABLE: Item = _compact_fields()
 INSTRUCTIONS = """你是御前召对的转译官。退朝后通读整夜已落账的全部轮次，一夜只交一次声明。
 decrees 只记成了的旨意，含义见成旨。
 皇帝若只交代本月已准拨款的执行细节，且明言「不另增银两」，不得再记一道拨款旨意。
-text 保留圣旨定稿全文，不改写、不摘要。origin、people、endorsements、interim 按字段说明填写。
+text 有定稿则保留全文，口谕则忠实记录皇帝实际下达的内容。origin、people、endorsements、interim 按字段说明填写。
 旨意按字段声明 secret 与成旨 turn，记背书与 interim；不带交办或拨款载荷，不预先执行退朝后才办的后果。
 当场已经发生的事实用 facts：哪个实体、是否新建、字段变更列表、一段文字。不分类，不设动作枚举。
 只记今夜新发生的实况，不把上月旧闻、档案履历或大臣奏报中的说法当成今夜已经发生的事实。
@@ -224,9 +224,6 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
         E.key, type_coerce(func.json_group_object(attributes.c.key, attributes.c.value), JSON).label("data"),
     ).join(attributes, attributes.c.key.in_(("owner_power", "salary_rate"))).group_by(E.id)) if payable_army(r["data"])
     ] if ("account", "army_order") in fields else []
-    endings: dict[str, list[str]] = {r["key"]: r["labels"] or [] for r in ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
-        E.key, E.data["terminal_reason_labels"].label("labels"),
-    ).where(E.key.in_(changed_entities(out.facts, "historical_event", "terminal_reason"))))} if ("historical_event", "terminal_reason") in fields else {}
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}]"
@@ -240,14 +237,8 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
                     "对象改成 expected 里的正名，重交整份。",
                 )
             if (fact.entity_type, change.field) == ("historical_event", "terminal_reason"):
-                allowed = endings.get(fact.entity, [])
-                if change.value not in allowed:
-                    fail(
-                        path + ".value",
-                        change.value,
-                        allowed,
-                        "terminal_reason 改成 expected 里的结局标签，重交整份。",
-                    )
+                if not isinstance(change.value, str) or not change.value.strip():
+                    fail(path + ".value", change.value, "非空文字", "据实填写历史事件结局。")
             if fact.entity_type == "account" and change.field in {
                 "payment_order",
                 "army_order",

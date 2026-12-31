@@ -15,7 +15,7 @@ class PetitionOption(StrictModel):
     title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话；用人的写明是谁，拨银的写明哪个库、多少两。")
     note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
     cost_wan: Disbursement = Field(
-        default_factory=Disbursement, description="仅当此项直接从太仓（国库）或内库拨付现银时填写万两数（正数），非拨银项留空 {}。",
+        default_factory=Disbursement, description="仅当此项直接从太仓（国库）或内库新拨现银时填写万两数（正数），非拨银项留空 {}。",
     )
 
     @field_validator("cost_wan")
@@ -34,9 +34,9 @@ class PetitionOption(StrictModel):
 
 
 class Petition(StrictModel):
-    text: str = Field(description="奏疏正文，二百字内，先说主张，再说缘由。")
+    text: str = Field(description="奏疏正文，先说主张，再说缘由。")
     options: list[PetitionOption] = Field(
-        min_length=1, max_length=3, description="你请皇帝批的处置，一到三个，都是真正可行的办法；不附发回改票。",
+        min_length=1, description="你请皇帝批的处置，都是真正可行的办法；不附发回改票。",
     )
 
 

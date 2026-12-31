@@ -70,14 +70,14 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, pool
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45 - 4)
 
 
-@pytest.mark.parametrize("registered", [980, 0, None])
-def test_cleared_land_uses_provincial_rate_or_fallback(game_db, registered):
+@pytest.mark.parametrize("registered", [980, 0])
+def test_cleared_land_uses_opening_provincial_rate(game_db, registered):
     with closing(Court(game_db)) as court:
         for name in ("南直隶 / 南京", "四川"):
             change = {"opening_hidden_land": 100, "hidden_land": 0}
             if name == "南直隶 / 南京":
-                change["opening_registered_land"] = None
-                change["registered_land"] = registered
+                change["opening_registered_land"] = registered
+                change["registered_land"] = registered + 100
             court.record(("region", name), [("changed", {})], change)
         court.settle_accounts(court.read.calendar())
         receipts = {f.detail["source"]: f.detail for f in court.read.facts(
@@ -249,6 +249,10 @@ def test_central_armies_precede_proportional_provincial_grants(game_db):
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(game_db):
     with closing(Court(game_db)) as court:
+        keys = "崇文门钞关 南京户部库 长芦盐仓 杭州北新关 汉口码头 自流井盐场 月港市舶税口 广州市舶提举司 东川铜矿厂".split()
+        sources = court.read.entities("audit", kind="building", key=keys)
+        assert len(sources) == len(keys)
+        assert all((b.data["output_metric"], b.data["output_amount"]) == ("", 0) for b in sources)
         before = court.read.treasury(live=True)
         court.settle_accounts(court.read.calendar())
         after = court.read.treasury(live=True)
@@ -256,6 +260,7 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
     inner_net = (after["内库"] - before["内库"]) / 10_000
     assert 0 <= inner_net <= 2.5 and inner_net == pytest.approx(INNER_INCOME - 15)
     assert after["国库"] - before["国库"] == pytest.approx(OPENING_NET * 10_000)
+    assert round(OPENING_NET, 2) == 11.19
     for category, total in OPENING_TAXES.items():
         assert sum(d["amount"] for d in income if d["category"] == category) == pytest.approx(total)
     shaanxi = next(d for d in income if d["category"] == "起运" and d["source"] == "陕西")
@@ -304,12 +309,12 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
     assert amounts["皇庄", "皇庄_base"] == pytest.approx(12 * health)
     assert amounts["织造_base", "织造_base"] == pytest.approx(3 * (health + .8) / 2)
     assert amounts["矿税_base", "矿税_base"] == pytest.approx(2 * (11.81 - .7 - .82 + 2 * health) / 17)
-    for key, assessed, transit, building, output in (
-        (capital, 4 + 3.694275, .02, "崇文门钞关", 4 * .62),
-        (nanjing, 30 + 5.9535, .05, "南京户部库", 6 * .68),
+    for key, assessed, transit, building in (
+        (capital, 4 + 3.694275, .02, "崇文门钞关"),
+        (nanjing, 30 + 5.9535, .05, "南京户部库"),
     ):
         assert amounts.get(("起运", key), 0) == pytest.approx(assessed * health * (1 - transit) * .95)
-        assert amounts.get(("建筑产出", building), 0) == pytest.approx(output * health)
+        assert ("建筑产出", building) not in amounts
 
 
 @pytest.mark.parametrize("unrest", [90, 100])

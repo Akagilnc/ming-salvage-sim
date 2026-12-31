@@ -42,7 +42,6 @@
     "trigger_class": "strategic_foreign",
     "trigger_gate": {},
     "event_type": "node",
-    "terminal_reason_labels": ["挡于边墙", "入塞被遏", "长驱直入"],
     "precondition": "历史既定：崇祯二年十一月皇太极绕道蒙古叩喜峰口、龙井关——此乃后金主动来犯，是否发起不由明廷，玩家无法取消其入塞，只能决定结果。后金避宁锦坚城、择蓟镇边墙之弱处而入，故结果主要由蓟镇一线虚实决定，看盘面：蓟镇(jizhen) arrears/training/equipment/morale、宣大(xuan_da) 同字段、关宁军(guanning) 是否欠饷哗变且能否分兵入卫、京营(jingying) 战力、beizhili.military_pressure。结果按蓟镇宣大此前整备程度分三档：①【挡于边墙】蓟镇宣大欠饷已补、操练城防像样（arrears 低、training/equipment 中上、morale 不低），则建虏顿于喜峰口一线、攻关不下，劫掠数州后粮尽自退，京师至多戒严不破关；②【入塞被遏】只补强部分、或补强不久根基浅，则虏骑破口入塞、掠京畿数县，但勤王军（关宁入卫）合力可将其逐出、未抵京师城下；③【长驱直入】蓟镇空虚、关宁欠饷哗变无力入卫，则破龙井关、陷遵化、兵临德胜门，京畿大掠。蓟镇是关键变量，宁锦再强若蓟镇空虚仍挡不住绕袭；反之蓟镇宣大扎实补强即可显著减轻祸患，不必面面俱到。"
   },
   {
@@ -82,7 +81,6 @@
     "trigger_month": 1,
     "open_window": true,
     "trigger_gate": {},
-    "terminal_reason_labels": ["已准", "已驳"],
     "event_type": "node",
     "precondition": "历史既定：崇祯四年正月，辽饷由九厘旧额升至一分二厘。加不加由皇帝亲裁（#1891 呈批、#1893/#1892 不交世界段模型代批），引擎不自动置结局。"
   },
@@ -213,7 +211,6 @@
     "trigger_month": 1,
     "open_window": true,
     "trigger_gate": {},
-    "terminal_reason_labels": ["已准", "已驳"],
     "event_type": "node",
     "precondition": "历史既定：崇祯十年剿饷开征。开不开由皇帝亲裁（#1891 呈批、#1892 不交世界段模型代批），引擎不自动置结局。"
   },
@@ -234,7 +231,6 @@
     "trigger_month": 1,
     "open_window": true,
     "trigger_gate": {},
-    "terminal_reason_labels": ["已准", "已驳"],
     "event_type": "node",
     "precondition": "历史既定：崇祯十二年练饷开征。开不开由皇帝亲裁（#1891 呈批、#1892 不交世界段模型代批），引擎不自动置结局。练饷无议停事件，在征谓词只读本事件结局。"
   },
@@ -254,8 +250,7 @@
     "trigger_year": 1640,
     "trigger_month": 1,
     "open_window": true,
-    "trigger_gate": {"event.jiao_levy_start_1637.terminal_reason": "==已准"},
-    "terminal_reason_labels": ["已停", "仍征"],
+    "trigger_gate": {},
     "event_type": "node",
     "precondition": "历史既定：崇祯十三年议停剿饷；仅在剿饷开征已准后出现，停不停由皇帝亲裁（#1891 呈批），不在 trigger_gate 自指。"
   },
@@ -453,8 +448,7 @@
     "trigger_month": 11,
     "open_window": true,
     "trigger_gate": {"character.魏忠贤.status": "==active", "character.魏忠贤.has_office": "==true"},
-    "event_type": "node",
-    "terminal_reason_labels": ["已发", "已罢跳过"]
+    "event_type": "node"
   },
   {
     "id": "eunuch_obstruction_1627",
@@ -473,8 +467,7 @@
     "trigger_month": 12,
     "open_window": true,
     "trigger_gate": {"character.魏忠贤.status": "==active", "character.魏忠贤.has_office": "==true"},
-    "event_type": "node",
-    "terminal_reason_labels": ["反扑", "掣肘", "已平"]
+    "event_type": "node"
   },
   {
     "id": "donglin_return_1628",
@@ -493,8 +486,7 @@
     "trigger_month": 1,
     "open_window": true,
     "trigger_gate": {"character.魏忠贤.has_office": "==false"},
-    "event_type": "node",
-    "terminal_reason_labels": ["已办"]
+    "event_type": "node"
   },
   {
     "id": "princes_stipend_protest_1628",
@@ -513,7 +505,6 @@
     "trigger_month": 1,
     "open_window": true,
     "trigger_gate": {"fiscal.宗室禄米_rate": "<50"},
-    "event_type": "node",
-    "terminal_reason_labels": ["已发"]
+    "event_type": "node"
   }
 ]

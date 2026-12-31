@@ -1,10 +1,16 @@
 """The next desk distinguishes an actual admission from merely opening court."""
 
+import json
+from uuid import uuid4
+
+import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from tests.desk_models import worlds
+from ming.middle.night import NightSetting, NightView, TurnView
+from ming.month_steps.deliberation import origin_turn
+from tests.desk_models import decree, request, worlds
 from tests.test_court import replaying
-from tests.test_desk import player
+from tests.test_desk import ACCEPTED, player
 
 __all__ = ["player"]
 
@@ -37,7 +43,77 @@ def test_world_separates_admitted_and_still_waiting(player, steps):
     assert world.inputs[0]["waiting_people"] == []
     people = court.read.entities("audit", kind="person", key=["郭允厚", "张瑞图"])
     assert {e.key: e.data["waiting_audience"] for e in people} == {"郭允厚": False, "张瑞图": False}
-    assert world.inputs[0]["admitted_last_month"] == ["黄立极"]
     assert player.press()["failure"] is None
-    assert world.inputs[1]["admitted_last_month"] == []
-    assert world.inputs[1]["waiting_last_month"] == [entry["line"] for entry in state["desk"]["waiting"]]
+    assert world.inputs[1]["previous_whispers"] == []
+
+
+def test_public_headlines_whispers_and_real_visitors(player, steps):
+    court = player.client.app.state.web.game.court
+    for name in ("田尔耕", "许显纯"):
+        court.record(("person", name), [("changed", {})], {"status": "jailed", "waiting_audience": True})
+    brief = {
+        "waiting": "郭允厚候见，禀田尔耕、许显纯狱事。",
+        "waiting_people": ["郭允厚", "田尔耕", "许显纯"],
+        "whisper": "皇爷，可问户部。",
+        "world": [{"line": "兵变。", "known": "public", "priority": "头条"},
+                  {"line": "密议军饷。", "known": "official"},
+                  {"line": "修桥。", "known": "public", "priority": "琐事"}],
+    }
+    seen = []
+    steps["world"] = replaying([json.dumps(brief)])
+    steps["rumour"] = replaying(lambda m: seen.append(request(m)) or "街谈。")
+    state = player.press()
+    assert state["failure"] is None
+    assert state["waiting_people"] == ["郭允厚"]
+    assert [r["priority"] for r in state["desk"]["world"]] == ["头条", "大事", "琐事"]
+    assert seen[0]["context"]["public_reports"] == ["兵变。", "修桥。"]
+    world = worlds()
+    steps["world"] = world.model()
+    assert player.press()["failure"] is None
+    assert world.inputs[0]["previous_whispers"] == [brief["whisper"]]
+
+
+def test_origin_turn_only_shares_public_scene_with_outer_court():
+    turn = TurnView(
+        id="1", emperor_words="就这样颁。", hall=("郭允厚",),
+        scene="【旁白】夜深。\n【王承恩·低语】爷，且慢。\n\n账有疑处。\n【大臣】臣遵旨。",
+        context_label="密奏", context_excerpt="另有私账。",
+    )
+    night = NightView(id=uuid4(), closed=True, hall=turn.hall, date={}, turns=(turn,),
+                      setting=NightSetting(time_of_day="戌时", location="乾清宫"))
+    assert origin_turn(night, 1) == {
+        "emperor_words": turn.emperor_words, "hall": turn.hall, "scene": "【旁白】夜深。\n【大臣】臣遵旨。",
+    }
+
+
+@pytest.mark.parametrize("change", [{"location": "陕西"}, {"status": "jailed"}, {"transit_to": "山东"}])
+def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps, change):
+    court = player.client.app.state.web.game.court
+    player.night(decree("传朕旨意，核饷。"))
+    player.settle()
+    court.record(("person", "黄立极"), [("changed", {})], change)
+    calls = []
+
+    def answer(messages):
+        calls.append(request(messages)["context"])
+        return json.dumps({**json.loads(ACCEPTED), "signer": "黄立极" if len(calls) == 1 else "郭允厚"})
+
+    steps["deliberation"] = replaying(answer)
+    assert player.press()["failure"] is None
+    assert len(calls) == 2
+    assert calls[0]["origin_turn"]["emperor_words"] == "就这样颁。"
+    assert any("黄立极" in seat["不能到场"] for seat in calls[0]["bench"])
+    verdict, = court.read.facts("audit", kind="deliberation")
+    assert verdict.detail["signer"] == "郭允厚"
+
+
+def test_empty_outer_court_leaves_open_order_to_work(player, steps):
+    court = player.client.app.state.web.game.court
+    player.night(decree("核饷。"))
+    player.settle()
+    for seat in court.read.entities("audit", kind="incumbency"):
+        court.record(seat.id, [("changed", {})], {"holders": [], "acting": []})
+    steps["deliberation"] = replaying([])
+    assert player.press()["failure"] is None
+    assert not court.read.facts("audit", kind="deliberation")
+    assert court.read.facts("audit", kind="worked")

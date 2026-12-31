@@ -14,10 +14,10 @@ from ming.month_steps.desk import Matter
 RETURNED = PetitionOption(title="发回改票", note="改票后下月再呈。")
 HELD = PetitionOption(title="留中", note="压下不颁。")
 DELIBERATION_OPTIONS = {
-    "forced": PetitionOption(title="强颁", note="不顾外廷封驳，以中旨强行颁出；颁出即付皇威，朝野各派与士民各有反应。"),
-    "withdrawn": PetitionOption(title="收回", note="收回此道旨意，不颁不议；收回本身不另付代价。"),
+    "forced": PetitionOption(title="强颁", note="不顾外廷封驳，以中旨强行颁出；朝野如何响应，须看旨意与时局。"),
+    "withdrawn": PetitionOption(title="收回", note="收回此道旨意，不颁不议。"),
     "held": HELD,
-    "endorsed": PetitionOption(title="御笔强推", note="皇帝亲署御笔手敕担名，发外廷复议，下月见分晓：准则办理，驳则抗旨不颁，不再呈请。"),
+    "endorsed": PetitionOption(title="御笔强推", note="皇帝亲署御笔手敕担名，发外廷复议，下月见分晓：准则办理，再驳仍可强颁、收回或留中。"),
 }
 
 
@@ -34,9 +34,9 @@ def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str
 build_opening = partial(opening.build_opening, written)
 
 
-def deliberation_options(decree: EntityView, verdict: str) -> list[str]:
-    dispositions = (["forced"] if verdict == "驳" else []) + ["withdrawn", "held"]
-    if verdict == "驳" and not decree.data.get("endorsements"):
+def deliberation_options(decree: EntityView, reconsidered: bool) -> list[str]:
+    dispositions = ["forced", "withdrawn", "held"]
+    if not reconsidered and not decree.data.get("endorsements"):
         dispositions.append("endorsed")
     return dispositions
 
@@ -46,7 +46,7 @@ def stood(decree: EntityView, history: dict[str, dict[str, Any]]) -> dict[str, A
     How a petition was answered is in the decree's own text."""
     issued, verdict, ruled = (history.get(kind) for kind in ("decreed", "deliberation", "ruled"))
     found: dict[str, Any] = {"text": decree.data["text"]}
-    if decree.data["deliberator"] and (issued or verdict):
+    if decree.data["night_id"] and (issued or verdict):
         found["verdict"] = verdict["detail"]["verdict"] if verdict else ""
     if ruled:
         found["title"] = ruled["detail"]["title"]
@@ -85,7 +85,7 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int) -> Non
     data: dict[str, Any] = {
         "text": f"御批《{matter.title}》：" + "；".join(
             f"就{p.detail['signer']}疏批定「{answers[p.detail['id']]['title']}」" for p in matter.petitions),
-        "origin": "emperor", "secret": matter.secret, "handler": signers[0] if matter.secret else None, "deliberator": None, "turn": None,
+        "origin": "emperor", "secret": matter.secret, "handler": signers[0] if matter.secret else None, "turn": None,
         "people": [] if matter.secret else signers, "endorsements": [], "interim": False, "night_id": None,
     }
     decree = Entity("decree", "", "", data)

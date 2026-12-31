@@ -36,7 +36,7 @@ def test_waiting_people_follow_admissions_only_in_the_current_month(player):
     player.answer()
     court.record(("person", "郭允厚"), [("changed", {})], {"status": "active", "waiting_audience": True})
     court.record(("calendar", "world"), [("desk", {
-        "section": "waiting", "line": "王承恩禀，黄立极、郭允厚候见。", "date": date,
+        "section": "waiting", "waiting_people": ["黄立极", "郭允厚"], "line": "王承恩禀，黄立极、郭允厚候见。", "date": date,
     })])
     assert player.state["waiting_people"] == ["郭允厚", "黄立极"]
     assert player.act("open") == 204

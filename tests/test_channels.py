@@ -447,10 +447,7 @@ def test_process_subscription_scene_lands_and_streams(
         else:
             assert "--model" not in args
         flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
-        if effort:
-            assert args[args.index(flag) + 1] == effort
-        else:
-            assert flag not in args
+        assert args[args.index(flag) + 1] == (effort or "low")
     args, scene_info = next(call for call in calls if call[1]["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
     if mode in {"exit", "error"}:
@@ -544,7 +541,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert body["model"] == model
         assert request.url.path.endswith("/chat/completions" if interface == "chat" else "/responses")
         assert (body.get("reasoning_effort") if interface == "chat"
-                else body.get("reasoning", {}).get("effort")) == (effort or None)
+                else body.get("reasoning", {}).get("effort")) == (effort or "low")
         assert bool(body["tools"])
     # Nothing is asked again: every agent ran once (each request carries its run).
     runs = {request.extensions["run"] for request in bodies}

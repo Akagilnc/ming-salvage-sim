@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import Audience
-from ming.middle.calendar import CAPITAL, previous_month
+from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import Settings, configured_model
 from ming.middle.reading import in_month
@@ -105,11 +105,8 @@ class Game:
     def configure(
         self, model: Settings, *, month_model: Settings | None = None, light_model: Settings | None = None,
     ) -> None:
-        self.audience.model = configured_model(model)
-        self.month.model = (
-            configured_model(month_model)
-            if month_model is not None else self.audience.model
-        )
+        self.audience.model = configured_model(model, audience=True)
+        self.month.model = configured_model(month_model or model)
         self.month.light_model = configured_model(light_model) if light_model is not None else None
 
     def close(self) -> None:
@@ -208,21 +205,15 @@ class Game:
         pressed = "month" in facts.interactions or facts.desk.opened
         return "month" if pressed and self.blocked(facts) else "desk"
 
-    def _waiting_people(self, facts: ActionFacts, desk: dict[str, Any]) -> tuple[list[str], set[str]]:
+    def _waiting_people(self, facts: ActionFacts) -> list[str]:
         read = self.court.read
-        people = read.entities("emperor", kind="person")
-        waiting = set(read.waiting_audience())
-        candidates = {p.id: p.key for p in people if p.key in waiting}
-        lines = "\n".join(w["line"] for w in desk["waiting"])
-        candidates.update(
-            (p.id, p.key) for p in people
-            if p.key != "王承恩" and p.key in lines
-            and p.data.get("location") == CAPITAL and p.data.get("status") in (None, "active")
-            and not p.data.get("transit_to")
-        )
+        people = read.capital_people()
+        waiting = {person: name for name, (person, queued) in people.items() if queued}
+        names = {name for w in facts.desk.section("waiting") for name in w.detail["waiting_people"]}
+        candidates = waiting | {person: name for name, (person, _) in people.items()
+                                if name in names and name != "王承恩"}
         admitted = self._admitted_this_month(facts, list(candidates))
-        served = {name for person, name in candidates.items() if person in admitted and name not in waiting}
-        return [name for name in candidates.values() if name not in served], served
+        return [name for person, name in candidates.items() if person not in admitted or person in waiting]
 
     def _admitted_this_month(self, facts: ActionFacts, candidate_ids: list[UUID]) -> set[UUID]:
         # The emperor's month-opening snapshot predates live admissions and their nights.
@@ -257,13 +248,8 @@ class Game:
         night = latest.presentation() if latest else None
         pending = next((i for i in running if i["action"] == "month"), next(iter(running), None))
         failure = next(iter(failures), None)
-        desk = self.month.presentation(facts.desk, pressed="month" in interactions)
-        waiting, served = self._waiting_people(facts, desk)
-        desk["waiting"] = [
-            w for w in desk["waiting"]
-            if any(name in w["line"] for name in waiting)
-            or not any(name in w["line"] for name in served)
-        ]
+        waiting = self._waiting_people(facts)
+        desk = self.month.presentation(facts.desk, pressed="month" in interactions, waiting=set(waiting))
         state: dict[str, Any] = {
             "night": night, "date": facts.calendar.data,
             "treasury_detail": self.court.read.treasury_breakdown(),
@@ -275,7 +261,7 @@ class Game:
             "desk": desk,
             # The same answer an action gets: a step still finishing takes no other.
             "game_over": facts.game_over,
-            "reign_stats": self.court.read.reign_stats() if facts.game_over is not None else None,
+            "reign_stats": self.court.read.reign_stats(desk_filled=facts.desk.filled) if facts.game_over is not None else None,
             "running": facts.game_over is None and failure is None and (pending is not None or self.busy()),
             "failure": failure, "pending": pending,
         }

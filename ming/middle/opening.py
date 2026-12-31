@@ -71,6 +71,8 @@ REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
 
 def _set_opening_baseline(kind: str, record: Item) -> None:
     if kind == "region":
+        if settle := record.get("fiscal", {}).get("settle"):
+            settle["_meta"]["辽饷九厘基线"] = settle["p"]["三饷应征"]
         for key in ("hidden_land", "registered_land"):
             if key in record:
                 record.setdefault("opening_" + key, record[key])
@@ -145,7 +147,7 @@ def record_news(content: Path, calendar: Entity) -> None:
     _, *news = (content / "opening_gazette.md").read_text().strip().split("\n\n")
     for text in news:
         calendar.record("desk", "", {
-            "section": "world", "line": text, "detail": "", "text": text, "audience": "public", "date": calendar.data,
+            "section": "world", "priority": "大事", "line": text, "detail": "", "text": text, "audience": "public", "date": calendar.data,
         })
 
 

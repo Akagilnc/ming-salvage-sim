@@ -35,7 +35,7 @@ class TurnView(BaseModel):
 
 
 class NightSetting(BaseModel):
-    time_of_day: str = Field(description="本夜召对的时辰，如戌时；由本场演出确定。")
+    time_of_day: str = Field(description="本夜召对的时辰，如戌时。")
     location: str = Field(description="本夜召对的实际地点。")
 
 
@@ -44,7 +44,7 @@ class NightHeader(BaseModel):
     closed: bool
     hall: tuple[str, ...]
     date: dict[str, int]
-    setting: NightSetting | None
+    setting: NightSetting
 
 
 class NightView(NightHeader):

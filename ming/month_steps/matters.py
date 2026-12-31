@@ -26,9 +26,9 @@ from ming.month_steps.petitions import DELIBERATION_OPTIONS, deliberation_option
 
 
 class NewMatter(StrictModel):
-    title: str = Field(min_length=1, description="题目，二十字内：什么事等皇帝定。")
+    title: str = Field(min_length=1, description="题目，简明：什么事等皇帝定。")
     signers: list[str] = Field(min_length=1, description="为这件事上疏的人，人物正名。")
-    about: list[EntityRef] = Field(description="这件事牵涉的人、事务、军队、官缺、库、地方，账本正名，一到六个；署名的人不用写。")
+    about: list[EntityRef] = Field(description="这件事牵涉的人、事务、军队、官缺、库、地方，账本正名；署名的人不用写。")
 
 
 class NewMatters(StrictModel):
@@ -43,10 +43,10 @@ class Docket(Materials):
 class Matters:
     agent = Agent(
         name="matters", output_type=PromptedOutput(NewMatters), deps_type=Docket, tools=[read_records], retries=1,
-        instructions="""你给皇帝排案头。今天是 today。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的四至六案大事，其余常务留待有司。fiscal_events 是到期饷率，每桩必列一次，在 about 标 historical_event 和 entity 正名。
-按是否同一取舍合并提案，同一署名人的同一案不得拆成两件，只有须独立裁决的不同请求才分列。title 先点明事由，二十字以内，不冠冗长官衔。同案主张一致或跨部会办的，只列主责一人具疏（代为会题），不因多人附议拆成数封雷同奏疏；仅在立场或处置路线真正分歧时，才列至多两名不同主张的署名人并呈。
+        instructions="""你给皇帝排案头。今天是 today。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的大事，按轻重缓急排案，其余常务留待有司。fiscal_events 是到期饷率，每桩必列一次，在 about 标 historical_event 和 entity 正名。
+按是否同一取舍合并提案，同一署名人的同一案不得拆成两件，只有须独立裁决的不同请求才分列。title 先点明事由，不冠冗长官衔。同案主张一致的合疏，确有不同处置路线的由各自主张者并呈。
 拟 title 前先核对 linked.state 中的现职 appointments、在途 transit_to 与 status。官缺已授人或受任者正在赴任途中，不得再写成空缺待补。
-standing 是已有初驳与发回改票，保留原件，不再另列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
+standing 是已有封驳与发回改票，保留原件，不再另列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
 你只定题目、署名人和牵涉的人与事，各人的话由本人去写。署名的人要与这件事相干、活着、能上疏，人在外地的也可以。名字用账本正名。皇帝在等，材料够就直接交，不必先查。""",
     )
 
@@ -59,14 +59,13 @@ standing 是已有初驳与发回改票，保留原件，不再另列。旨意�
         links: dict[UUID, dict[UUID, tuple[str, str]]] = {}
         for decree, events in self.court.read.decree_events(list(decrees), closing).items():
             verdict = events.get("deliberation")
-            # A decree sent back under the emperor's own hand is refused for good.
-            if verdict is None or verdict["detail"]["verdict"] == "准" or verdict["detail"]["decision_key"] is not None:
+            if verdict is None or verdict["detail"]["verdict"] == "准":
                 continue
             links = links or self.court.read.links(list(decrees.values()))
             found.append({
                 **new_matter(verdict["detail"]["title"], [verdict["detail"]["signer"]], "deliberation"),
                 "about": [list(pair) for pair in links[decree].values()], "decree_id": str(decree),
-                "petition": (decree, verdict["detail"]["text"], deliberation_options(decrees[decree], verdict["detail"]["verdict"])),
+                "petition": (decree, verdict["detail"]["text"], deliberation_options(decrees[decree], verdict["detail"]["decision_key"] is not None)),
             })
         return found
 

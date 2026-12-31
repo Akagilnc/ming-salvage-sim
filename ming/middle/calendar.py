@@ -9,6 +9,8 @@ from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 
 
 CAPITAL = "京师"
+CAPITAL_REGION = "北直隶 / 京师"
+DESK_DAY = 20
 
 
 def calendar_row(ledger: Ledger) -> Item:
@@ -18,7 +20,7 @@ def calendar_row(ledger: Ledger) -> Item:
 def journeys_due(date: Item) -> Select[Any]:
     """All journeys due through the requested day, including the tail of the previous month."""
     return ENTITY_ROWS.where(
-        E.kind == "person",
+        E.kind.in_(("person", "transfer")),
         E.data["transit_to"].as_string() != "",
         tuple_(*(E.data["arrival_date"][key].as_integer() for key in ("year", "month", "day")))
         <= (date["year"], date["month"], date.get("day", 30)),

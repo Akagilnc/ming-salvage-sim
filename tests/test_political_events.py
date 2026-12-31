@@ -59,7 +59,7 @@ def test_stipend_protest_uses_payment_policy_until_expiry(game_db):
 
 
 def test_world_front_receives_and_closes_impeachment(player, steps):
-    event = fact("historical_event", "钱嘉征疏劾魏忠贤十大罪", terminal_reason="已发")
+    event = fact("historical_event", "钱嘉征疏劾魏忠贤十大罪", terminal_reason="奉诏撤疏，另交廷议")
     work = works(({"kind": "天下事"}, {"facts": [event]}))
     steps["work"] = work.model()
     assert player.press()["failure"] is None

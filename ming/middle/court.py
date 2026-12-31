@@ -18,10 +18,11 @@ from ming.ledger import (
 from ming.middle import queries
 from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
-from ming.middle.calendar import CAPITAL, journeys_due
+from ming.middle.calendar import CAPITAL, DESK_DAY, journeys_due
 from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.watch import Watch
+from ming.middle.money import transfer_credit
 from ming.middle.outcome import outcome
 from ming.middle.reading import Records
 from ming.middle.opening import opening_template
@@ -65,7 +66,7 @@ class Court:
 
     def create_night(self, date: Item) -> NightView:
         night = Entity(
-            "night", str(uuid4()), "", {"closed": False, "hall": list(INITIAL_HALL), "setting": None,
+            "night", str(uuid4()), "", {"closed": False, "hall": list(INITIAL_HALL), "setting": {"location": "乾清宫西暖阁", "time_of_day": "戌时"},
                                       "date": {k: date[k] for k in ("year", "month")}}
         )
         self._ledger.commit([night])
@@ -113,17 +114,30 @@ class Court:
 
     def settle_journeys(self, date: Item) -> None:
         changed: list[Entity] = []
+        recipients: dict[UUID, Entity] = {}
         for row in self._ledger.read(journeys_due(date).with_only_columns(E.id)):
-            person = self._ledger.get(row["id"])
-            destination = person.data["transit_to"]
+            traveller = self._ledger.get(row["id"])
+            if traveller.kind == "transfer":
+                cargo = traveller.data
+                target = UUID(cargo["target_id"])
+                if target not in recipients:
+                    recipients[target] = self._ledger.get(target)
+                recipient = recipients[target]
+                arrival = {"date": cargo["arrival_date"], "transfer_id": str(traveller.id)}
+                credit = transfer_credit(recipient, cargo["taels"])
+                recipient.record("received", "", {**cargo["receipt"], **arrival}, credit)
+                traveller.record("arrived", "", arrival, {"transit_to": "", "taels": 0})
+                changed.append(traveller)
+                continue
+            destination = traveller.data["transit_to"]
             changes: Item = {
                 **CLEARED_JOURNEY,
                 "location": destination,
                 "waiting_audience": destination == CAPITAL,
             }
-            person.record("arrived", "", {"date": person.data["arrival_date"], **changes}, changes)
-            changed.append(person)
-        self._ledger.commit(changed)
+            traveller.record("arrived", "", {"date": traveller.data["arrival_date"], **changes}, changes)
+            changed.append(traveller)
+        self._ledger.commit([*changed, *recipients.values()])
 
     def night(self, night: UUID | NightHeader, *, complete: bool = True) -> NightView:
         rows = (self._ledger.entities(entity_id=night) if isinstance(night, UUID) else
@@ -155,7 +169,7 @@ class Court:
         decrees = [fact.detail["text"] for fact in issued if fact.detail["text"]]
         material: dict[str, object] = {
             "date": calendar.data,
-            "today": f"{calendar.data['year']}年{calendar.data['month']}月20日",
+            "today": f"{calendar.data['year']}年{calendar.data['month']}月{DESK_DAY}日",
             "imperial_prestige": character_input(
                 self.read.entities("audit", kind="world")[0].data
             )["imperial_prestige"],

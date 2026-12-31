@@ -514,8 +514,8 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
                     "entity_type": "historical_event",
                     "entity": "辽饷升至一分二厘",
                     "create": False,
-                    "changes": [{"field": "terminal_reason", "value": "不准"}],
-                    "text": "结局不在该事件的闭集里",
+                    "changes": [{"field": "terminal_reason", "value": " "}],
+                    "text": "结局为空",
                 }
             ],
             id="terminal_reason",
