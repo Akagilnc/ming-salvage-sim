@@ -106,6 +106,7 @@ export type Draft = {
   submitting?: Petition[];
   // Successful requests can precede their streamed choices.
   remaining?: Set<string>;
+  accepted?: Record<string, number>;
 };
 type DraftProps = { draft: Draft | null; setDraft: React.Dispatch<React.SetStateAction<Draft | null>> };
 
@@ -272,8 +273,12 @@ function matterHolds(matter: Matter) {
 }
 
 async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose'], note?: string) {
+  const accepted: Record<string, number> = {};
   for (const [i, { paper, index }] of choices.entries()) {
-    if (!await onChoose(paper.id, index, note)) return new Set(choices.slice(i).map(c => c.paper.id));
+    if (!await onChoose(paper.id, index, note)) {
+      return { remaining: new Set(choices.slice(i).map(c => c.paper.id)), accepted };
+    }
+    accepted[paper.id] = index;
   }
   return null;
 }
@@ -319,8 +324,14 @@ function petitions({ id, petitions: papers, signers }: Matter, props: DeskModalP
   const copies = papers.map(p => <PetitionCopy key={p.id} petition={p} people={props.people} />);
   const multi = Math.max(papers.length, signers.length) > 1;
   const pending = papers.length < signers.length;
-  const open = draftProps.draft?.submitting ?? openPapers(papers, draftProps.draft);
-  const decided = papers.filter(p => p.choice !== null && !draftProps.draft?.submitting?.some(o => o.id === p.id));
+  const { draft } = draftProps;
+  const open = draft?.submitting ?? openPapers(papers, draft);
+  const decided = papers.flatMap(p => {
+    if (draft?.submitting?.some(o => o.id === p.id)) return [];
+    if (p.choice !== null) return [p];
+    const choice = draft?.accepted?.[p.id];
+    return choice === undefined ? [] : [{ ...p, choice }];
+  });
   return [
     multi ? <div className="petition-comparison" key="copies">{copies}</div> : copies[0],
     <div className="decision-document-section" key="ruling">
@@ -375,12 +386,13 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
     let retry: Draft | null = draft;
     try {
       const choices = answers(open, draft.title, draft.selected);
-      const remaining = await apply(choices, props.onChoose,
+      const failed = await apply(choices, props.onChoose,
         draft.title === revise ? draft.note.trim() : undefined);
-      if (!remaining) retry = null;
-      else if (remaining.size < choices.length) {
+      if (!failed) retry = null;
+      else if (failed.remaining.size < choices.length) {
         // The selected paper is always first. Only automatic holds remain after it succeeds.
-        retry = draft.selected ? { matterId, title: hold, note: '', remaining } : { ...draft, remaining };
+        const next = draft.selected ? { matterId, title: hold, note: '' } : draft;
+        retry = { ...next, remaining: failed.remaining, accepted: { ...draft.accepted, ...failed.accepted } };
       }
     } finally {
       inFlight.current = false;
@@ -394,7 +406,7 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
     return <Fragment key={selected ? `${selected.paper.id}-${selected.index}` : title}>
       <button type="button" className="decision-option" aria-pressed={pressed}
         disabled={disabled || (!selected && !open.some(p => p.options.some(o => o.title === title)))}
-        onClick={() => { if (!pressed) setDraft({ matterId, title, selected, note: '' }); }}>{content}</button>
+        onClick={() => { if (!pressed) setDraft({ ...draft, matterId, title, selected, note: '' }); }}>{content}</button>
       {pressed && <div className="decision-confirm">
         <span>拟批：{multi && selected && source(selected.paper)}
           {selected ? optionTitle(title) : groupLabel(title)}</span>
