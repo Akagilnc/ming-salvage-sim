@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
-from uuid import UUID
 
 from pydantic import BaseModel
 from pydantic_ai import RunContext
@@ -41,7 +40,7 @@ class Materials:
 
 @dataclass
 class TranslationMaterials(Materials):
-    source: "UUID | NightView"
+    source: "NightView"
     ledger: "Ledger"
     numeric: ClassVar[bool] = True
 

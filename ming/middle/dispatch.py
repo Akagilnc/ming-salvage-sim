@@ -1,8 +1,7 @@
 """Prepare a declaration's aggregates and events for Court.land."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import cast
 from uuid import UUID
 
 from sqlalchemy import case, func, select
@@ -11,7 +10,6 @@ from ming.ledger import Entity, Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 from ming.middle.declaration import (
     Declaration,
-    DecreeEvent,
     EntityRef,
     Fact,
     NightDeclaration,
@@ -19,7 +17,8 @@ from ming.middle.declaration import (
     changed_entities,
 )
 from ming.middle.night import NightView
-from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
+from ming.middle.view import EntityView
+from ming.middle.rules import MEMBER_ACTION, check_journey, fail, field_values, owned, require_reference
 from ming.middle.money import MONEY_FIELDS, region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
@@ -41,49 +40,37 @@ HANDLER_ACTION = "密令须声明唯一承办人，用人物目录正名或所�
 ENDORSER_ACTION = "参照 expected 的正名清单或用 read_records 查 person 核对 endorser，重交整份。"
 
 
-def check_decree_links(out: Declaration, count: int) -> None:
-    if isinstance(out, NightDeclaration):
-        count = len(out.decrees)
-        for i, decree in enumerate(out.decrees):
-            if decree.secret and decree.handler is None:
+def check_decrees(ledger: Ledger, out: NightDeclaration, origin: NightView) -> None:
+    turns = origin.turns
+    turn_ids = {turn.id for turn in turns}
+    for i, decree in enumerate(out.decrees):
+        for j, person in enumerate(decree.people):
+            decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION)
+        if decree.secret:
+            if decree.handler is None:
                 fail(f"decrees[{i}].handler", None, owned("person", {}), HANDLER_ACTION)
-            for j, endorsement in enumerate(decree.endorsements):
-                if endorsement.form == "御笔手敕" and endorsement.endorser != "御笔":
-                    fail(f"decrees[{i}].endorsements[{j}].endorser", endorsement.endorser, ["御笔"], ENDORSER_ACTION)
-    for label, items in (("facts", out.facts), ("decree_events", out.decree_events)):
-        for i, item in enumerate(items):
-            ref = item.decree
-            path = f"{label}[{i}].decree"
-            if (ref is None and (isinstance(item, DecreeEvent) or item.discovered)) or (ref is not None and not 0 <= ref < count):
-                fail(path, ref, f"0 到 {count - 1} 的旨意编号" if count else "没有旨意可归", "办本件时省略编号；转译整夜时填所属旨意在本份 decrees 里的下标。")
-
-
-def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | NightView) -> str:
-    turns = origin.turns if isinstance(origin, NightView) else ()
-    if isinstance(out, NightDeclaration) and out.decrees:
-        turn_ids = {turn.id for turn in turns}
-        for i, decree in enumerate(out.decrees):
-            if decree.secret and decree.handler is not None:
-                decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION, out.facts)
-            if decree.turn > len(turns):
+            decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION)
+        if decree.turn > len(turns):
+            fail(
+                f"decrees[{i}].turn",
+                decree.turn,
+                list(range(1, len(turns) + 1)),
+                "turn 改成 expected 里的本夜轮次，重交整份。",
+            )
+        for j, endorsement in enumerate(decree.endorsements):
+            if endorsement.source_chat_turn_id not in turn_ids:
                 fail(
-                    f"decrees[{i}].turn",
-                    decree.turn,
-                    list(range(1, len(turns) + 1)),
-                    "turn 改成 expected 里的本夜轮次，重交整份。",
+                    f"decrees[{i}].endorsements[{j}].source_chat_turn_id",
+                    endorsement.source_chat_turn_id,
+                    sorted(turn_ids),
+                    "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
                 )
-            for j, endorsement in enumerate(decree.endorsements):
-                if endorsement.source_chat_turn_id not in turn_ids:
-                    fail(
-                        f"decrees[{i}].endorsements[{j}].source_chat_turn_id",
-                        endorsement.source_chat_turn_id,
-                        sorted(turn_ids),
-                        "source_chat_turn_id 改成 expected 里的本夜轮次 id，重交整份。",
-                    )
-                if endorsement.form != "御笔手敕":
-                    endorsement.endorser = require_reference(ledger, ("person", endorsement.endorser),
-                                                             f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION, out.facts)
-    return "\n".join(turn.emperor_words for turn in turns)
+            if endorsement.form == "御笔手敕":
+                if endorsement.endorser != "御笔":
+                    fail(f"decrees[{i}].endorsements[{j}].endorser", endorsement.endorser, ["御笔"], ENDORSER_ACTION)
+            else:
+                endorsement.endorser = require_reference(ledger, ("person", endorsement.endorser),
+                                                         f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION)
 
 
 def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
@@ -92,16 +79,15 @@ def find_entity(ledger: Ledger, kind: str, key: str) -> Entity | None:
 
 
 def prepare(
-    ledger: Ledger, result: Declaration | Unhandled, origin: UUID | NightView, decrees: Sequence[Item] = (), item: UUID | None = None,
+    ledger: Ledger, result: Declaration | NightDeclaration | Unhandled, origin: UUID | NightView,
+    decree: EntityView | None = None, item: UUID | None = None,
 ) -> Translation:
-    """The caller's decrees are the ones the declaration numbers; a night numbers its own."""
     owner = ledger.get(origin.id if isinstance(origin, NightView) else origin)
     existing = {(owner.kind, owner.key): owner.snapshot()}
     fact_origin: Item = {}
     projected: dict[tuple[str, str], Item] = {}
     work = Translation(
-        # First: it writes the full names of the people a decree names into what the snapshot keeps.
-        words=check_decrees(ledger, result, origin),
+        words="\n".join(turn.emperor_words for turn in origin.turns) if isinstance(origin, NightView) else "",
         snapshot=result.model_dump(mode="json"),
         unhandled=isinstance(result, Unhandled), owner=owner, targets={(owner.kind, owner.key): owner},
         owner_events=[],
@@ -128,7 +114,7 @@ def prepare(
         detail: dict[str, object],
         changes: dict[str, object] | None = None,
     ) -> None:
-        detail = {"origin_ref": str(decrees[0]["id"] if item and decrees else item or owner.id),
+        detail = {"origin_ref": str(decree.id if decree else item or owner.id),
                   **({"item_id": str(item)} if item else {}), "date": work.date, **fact_origin, **detail}
         # The intervening declaration commit must see a clean owner aggregate.
         if entity is owner:
@@ -143,8 +129,9 @@ def prepare(
             for key in changes.keys() & {"taels", "arrears", "fiscal"}:
                 projected[pair]["data"][key] = changes[key]
 
-    decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
-    if isinstance(result, Declaration):
+    if isinstance(result, NightDeclaration):
+        record_decrees(work, known, record)
+    elif isinstance(result, Declaration):
         entries = list(landing_facts(result.facts))
         values, projected = calculated_values(ledger, result, entries, existing, known)
         appointments = AppointmentLanding(ledger, existing, known, record)
@@ -161,10 +148,7 @@ def prepare(
             else:
                 detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i][0], {})
             detail.update(association)
-            fact_origin = {
-                "discovered": fact.discovered,
-                **({"origin_ref": str(decrees[fact.decree]["id"])} if fact.decree is not None else {}),
-            }
+            fact_origin = {"discovered": fact.discovered}
             if "fund_transfer" in detail["changes"]:
                 region_transfer(entity, detail, projected, known, record)
                 continue
@@ -181,15 +165,12 @@ def prepare(
                 record_receipts(fact, detail, receipt, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
-        if owner.kind == "calendar":
-            pay_first_month(ledger, result.facts, existing, known, record)
+        pay_first_month(ledger, result.facts, existing, known, record)
         for event in result.decree_events:
-            entity = known("decree", *(decrees[cast(int, event.decree)][field] for field in ("key", "id")))
-            fact_origin = {"origin_ref": str(entity.id)}
-            record(entity, event.kind, {"text": event.text})
-        fact_origin = {}
-    for report in work.snapshot.get("reports", ()):
-        record(known(report["entity_type"], report["entity"]), "reported", report)
+            assert decree is not None
+            record(known("decree", decree.key, decree.id), event.kind, {"text": event.text})
+        for report in work.snapshot["reports"]:
+            record(known(report["entity_type"], report["entity"]), "reported", report)
     return work
 
 
@@ -315,13 +296,11 @@ def record_decrees(
     work: Translation,
     known: Callable[[str, str], Entity],
     record: Callable[..., None],
-) -> list[Entity]:
-    decrees: list[Entity] = []
-    for decree in work.snapshot.get("decrees", ()):
+) -> None:
+    for decree in work.snapshot["decrees"]:
         data = {**decree, "night_id": str(work.owner.id)}
         entity = Entity("decree", "", "", data)
         record(entity, "decreed", data)
-        decrees.append(entity)
         for endorsement in decree["endorsements"]:
             if endorsement["endorser"] != "御笔":
                 record(known("person", endorsement["endorser"]), "endorsed", {
@@ -329,4 +308,3 @@ def record_decrees(
                 })
         for person in decree["people"]:
             record(known("person", person), "decreed", {"decree_id": str(entity.id)})
-    return decrees
