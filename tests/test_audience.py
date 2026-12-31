@@ -24,10 +24,9 @@ from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
-from tests.desk_models import decree
+from tests.desk_models import decree, request, works
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
-from tests.test_court import configured_directory, record_results, replaying, retried
-from tests.test_secrets import _declaration_prompt
+from tests.test_court import configured_directory, fact, record_results, replaying, retried
 from tests.test_web import state_updates
 
 ATTACH_META = frozenset({"ok", "kind", "key"})
@@ -233,7 +232,10 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
             assert all(e["data"]["endorsements"] == [] for e in orders)
         else:
             held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
-            assert held[("户部右侍郎", "")] == ["杨嗣昌"]
+            assert ("户部右侍郎", "") not in held
+            steps["work"] = works(({"kind": "夜旨", "text": orders[0]["data"]["text"]}, {"facts": [
+                fact("incumbency", "户部右侍郎", "杨嗣昌由户部郎中特擢户部右侍郎。", holders=["杨嗣昌"]),
+            ]})).model()
             assert "杨嗣昌" in held[("户部郎中", "")]
             assert {e["data"]["interim"] for e in orders} == {True, False}
             assert [x["endorser"] for e in orders for x in e["data"]["endorsements"]] == ["御笔"]
@@ -241,6 +243,9 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         client.post("/actions", json={"action": "month"}).raise_for_status()
         assert client.get("/state").json()["game"]["date"]["month"] == 11
         ledger = audit(tmp_path / save)
+        if recording == "new_office":
+            assert next(e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"
+                        and e["data"]["office"] == "户部右侍郎") == ["杨嗣昌"]
         assert {f["entity_id"] for f in ledger["facts"] if f["kind"] == "landed" and f["entity_id"] in {e["id"] for e in orders}} == {e["id"] for e in orders}
         client.post("/actions", json={"action": "open"})
         second = client.get("/state").json()["game"]["night"]
@@ -310,7 +315,7 @@ def run_scene_tools_night(client, case, received, translated, multi):
     assert isinstance(material["imperial_prestige"], str)
     assert set(material["news"]) == {e["line"] for e in game["desk"]["world"]}
     assert court.nights()[0].result == "translated"
-    assert _declaration_prompt(translated)["turns"] == [t.model_dump(mode="json") for t in court.nights()[0].turns]
+    assert request(translated)["turns"] == [t.model_dump(mode="json") for t in court.nights()[0].turns]
     first, second = sorted(
         court.read.entities("audit", kind="decree"), key=lambda d: d.data["turn"]
     )

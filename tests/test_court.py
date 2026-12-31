@@ -18,7 +18,7 @@ from starlette.testclient import TestClient
 from ming.middle.client_request import current_run
 from ming.web import create_app
 from ming.middle.view import Officials
-from tests.desk_models import nightly, recorded_declarations, works
+from tests.desk_models import recorded_declarations, submit, works
 from tests.recorded import ENGINEERING, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 
 
@@ -169,12 +169,10 @@ def reopening(directory):
 @pytest.mark.parametrize("game_db", ["first_night"], indirect=True)
 @pytest.mark.parametrize("acting", [None, "holders", "acting"], ids=["holders", "acting-cabinet", "acting-chief"])
 def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(game_db, steps, audit, acting):
-    case = json.loads((RECORDED / "appointments.json").read_text())
-    replacement = json.loads((RECORDED / "appointments_replace_aliases.json").read_text())
-    replacement["reply"] = replacement["reply"].replace("毕尚书", "南户部")
+    case = json.loads(json.loads((RECORDED / "appointments.json").read_text())["reply"])
+    replacement = json.loads(json.loads((RECORDED / "appointments_replace_aliases.json").read_text())["reply"].replace("毕尚书", "南户部"))
     if acting:
-        case["parsed"] = json.loads(case["reply"])
-        case["parsed"]["facts"].extend([
+        case["facts"].extend([
             {"entity_type": "incumbency", "entity": office, "create": False, "text": "", "changes": changes}
             for office, changes in (
                 ("内阁大学士", [{"field": "holders", "value": []}, {"field": "acting", "value": ["黄立极"]}]),
@@ -184,9 +182,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 ("户部尚书", [{"field": "acting", "value": ["毕自严"]}]),
             )
         ])
-        case["reply"] = json.dumps(case["parsed"])
-    received = []
-    steps["NightDeclaration"] = replaying([case["reply"], replacement["reply"], replacement["reply"]], received)
+    steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()] * 2)
     before = {e["key"]: e for e in audit(game_db)["entities"] if e["kind"] == "person"}
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -195,6 +191,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         state = client.get("/state").json()["game"]
         assert state["failure"] is None
         assert state["night"]["result"] == "translated"
+        assert not submit(client, {"facts": case["facts"]})
         ledger = audit(game_db)
         held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
         assert held[("户部右侍郎", "")] == ["杨嗣昌"]
@@ -229,6 +226,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         client.post("/actions", json={"action": "dismiss"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["night"]["result"] == "translated"
+        assert not submit(client, {"facts": replacement["facts"]})
         after = audit(game_db)
         held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in after["entities"] if e["kind"] == "incumbency"}
         assert held[("户部尚书", "")] == ["毕自严"]
@@ -273,14 +271,8 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
             assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == {"节慎库": 600000, "常盈库": 1200000}[name] + amount * 10000
         case = json.loads((RECORDED / "cabinet_wei.json").read_text())["cases"]
         for name, expected in (("chief_swap", ["施凤来"]), ("chief_exit", []), ("chief_join", ["崔呈秀"]), ("chief_invalid", ["崔呈秀"]), ("chief_vacancy", [])):
-            received = []
-            steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], **case[name]}, ensure_ascii=False)] * 2, received)
-            client.post("/actions", json={"action": "open"}).raise_for_status()
-            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
-            state = client.get("/state").json()["game"]
-            assert (state["failure"], state["night"]["result"]) == (
-                None, "unhandled" if name == "chief_invalid" else "translated")
+            feedback = submit(client, case[name], case[name])
+            assert bool(feedback) == (name == "chief_invalid")
             ledger = audit(game_db)
             held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
             assert held[("内阁首辅", "")] == expected
@@ -294,17 +286,13 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
                 assert "崔呈秀" in held[("内阁大学士", "")]
                 assert held[("兵部尚书", "")] == ["崔呈秀"]
             elif name == "chief_invalid":
-                assert retried(received)[0]["field"] == "facts[0].changes[0].value[0]"
+                assert feedback[0]["field"] == "facts[0].changes[0].value[0]"
             assert len([f for f in ledger["facts"] if f["kind"] == "unhandled"]) == int(name in {"chief_invalid", "chief_vacancy"})
         # Border appointments and replacement have ordering, but no month clock.
         case = json.loads((RECORDED / "border_appointments.json").read_text())["cases"]
         for name in ("wei", "wei_replace"):
-            steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], **case[name]}, ensure_ascii=False)])
-            client.post("/actions", json={"action": "open"}).raise_for_status()
-            client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
-            state = client.get("/state").json()["game"]
-            assert (state["failure"], state["night"]["result"], state["date"]["month"]) == (None, "translated", 11)
+            assert not submit(client, case[name])
+            assert client.get("/state").json()["game"]["date"]["month"] == 11
         ledger = audit(game_db)
         held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
         assert held[("正千户", "北直隶兴和千户所")] == ["杨嗣昌"]
@@ -367,7 +355,7 @@ def declaration_replies(case, numeric_cases):
             first = [("office", "游击将军", "multiple", False)]
             facts = [("incumbency", "辽东游击将军", "multiple", True), ("incumbency", "陕西游击将军", "multiple", True),
                      *first, ("incumbency", "东江游击将军", "multiple", True)]
-        return [json.dumps({"decrees": [], "facts": [fact(kind, title, **{field: value}) for kind, title, field, value in items]}, ensure_ascii=False) for items in (first, facts)]
+        return [json.dumps({"facts": [fact(kind, title, **{field: value}) for kind, title, field, value in items]}, ensure_ascii=False) for items in (first, facts)]
     reply = (json.dumps({"facts": [f for f in json.loads(json.loads((RECORDED / "range_v9.json").read_text())["reply"])["facts"]
                                   if f["entity_type"] != "person"]}) if case != "purpose_region" else
              json.dumps(json.loads((RECORDED / "declarations_v9.json").read_text())["cases"]["purpose_region"], ensure_ascii=False))
@@ -385,7 +373,6 @@ def declaration_replies(case, numeric_cases):
         reply["facts"] += ([{**reply["facts"][0], "changes": [{"field": "acting", "value": []}]}]
                            if case == "acting_withdraw" else [])
         reply = json.dumps(reply, ensure_ascii=False)
-    reply = nightly(reply)
     return (
         recorded_declarations(case) if case == "bad_territory_retry" else
         [reply.replace('["毕自严"]', '["毕自严", "徐光启"]'), reply] if case == "acting_invalid" else [reply, reply]
@@ -393,9 +380,8 @@ def declaration_replies(case, numeric_cases):
 
 
 def assert_reform(
-    case: str, received: list[ModelMessage], rows: dict[tuple[str, str], dict[str, Any]], facts: list[dict[str, Any]],
+    case: str, feedback: list[dict], rows: dict[tuple[str, str], dict[str, Any]], facts: list[dict[str, Any]],
 ) -> None:
-    feedback = retried(received)
     assert [r["expected"] for r in feedback] == [REFORMS[case]]
     seats = {(e["data"]["office"], e["data"]["territory"]): e["data"] for e in rows.values() if e["kind"] == "incumbency"}
     if case == "reform":
@@ -451,20 +437,18 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         "salary_invalid": (("army", "京营", "salary_rate", "bad", 1.0),),
         "maintenance_invalid": (("building", "京营火器局", "maintenance", "bad", .8),),
     }
-    # An order given at a night is carried out in the month; everything else here lands at once.
     county = case == "provincial_county"
     work = works(*[({"kind": "夜旨"}, {"facts": json.loads((RECORDED / "month_provincial_county.txt").read_text())["facts"]})] * county)
     steps["work"] = work.model()
-    steps["NightDeclaration"] = replaying(() if county else declaration_replies(case, numeric_cases), received)
-    actions = ("month",) if county else ("open", "dismiss", "month") if case == "fiscal_recorded" else ("open", "dismiss")
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        for action in actions:
-            client.post("/actions", json={"action": action}).raise_for_status()
+        feedback = [] if county else submit(client, *declaration_replies(case, numeric_cases))
+        if county or case == "fiscal_recorded":
+            client.post("/actions", json={"action": "month"}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         state = client.get("/state").json()["game"]
         assert state["failure"] is None
-        assert state["date"]["month"] == (11 if "month" in actions else 10)
+        assert state["date"]["month"] == (11 if county or case == "fiscal_recorded" else 10)
         ledger = audit(game_db)
         assert sum(f["kind"] == "unhandled" for f in ledger["facts"]) == int(case in {
             "unqualified", "capital_territory", "scale_invalid", "salary_invalid", "maintenance_invalid", "local_reform_unresolved",
@@ -473,7 +457,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         for kind, name, field, _, expected in numeric_cases.get(case, ()):
             assert rows[(kind, name)]["data"][field] == expected
         if case in REFORMS:
-            assert_reform(case, received, rows, ledger["facts"])
+            assert_reform(case, feedback, rows, ledger["facts"])
         elif case == "fiscal_recorded":
             assert [f["detail"]["actual"]["value"] for f in ledger["facts"]
                     if f["entity_id"] == rows[("fiscal", "工程_rate")]["id"] and f["kind"] == "changed"] == [3, 3.5]
@@ -487,13 +471,13 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
                     for f in donations] == [(123456, 123456, None)]
             assert not [f for f in ledger["facts"] if f["kind"] == "received"]
         elif case in numeric_cases and case.endswith("invalid"):
-            assert retried(received)[0]["field"] == "facts[0].changes[0].value"
+            assert feedback[0]["field"] == "facts[0].changes[0].value"
             assert not [f for f in ledger["facts"] if f["kind"] == "changed"]
         elif case.startswith("acting"):
             appointment = next(e["data"] for e in ledger["entities"] if e["kind"] == "incumbency" and e["data"]["office"] == "巡抚" and e["data"]["territory"] == "陕西")
             assert appointment["holders"] == (["洪承畴"] if case == "acting_coexist" else [])
             assert appointment["acting"] == ([] if case == "acting_withdraw" else ["毕自严"])
-            assert [content["expected"] for content in retried(received)] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
+            assert [content["expected"] for content in feedback] == ([{"maxItems": 1}] if case == "acting_invalid" else [])
             assert [f["detail"]["role"] for f in ledger["facts"]
                     if f["kind"] == "displaced"] == (["acting"] if case == "acting_withdraw" else [])
             shown = next(e["data"] for e in client.get("/records").json()["entities"] if e["kind"] == "person" and e["key"] == "毕自严")
@@ -508,7 +492,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert result["appointments"][0]["holders"] == appointment["holders"]
             ledger = audit(game_db)
         elif case in {"unqualified", "capital_territory"}:
-            failure = retried(received)[0]
+            failure = feedback[0]
             assert failure["expected"] == {
                 "unqualified": {"status": "territory_required", "territories": ["北直隶保定六府"], "pairs": []},
                 "capital_territory": {"status": "office_not_found", "territories": [], "pairs": []},
@@ -529,7 +513,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert not any("refused" in result for result in work.results[0])
         elif case == "bad_territory_retry":
             assert [f["entity_id"] for f in ledger["facts"] if f["kind"] == "changed"] == [rows["territory", "保定府新城县"]["id"]]
-            assert set(retried(received)[0]["expected"]["territory"]) == {
+            assert set(feedback[0]["expected"]["territory"]) == {
                 "保定府新城县", "济南府新城县", "建昌府新城县", "杭州府新城县",
             }
         elif case == "purpose_region":

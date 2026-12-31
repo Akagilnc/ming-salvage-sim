@@ -24,7 +24,7 @@ class Works:
     agent = Agent(
         name="work", deps_type=Bench, output_type=str, retries=1,
         tools=[read_records, Tool(declare, sequential=True)],
-        instructions="""你推演真实世界，办本线 items，从 since 推到 today。调用 declare 交 declaration（尽量一次交齐本线全部 items，也可分批交）；每件全部改动一份 declaration，只归本件，decree 留空。返回 recorded 已直落实账，不重复；有 next 的只改交该件即可，未交件不会受损。无变动也交 facts 空表。缺材料用 read_records。
+        instructions="""你推演真实世界，只办本线 items，从 since 推到 today。public_decrees 是他线本月明旨，仅供参照，不代表已执行。调用 declare 交 declaration（尽量一次交齐本线全部 items，也可分批交）；每件全部改动一份 declaration，只归本件。返回 recorded 已直落实账，不重复；有 next 的只改交该件即可，未交件不会受损。无变动也交 facts 空表。缺材料用 read_records。
 事务附 started 与 months_open；抄没、追赃、输捐按 person.taels 规则交实款，核对 declare 回执，查封、起解与验收入库分开记，未实收不得写成已入库。家产清讫、查案水落石出或已转入常态之事务，及时记 status 为往事。
 凡报已到任、接印、交印、卸署、罢免、升迁或复职，须在同一份 declaration 的 facts 中交齐相关官职的 incumbency（正任 holders、暂署 acting）。transit_to 尚示赴任在途的，只报在途或待抵，不得报「已到部接印」。
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，并在 proposal_about 列出直接牵涉的实体正名，任免须列人和官缺。密件在 ask 写单行题目；常务有司自办留空。天下事须把真正要紧的危机与取舍呈请皇帝。
@@ -40,7 +40,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
     def __init__(self, court: Court, calendar: EntityView, model: Callable[[], Model]) -> None:
         self.court, self.calendar, self.model = court, calendar, model
 
-    async def run(self, front: dict[UUID, Task], watch: Watch) -> None:
+    async def run(self, front: dict[UUID, Task], watch: Watch, public: dict[UUID, dict[str, str]] | None = None) -> None:
         bench = Bench(self.court, "world", self.calendar.id, front.copy(), watch=watch)
         world: dict[str, Any] = {}
         if self.calendar.id in front:
@@ -49,6 +49,8 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
             world = {"fiscal_pressure": self.court.read.arrears_summary(date), "related": [e.id for e in related]}
             if due:
                 world["due_events"] = due
+        elif public and (others := [order for key, order in public.items() if key not in front]):
+            world["public_decrees"] = others
         await watch.run(lambda: self.call(bench, world))
         if bench.pending:
             raise RuntimeError(f"未交齐事项：{list(bench.pending)}")
