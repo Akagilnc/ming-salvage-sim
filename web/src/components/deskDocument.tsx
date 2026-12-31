@@ -250,26 +250,31 @@ async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose']) {
 
 function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps & Pick<DraftProps, 'setDraft'>) {
   const [stage, setStage] = useState<'idle' | 'confirm' | 'holding'>('idle');
+  const inFlight = useRef(false);
+  const disabled = choosePending || acting;
   const bulkHolding = stage === 'holding';
   const groups = desk.matters.map(matterHolds).filter(holds => holds.length > 0);
   if (groups.length < 2 && !bulkHolding) return null;
   async function holdAll() {
+    if (disabled || inFlight.current) return;
+    inFlight.current = true;
     setDraft(null);
     setStage('holding');
     try {
       await apply(groups.flat(), onChoose);
     } finally {
+      inFlight.current = false;
       setStage('idle');
     }
   }
   return <div className="decision-document bulk-hold">
     <strong>有司请旨</strong>
     {stage === 'confirm' ? <div className="decision-confirm">
-      <button type="button" className="primary-action" disabled={choosePending || acting} onClick={holdAll}>
+      <button type="button" className="primary-action" disabled={disabled} onClick={holdAll}>
         确认留中余下 {groups.length} 案
       </button>
       <button type="button" className="secondary-action" onClick={() => setStage('idle')}>取消</button>
-    </div> : <button type="button" className="secondary-action" disabled={choosePending || bulkHolding || acting} onClick={() => setStage('confirm')}>
+    </div> : <button type="button" className="secondary-action" disabled={disabled || bulkHolding} onClick={() => setStage('confirm')}>
       {bulkHolding ? '正在留中…' : '其余全留中'}
     </button>}
   </div>;
