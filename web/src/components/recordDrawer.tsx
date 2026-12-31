@@ -173,19 +173,20 @@ function DecreeList(props: { book: Records }) {
 }
 
 function HistoryList(props: { book: Records }) {
-  const nights = props.book.entities.filter(entity => entity.kind === 'night');
+  const nights = props.book.entities.filter(entity => entity.kind === 'night')
+    .map(entity => ({ id: entity.id, record: entity.data as unknown as Night }))
+    .filter(({ record }) => !record.closed || record.turns.length > 0);
   if (!nights.length) return <div className="empty-note">尚无起居记录。</div>;
   return <>
-    {nights.map(entity => {
-      const record = entity.data as unknown as Night;
-      return <details key={entity.id} className="right-drawer-row">
+    {nights.map(({ id, record }) => (
+      <details key={id} className="right-drawer-row">
         <summary>
           <span className="right-drawer-row-name"><MarkdownText>{[`${record.date.year} 年 ${record.date.month} 月`, record.setting?.time_of_day, record.setting?.location].filter(Boolean).join(' · ')}</MarkdownText></span>
         </summary>
         <ScrollMessages turns={record.turns} />
         {record.result === 'unhandled' && <p className="right-drawer-row-sub">接不住</p>}
-      </details>;
-    })}
+      </details>
+    ))}
   </>;
 }
 
