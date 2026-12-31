@@ -132,12 +132,19 @@ def test_echo_can_fold_items_across_work_fronts(player, steps):
         return echoed(given, together=True)
 
     steps["work"], steps["world"] = work.model(), replaying(echo)
-    player.night(decree("陕西赈灾"), decree("查核库银"))
+    player.night(decree("陕西赈灾"), decree("查核库银"), decree("辽东暗访", handler="王承恩"))
     desk = player.press()["desk"]
     fronts = [g["items"] for g in work.inputs if g["items"][0]["kind"] != "天下事"]
-    assert len(fronts) == 2
+    assert sorted(item["text"] for front in fronts for item in front) == ["查核库银", "辽东暗访", "陕西赈灾"]
+    assert len(fronts) == 3
+    for g in work.inputs:
+        own, = g["items"]
+        assert g.get("public_decrees", []) == [
+            {"text": text, "verdict": "准"} for text in ("陕西赈灾", "查核库银")
+            if own["kind"] != "天下事" and own["text"] != text
+        ]
     given, = calls
-    assert {item["id"] for item in given["items"]} == {item["id"] for front in fronts for item in front}
+    assert {item["id"] for item in given["items"]} == {item["id"] for front in fronts for item in front if not item["secret"]}
     balances = player.client.app.state.web.game.court.read.treasury(live=True)
     assert given["fiscal_pressure"]["treasury_wan"] == {name: round(amount / 10_000, 1) for name, amount in balances.items()}
     assert desk["filled"] and len(desk["echoes"]) == 1
