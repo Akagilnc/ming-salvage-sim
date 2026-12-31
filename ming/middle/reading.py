@@ -150,7 +150,6 @@ class Records:
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        # Night translations precede the advance. Work and initial fund payments land after it.
         movements_date = date | next_month(date)
         movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, movements_date)).with_only_columns(E.key, F.kind, F.detail)
         for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements):
@@ -617,8 +616,7 @@ def _in_close(closing: Item, following: Item) -> ColumnElement[bool]:
     """Cash between desks, including cargo dated to its actual arrival day."""
     day = F.date["day"].as_integer()
     cargo = day.is_not(None) & F.detail["transfer_id"].as_string().is_not(None)
-    work = F.detail["item_id"].as_string().is_not(None) | (F.kind == "monthly_payment")
     return or_(
-        facts_in_month(closing) & ((cargo & (day > DESK_DAY)) | (~cargo & ~work)),
-        facts_in_month(following) & ((cargo & (day <= DESK_DAY)) | (~cargo & work)),
+        facts_in_month(closing) & cargo & (day > DESK_DAY),
+        facts_in_month(following) & (~cargo | (day <= DESK_DAY)),
     )

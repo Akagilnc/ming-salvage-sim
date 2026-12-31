@@ -1,1 +1,1 @@
-{"facts":[],"decrees":[]}
+{"decrees":[]}

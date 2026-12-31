@@ -344,8 +344,8 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
 @pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
 def test_sealed_meltage_survives_stipends_and_changes_hands(player, game_db, audit):
     name = "山西赈济"
-    player.night(facts=[fact("affair", name, create=True, region="山西"),
-                        transfer("山西", "火耗", "affair", name, 1)])
+    player.submit_facts([fact("affair", name, create=True, region="山西"),
+                         transfer("山西", "火耗", "affair", name, 1)])
     assert player.press()["failure"] is None
     player.reopen()
     ledger = audit(game_db)
@@ -356,7 +356,7 @@ def test_sealed_meltage_survives_stipends_and_changes_hands(player, game_db, aud
     assert parcel["data"]["taels"] == 10000
     assert any(f["entity_id"] == ids["山西"] and f["kind"] == "monthly_payment"
                and f["detail"]["date"]["month"] == 11 and f["detail"]["category"] == "地方官俸" and f["detail"]["paid"] > 0 for f in ledger["facts"])
-    player.night(facts=[fact("region", "山西", controlled_by="后金")])
+    player.submit_facts([fact("region", "山西", controlled_by="后金")])
     assert player.press()["failure"] is None
     with closing(Court(game_db)) as court:
         captured = data(court, "transfer")[parcel["key"]]

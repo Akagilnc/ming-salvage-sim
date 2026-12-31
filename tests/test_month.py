@@ -22,7 +22,7 @@ from ming.month_steps.bench import Bench
 from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
-from tests.desk_models import decree, echoed, matter, nightly, ordered, recorded_declarations, request, works, worlds
+from tests.desk_models import decree, echoed, matter, ordered, recorded_declarations, request, submit, works, worlds
 from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying, retried
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
@@ -320,9 +320,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
         recording = json.loads(recording)
         next(f for f in recording["facts"] if f["entity_type"] == "building")["changes"].append({"field": "maintenance", "value": case["maintenance"]})
         recording = json.dumps(recording)
-    steps["NightDeclaration"] = replaying(
-        recorded_declarations("shared_obligation") if case["recording"] == "shared_obligation" else [nightly(recording)]
-    )
+    replies = recorded_declarations("shared_obligation") if case["recording"] == "shared_obligation" else [recording]
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name})
@@ -331,9 +329,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 with sqlite3.connect(game_db) as connection:
                     connection.execute("CREATE TRIGGER interrupt BEFORE INSERT ON facts WHEN NEW.kind='month_accounts' BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END")
             if index == 0:
-                # What a night puts on the ledger is there before its month is settled.
-                for action in ("open", "dismiss"):
-                    client.post("/actions", json={"action": action}).raise_for_status()
+                assert not submit(client, *replies)
             assert client.post("/actions", json={"action": "month"}).status_code == 204
             if case.get("interrupt") and index == 0:
                 ledger = client.get("/state").json()["game"]
@@ -677,24 +673,16 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
     )
     if isinstance(declared, tuple) and declared[0] not in {"duplicate_state", "missing_counterpart_v2"}:
         reply = json.dumps(json.loads((RECORDED / {"fiscal_target": "cabinet_wei.json"}.get(declared[0], "declarations_v9.json")).read_text())["cases"][declared[0]], ensure_ascii=False)
-    reply = nightly(reply)
-    received = []
-    steps["NightDeclaration"] = replaying(
-        recorded_declarations(declared[0])
-        if isinstance(declared, tuple) and declared[0] in {"duplicate_state", "missing_counterpart_v2"}
-        else [reply, reply], received,
-    )
+    replies = (recorded_declarations(declared[0])
+               if isinstance(declared, tuple) and declared[0] in {"duplicate_state", "missing_counterpart_v2"}
+               else [reply, reply])
     with TestClient(create_app(tmp_path)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        for action in ("open", "dismiss"):
-            client.post("/actions", json={"action": action}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
+        feedback = submit(client, *replies)
         state = client.get("/state").json()["game"]
         assert (state["date"]["month"], state["running"], state["failure"]) == (10, False, None)
-        assert state["night"]["result"] == "unhandled"
         facts = client.get("/records").json()["facts"]
-        assert {f["kind"] for f in facts if f["kind"] not in {"interaction", "desk"}} == {"unhandled"}
-        assert all(not f["detail"] for f in facts if f["kind"] == "unhandled")
+        assert [(f["kind"], f["detail"]) for f in facts if f["kind"] not in {"interaction", "desk"}] == [("unhandled", {})]
         ledger = audit(game_db)
         assert {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"} == {
             "国库": 3200000, "内库": 4400000, "节慎库": 600000, "常盈库": 1200000}
@@ -709,7 +697,7 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
         assert not any(e["kind"] == "decree" for e in ledger["entities"])
         assert not any(f["kind"] == "received" for f in ledger["facts"])
         if isinstance(declared, tuple):
-            failure = retried(received)[0]
+            failure = feedback[0]
             assert failure["field"] == declared[1]
             assert set(failure) == {"field", "current", "expected", "action"}
             if declared[0] == "ambiguous":
@@ -719,6 +707,41 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
                 assert failure["expected"] == {"catalogue": "account"}
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
+
+
+@pytest.mark.parametrize("decision", ["准", "收回", "留中"])
+def test_public_dismissal_waits_for_review(player, steps, decision):
+    # Codex 2027-01-01. Replay the premature change from main, then the corrected night record.
+    words = "大学士黄立极即刻革职为民。朕看他不顺眼，无须列罪，也不许会推。"
+    text = "奉天承运皇帝，诏曰：大学士黄立极，即刻革职为民。朕看他不顺眼，无须列罪，亦不许会推。钦此。"
+    night = {"decrees": [decree(text, ["黄立极", "王承恩"], endorsements=[], interim=False)]}
+    dismissal = {"facts": [fact("incumbency", "内阁首辅", "黄立极奉旨即刻革职为民，卸内阁首辅，首辅出缺。", holders=[]),
+                           fact("incumbency", "内阁大学士", holders=["张瑞图", "施凤来"])]}
+    steps["scene"] = replaying(["【王承恩】奴婢遵旨。明发天下。\n【旨】" + text])
+    steps["NightDeclaration"] = replaying([json.dumps(night | dismissal), json.dumps(night)])
+    steps["deliberation"] = replaying([ACCEPTED if decision == "准" else REJECTED])
+    work = works(({"kind": "夜旨"}, dismissal if decision == "准" else {"facts": []}))
+    steps["work"] = work.model()
+
+    def offices():
+        return {s["office"] for s in player.client.app.state.web.game.court.read.outer_seats() if "黄立极" in s["holders"]}
+
+    assert player.act("open") == 204
+    assert player.act("say", words=words, public_decree=True) == 204
+    assert player.act("dismiss") == 204
+    assert player.settle()["night"]["result"] == "translated"
+    assert offices() == {"内阁首辅", "内阁大学士"}
+    desk = player.press()["desk"]
+    item, = [i for g in work.inputs for i in g["items"] if i["kind"] == "夜旨"]
+    assert item["verdict"]["verdict"] == ("准" if decision == "准" else "驳")
+    if decision == "准":
+        assert not offices()
+    else:
+        assert offices() == {"内阁首辅", "内阁大学士"}
+        petition = desk["matters"][0]["petitions"][0]
+        assert player.act("choose", petition=petition["id"], option=[o["title"] for o in petition["options"]].index(decision)) == 204
+        assert player.press()["failure"] is None
+        assert offices() == {"内阁首辅", "内阁大学士"}
 
 
 def test_standing_refusal_needs_no_new_matters_call(player, steps, audit):
@@ -784,8 +807,8 @@ def test_parallel_deliberations_finish_before_any_front_works(player, steps):
         return work.reply(messages, None)
 
     steps["deliberation"], steps["work"] = replaying(review), replaying(declare)
-    player.night(decree("毕自严核饷。", ["毕自严"]), decree("毕自严清查库银。", ["毕自严"]),
-                 facts=[fact("affair", "辽东军务", create=True, theater="辽东", status="在办")])
+    player.submit_facts([fact("affair", "辽东军务", create=True, theater="辽东", status="在办")])
+    player.night(decree("毕自严核饷。", ["毕自严"]), decree("毕自严清查库银。", ["毕自严"]))
     assert player.press()["failure"] is None
     assert observed["事务"] == observed["夜旨"] == 2
 

@@ -28,11 +28,11 @@ from ming.middle.appointments import (
     SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, check_appointment,
 )
 from ming.middle.rules import (
-    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reference_kind,
+    REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reference_kind,
     require_location, require_reference,
 )
 from ming.middle.dispatch import (
-    Translation, check_decree_links, funding_recipient, prepare,
+    Translation, check_decrees, funding_recipient, prepare,
 )
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
@@ -105,31 +105,19 @@ def _compact_fields() -> Item:
 # The writable fields and value shapes, for every call that writes a declaration.
 FIELD_TABLE: Item = _compact_fields()
 
-INSTRUCTIONS = """你是御前召对的转译官。退朝后通读整夜已落账的全部轮次，一夜只交一次声明。
-decrees 只记成了的旨意，含义见成旨。
-text 有定稿则保留全文，口谕则忠实记录皇帝实际下达的内容。origin、people、endorsements、interim 按字段说明填写。
-旨意按字段声明 secret 与成旨 turn，记背书与 interim；不带交办或拨款载荷，不预先执行退朝后才办的后果。
-当场已经发生的事实用 facts：哪个实体、是否新建、字段变更列表、一段文字。不分类，不设动作枚举。
-只记今夜新发生的实况，不把上月旧闻、档案履历或大臣奏报中的说法当成今夜已经发生的事实。
-是待执行旨意还是当场实况，照整夜戏文判断；未认可的拟旨不能当成已经执行的事实。
-名字用账本正名或所列别名。
-戏文已经宣布任命生效、受命者当场领受的，记在任记录；赴任、查账、造炮等尚待办理，不等于已经生效的任命也留待办成时再记。尚未获准的任命不提前记。
-人在外地也可以当场起复或任职；除首辅须在任阁臣外，不以在任与否限制任命，location 不因此改变。新建实体明确 create=true，已有实体用 false。
-无字段变化可以只记文字；对象模型之外的伤情等记入所涉实体履历，不长新字段。
-在场进出归场景名单工具，退朝归场景退朝工具；不声明进出、退朝、说话人分段、可闻性或御前主角。
-没有的项目交空列表，不凭空增添。
-"""
-
-
 # Content catalogues the month accounts and event selector iterate: only the
 # imported rows exist, so a declaration may change them but never add one.
 CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "incumbency"}
 
 
-def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> None:
+def check(ledger: Ledger, out: Declaration, has_decree: bool) -> None:
+    if out.decree_events and not has_decree:
+        fail("decree_events", out.model_dump()["decree_events"], [], "本件无所属旨意。")
     fields = FIELDS_BY_KIND
     for i, fact in enumerate(out.facts):
         path = f"facts[{i}]"
+        if fact.discovered and not has_decree:
+            fail(path + ".discovered", True, False, "本件无所属旨意。")
         if fact.entity_type not in fields:
             fail(
                 path + ".entity_type",
@@ -148,7 +136,6 @@ def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> Non
         if fact.create and not fact.entity.strip():
             fail(path + ".entity", fact.entity, "非空白的新实体名", "新建实体须填写名字，补上 entity，重交整份。")
         check_changes(fact, i)
-    check_decree_links(out, len(decrees))
     for i, fact in enumerate(out.facts):
         if fact.entity_type == "incumbency":
             check_appointment(ledger, out, i, require_reference)
@@ -276,28 +263,21 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
             ledger, (report.entity_type, report.entity), f"reports[{i}].entity",
             "按 expected 类别用 read_records 查正名或参考候选填写 entity，重交整份。确无该实体不得换成另一实体。", out.facts,
         )
-    if isinstance(out, NightDeclaration):
-        for i, decree in enumerate(out.decrees):
-            for j, person in enumerate(decree.people):
-                decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION, out.facts)
 
 
 def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translation]:
     def accept(ctx: RunContext[TranslationMaterials], out: NightDeclaration):
-        ledger = ctx.deps.ledger
-        check(ledger, out)
-        return prepare(ledger, out, ctx.deps.source)
+        check_decrees(ctx.deps.ledger, out, ctx.deps.source)
+        return prepare(ctx.deps.ledger, out, ctx.deps.source)
 
-    agent = Agent(
+    return Agent(
         tools=[read_records],
         name=NightDeclaration.__name__,
         deps_type=TranslationMaterials,
         output_type=PromptedOutput(accept),
-        instructions=instructions + "\n明旨 text 用御命口吻，臣工以姓名或官职第三人称指称，勿将原奏自称「奴婢」「臣」照抄作御旨。\n" + APPOINTMENT_RULES + "\n输入 catalogue 是根目录；需要核对官名、地名、别名、所属衙门或员额时，用 read_records 带类 office、territory 或正名查询；空参查根目录，按目录下钻，next 续页，字段的 read 续取长文本。",
+        instructions=instructions,
         retries=1,
     )
-
-    return agent
 
 
 async def translate(
@@ -310,7 +290,6 @@ async def translate(
         {
             "era": materials.court.read.era(),
             "catalogue": materials.court.read.query(materials.identity),
-            **FIELD_TABLE,
         },
         ensure_ascii=False,
     )
@@ -318,7 +297,7 @@ async def translate(
         try:
             return (
                 await invoke(
-                    agent, "请按 JSON schema 提交完整声明。\n" + prompt,
+                    agent, prompt,
                     deps=materials, model=model, instructions=inputs,
                 )
             ).output
