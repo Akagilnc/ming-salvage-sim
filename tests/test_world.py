@@ -1,10 +1,13 @@
 """The next desk distinguishes an actual admission from merely opening court."""
 
 import json
+from uuid import uuid4
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
+from ming.middle.night import NightSetting, NightView, TurnView
+from ming.month_steps.deliberation import origin_turn
 from tests.desk_models import decree, request, worlds
 from tests.test_court import replaying
 from tests.test_desk import ACCEPTED, player
@@ -68,6 +71,19 @@ def test_public_headlines_whispers_and_real_visitors(player, steps):
     steps["world"] = world.model()
     assert player.press()["failure"] is None
     assert world.inputs[0]["previous_whispers"] == [brief["whisper"]]
+
+
+def test_origin_turn_only_shares_public_scene_with_outer_court():
+    turn = TurnView(
+        id="1", emperor_words="就这样颁。", hall=("郭允厚",),
+        scene="【旁白】夜深。\n【王承恩·低语】爷，且慢。\n\n账有疑处。\n【大臣】臣遵旨。",
+        context_label="密奏", context_excerpt="另有私账。",
+    )
+    night = NightView(id=uuid4(), closed=True, hall=turn.hall, date={}, turns=(turn,),
+                      setting=NightSetting(time_of_day="戌时", location="乾清宫"))
+    assert origin_turn(night, 1) == {
+        "emperor_words": turn.emperor_words, "hall": turn.hall, "scene": "【旁白】夜深。\n【大臣】臣遵旨。",
+    }
 
 
 @pytest.mark.parametrize("change", [{"location": "陕西"}, {"status": "jailed"}, {"transit_to": "山东"}])

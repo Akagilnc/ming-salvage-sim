@@ -7,6 +7,7 @@ from math import ceil
 import pytest
 from pydantic_ai import ModelRetry
 
+from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
 from tests.test_court import fact
@@ -184,7 +185,11 @@ def test_huguang_remittances_reach_treasury_together(game_db):
         assert sorted(t["taels"] for t in cargo) == [10000, 20000]
         assert all(t["transit_to"] == "北直隶 / 京师" for t in cargo)
         assert abs(cash(court) - before) < 1e-9
-        court.settle_journeys(cargo[0]["arrival_date"])
+        date = cargo[0]["arrival_date"]
+        while (calendar := court.read.calendar()).data["month"] != date["month"]:
+            court.settle(calendar, next_month(calendar.data), accounts=False)
+        court.settle_journeys(date)
+        assert court.read.arrivals("open", date) == []
         assert court.read.treasury(live=True)["国库"] == treasury + 30000
         assert abs(cash(court) - before) < 1e-9
 

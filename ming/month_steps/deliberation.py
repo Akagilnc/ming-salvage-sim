@@ -32,7 +32,18 @@ def origin_turn(night: NightView, turn: int | str | None) -> dict[str, Any]:
         index = int(turn) if turn is not None else 0
     except (TypeError, ValueError):
         return {}
-    return night.turns[index - 1].model_dump() if 1 <= index <= len(night.turns) else {}
+    if not 1 <= index <= len(night.turns):
+        return {}
+    source = night.turns[index - 1]
+    public_lines: list[str] = []
+    whisper = False
+    for line in source.scene.splitlines():
+        text = line.lstrip()
+        if text.startswith("【") and "】" in text:
+            whisper = text.startswith("【王承恩·低语】")
+        if not whisper:
+            public_lines.append(line)
+    return {"emperor_words": source.emperor_words, "hall": source.hall, "scene": "\n".join(public_lines)}
 
 
 class Deliberations:

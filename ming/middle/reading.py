@@ -438,7 +438,7 @@ class Records:
 
     def arrivals(self, identity: Identity, date: Item) -> list[Item]:
         facts = project_facts(self._ledger, identity, FACT_ROWS.where(
-            F.kind == "arrived", F.position > queries.advance(previous_month(date))))
+            E.kind == "person", F.kind == "arrived", F.position > queries.advance(previous_month(date))))
         names = {row.id: row.key for row in self.entities(identity, ids=[f.entity_id for f in facts])}
         return [{"person": names[f.entity_id], "destination": f.detail["location"], "date": f.detail["date"]}
                 for f in facts if f.entity_id in names]
