@@ -175,7 +175,7 @@ function DecreeList(props: { book: Records }) {
 function HistoryList(props: { book: Records }) {
   const nights = props.book.entities.filter(entity => entity.kind === 'night')
     .map(entity => ({ id: entity.id, record: entity.data as unknown as Night }))
-    .filter(({ record }) => !record.closed || record.turns.length > 0);
+    .filter(({ record }) => !record.closed || record.turns.length > 0 || record.result === 'unhandled');
   if (!nights.length) return <div className="empty-note">尚无起居记录。</div>;
   return <>
     {nights.map(({ id, record }) => (
