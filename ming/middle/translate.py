@@ -121,7 +121,7 @@ text 有定稿则保留全文，口谕则忠实记录皇帝实际下达的内容
 """
 
 
-# Content catalogues the month accounts and levy timeline iterate: only the
+# Content catalogues the month accounts and event selector iterate: only the
 # imported rows exist, so a declaration may change them but never add one.
 CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "incumbency"}
 

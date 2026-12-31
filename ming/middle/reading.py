@@ -484,15 +484,6 @@ class Records:
     def events_due(self, date: Item) -> tuple[list[Item], list[EntityView]]:
         return events_due(self._ledger, date, self.entities("world", kind="historical_event"))
 
-    def levies_due(self, date: Item) -> list[Item]:
-        due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
-            E.data["category"].as_string() == "fiscal_levy",
-            E.data["trigger_year"].as_integer() == date["year"],
-            E.data["trigger_month"].as_integer() == date["month"],
-            E.data["terminal_reason"].as_string().is_(None),
-        ))
-        return [{"entity": row["key"], "data": row["data"]} for row in due]
-
     def in_force(self, decree: EntityView, date: Item, *, approved: bool, forced: bool = False) -> list[tuple[str, Item]]:
         """The marks owed with this verdict or forced ruling, never charging twice."""
         direct = forced or decree.data["interim"]
