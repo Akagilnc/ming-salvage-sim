@@ -143,10 +143,11 @@ export function AudienceFace(props: {
 }) {
   const scroll = React.useRef<HTMLDivElement>(null);
   const liveBlocks = sceneBlocks(props.live, true);
-  const activeSpeaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker || props.names[0] || '';
-  const [selectedSpeaker, setSelectedSpeaker] = React.useState('');
-  React.useLayoutEffect(() => setSelectedSpeaker(''), [activeSpeaker]);
-  const speaker = props.names.includes(selectedSpeaker) ? selectedSpeaker : activeSpeaker;
+  const liveSpeaker = lastSpeaker(liveBlocks, props.names);
+  const activeSpeaker = liveSpeaker || props.finishedSpeaker || props.names[0] || '';
+  const [selectedSpeaker, setSelectedSpeaker] = React.useState<string | null>(null);
+  React.useLayoutEffect(() => setSelectedSpeaker(null), [activeSpeaker, liveSpeaker]);
+  const speaker = selectedSpeaker && props.names.includes(selectedSpeaker) ? selectedSpeaker : activeSpeaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
   // Every commit can move the log's end: a new turn or stream chunk, the emperor's pending line, or a failure row in the foot that shortens the log.
