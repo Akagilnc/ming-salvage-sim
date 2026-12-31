@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from tests.desk_models import decree, ordered
-from tests.recorded import GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
+from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying, retried
 from tests.test_desk import player
 
@@ -76,7 +76,7 @@ def assert_relief(ledgers):
         (relief, "陕西·流民", "", 50000, 50000, ""), (relief, "陕西庆阳府", "", 150000, 100000, "balance"),
         ("国库", supply, "", 550000, 550000, ""), ("国库", follow_up, "专项", 2000000, 2000000, ""),
         (supply, "蓟镇兵", "犒赏", 20000, 20000, ""), (supply, "工程_base", "专项", 30000, 30000, ""),
-        (supply, "工程_base", "补欠", 1000, 0, "obligation"), (follow_up, "工程_base", "当月饷", 900000, 50000, "obligation"),
+        (supply, "工程_base", "补欠", 1000, 0, "obligation"), (follow_up, "工程_base", "当月饷", 900000, ENGINEERING * 10000, "obligation"),
     ])
     assert all(names[d["affair_id"]] == d["source"] for _, d in receipts if d["source"] in {relief, supply, follow_up})
     assert sorted((names[f["entity_id"]], f["detail"]["actual"]["taels"]) for f in ledger["facts"]
@@ -84,7 +84,7 @@ def assert_relief(ledgers):
         ("内库", -300000), ("国库", -550000), ("国库", -2000000),
         (relief, -90000), (relief, -60000), (relief, -50000), (relief, -100000),
         (supply, -20000), (supply, -30000), (supply, -200000), (supply, 0), (supply, -300000),
-        (follow_up, -payoff), (follow_up, 0), (follow_up, -144000), (follow_up, -50000)])
+        (follow_up, -payoff), (follow_up, 0), (follow_up, -144000), (follow_up, -ENGINEERING * 10000)])
 
 
 def assert_whereabouts(ledgers):

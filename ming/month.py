@@ -63,7 +63,7 @@ class Month:
             "filled": desk.filled and not pressed, "closed": desk.closed and not pressed,
         }
 
-    def choose(self, desk: Desk, petition_id: str, option: int) -> bool:
+    def choose(self, desk: Desk, petition_id: str, option: int, note: str = "") -> bool:
         """Rule on one petition; an answer once given stands, and no other is taken."""
         found = desk.find(petition_id)
         if found is None or not 0 <= option < len(found[1].detail["options"]):
@@ -71,7 +71,7 @@ class Month:
         matter, petition = found
         if petition_id in matter.answers:
             return False
-        answer(self.court, matter, petition, option)
+        answer(self.court, matter, petition, option, note)
         return True
 
     def open(self, calendar: EntityView, press: dict[str, Any]) -> None:
@@ -117,7 +117,8 @@ class Month:
         # Rebuild joint fronts on resume, without reviewing or working a landed item twice.
         resumed = desk.unanswered
         done = {f.entity_id for f in desk.facts["worked"]} - resumed
-        tasks = agenda(self.court, Desk(self.court.read, closing), done)
+        prior = Desk(self.court.read, closing)
+        tasks = agenda(self.court, prior, done)
         await self.deliberations.convene([t for t in tasks if t.entity.id not in resumed], closing, self.watch)
         fronts = partition_fronts(self.court, tasks)
         pending = ({key: task for key, task in front.items() if key not in resumed} for front in fronts)
@@ -137,16 +138,16 @@ class Month:
         items = resumed | {key for front in fronts for key in front}
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
         reports = self.rumour.reports(date)
-        echo = asyncio.create_task(self.answer(date, worked))
+        echo = asyncio.create_task(self.answer(date, worked, prior))
         jobs: list[Awaitable[None]] = [echo, self.present(Desk(self.court.read, date), None if reports else echo)]
         if reports:
             jobs.append(self.tell(date, reports))
         await gather_or_raise(*jobs)
 
-    async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...]) -> None:
+    async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...], prior: Desk) -> None:
         if not worked:
             return
-        await self.echoes.write(date, worked, self.watch("echo"))
+        await self.echoes.write(date, worked, self.watch("echo"), prior)
         self.shown(date=date)
 
     async def present(self, desk: Desk, headlines: Awaitable[None] | None) -> None:

@@ -22,7 +22,7 @@ from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
 from tests.desk_models import choose_all, decree, echoed, nightly, recorded_declarations, request, works, worlds
-from tests.recorded import GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
+from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying, retried
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
@@ -51,12 +51,12 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
     unpaid = pressure["unpaid_last_month_wan"]
     # World sees deferred pay and provincial shortfalls. Works also sees direct transport losses.
-    assert unpaid["军饷"] == 21.82
+    assert unpaid["军饷"] == 19.8
     payments = pressure["last_month_payments_wan"]
-    assert payments["军饷"] == {"due_wan": 66.53, "paid_wan": 44.71, "unpaid_wan": unpaid["军饷"]}
+    assert payments["军饷"] == {"due_wan": 66.53, "paid_wan": 46.73, "unpaid_wan": unpaid["军饷"]}
     assert work.inputs[0]["fiscal_pressure"] == {
-        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 22.15},
-        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 44.38, "unpaid_wan": 22.15}},
+        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 20.13},
+        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 46.4, "unpaid_wan": 20.13}},
     }
     assert unpaid["官俸_base"] == round(2000 * (1 - (SHORTAGE_AVAILABLE + 14.4) / SHORTAGE_DUE), 2)
     assert "宫廷_base" not in unpaid
@@ -414,7 +414,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
                 )
                 assert building["condition"] != 100
                 assert rows[("fiscal", "建筑维护_base")]["arrears"] == 0
-                assert next(f["detail"]["due"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == "建筑维护_base") == pytest.approx(32 + case.get("maintenance", 0))
+                assert next(f["detail"]["due"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == "建筑维护_base") == pytest.approx(REPAIRS + case.get("maintenance", 0))
             if "reply" in case:
                 transfers = [f["detail"] for f in ledger["facts"] if f["kind"] == "changed" and "taels" in f["detail"]["actual"]]
                 assert [(t["nominal"]["taels"], t["actual"]["taels"], t["changes"]["taels"]) for t in transfers] == [
@@ -440,17 +440,17 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
 @pytest.mark.parametrize(
     ("opening_db", "case"),
     [
-        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", None, 51.79786519425)),
-        (1631, ("month_fiscal_1631.json", "辽饷升至一分二厘", "已准", 69.063820259)),
-        (1640, ("month_fiscal_1640.json", "剿饷议停", "已停", 51.79786519425)),
-        pytest.param(1631, ("month_fiscal_reject.txt", "辽饷升至一分二厘", "已驳", 51.79786519425), id="rejected"),
+        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", None, 1)),
+        (1631, ("month_fiscal_1631.json", "辽饷升至一分二厘", "已准", 4 / 3)),
+        (1640, ("month_fiscal_1640.json", "剿饷议停", "已停", 1)),
+        pytest.param(1631, ("month_fiscal_reject.txt", "辽饷升至一分二厘", "已驳", 1), id="rejected"),
     ],
     indirect=["opening_db"],
 )
 def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
     opening_db, game_db: Path, steps, audit, case: tuple
 ) -> None:
-    file, levy, reason, levied = case
+    file, levy, reason, multiplier = case
     recording = json.loads((RECORDED / file).read_text())
     declaration = json.loads(recording["Declaration"][0]) if "Declaration" in recording else recording
     asked = []
@@ -479,7 +479,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
     assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy]]
     # Nothing moves until the answer is worked; the next assessment levies by it.
     assert [outcome for outcome, _ in outcomes] == [None, reason, reason]
-    assert outcomes[-1][1] == pytest.approx(levied)
+    assert outcomes[-1][1] == pytest.approx(40.67636519425 * multiplier)
 
 
 @pytest.mark.parametrize(
@@ -503,6 +503,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
             ("unknown_recipient", "facts[0].changes[0].counterpart.entity"),
             ("positive_counterpart", "facts[0].changes[0].value"),
         ]],
+        pytest.param([fact("person", "魏忠贤", "抄没四万八千两", taels=-48_000)], id="seizure_without_recipient"),
         pytest.param([
             {"entity_type": "office", "entity": "户部郎中", "create": False, "text": "",
              "changes": [{"field": "external", "value": True}]},
@@ -680,6 +681,7 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
         rows = {(e["kind"], e["key"]): e["data"] for e in ledger["entities"]}
         assert rows[("historical_event", "辽饷升至一分二厘")].get("terminal_reason") is None
         assert rows[("army", "关宁军 / 宁锦防线")]["arrears"] == 60
+        assert rows[("person", "魏忠贤")]["taels"] == 2_000_000
         assert rows[("account", "国库")]["payment_order"] == GUOKU_ORDER
         assert "fiscal_surcharge" not in rows[("region", "陕西")]
         assert "payment_policy" not in rows[("fiscal", "宗室禄米_base")]
@@ -831,8 +833,8 @@ def test_fiscal_cuts_use_save_opening_and_active_payment_terms(player):
     cuts = read.arrears_summary(date, "world")["fiscal_cuts"]
     assert cuts == [
         {"item": "宫廷_base", "opening_wan": 1000, "current_wan": 250, "cut_pct": 75},
-        {"item": "建筑维护_base", "opening_wan": 32, "current_wan": 0, "cut_pct": 100},
-        {"item": "工程_base", "opening_wan": 5, "current_wan": 2, "cut_pct": 60},
+        {"item": "建筑维护_base", "opening_wan": REPAIRS, "current_wan": 0, "cut_pct": 100},
+        {"item": "工程_base", "opening_wan": ENGINEERING, "current_wan": ENGINEERING * 0.4, "cut_pct": 60},
     ]
     assert read.arrears_summary(next_month(date), "open")["fiscal_cuts"] == cuts[1:]
     assert "fiscal_cuts" not in read.arrears_summary(date, "emperor")

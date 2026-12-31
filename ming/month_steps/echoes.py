@@ -20,6 +20,7 @@ from ming.middle.rules import fail
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.bench import FIGURES, UNDERWAY, WORDS, Known, Line
+from ming.month_steps.desk import Desk
 from ming.month_steps.materials import desk_day, encode_inputs, linked_state
 from ming.month_steps.petitions import stood
 
@@ -45,13 +46,13 @@ class Answers(Materials):
 class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(EchoBatch), deps_type=Answers, tools=[read_records], retries=1,
-        instructions=f"""把本月 items 回禀皇帝。合写须是同案，且发生在同一地或属于同一事项。合写时以一件为 entity_id，其余合写件列入 folded。凡 folded 非空，title、line、detail 各自都须涵盖全部合写事项，不得只以其中一件为题、正文却只写另一件。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票，标题、简报和详情均不得臆造或预告改拟内容。未确认案头已有对应请裁件，不得虚构或预告「另疏请旨」「另请」等后续奏请。太仓（国库）、内库现银以结算后的 treasury_wan（万两）为准，勿沿用月内早先的余额。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。据 landed 回报，taels 与 region.fund_transfer 均以 paid 实付、received 实收为准（两），勿把 asked 原拟当实拨。未足照 limit_reason 说明出款余额不足（balance）或仅需补清所欠（obligation）。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
+        instructions=f"""把本月 items 回禀皇帝。合写须是同案，且发生在同一地或属于同一事项。合写时以一件为 entity_id，其余合写件列入 folded。凡 folded 非空，title、line、detail 各自都须涵盖全部合写事项，不得只以其中一件为题、正文却只写另一件。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，同案一疏已批、他疏留中时标题只写实裁，不附某人疏留中，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票，标题、简报和详情均不得臆造或预告改拟内容。未确认案头已有对应请裁件，不得虚构或预告「另疏请旨」「另请」等后续奏请。太仓（国库）、内库现银以结算后的 treasury_wan（万两）为准，勿沿用月内早先的余额。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；举主、署名与原请立场逐疏核对 petitions 的 signer 和 text，原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。据 landed 回报，taels 与 region.fund_transfer 均以 paid 实付、received 实收为准（两），勿把 asked 原拟当实拨。未足照 limit_reason 说明出款余额不足（balance）或仅需补清所欠（obligation）。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
 
-    async def write(self, date: dict[str, Any], worked: tuple[FactView, ...], watch: Watch) -> None:
+    async def write(self, date: dict[str, Any], worked: tuple[FactView, ...], watch: Watch, prior: Desk) -> None:
         closing = previous_month(date)
         ids = [f.entity_id for f in worked]
         entities = self.court.read.entities("open", ids=ids)
@@ -69,6 +70,8 @@ class Echoes:
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.court.read.treasury(live=True).items()},
             "items": [{"id": str(e.id), "key": e.key, "kind": e.kind, "unhandled": e.id in undone,
                        **(stood(e, events[e.id]) if e.kind == "decree" else {"text": e.key}),
+                       **({"petitions": prior.matters[ruled["detail"]["matter_id"]].answered_petitions()}
+                          if (ruled := events.get(e.id, {}).get("ruled")) else {}),
                        "landed": results.get(e.id, [])} for e in entities],
             "linked": linked,
         })

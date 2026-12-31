@@ -6,7 +6,7 @@ from functools import cache
 from pathlib import Path
 
 # 万两. The replay fixture adds an 800 万 gold mine to the production opening.
-OPENING_TAXES = {"起运": 84.68930563986987, "盐税": 23, "商税": 7 * 75 / 77}
+OPENING_TAXES = {"起运": 55.86291410018206, "盐税": 11, "商税": 7 * 75 / 77}
 OPENING_INCOME = sum(OPENING_TAXES.values())
 INNER_INCOME = 12 * .7 + 3 * .81 + 2 * 11.81 / 17 + 4.398
 REPLAY_INNER_INCOME = INNER_INCOME + 300 * .7
@@ -16,7 +16,9 @@ GARRISON_LOSS = 14.4 * .06
 CENTRAL_PAY = 14.4 + 3.6 + 1.92
 GRANTS = {"北直隶 / 京师": 12, "山东": 5, "山西": 10, "河南": 3, "陕西": 4, "四川": .5, "广西": .3, "云南": .4, "贵州": .2}
 ARMY_PAY = CENTRAL_PAY + sum(GRANTS.values())
-OPENING_NET = OPENING_INCOME - ARMY_PAY - 6 - 5 - 5 - 32
+REPAIRS = 5.8
+ENGINEERING = 5
+OPENING_NET = OPENING_INCOME - ARMY_PAY - 6 - ENGINEERING - REPAIRS
 REPLAY_TREASURY = (320 + OPENING_NET + REPLAY_MINE) * 10_000
 GUOKU_ORDER = [
     "军饷",
@@ -26,7 +28,7 @@ GUOKU_ORDER = [
     "建筑维护_base",
 ]
 SHORTAGE_AVAILABLE = OPENING_INCOME + REPLAY_MINE - ARMY_PAY
-SHORTAGE_DUE = 2000 + 5 + 5 + 32
+SHORTAGE_DUE = 2000 + ENGINEERING + REPAIRS
 
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())

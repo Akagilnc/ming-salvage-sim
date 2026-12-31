@@ -26,7 +26,7 @@ class EntityRef(StrictModel):
 class GameOver(StrictModel):
     ending: str = Field(min_length=1, description="终局类型，如边军入关、兵变逼宫、流民破京、宫变反噬、宗藩大乱、朝政瘫痪等，由局势自然命名。")
     title: str = Field(min_length=1, description="终局标题，限十二字。")
-    epitaph: str = Field(min_length=1, description="史官论亡国经过与教训，限150字。")
+    epitaph: str = Field(min_length=1, description="史官论崇祯失去皇位、性命或临朝之权的经过与教训，限150字。")
 
 
 class FiscalEnd(StrictModel):

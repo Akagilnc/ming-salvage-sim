@@ -46,10 +46,10 @@ def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     """Monthly assessment and gross remittance before arrears and retention."""
     cleared = max(0.0, region.data["opening_hidden_land"] - region.data["hidden_land"])
     reg = region.data["opening_registered_land"]
-    rate = (p.正赋应征 / reg) if reg > 0 and p.正赋应征 > 0 else 0.0
+    base_assessed = p.正赋应征 + p.三饷应征
+    rate = base_assessed / reg if reg > 0 and base_assessed > 0 else 0.0
     hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
-    base_assessed = p.正赋应征 + p.三饷应征
     remit_share = min(1.0, p.起运定额 / base_assessed) if base_assessed > 0 else 0.0
     return max(0.0, base_assessed + surcharge + hidden_revenue), max(0.0, p.起运定额 + surcharge + hidden_revenue * remit_share)
 
@@ -202,7 +202,7 @@ class Accounts:
         uncollected = max(0.0, assessed - collected)
         meltage = assessed * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率))) * (1 - arrears_rate)
         retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
-        pool = min(collected, gross * (1 - retention))
+        pool = min(collected, gross * (1 - arrears_rate) * (1 - retention))
         retained = max(0.0, collected - pool)
         arrived = pool * (1 - transit_rate)
         net = arrived * (1 - central_loss)

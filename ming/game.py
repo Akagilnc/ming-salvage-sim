@@ -56,6 +56,7 @@ class Action[Name](BaseModel):
     context: SayContext | None = Field(default=None, exclude_if=lambda v: v is None)
     petition: UUID | None = None
     option: int = Field(default=-1, strict=True)
+    note: str = ""
 
     @field_validator("context")
     @classmethod
@@ -379,7 +380,7 @@ class Game:
         calendar = facts.calendar if facts else self.court.read.calendar()
         desk = facts.desk if facts else Desk(self.court.read, calendar.data)
         try:
-            standing = self.month.choose(desk, str(UUID(str(payload["petition"]))), payload["option"])
+            standing = self.month.choose(desk, str(UUID(str(payload["petition"]))), payload["option"], payload.get("note", ""))
         except (ValueError, KeyError) as error:
             raise InvalidAction("无效的批红选项", 400) from error
         if not standing:

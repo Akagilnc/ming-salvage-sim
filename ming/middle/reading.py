@@ -8,7 +8,7 @@ from typing import Any, TypedDict, Unpack, cast
 from uuid import UUID
 
 from eventsourcing.persistence import StoredEvent
-from sqlalchemy import Select, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, func, or_, select, tuple_
 
 from ming.ledger import (
     ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS,
@@ -18,7 +18,7 @@ from ming.middle import queries
 from ming.middle.appointments import (
     ALIASES, APPOINTMENT_ROLES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_matches, office_pairs, office_resolution,
 )
-from ming.middle.calendar import CAPITAL, calendar_row, next_month, previous_month
+from ming.middle.calendar import CAPITAL, DESK_DAY, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.fiscal import settling_province
 from ming.middle.money import WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army
@@ -150,10 +150,10 @@ class Records:
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        # Decrees land after the advance. Initial fund payments are already in 万两.
+        # Night translations precede the advance. Work and initial fund payments land after it.
         movements_date = date | next_month(date)
-        movements = FACT_ROWS.order_by(None).where(accounts).with_only_columns(E.key, F.kind, F.detail)
-        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), date=movements_date, query=movements):
+        movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, movements_date)).with_only_columns(E.key, F.kind, F.detail)
+        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements):
             if row["kind"] == "monthly_payment":
                 delta = -row["detail"]["paid"]
             else:
@@ -648,3 +648,14 @@ class Records:
     def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
         query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
         return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
+
+
+def _in_close(closing: Item, following: Item) -> ColumnElement[bool]:
+    """Cash between desks, including cargo dated to its actual arrival day."""
+    day = F.date["day"].as_integer()
+    cargo = F.detail["transfer_id"].as_string().is_not(None)
+    work = F.detail["item_id"].as_string().is_not(None) | (F.kind == "monthly_payment")
+    return or_(
+        facts_in_month(closing) & ((cargo & (day > DESK_DAY)) | (~cargo & ~work)),
+        facts_in_month(following) & ((cargo & (day <= DESK_DAY)) | (~cargo & work)),
+    )
