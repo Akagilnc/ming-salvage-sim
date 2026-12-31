@@ -20,15 +20,3 @@
 .hud2-cmd:hover {
   background: radial-gradient(ellipse at 50% 62%, rgba(255, 200, 110, 0.14), rgba(255, 200, 110, 0) 70%);
 }
-
-/* ===== 菜单钮：木底金字，与主界面实物语言一致 ===== */
-.hud2-menu-btn {
-  background: linear-gradient(180deg, #3d2a13, #241808);
-  border: 1px solid rgba(216, 185, 106, 0.45);
-  border-radius: 3px;
-  color: #e8d5a8;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.6);
-}
-.hud2-menu-btn:hover {
-  background: linear-gradient(180deg, #4a3319, #2e1f0e);
-}
