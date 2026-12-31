@@ -18,8 +18,8 @@ from pydantic_ai.messages import (
 )
 
 from ming.middle.court import Court
-from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, FISCAL_SUBSTRATE, HANDLER, HELD, INTERIM, LAND_SURVEY, PEOPLE, SECRET
-from ming.middle.translate import INSTRUCTIONS, declaration_agent
+from ming.middle.concepts import ACTING, DECREE, FISCAL_SUBSTRATE, HANDLER, INTERIM, LAND_SURVEY, PEOPLE, SECRET
+from ming.middle.translate import declaration_agent
 from ming.middle.invoke import TextUpdate, invoke
 from ming.middle.night import NightHeader, NightView
 from ming.middle.opening import CONTENT
@@ -44,9 +44,7 @@ class Audience:
     # Speakers read people and things as they would know them, not the ledger's figures.
     numeric = False
     query = Materials.query
-    translation = declaration_agent(
-        "\n".join((INSTRUCTIONS, DECREE, SECRET, HANDLER, PEOPLE, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD)),
-    )
+    translation = declaration_agent("\n".join((DECREE, SECRET, HANDLER, PEOPLE, INTERIM)))
 
     def __init__(self, court: Court, on_dismiss: Callable[[], None], on_hall: Callable[[list[str]], object]) -> None:
         self.court = court

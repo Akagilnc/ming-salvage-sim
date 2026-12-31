@@ -16,7 +16,7 @@ from ming.middle.petitions import PetitionOption
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, HELD, RETURNED
-from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, works, worlds
+from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, submit, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY
 from tests.test_court import fact, reopening, replaying
 
@@ -61,9 +61,12 @@ class Player:
         assert self.act("month") == 204
         return self.settle()
 
-    def night(self, *decrees: dict, facts=()) -> None:
+    def submit_facts(self, facts) -> None:
+        assert not submit(self.client, {"facts": facts})
+
+    def night(self, *decrees: dict) -> None:
         self.steps["NightDeclaration"] = replaying([
-            json.dumps({"facts": list(facts), "decrees": list(decrees)}, ensure_ascii=False)])
+            json.dumps({"decrees": list(decrees)}, ensure_ascii=False)])
         assert self.act("open") == 204
         if decrees:
             assert self.act("say", words="就这样颁。") == 204
@@ -263,10 +266,10 @@ def test_only_the_original_signer_can_redraft_a_returned_petition(player, steps,
     player.settle()
     if dead:
         # Filling a vacant office does not pass the late signers’ petitions to the new holder.
-        player.night(facts=[fact("incumbency", "内阁首辅", holders=[]), fact("incumbency", "司礼监掌印太监", holders=[]),
+        player.submit_facts([fact("incumbency", "内阁首辅", holders=[]), fact("incumbency", "司礼监掌印太监", holders=[]),
                             fact("person", "黄立极", status="身故"), fact("person", "毕自严", status="身故")])
         assert player.press()["petitions"] == []
-        player.night(facts=[fact("incumbency", "司礼监掌印太监", holders=["曹化淳"])])
+        player.submit_facts([fact("incumbency", "司礼监掌印太监", holders=["曹化淳"])])
         assert player.press()["petitions"] == []
         assert len(written) == len(originals)
         return
@@ -490,9 +493,9 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
                 for row in rows}
     paid = ["宫廷_base", "内廷俸_base", "妃嫔_base", {"entity_type": "affair", "entity": "暗查魏宅"}]
     # An errand's finds go on the case it opens and pays for, and on what open decrees deal with too.
+    player.submit_facts([fact("affair", "魏宅积欠", "户部追欠。", True, text="户部追欠。", status="在办")])
     player.night(*[decree("着魏忠贤谢恩。", ["魏忠贤"]), decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏")][::-1 if ask else 1],
-                 decree("再访南城。", handler="李若琏"),
-                 facts=[fact("affair", "魏宅积欠", "户部追欠。", True, text="户部追欠。", status="在办") | {"decree": 1 if ask else 0}])
+                 decree("再访南城。", handler="李若琏"))
     player.settle()
     secrets = [e["id"] for e in audit(game_db)["entities"] if e["kind"] == "decree" and e["data"]["secret"]]
     done = works(
@@ -628,7 +631,8 @@ def assert_open(answers: list[dict], work: ToolScript, player: Player) -> None:
 
 
 def test_only_closures_not_yet_echoed_need_another_month(player, steps):
-    player.night(decree("核员"), facts=[fact("affair", "北案", create=True), fact("affair", "南案", create=True)])
+    player.submit_facts([fact("affair", "北案", create=True), fact("affair", "南案", create=True)])
+    player.night(decree("核员"))
     work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事")
                                            for name in ("北案", "南案", "新案")]}))
     steps["work"] = work.model()
@@ -902,7 +906,7 @@ def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps,
                 touch()
                 silent.set()
                 await over.wait()
-        return '{"facts": [], "decrees": []}'
+        return '{"decrees": []}'
 
     steps["NightDeclaration"] = replaying(reply)
     player.act("open")

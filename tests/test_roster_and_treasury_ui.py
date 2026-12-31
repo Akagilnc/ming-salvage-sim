@@ -104,7 +104,7 @@ def test_treasury_award_credits_person(player):
     wei = balance("person", "魏忠贤")
     award = pay(600)["facts"]
     award[0]["changes"][0]["counterpart"] = {"entity_type": "person", "entity": "魏忠贤"}
-    player.night(facts=award)
+    player.submit_facts(award)
     assert player.settle()["failure"] is None
     assert balance("account", "国库") == treasury - 600
     assert balance("person", "魏忠贤") == wei + 600
@@ -210,14 +210,14 @@ def test_confiscation_reconciles_person_and_treasury(player, steps, asked, paid,
     assert statement["net"] == round((read.treasury()["国库"] - before) / 10_000, 2)
 
 
-def test_confiscation_at_night_and_later_remittance_close_together_once(player, steps):
+def test_confiscation_and_remittance_close_together_once(player, steps):
     read = player.client.app.state.web.game.court.read
     before = read.treasury()["国库"]
     seizure = fact("person", "魏忠贤", "验收抄银四万八千两。", taels=-48_000)
     seizure["changes"][0]["counterpart"] = {"entity_type": "account", "entity": "国库"}
     extra = fact("account", "国库", "另收无主银二百两。", taels=200)
-    steps["work"] = works(({"kind": "夜旨"}, {"facts": [extra]})).model()
-    player.night(decree("无主银解入太仓。"), facts=[seizure])
+    steps["work"] = works(({"kind": "夜旨"}, {"facts": [seizure, extra]})).model()
+    player.night(decree("抄银与无主银解入太仓。"))
     state = player.press()
     statement = state["treasury_detail"]["国库"]
     assert statement["income"]["御批调入"] == 4.82
@@ -229,7 +229,7 @@ def test_confiscation_at_night_and_later_remittance_close_together_once(player, 
 def test_silver_arriving_between_desks_is_reported_once(player, province):
     # 1200 and 1580 li put arrivals on opposite sides of the calendar boundary.
     before = player.press()["treasury"]["国库"]
-    player.night(facts=[transfer(province, "火耗", "account", "国库", .1)])
+    player.submit_facts([transfer(province, "火耗", "account", "国库", .1)])
     state = player.press()
     statement = state["treasury_detail"]["国库"]
     assert statement["income"]["御批调入"] == .1
@@ -258,7 +258,7 @@ def test_confiscation_earmarked_for_border_arrears_bypasses_treasuries(player):
     before = read.treasury(live=True)
     seizure = fact("person", "魏忠贤", taels=-60_000)
     seizure["changes"][0].update(purpose="补欠", counterpart={"entity_type": "army", "entity": "陕西边军"})
-    player.night(facts=[seizure])
+    player.submit_facts([seizure])
     assert player.settle()["failure"] is None
     army, = read.entities("audit", kind="army", key="陕西边军")
     wei, = read.entities("audit", kind="person", key="魏忠贤")

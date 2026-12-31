@@ -27,7 +27,7 @@ def test_world_separates_admitted_and_still_waiting(player, steps):
         ModelResponse(parts=[ToolCallPart("set_hall", {"add": ["黄立极"], "remove": []})]),
         "【黄立极】臣叩见陛下。",
     ])
-    steps["NightDeclaration"] = replaying(['{"facts":[],"decrees":[]}'])
+    steps["NightDeclaration"] = replaying(['{"decrees":[]}'])
     assert player.act("open") == 204
     assert set(court.read.waiting_audience()) == {"黄立极", "郭允厚"}
     assert player.act("say", words="宣黄立极入殿") == 204

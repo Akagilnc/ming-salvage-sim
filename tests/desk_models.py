@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
+from ming.month_steps.agenda import world_front
+from ming.month_steps.bench import Bench
 from tests.recorded import RECORDED
 
 WORLD_PROPOSAL = ({"kind": "天下事"}, {"facts": [], "proposal": "边饷请裁。"})
@@ -114,16 +116,23 @@ def choose_all(client, option: int = 0) -> None:
         client.post("/actions", json={"action": "choose", "petition": petition["id"], "option": option}).raise_for_status()
 
 
-def nightly(reply: str) -> str:
-    """A declaration recorded before nights carried the decrees of their own."""
-    try:
-        return json.dumps({"decrees": [], **json.loads(reply)}, ensure_ascii=False)
-    except ValueError:
-        return reply
-
-
-def recorded_declarations(case: str) -> list[ModelResponse]:
+def recorded_declarations(case: str) -> list[str]:
     replies = ModelMessagesTypeAdapter.validate_python(
         json.loads((RECORDED / "declarations_1972.json").read_text())["cases"][case])
-    return [ModelResponse(parts=[TextPart(nightly(p.content)) if isinstance(p, TextPart) else p for p in m.parts])
-            for m in replies if isinstance(m, ModelResponse)]
+    return [p.content for m in replies if isinstance(m, ModelResponse) for p in m.parts if isinstance(p, TextPart)]
+
+
+def submit(client, *replies):
+    """Play one monthly world item at the current date, including its recorded retry."""
+    court = client.app.state.web.game.court
+    calendar = court.read.calendar()
+    bench = Bench(court, "world", calendar.id, world_front(calendar))
+    task = bench.pending[calendar.id]
+    feedback = []
+    for reply in replies:
+        declaration = json.loads(reply) if isinstance(reply, str) else reply
+        result = bench.propose(task, [{"id": str(calendar.id), "declaration": declaration}])
+        if result.get("recorded") or result.get("unhandled"):
+            return feedback
+        feedback = [result["refused"]] if isinstance(result["refused"], dict) else result["refused"]
+    raise AssertionError(feedback)

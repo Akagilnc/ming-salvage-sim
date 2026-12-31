@@ -262,9 +262,9 @@ class Court:
         self, declaration: Declaration, item: EntityView, calendar: UUID, origin: EntityView | None = None,
     ) -> tuple[Translation, list[Item]]:
         """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
-        numbered = [(origin or item).model_dump()] if origin or item.kind == "decree" else []
-        check(self._ledger, declaration, numbered)
-        work = prepare(self._ledger, declaration, calendar, numbered, item.id)
+        decree = origin or (item if item.kind == "decree" else None)
+        check(self._ledger, declaration, decree is not None)
+        work = prepare(self._ledger, declaration, calendar, decree, item.id)
         return work, outcome(work)
 
     def land_item(self, work: Translation, item: EntityView, kind: str, detail: Item) -> None:
