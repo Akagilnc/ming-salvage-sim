@@ -24,12 +24,11 @@ from ming.middle.declaration import (
     Unhandled,
     changed_entities,
 )
-from ming.middle.opening import REFERENCES
 from ming.middle.appointments import (
     SEAT_CAPACITY, SEAT_INTENT, SEAT_TERRITORY, check_appointment,
 )
 from ming.middle.rules import (
-    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key,
+    MEMBER_ACTION, REFERENCE_ACTION, check_changes, check_rules, fail, name_expected, reference_key, reference_kind,
     require_location, require_reference,
 )
 from ming.middle.dispatch import (
@@ -263,7 +262,7 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
     for i, fact in enumerate(out.facts):
         for j, change in enumerate(fact.changes):
             path = f"facts[{i}].changes[{j}].value"
-            kind = REFERENCES.get((fact.entity_type, change.field))
+            kind = reference_kind(fact.entity_type, change)
             if change.field == "fund_transfer":
                 target = change.value["target"]
                 target["entity"] = require_reference(ledger, (target["entity_type"], target["entity"]),

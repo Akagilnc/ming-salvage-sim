@@ -20,7 +20,9 @@ from ming.middle.declaration import (
 )
 from ming.middle.night import NightView
 from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
-from ming.middle.money import MONEY_FIELDS, region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
+from ming.middle.money import (
+    MONEY_FIELDS, Payment, change_possession, load_payment_context, money_amounts, obligation, paid_in, record_receipts, region_transfer,
+)
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -138,6 +140,8 @@ def prepare(
         pair = entity.kind, entity.key
         work.targets[pair] = entity
         existing[pair] = entity.snapshot()
+        if changes and "controlled_by" in changes and entity.kind == "region":
+            change_possession(entity, projected, known, record)
         # Preserve non-payment fields already projected by project_facts.
         if changes and pair in projected:
             for key in changes.keys() & {"taels", "arrears", "fiscal"}:
@@ -178,7 +182,7 @@ def prepare(
             else:
                 record(entity, "changed", detail, detail["changes"])
             if payment:
-                record_receipts(fact, detail, receipt, known, record)
+                record_receipts(fact, (detail, receipt), projected, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         if owner.kind == "calendar":
@@ -291,10 +295,9 @@ def pay_first_month(
                 stood and "monthly_funding" in stood["data"] and obligation(pair, {**existing, pair: stood})):
             continue
         account = known("account", affair.data["monthly_funding"]["account"])
-        detail, spent, received = monthly_payment(affair, account, affair.key, existing)
-        if detail["due"]:
-            record(account, "monthly_payment", detail, spent)
-            record(affair, "monthly_payment", detail, received)
+        payment = Payment.prepare(affair, account.key, existing)
+        if payment.due:
+            payment.pay(account, affair.key, record)
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:

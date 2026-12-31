@@ -13,7 +13,7 @@ from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
-    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
+    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
     paid_in, payable_army as payable_army, Payment, allocate, active_policy,
 )
 
@@ -135,10 +135,10 @@ class Accounts:
         rates.update((row["key"], row["rate"]) for row in self.ledger.scan(latest))
         return rates
 
-    def record(self, row: EntityView, kind: str, detail: Item, changes: Item | None = None) -> None:
+    def record(self, row: EntityView | Entity, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
         if pair not in self.changed:
-            self.changed[pair] = self.ledger.get(row.id)
+            self.changed[pair] = row if isinstance(row, Entity) else self.ledger.get(row.id)
         entity = self.changed[pair]
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
@@ -426,6 +426,4 @@ class Accounts:
             self.record(target, "monthly_payment", detail, received)
 
     def pay(self, target: EntityView, account: EntityView, category: str) -> None:
-        detail, spent, received = monthly_payment(target, account, category, self.existing)
-        self.record(account, "monthly_payment", detail, spent)
-        self.record(target, "monthly_payment", detail, received)
+        Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)
