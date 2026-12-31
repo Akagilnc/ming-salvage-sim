@@ -22,6 +22,7 @@ OUTPUT_SCALES = {"皇威": "imperial_prestige", "民心": "public_support"}
 OUTPUT_METRICS = ["国库", "内库", *OUTPUT_SCALES, ""]
 # Provincial taxes collected at a national rate, and the estate's own route.
 REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
+LEVIES = ("辽饷", "剿饷", "练饷")
 ESTATE = "皇庄"
 
 
@@ -70,7 +71,7 @@ def levers(config: Sequence[Item]) -> list[str]:
     return [
         *(row["key"] for row in config if row["key"] not in RIGID_ITEMS and (row["budget_role"] == "fixed" or row["key"] == "建筑维护_base")),
         *(f"{category}_base" for category in REGION_TAXES.values()),
-        *(f"{category}_rate" for category in REGION_TAXES.values()),
+        *(f"{category}_rate" for category in (*REGION_TAXES.values(), *LEVIES)),
         "central_taicang_human_loss_rate",
         "central_jingyun_human_loss_rate",
         f"{ESTATE}_base",
@@ -93,7 +94,6 @@ class Accounts:
                     "region",
                     "building",
                     "world",
-                    "historical_event",
                 ),
             )]
         ]
@@ -167,19 +167,11 @@ class Accounts:
         )
 
     def taxes(self) -> None:
-        events = {
-            e.key: e.data.get("terminal_reason") for e in self.rows if e.kind == "historical_event"
-        }
-        regions = [
-            (e, RegionFiscal.read(e))
-            for e in self.rows
-            if e.kind == "region" and settling(e.data.get("fiscal", {}))
-        ]
-        jiao = events["剿饷开征"] == "已准" and events["剿饷议停"] != "已停"
-        lian = events["练饷开征"] == "已准"
-        liao_rate = 4 / 3 if events["辽饷升至一分二厘"] == "已准" else 1
-        for region, row in regions:
-            settle, components = row.assess(liao_rate, jiao, lian)
+        rates = {name: self.config[f"{name}_rate"].data["value"] / 100 for name in LEVIES}
+        for region in self.regions_by_key.values():
+            if not settling(region.data.get("fiscal", {})):
+                continue
+            settle, components = RegionFiscal.read(region).assess(rates)
             self.record(
                 region, "monthly_assessment",
                 {
