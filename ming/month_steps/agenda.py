@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from ming.middle.court import Court
-from ming.middle.view import EntityView
+from ming.middle.view import EntityView, without_options
 from ming.month_steps.desk import Desk, Matter
 
 CENTRAL_REGIONS = frozenset(("北直隶",))
@@ -44,7 +44,7 @@ class Task:
             **({"handler": (self.origin or self.entity).data["handler"]} if self.secret else {}),
             **({"order": self.origin.data["text"]} if self.origin else {}),
             **({"petitions": matter.answered_petitions()} if matter else {}),
-            **({"verdict": self.verdict} if self.verdict else {}),
+            **({"verdict": without_options(self.verdict)} if self.verdict else {}),
             **({"endorsed": self.backing} if self.backing else {}),
         }
 

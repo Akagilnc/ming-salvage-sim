@@ -574,7 +574,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
         assert json.loads(received[-1].parts[0].content)["context"]["decree"]["data"]["endorsements"] == decree["data"]["endorsements"]
         if case == "held":
             state = client.get("/state").json()["game"]
-            assert state["petitions"][0]["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held")]
+            assert state["petitions"][0]["options"] == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
             client.post("/actions", json={"action": "choose", "petition": state["petitions"][0]["id"], "option": 2}).raise_for_status()
             client.portal.call(client.app.state.web.game.drain)
         ledger = audit(game_db)
