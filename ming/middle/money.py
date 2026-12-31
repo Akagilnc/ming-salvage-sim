@@ -8,8 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, select
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, FACT_COLUMNS as F, Entity, Item, Ledger
+from ming.middle.calendar import CAPITAL_REGION
 from ming.middle.declaration import Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
+from ming.middle.travel import load_distances, silver_journey
 from ming.middle.view import EntityView
 
 WAN = 10_000
@@ -44,16 +46,16 @@ class Store(FiscalData):
 
 
 class Baselines(FiscalData):
-    正赋起运基线: float | None = None
-    辽饷九厘基线: float | None = None
-    剿饷基线: float | None = None
-    练饷基线: float | None = None
+    正赋起运基线: float = 0
+    辽饷九厘基线: float
+    剿饷基线: float
+    练饷基线: float
 
 
 class RegionFiscal(FiscalData):
     p: Parameters
     st: Store
-    meta: Baselines = Field(alias="_meta", default_factory=Baselines)
+    meta: Baselines = Field(alias="_meta")
 
     @classmethod
     def read(cls, region: EntityView | Entity) -> "RegionFiscal":
@@ -65,20 +67,13 @@ class RegionFiscal(FiscalData):
     def with_store(self, **balances: float) -> "RegionFiscal":
         return self.model_copy(update={"st": self.st.model_copy(update=balances)})
 
-    def assess(self, share: float, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
+    def assess(self, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
         base = self.meta.正赋起运基线
-        if base is None:
-            base = max(0.0, self.p.起运定额 - self.p.三饷应征)
-        liao = self.meta.辽饷九厘基线 if self.meta.辽饷九厘基线 is not None else self.p.三饷应征
-        suppression = self.meta.剿饷基线 if self.meta.剿饷基线 is not None else share * 280 / 12
-        training = self.meta.练饷基线 if self.meta.练饷基线 is not None else share * 730 / 12
-        meta = self.meta.model_copy(update={
-            "正赋起运基线": base, "辽饷九厘基线": liao, "剿饷基线": suppression, "练饷基线": training,
-        })
-        components = {"辽饷": liao * liao_rate, "剿饷": suppression if jiao else 0.0, "练饷": training if lian else 0.0}
+        components = {"辽饷": self.meta.辽饷九厘基线 * liao_rate, "剿饷": self.meta.剿饷基线 if jiao else 0.0,
+                      "练饷": self.meta.练饷基线 if lian else 0.0}
         levies = sum(components.values())
         params = self.p.model_copy(update={"三饷应征": levies, "起运定额": max(0.0, base + levies)})
-        return self.model_copy(update={"p": params, "meta": meta}), components
+        return self.model_copy(update={"p": params}), components
 
 
 def loss_keys(route: str) -> tuple[str, str]:
@@ -188,6 +183,9 @@ def load_payment_context(
                     expenses.add(recipient.key)
                 if _via_jingyun(entity, recipient.kind):
                     rates.update(loss_keys("jingyun"))
+    origins = {fact.entity for _, _, fact in entries if fact.entity_type == "region"
+               and any(c.field == "fund_transfer" for c in fact.changes)}
+    load_distances(ledger, origins, existing)
     rates.update(expense_rate(key) for key in expenses if key != "建筑维护_base")
     rates -= {key for kind, key in existing if kind == "fiscal"}
     if rates:
@@ -261,6 +259,11 @@ def arrears_taels(row: Item) -> Decimal:
     return row["arrears_taels"]
 
 
+def remaining_arrears(data: Item, taels: float) -> float:
+    # Reserved silver limits subsequent payments, but only delivered silver clears debt.
+    return max(0.0, data.get("arrears", 0) - taels / WAN)
+
+
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
@@ -298,7 +301,7 @@ def money_amounts(
             if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
             elif owes:
-                receipt["arrears"] = float(row[limit] / WAN)
+                receipt["arrears"] = remaining_arrears(row["data"], float(delivered))
     if payer.kind == "affair":
         projected[payer.kind, payer.key]["funds"] += amount
     if row is not None and "funds" in row:
@@ -308,6 +311,27 @@ def money_amounts(
 
 
 POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
+
+
+def credit_store(target: Entity, taels: float) -> Item:
+    dest = RegionFiscal.read(target)
+    return dest.with_store(省库库银=dest.st.省库库银 + taels / WAN).changes(target)
+
+
+def transfer_destination(target: Entity) -> str:
+    if target.kind == "region":
+        return target.key
+    if target.kind == "account":
+        return CAPITAL_REGION
+    return target.data.get("station_region") or ""
+
+
+def transfer_credit(target: Entity, taels: float) -> Item:
+    if target.kind == "region":
+        return credit_store(target, taels)
+    if target.kind in ("account", "person"):
+        return {"taels": target.data.get("taels", 0) + taels}
+    return {"arrears": remaining_arrears(target.data, taels)}
 
 
 def region_transfer(
@@ -336,32 +360,34 @@ def region_transfer(
     pair = target.kind, target.key
     if pair not in projected:
         projected[pair] = {**target.snapshot(), "data": dict(target.data)}
-    receipt: Item = {}
     if target.kind == "army":
         due = arrears_taels(projected[pair])
         if amount > due:
             amount = due
             detail["limit_reason"] = "obligation"
         projected[pair]["arrears_taels"] = due - amount
-        receipt["arrears"] = float(projected[pair]["arrears_taels"] / WAN)
     detail["actual"]["fund_transfer"] = {**req, "amount_wan": float(amount / WAN)}
     changes.update(row.with_store(**{pool: float((balance - amount) / WAN)}).changes(payer))
     record(payer, "changed", detail, changes)
-    if target.kind == "region":
-        dest = RegionFiscal.read(target)
-        receipt = dest.with_store(省库库银=dest.st.省库库银 + float(amount / WAN)).changes(target)
-    record_receipt(target, {
-        "nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key,
-        "purpose": "补欠" if target.kind == "army" else "专项",
-    }, receipt, detail, record)
+    flow = {"nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key,
+            "purpose": "补欠" if target.kind == "army" else "专项"}
+    dest_region = transfer_destination(target)
+    if amount > 0 and dest_region and (journey := silver_journey(payer.key, dest_region, projected)) is not None:
+        cargo = Entity("transfer", "", "", {
+            **journey, "taels": float(amount), "target_id": str(target.id),
+            "receipt": receipt_detail(flow, detail),
+        })
+        record(cargo, "departed", {"destination": dest_region, **journey})
+        return
+    record_receipt(target, flow, transfer_credit(target, float(amount)), detail, record)
+
+
+def receipt_detail(flow: Item, detail: Item) -> Item:
+    return {**flow, "limit_reason": detail["limit_reason"], "affair_id": detail.get("affair_id"), "audience": "world"}
 
 
 def record_receipt(recipient: Entity, flow: Item, changes: Item, detail: Item, record: Callable[..., None]) -> None:
-    if recipient.kind in ("account", "person"):
-        changes["taels"] = recipient.data.get("taels", 0) + flow["actual"]
-    record(recipient, "received", {
-        **flow, "limit_reason": detail["limit_reason"], "affair_id": detail.get("affair_id"), "audience": "world",
-    }, changes)
+    record(recipient, "received", receipt_detail(flow, detail), changes)
 
 
 def record_receipts(
@@ -377,6 +403,8 @@ def record_receipts(
     amount = detail["actual"]["taels"]
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
     received = detail.get("received", -amount)
+    if recipient.kind in ("account", "person"):
+        changes.update(transfer_credit(recipient, received))
     record_receipt(recipient, {
         "nominal": -change.value,
         "actual": received,

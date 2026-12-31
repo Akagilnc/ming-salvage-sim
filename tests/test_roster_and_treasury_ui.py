@@ -36,7 +36,7 @@ def test_waiting_badges_follow_admissions_after_month_snapshot(player):
     calendar = court.read.calendar()
     court.record(("person", "郭允厚"), [("changed", {})], {"waiting_audience": True})
     court.record(calendar.id, [("desk", {
-        "section": "waiting", "line": "崔呈秀、黄立极候见。", "date": calendar.data,
+        "section": "waiting", "waiting_people": ["崔呈秀", "黄立极"], "line": "崔呈秀、黄立极候见。", "date": calendar.data,
     })])
     court.record(calendar.id, [("month_open", {
         "date": calendar.data, "entities": [e.model_dump(mode="json") for e in court.read.opening_snapshot()],

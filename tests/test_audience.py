@@ -150,9 +150,9 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
     tmp_path: Path, game_db: Path, steps, audit, recording
 ) -> None:
     case = json.loads((RECORDED / f"night_{recording}.json").read_text())
-    setting = {"time_of_day": "戌时", "location": "文华殿"}
+    setting = {"time_of_day": "戌时", "location": "乾清宫西暖阁"}
     responses = [m for m in ModelMessagesTypeAdapter.validate_python(case["scene_responses"]) if isinstance(m, ModelResponse)]
-    steps["scene"] = replaying([ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting})]), *responses])
+    steps["scene"] = replaying(responses)
     with TestClient(create_app(tmp_path)) as client:
         events = asyncio.Queue()
         client.app.state.web.listeners.add(events)
@@ -160,7 +160,7 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
             "/actions", json={"action": "load", "save": game_db.name}
         ).json()["save"]
         assert [state["game"]["face"] for state in state_updates(events)] == ["audience"]
-        assert client.get("/state").json()["game"]["night"]["setting"] is None
+        assert client.get("/state").json()["game"]["night"]["setting"] == setting
         client.post("/actions", json={"action": "say", "words": case["words"][0]})
         assert [
             (state["game"]["running"], len(state["game"]["night"]["turns"]))
@@ -217,11 +217,10 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         assert all(e["data"]["turn"] == {"approved": 4, "new_office": 2}[recording] for e in orders)
         assert all(
             set(e["data"])
-            == {"text", "origin", "people", "night_id", "secret", "handler", "deliberator", "turn", "endorsements", "interim"}
+            == {"text", "origin", "people", "night_id", "secret", "handler", "turn", "endorsements", "interim"}
             and e["data"]["handler"] is None
             for e in orders
         )
-        assert [e["data"]["deliberator"] for e in orders] == (["黄立极"] if recording == "approved" else ["黄立极", "施凤来"])
         ids = {e["key"]: e["id"] for e in ledger["entities"] if e["kind"] == "person"}
         for name in ("王承恩", "徐光启") if recording == "approved" else ("王承恩",):
             assert {
@@ -247,7 +246,7 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
         second = client.get("/state").json()["game"]["night"]
         assert first["id"] != second["id"]
         assert second["turns"] == []
-        assert second["setting"] is None
+        assert second["setting"] == setting
         assert second["date"] == {"year": 1627, "month": 11}
 
 
@@ -491,7 +490,7 @@ def test_continuation_failure_after_a_successful_tool(
 
 
 @pytest.mark.parametrize("recording,case,game_db", [
-    ("endorsed", case, "backed_night") for case in ["approved", "held", "form", "source", "name", "person", "deliberator"]
+    ("endorsed", case, "backed_night") for case in ["approved", "held", "form", "source", "name", "person"]
 ] + [("double", "approved", "double_backed_night")], indirect=["game_db"])
 def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, recording):
     recording = json.loads((RECORDED / f"night_{recording}.json").read_text())
@@ -500,9 +499,7 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
     received = []
     if case not in {"approved", "held"}:
         decree = reply["decrees"][0]
-        if case == "deliberator":
-            del decree["deliberator"]
-        elif case == "person":
+        if case == "person":
             decree["people"][0] = "不存在的领旨者"
         else:
             declared[0] = {
@@ -542,12 +539,11 @@ def test_backing_follows_its_decree_and_signers(game_db, steps, audit, case, rec
                     and item["input"] == "力保"
                     for item in errors
                 )
-            if case in {"name", "person", "deliberator"}:
+            if case in {"name", "person"}:
                 failure = retries[0]
                 assert (failure["field"], failure["current"]) == {
                     "name": ("decrees[0].endorsements[0].endorser", "不存在的担名人"),
                     "person": ("decrees[0].people[0]", "不存在的领旨者"),
-                    "deliberator": ("decrees[0].deliberator", None),
                 }[case]
                 assert failure["expected"] == {"catalogue": "person"}
                 assert set(failure) == {"field", "current", "expected", "action"}

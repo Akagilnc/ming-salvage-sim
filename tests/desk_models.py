@@ -86,7 +86,7 @@ def worlds(*news: tuple[str, dict]) -> ToolScript:
 
 def decree(text: str, people=(), handler: str | None = None, **data) -> dict:
     return {"text": text, "origin": "emperor", "secret": handler is not None, "handler": handler, "turn": 1,
-            "deliberator": None if handler else "黄立极", "people": list(people), **data}
+            "people": list(people), **data}
 
 
 def matter(title: str, signers: list[str], *about: tuple[str, str]) -> dict:

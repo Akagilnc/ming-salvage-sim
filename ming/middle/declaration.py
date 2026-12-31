@@ -162,7 +162,7 @@ class Endorsement(StrictModel):
 
 
 class Decree(StrictModel):
-    text: str = Field(description="定稿全文，原样保留；含义见成旨。")
+    text: str = Field(description="旨意全文，忠实保留口谕或定稿；含义见成旨。")
     origin: Literal["emperor", "minister"] = Field(description="旨意来历：emperor 为皇帝所下，minister 为大臣所请。")
     secret: bool = Field(
         description="布尔值，含义见密令。"
@@ -170,10 +170,6 @@ class Decree(StrictModel):
     handler: str | None = Field(
         default=None,
         description="密令承办人的人物账本正名，明发旨意为 null；含义见承办人。",
-    )
-    deliberator: str | None = Field(
-        default=None,
-        description="明旨逐道点一名实际负责议处、署名的外廷官员，填人物账本正名，不限于 people；密令为 null。",
     )
     turn: int = Field(
         ge=1,

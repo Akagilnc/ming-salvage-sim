@@ -316,7 +316,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
             if f["detail"]["source"] == "deliberation"] == [(standing["id"], refused["id"])]
     options = standing["petitions"][0]["options"]
     assert options == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
-    assert identities == [Officials(people=["黄立极"])] * 2
+    assert identities == ["open"] * 2
     for asked, option in ((standing, list(DELIBERATION_OPTIONS).index(disposition)), (other, 0)):
         assert player.act("choose", petition=asked["petitions"][0]["id"], option=option) == 204
     player.settle()
@@ -335,15 +335,21 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
     # Whoever writes next knows how the emperor disposed of it, and what a second review said.
     assert [(row["ruling"], row.get("verdict")) for row in request(written)["context"]["public_decrees"]
             if row["id"] == refused["id"]] == [(DELIBERATION_OPTIONS[disposition].model_dump(), second)]
-    assert identities == [Officials(people=["黄立极"])] * (3 if second else 2)
+    assert identities == ["open"] * (3 if second else 2)
     ledger = audit(game_db)
     assert {e["decree_id"] for e in desk["echoes"]} == {f["entity_id"] for f in kinds(ledger, "ruled")}
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)
     assert [f["kind"] for f in kinds(ledger, "interim", "landed") if f["entity_id"] == refused["id"]] == (
         ["interim", "landed"] if disposition == "forced" else ["landed"] if second == "准" else [])
     assert next(e for e in ledger["entities"] if e["id"] == refused["id"]) == refused
-    # Refused under the emperor's own hand, it is refused for good.
-    assert [m["signers"] for m in desk["matters"]] == [["毕自严"]]
+    if second == "驳":
+        again = next(m for m in desk["matters"] if m["signers"] == ["黄立极"])
+        assert again["petitions"][0]["options"] == options[:3]
+        assert player.act("choose", petition=again["petitions"][0]["id"], option=0) == 204
+        player.settle()
+        assert any(f["entity_id"] == refused["id"] for f in kinds(audit(game_db), "landed"))
+    else:
+        assert [m["signers"] for m in desk["matters"]] == [["毕自严"]]
 
 
 @pytest.mark.parametrize("verdict", ["准", "驳"])
@@ -661,7 +667,10 @@ STAGES = ["settlement", "item", "activity", "matters", "petition", "world", "ech
 def test_a_month_broken_anywhere_goes_on_from_there(player, steps, game_db, audit, stage):
     steps["matters"] = matters(
         matter("内库支应", ["毕自严"], ("account", "内库")), matter("安抚朝臣", ["黄立极"], ("person", "黄立极")))
-    work = works(({"secret": False, "kind": "夜旨"}, pay(300000)), ({"kind": "天下事"}, {**pay(3), "proposal": "内库支应与安抚朝臣请裁。"}))
+    work = works(({"secret": False, "kind": "夜旨"}, pay(300000)), ({"kind": "天下事"}, {
+        **pay(3), "proposal": "内库支应与安抚朝臣请裁。",
+        "reports": [{"entity_type": "person", "entity": "黄立极", "text": "朝廷议饷。", "audience": "public"}],
+    }))
     steps["work"] = work.model()
     steps["world"] = worlds(("沈阳有调马的动静。", {}), ("王嘉胤聚众。", {})).model()
     if stage == "item":
@@ -855,38 +864,14 @@ def test_the_night_may_take_its_time_until_the_month_waits_for_it(player, steps,
 
 
 @pytest.mark.parametrize("interim", [False, True])
-def test_rejected_decree_cannot_land_facts(player, steps, game_db, audit, interim):
+def test_rejected_decree_still_costs_real_silver(player, steps, game_db, audit, interim):
     steps["deliberation"] = replaying([REJECTED])
-    balances = []
-
-    def satisfaction():
-        factions = player.client.app.state.web.game.court.read.entities("world", kind="faction")
-        return next(e.data["satisfaction"] for e in factions if e.key == "皇党")
-
-    before = satisfaction()
-    reactions = [fact("faction", "皇党", satisfaction=before - 3)] if interim else []
-
-    def rounds(given):
-        if given["items"][0]["kind"] == "天下事":
-            return works().rounds(given)
-        balances.append(stock(audit(game_db), "国库"))
-        decree_id = next(i["id"] for i in given["items"] if i["kind"] == "夜旨")
-        return [
-            [("declare", {"items": [{"id": i["id"], "declaration": pay(100) if i["id"] == decree_id else {"facts": []}}
-                                    for i in given["items"]]})],
-            [("declare", {"items": [{"id": decree_id, "declaration": {"facts": reactions}}]})],
-        ]
-    work = ToolScript(rounds)
-    steps["work"] = work.model()
-    player.night(decree("着户部拨银，黄立极议处。", ["黄立极"], interim=interim))
-    state = player.press()
-    assert state["failure"] is None
-    assert satisfaction() == before - (3 if interim else 0)
+    steps["work"] = works(({"kind": "夜旨"}, pay(100))).model()
+    player.night(decree("着户部核实军饷。", ["黄立极"], interim=interim))
+    assert player.press()["failure"] is None
     ledger = audit(game_db)
-    assert not kinds(ledger, "received")
-    assert len(balances) >= 2 and len(set(balances)) == 1
-    refusal = next(r for batch in work.results for r in batch[0].values() if "refused" in r)["refused"]
-    assert (refusal[0]["field"] if isinstance(refusal, list) else refusal["field"]) == "facts"
+    assert not kinds(ledger, "landed")
+    assert [r["detail"]["actual"] for r in kinds(ledger, "received")] == [100]
 
 
 def test_matters_sees_only_open_state_for_proposals(player, steps, game_db, audit):

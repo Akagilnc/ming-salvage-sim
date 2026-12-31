@@ -68,7 +68,9 @@ class Configuration(Settings):
         return value
 
 
-def configured_model(settings: Settings) -> Model:
+def configured_model(settings: Settings, *, audience: bool = False) -> Model:
+    if audience and not settings.effort:
+        settings = settings.model_copy(update={"effort": "low"})
     if settings.backend == "claude-cli":
         model = ClaudeCliModel(settings.model, effort=settings.effort)
     elif settings.backend == "grok":

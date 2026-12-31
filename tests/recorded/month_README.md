@@ -16,9 +16,9 @@
 
 人的所在改记属地（契约迁移，不是重录）：`month_journey_dates.json`、`month_secret_appointment.json` 的 `location` 由「北直隶 / 京师」改「京师」；`month_provincial_county.txt` 中徐应秋的 `location` 由「北直隶 / 京师」改「保定府新城县」，与其 `text` 离京抵县一致，并补本月 `departure_day` 20（原文只写月底前抵县，日子是补的）。各件 `text` 未动。下文写的徐光启「从南京赴京」，开局所在今为松江府上海县，同属南直隶，里程与到达日不变。
 
-## #2094 议处人随明旨指定（契约迁移）
+## #2187 议处署名（契约迁移）
 
-`night_*.json`、`sources_appointment.json`、`sources_vacancy.json` 的明旨转译回复补入结构化输入 `deliberator` 黄立极（`night_new_office`、`night_travel` 的第二道用施凤来）；下节三份有效议处回复退去 `signer`。原录文字和来源不变，不是重录。
+夜旨录件删去预指定议处人，议处录件恢复下节所列署名。原录文字不变。
 
 ## #2060 续奏上奏人（契约迁移，不冒充新录音）
 

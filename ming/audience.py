@@ -21,7 +21,7 @@ from ming.middle.court import Court
 from ming.middle.concepts import ACTING, AUDIENCE, DECREE, DECREE_EVENT, DISCOVERED, HANDLER, HELD, INTERIM, PEOPLE, SECRET
 from ming.middle.translate import INSTRUCTIONS, declaration_agent
 from ming.middle.invoke import TextUpdate, invoke
-from ming.middle.night import NightHeader, NightSetting, NightView
+from ming.middle.night import NightHeader, NightView
 from ming.middle.opening import CONTENT
 from ming.middle.records import Materials, read_records
 from ming.middle.view import EntityView, Officials
@@ -56,7 +56,6 @@ class Audience:
         self._night_id: UUID | None = None
         self._system: ModelRequest | None = None
         self._turn: asyncio.Task[str] | None = None
-        self.turn_setting: NightSetting | None = None
         self._dismiss_requested: UUID | None = None
 
     @property
@@ -94,7 +93,7 @@ class Audience:
         if not night.closed and self._system is None:
             self._system = ModelRequest(parts=[
                 SystemPromptPart(SCENE_RULES),
-                SystemPromptPart(json.dumps(self.court.scene_material(calendar), ensure_ascii=False)),
+                SystemPromptPart(json.dumps(self.court.scene_material(calendar) | {"setting": night.setting.model_dump()}, ensure_ascii=False)),
             ])
 
     def dismiss(self, night_id: UUID) -> None:
@@ -151,7 +150,6 @@ class Audience:
             ])
         count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
         session = uuid5(self.night_id, f"discard:{count}") if count else self.night_id
-        self.turn_setting = None  # A resumed inference belongs to this turn, not the next one.
         try:
             result = await invoke(
                 scene,
@@ -160,22 +158,14 @@ class Audience:
                 message_history=history,
                 on_delta=on_delta,
             )
-            declared = self.turn_setting
             self.court.record(
                 self.night_id,
                 [("turn", {"id": turn_id, "scene": result.output, **{f"context_{k}": v for k, v in (context or {}).items()}})],
-                {"setting": declared.model_dump()} if night.setting is None and declared is not None else None,
                 words=words,
             )
             return result.output
         finally:
             self._finish_dismiss()
-
-
-async def declare_setting(ctx: RunContext[Audience], setting: NightSetting) -> NightSetting:
-    """首轮回话前声明本夜实际时辰、地点；随成功回话落账。已定的本夜时地保持不变。"""
-    ctx.deps.turn_setting = setting
-    return setting
 
 
 async def get_hall(ctx: RunContext[Audience]) -> tuple[str, ...]:
@@ -211,5 +201,5 @@ scene = Agent(
     name="scene",
     output_type=str,
     deps_type=Audience,
-    tools=[read_records, get_hall, set_hall, dismiss, declare_setting],
+    tools=[read_records, get_hall, set_hall, dismiss],
 )

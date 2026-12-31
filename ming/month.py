@@ -1,12 +1,13 @@
 """One real ledger from the press until the desk is filled (ADR 0167)."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
 
 from pydantic_ai.models import Model
 
-from ming.middle.calendar import next_month, previous_month
+from ming.middle.calendar import DESK_DAY, next_month, previous_month
 from ming.middle.court import Court
 from ming.middle.invoke import gather_or_raise
 from ming.middle.rules import CAPITAL_REGION
@@ -16,7 +17,6 @@ from ming.month_steps.agenda import agenda, partition_fronts, world_front
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
 from ming.month_steps.echoes import Echoes
-from ming.month_steps.materials import DESK_DAY
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
 from ming.month_steps.rumour import Rumour
@@ -38,7 +38,7 @@ class Month:
         self.world, self.rumour, self.echoes = World(court, light), Rumour(court, light), Echoes(court, light)
         self.delayed: set[str] = set()
 
-    def presentation(self, desk: Desk, *, pressed: bool) -> dict[str, Any]:
+    def presentation(self, desk: Desk, *, pressed: bool, waiting: set[str] | None = None) -> dict[str, Any]:
         if pressed and desk.filled:
             desk = Desk(self.court.read, next_month(desk.date))
         reports = [f for f in desk.facts["secret_report"] if f.detail["text"]]
@@ -56,7 +56,9 @@ class Month:
             "reports": [{"decree_id": str(f.entity_id), "item_id": f.detail["item_id"], "handler": handler, "text": text}
                         for (handler, text), f in memorials.items()],
             "matters": [m.presentation() for m in desk.matters.values()],
-            **{name: [{"line": f.detail["line"]} for f in desk.section(name)] for name in ("world", "waiting")},
+            "world": [{"line": f.detail["line"], "priority": f.detail["priority"]} for f in desk.section("world")],
+            "waiting": [{"line": f.detail["line"]} for f in desk.section("waiting")
+                        if waiting is None or not f.detail["waiting_people"] or waiting.intersection(f.detail["waiting_people"])],
             "delayed": sorted(self.delayed) if pressed else [],
             "filled": desk.filled and not pressed, "closed": desk.closed and not pressed,
         }
@@ -88,10 +90,10 @@ class Month:
         closing = desk.date if desk.filled else {**desk.date, **previous_month(desk.date)}
         return bool(await self.settle(calendar, closing, translated))
 
-    async def tell(self, date: dict[str, Any]) -> None:
+    async def tell(self, date: dict[str, Any], reports: list[str]) -> None:
         if Desk(self.court.read, date).rumour:
             return
-        text = await self.rumour.write(date, self.watch("rumour"))
+        text = await self.rumour.write(date, self.watch("rumour"), reports)
         capital = next(iter(self.court.read.named_entities([("region", CAPITAL_REGION)])))
         self.court.record(capital, [("reported", {"section": "rumour", "text": text, "audience": "public", "date": date})])
         self.shown()
@@ -116,11 +118,7 @@ class Month:
         resumed = desk.unanswered
         done = {f.entity_id for f in desk.facts["worked"]} - resumed
         tasks = agenda(self.court, Desk(self.court.read, closing), done)
-        prestige = self.court.read.entities("audit", kind="world")[0].data["imperial_prestige"]
-        # Reviews read the live ledger and must not see this month's work.
-        await gather_or_raise(*(self.deliberations.review(
-            task, closing, self.watch(f"echo:{task.entity.id}"), prestige=prestige,
-        ) for task in tasks if task.entity.id not in resumed))
+        await self.deliberations.convene([t for t in tasks if t.entity.id not in resumed], closing, self.watch)
         fronts = partition_fronts(self.court, tasks)
         pending = ({key: task for key, task in front.items() if key not in resumed} for front in fronts)
         await gather_or_raise(*(work.run(front, self.watch(f"work:{next(iter(front))}")) for front in pending if front))
@@ -138,7 +136,12 @@ class Month:
         # World activity can still change the armies and regions read by the open reports.
         items = resumed | {key for front in fronts for key in front}
         worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
-        await gather_or_raise(self.present(Desk(self.court.read, date)), self.answer(date, worked), self.tell(date))
+        reports = self.rumour.reports(date)
+        echo = asyncio.create_task(self.answer(date, worked))
+        jobs: list[Awaitable[None]] = [echo, self.present(Desk(self.court.read, date), None if reports else echo)]
+        if reports:
+            jobs.append(self.tell(date, reports))
+        await gather_or_raise(*jobs)
 
     async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...]) -> None:
         if not worked:
@@ -146,7 +149,7 @@ class Month:
         await self.echoes.write(date, worked, self.watch("echo"))
         self.shown(date=date)
 
-    async def present(self, desk: Desk) -> None:
+    async def present(self, desk: Desk, headlines: Awaitable[None] | None) -> None:
         date = desk.date
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
@@ -154,7 +157,14 @@ class Month:
             if desk.matters:
                 self.shown(desk)
         shown = partial(self.shown, date=date)
-        await gather_or_raise(self.voices.run(desk, shown, self.watch), self.world.run(desk, shown, self.watch("world")),
+
+        async def brief() -> None:
+            await self.world.run(desk, shown, self.watch("world"))
+            if headlines is not None:
+                await headlines
+                await self.tell(date, [])
+
+        await gather_or_raise(self.voices.run(desk, shown, self.watch), brief(),
                               self.secrets.run(desk, shown, self.watch))
 
     def watch(self, slot: str, *, armed: bool = True) -> Watch:

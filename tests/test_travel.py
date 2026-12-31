@@ -149,4 +149,4 @@ def test_arrived_official_with_empty_transit_to_is_in_capital(game_db, steps):
             client.post("/actions", json={"action": action}).raise_for_status()
         client.portal.call(client.app.state.web.game.drain)
         court.settle_journeys({"id": "world", "year": 1628, "month": 2, "day": 1})
-        assert "黄立极" in court.read.in_capital()
+        assert "黄立极" in court.read.capital_people()

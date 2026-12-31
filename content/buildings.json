@@ -60,8 +60,8 @@
       "condition": 62,
       "maintenance": 0,
       "risk": 55,
-      "output_metric": "国库",
-      "output_amount": 4,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "京畿商税总关，胥吏勒索、私放成风。"
     },
     {
@@ -73,8 +73,8 @@
       "condition": 68,
       "maintenance": 1,
       "risk": 40,
-      "output_metric": "国库",
-      "output_amount": 6,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "东南赋税总汇，账目尚清。"
     },
     {
@@ -125,8 +125,8 @@
       "condition": 60,
       "maintenance": 0,
       "risk": 58,
-      "output_metric": "国库",
-      "output_amount": 5,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "盐引重地，私盐横行侵蚀课额。"
     },
     {
@@ -268,8 +268,8 @@
       "condition": 66,
       "maintenance": 0,
       "risk": 50,
-      "output_metric": "国库",
-      "output_amount": 4,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "运河商税要关，税额尚足。"
     },
     {
@@ -333,8 +333,8 @@
       "condition": 60,
       "maintenance": 0,
       "risk": 42,
-      "output_metric": "国库",
-      "output_amount": 3,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "九省通衢，商货辐辏，关税可观。"
     },
     {
@@ -346,8 +346,8 @@
       "condition": 62,
       "maintenance": 1,
       "risk": 48,
-      "output_metric": "国库",
-      "output_amount": 4,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "井盐重课，灶户繁役。"
     },
     {
@@ -385,8 +385,8 @@
       "condition": 60,
       "maintenance": 0,
       "risk": 60,
-      "output_metric": "国库",
-      "output_amount": 3,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "海外通商抽分，郑氏势大、税多漏卮。"
     },
     {
@@ -398,8 +398,8 @@
       "condition": 70,
       "maintenance": 1,
       "risk": 50,
-      "output_metric": "国库",
-      "output_amount": 6,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "番舶云集，抽分丰厚。"
     },
     {
@@ -463,8 +463,8 @@
       "condition": 56,
       "maintenance": 1,
       "risk": 55,
-      "output_metric": "国库",
-      "output_amount": 4,
+      "output_metric": "",
+      "output_amount": 0,
       "status": "采铜供铸钱，矿丁聚众，弹压不易。"
     },
     {

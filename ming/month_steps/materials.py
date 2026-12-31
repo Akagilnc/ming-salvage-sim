@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
-from ming.middle.calendar import previous_month
+from ming.middle.calendar import DESK_DAY, previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
 from ming.middle.rules import fail, owned
@@ -16,21 +16,12 @@ from ming.middle.view import EntityView, Identity, Officials, character_input
 
 TITLES = "官衔严格依账本 appointments 所列现职，未任命前不得套用史上后来的官衔。"
 UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
-# The emperor sits at his desk on this day, so a month's story runs from one such day to the next.
-DESK_DAY = 20
 # Profile and bookkeeping fields; a call that needs one reads it via read_records.
 PROFILE = frozenset((
     "id", "name", "aliases", "source", "birth_year", "historical_death_year", "historical_death_month",
     "seed_guilt", "style", "summary", "personal_skills", "distinction", "debut_year", "debut_month",
     "debut_office", "historical_office", "payment_order", "army_order", "month_paid", "known_to",
 ))
-
-COST_RULES = """背书（含御笔手敕、御笔强推）本身不走代价轨。
-强颁与预先中旨共用代价轨：实际颁出才付皇威；相关派系／阶级满意度反应可正可负可零。
-预先中旨被驳也有满意度反应与中旨名声，但不执行旨意、不扣皇威；收回、留中不抹去已经发生的中旨尝试反应。
-同旨背书与中旨并存只计一份代价。本旨已付过的反应不重付；后来获准或强颁只补实际颁出的皇威代价。
-撤回成命交皇威、当事大臣与相关派系反应；收权罢差零毁约代价。正规被驳旨收回、留中中性。民心不是这些动作的固定代价。"""
-
 
 def known(court: Court, refs: dict[str, str]) -> None:
     """Check canonical names against the ledger."""
@@ -54,7 +45,8 @@ class Deliberation(StrictModel):
     title: str = Field(description="议处官为本案拟的完整单行题目，封驳时原样呈皇帝。")
     _title = field_validator("title")(single_line)
     text: str = Field(description="外廷议处原文。")
-    verdict: Literal["准", "驳", "中旨亦不可颁"] = Field(description="议处结局，含义见外廷判词。")
+    signer: str = Field(min_length=1, description="议处署名官员的账本正名，须在京师、在职且行动自由。")
+    verdict: Literal["准", "驳"] = Field(description="议处结局，含义见外廷判词。")
 
 
 def desk_day(date: dict[str, Any]) -> str:

@@ -259,17 +259,12 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
         else "matters"
     )
     working = steps[name]
-    setting = {"time_of_day": "子时", "location": "文华殿"}
+    setting = {"time_of_day": "戌时", "location": "乾清宫西暖阁"}
     if step == "say":
-        # The explicit retry is a new run. Its successful declaration survives
-        # a transient failure of the subsequent HTTP request.
-        setting = {"time_of_day": "亥时", "location": "便殿"}
         working = steps.http(name, [
-            ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting})]),
             503, RECORDED_REPLIES["scene"],
         ])
     steps[name] = replaying([
-        *([ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": {"time_of_day": "子时", "location": "文华殿"}})])] if step == "say" else []),
         *[failure("external backend unavailable")] * 2,
     ])
     settings = Configuration(backend="claude-cli")
@@ -334,7 +329,7 @@ def test_settings_survive_reopening_and_failed_scene_retries_in_place(
         assert game["date"]["month"] == (11 if step == "month" else 10)
         if step == "say":
             assert game["night"]["turns"] == []
-            assert game["night"]["setting"] is None
+            assert game["night"]["setting"] == setting
     steps[name] = working
     with TestClient(create_app(tmp_path)) as client:
         events = asyncio.Queue()
@@ -396,17 +391,21 @@ def counted(steps):
     return invocations
 
 
-def test_game_over_stops_the_month_and_survives_reload(game_db, steps):
+@pytest.mark.parametrize("months", [1, 6])
+def test_game_over_stops_the_month_and_survives_reload(game_db, steps, months):
     ending = {"ending": "边军哗变入关", "title": "宁锦兵变·清兵入关", "epitaph": "关宁久欠，士卒弃守，清兵遂陷京师。"}
-    steps["work"] = works(({"kind": "天下事"}, {"facts": [fact("world", "天下", game_over=ending)]})).model()
-    calls = counted(steps)
+    steps["work"] = works().model()
     with reopening(game_db.parent) as open_client:
         game = Player(open_client, game_db, steps)
+        for _ in range(months - 1):
+            assert game.press()["failure"] is None
+        steps["work"] = works(({"kind": "天下事"}, {"facts": [fact("world", "天下", game_over=ending)]})).model()
+        calls = counted(steps)
         opening = game.state["treasury"]
         for advance in (game.press, game.reopen):
             state = advance()
             assert state["game_over"] == ending
-            assert state["reign_stats"] == dict(months=2, approved=0, held=0, returned=0, forced=0, audiences=0)
+            assert state["reign_stats"] == dict(months=months, approved=0, held=0, returned=0, forced=0, audiences=0)
             assert state["treasury"] == game.client.app.state.web.game.court.read.treasury(live=True) != opening
             assert (state["running"], state["face"], state["pending"], state["failure"]) == (False, "desk", None, None)
             for action in ("month", "open", "say", "choose", "dismiss", "retry", "discard"):
@@ -432,15 +431,11 @@ def committed(db, product, action, snapshots, session):
 def freeze_action(game_db, case, steps):
     """Freeze real commits, not a normally drained save or hand-written events."""
     action, product, dismiss = case
-    setting = {"time_of_day": "子时", "location": "文华殿"}
+    setting = {"time_of_day": "戌时", "location": "乾清宫西暖阁"}
     if action == "say":
-        # Two declares across a transient failure: books keep the successful run's setting.
-        stale = {"time_of_day": "亥时", "location": "便殿"}
         steps["scene"] = steps.http("scene", [
-            ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": stale})]),
             503,
-            ModelResponse(parts=[ToolCallPart("declare_setting", {"setting": setting}),
-                                 *([ToolCallPart("dismiss", {})] if dismiss else [])]),
+            *([ModelResponse(parts=[ToolCallPart("dismiss", {})])] if dismiss else []),
             RECORDED_REPLIES["scene"],
         ] * 2)
     snapshots = {stage: game_db.parent / stage / game_db.name for stage in ("accepted", "product")}

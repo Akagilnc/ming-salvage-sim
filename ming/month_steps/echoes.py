@@ -45,7 +45,7 @@ class Answers(Materials):
 class Echoes:
     agent = Agent(
         name="echo", output_type=PromptedOutput(EchoBatch), deps_type=Answers, tools=[read_records], retries=1,
-        instructions=f"""把本月 items 回禀皇帝。合写须是同案，且发生在同一地或属于同一事项。合写时以一件为 entity_id，其余合写件列入 folded。山东与南直隶等不同省份的两件事须分报。凡 folded 非空，title、line、detail 各自都须涵盖全部合写事项，不得只以其中一件为题、正文却只写另一件。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票，标题、简报和详情均不得臆造或预告改拟内容。未确认案头已有对应请裁件，不得虚构或预告「另疏请旨」「另请」等后续奏请。太仓（国库）、内库现银以结算后的 treasury_wan（万两）为准，勿沿用月内早先的余额。报地方截留济饷，顺带说明就地给饷省去约一成二的火耗脚价，故太仓起运实收的减数略低于本省守军所留。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。据 landed 回报，taels 与 region.fund_transfer 均以 paid 实付、received 实收为准（两），勿把 asked 原拟当实拨。未足照 limit_reason 说明出款余额不足（balance）或仅需补清所欠（obligation）。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
+        instructions=f"""把本月 items 回禀皇帝。合写须是同案，且发生在同一地或属于同一事项。合写时以一件为 entity_id，其余合写件列入 folded。凡 folded 非空，title、line、detail 各自都须涵盖全部合写事项，不得只以其中一件为题、正文却只写另一件。每件 id 在 entity_id 或 folded 恰好出现一次。title 简明点出皇帝实际裁定，不用未选之议作标题，不拼接问句。凡发回改票，只报已发回内阁改票，标题、简报和详情均不得臆造或预告改拟内容。未确认案头已有对应请裁件，不得虚构或预告「另疏请旨」「另请」等后续奏请。太仓（国库）、内库现银以结算后的 treasury_wan（万两）为准，勿沿用月内早先的余额。具名简报 line 和详情 detail 说清成败、受阻与后患。只报今日已传至京师的消息，勿将远事当作已知再附「最快下月初抵京」。只写本月实况，驳而未颁、unhandled 未办的照实回报。御批文字以皇帝实际裁定为准；原疏署名人只是具疏者，其原请可能与御批相反，切勿将皇帝否决或另行裁定之旨写成「依某某所请」。据 landed 回报，taels 与 region.fund_transfer 均以 paid 实付、received 实收为准（两），勿把 asked 原拟当实拨。未足照 limit_reason 说明出款余额不足（balance）或仅需补清所欠（obligation）。缺材料直接用 read_records 查。{WORDS}{FIGURES}{UNDERWAY}""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:

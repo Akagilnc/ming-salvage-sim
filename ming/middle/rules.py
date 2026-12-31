@@ -13,7 +13,7 @@ from ming.middle.appointments import (
     ALIASES, APPOINTMENT_ROLES, CATALOGUE_KINDS, catalogue, check_office_rules, incumbency_record, office_pairs, office_resolution,
     named, reference_rows,
 )
-from ming.middle.calendar import CAPITAL
+from ming.middle.calendar import CAPITAL, CAPITAL_REGION
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS
 from ming.middle.money import check_money, money_amounts as money_amounts
@@ -23,7 +23,7 @@ from ming.middle.travel import SPEEDS
 Names = dict[str, dict[str, list[str]]]
 CANDIDATE_LIMIT = 5
 # The great region around the capital is no whereabouts: 京师 and 北直隶 are told apart.
-CAPITAL_REGION, CAPITAL_TERRITORIES = "北直隶 / 京师", [CAPITAL, "北直隶"]
+CAPITAL_TERRITORIES = [CAPITAL, "北直隶"]
 
 
 def matching_names(names: Select[Any], queries: list[str]) -> Select[Any]:

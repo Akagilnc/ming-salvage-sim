@@ -169,16 +169,20 @@ class Records:
             account["net"] = round(net, 2)
         return {"date": date, "movements_date": movements_date, **result}
 
-    def reign_stats(self) -> Item:
+    def reign_stats(self, *, desk_filled: bool | None = None) -> Item:
         disposition = F.detail["disposition"].as_string()
-        return self._ledger.read(select(
-            (func.count().filter(F.kind == "advanced") + 1).label("months"),
+        stats = self._ledger.read(select(
+            func.count().filter(F.kind == "advanced").label("months"),
             func.count().filter(F.kind == "choice", or_(disposition.is_(None), disposition == "endorsed")).label("approved"),
             func.count().filter(F.kind == "choice", disposition == "held").label("held"),
             func.count().filter(F.kind == "choice", disposition == "returned").label("returned"),
             func.count().filter(F.kind == "ruled", disposition == "forced").label("forced"),
             select(func.count(E.id)).where(E.kind == "night").scalar_subquery().label("audiences"),
         ).where(F.kind.in_(("advanced", "choice", "ruled"))))[0]
+        if desk_filled is None:
+            desk_filled = self.game_over() is None or self.has_facts(
+                None, "desk", date=self.calendar().data, detail={"section": "waiting"})
+        return {**stats, "months": max(1, stats["months"] + int(desk_filled))}
 
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")
@@ -439,30 +443,30 @@ class Records:
         return [{"person": names[f.entity_id], "destination": f.detail["location"], "date": f.detail["date"]}
                 for f in facts if f.entity_id in names]
 
-    def in_capital(self) -> list[str]:
-        # Location, status and travel are PERSON_IN_SIGHT in the open projection.
-        people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
+    def capital_people(self) -> dict[str, tuple[UUID, bool]]:
+        rows = self._ledger.read(ENTITY_ROWS.with_only_columns(
+            E.key, E.id, E.data["waiting_audience"].as_boolean().label("waiting"),
+        ).where(
             E.kind == "person", E.data["location"].as_string() == CAPITAL,
-            or_(E.data["transit_to"].as_string().is_(None), E.data["transit_to"].as_string() == ""),
-            E.data["status"].as_string() == "active")
-        return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
-
-    def admitted_last_month(self, date: Item) -> list[str]:
-        closing = previous_month(date)
-        people = FACT_ROWS.with_only_columns(E.key).where(
-            F.kind == "audience_admitted",
-            F.position > func.coalesce(queries.advance(previous_month(closing)), 0),
-            F.position < queries.advance(closing),
-        ).order_by(None).distinct()
-        return [row["key"] for row in self._ledger.scan(people)]
+            func.coalesce(E.data["transit_to"].as_string(), "") == "",
+            func.coalesce(E.data["status"].as_string(), "active") == "active",
+        ))
+        return {r["key"]: (r["id"], bool(r["waiting"])) for r in rows}
 
     def waiting_audience(self) -> list[str]:
-        people = ENTITY_SOURCES["open"].with_only_columns(E.key).where(
-            E.kind == "person",
-            E.data["waiting_audience"].as_boolean().is_(True),
-            func.coalesce(E.data["status"].as_string(), "active") == "active",
-        )
-        return [row["key"] for row in self._ledger.scan(people, view_parameters(self._ledger, "open", "person"))]
+        return [name for name, (_, waiting) in self.capital_people().items() if waiting]
+
+    def outer_seats(self) -> list[Item]:
+        departments = ["内阁", "都察院", *(d + suffix for d in "吏户礼兵刑工" for suffix in ("部", "科"))]
+        offices = self._ledger.read(ENTITY_ROWS.with_only_columns(E.key).where(
+            E.kind == "office", E.data["department"].as_string().in_(departments)))
+        names = [o["key"] for o in offices]
+        seats = [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
+            E.kind == "incumbency", E.data["office"].as_string().in_(names)))]
+        occupied = {s["office"] for s in seats}
+        seats.extend({"office": name, "holders": [], "acting": []} for name in names
+                     if name not in occupied and name.endswith(("尚书", "首辅", "都御史", "都给事中")))
+        return seats
 
     def political_events_due(self, date: Item) -> list[Item]:
         due = self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.where(
@@ -511,15 +515,7 @@ class Records:
             E.data["trigger_month"].as_integer() == date["month"],
             E.data["terminal_reason"].as_string().is_(None),
         ))
-        gates = {subject.split(".")[1] for row in due for subject in row["data"]["trigger_gate"]}
-        endings = {row["id"]: row["reason"] for row in self._ledger.entities(kind="historical_event", query=ENTITY_ROWS.with_only_columns(
-            E.data["id"].as_string().label("id"), E.data["terminal_reason"].as_string().label("reason"),
-        ).where(E.data["id"].as_string().in_(gates)))} if gates else {}
-        return [
-            {"entity": row["key"], "data": row["data"]} for row in due
-            if all(endings[subject.split(".")[1]] == required.removeprefix("==")
-                   for subject, required in row["data"]["trigger_gate"].items())
-        ]
+        return [{"entity": row["key"], "data": row["data"]} for row in due]
 
     def in_force(self, decree: EntityView, date: Item, *, approved: bool, forced: bool = False) -> list[tuple[str, Item]]:
         """The marks owed with this verdict or forced ruling, never charging twice."""

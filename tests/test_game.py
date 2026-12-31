@@ -49,7 +49,8 @@ def test_waiting_line_and_button_follow_admission_and_renewal(player):
     court = player.client.app.state.web.game.court
     calendar = court.read.calendar()
     lines = ["黄立极候见。", "郭允厚候见。"]
-    court.record(calendar.id, [("desk", {"section": "waiting", "line": line, "date": calendar.data}) for line in lines])
+    court.record(calendar.id, [("desk", {"section": "waiting", "line": line, "waiting_people": [name], "date": calendar.data})
+                                for line, name in zip(lines, ["黄立极", "郭允厚"], strict=True)])
     assert player.act("open") == 204
     court.set_hall(court.latest_night().id, ["黄立极"], [])
     assert player.act("dismiss") == 204
@@ -66,7 +67,7 @@ def test_shared_waiting_line_remains_until_last_admission(player):
     court = player.client.app.state.web.game.court
     calendar = court.read.calendar()
     line = "黄立极、郭允厚候驾午门。"
-    court.record(calendar.id, [("desk", {"section": "waiting", "line": line, "date": calendar.data})])
+    court.record(calendar.id, [("desk", {"section": "waiting", "line": line, "waiting_people": ["黄立极", "郭允厚"], "date": calendar.data})])
     assert player.act("open") == 204
     night_id = court.latest_night().id
     court.set_hall(night_id, ["黄立极"], [])

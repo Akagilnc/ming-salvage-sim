@@ -7,7 +7,7 @@ from pathlib import Path
 
 # 万两. The replay fixture adds an 800 万 gold mine to the production opening.
 OPENING_TAXES = {"起运": 84.68930563986987, "盐税": 23, "商税": 7 * 75 / 77}
-OPENING_INCOME = sum(OPENING_TAXES.values()) + 17.486
+OPENING_INCOME = sum(OPENING_TAXES.values())
 INNER_INCOME = 12 * .7 + 3 * .81 + 2 * 11.81 / 17 + 4.398
 REPLAY_INNER_INCOME = INNER_INCOME + 300 * .7
 REPLAY_INNER_TREASURY = (440 + REPLAY_INNER_INCOME - 15) * 10_000
