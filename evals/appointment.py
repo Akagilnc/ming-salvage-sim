@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import uvicorn
 from playwright.async_api import Locator, Page, async_playwright, expect
@@ -57,6 +57,8 @@ Results = dict[str, EvaluationReason | str]
 
 class Appointment(BaseModel):
     words: str
+    # The composer's two sends: 明发圣旨 decrees outright, 问话 puts the same words to the hall.
+    send: Literal["明发圣旨", "问话"]
     person: str
     office: str
     territory: str
@@ -112,12 +114,12 @@ async def ready(page: Page, target: Locator, timeout: float) -> None:
     await unless_failed(page, expect(target).to_be_enabled(timeout=timeout), timeout)
 
 
-async def audience(page: Page, words: str) -> None:
+async def audience(page: Page, inputs: Appointment) -> None:
     await page.get_by_role("button", name="召对：传召臣工面议").click()
     composer = page.get_by_label("朕谕")
     await ready(page, composer, REPLY_MS)
-    await composer.fill(words)
-    await page.get_by_role("button", name="明发圣旨", exact=True).click()
+    await composer.fill(inputs.words)
+    await page.get_by_role("button", name=inputs.send, exact=True).click()
     await expect(composer).to_be_disabled()
     await ready(page, composer, REPLY_MS)
     await page.get_by_role("button", name="退朝回殿", exact=True).click()
@@ -197,7 +199,7 @@ async def play(inputs: Appointment) -> Played:
         try:
             await page.goto(url)
             await page.get_by_role("button", name="新开一局", exact=True).click()
-            await audience(page, inputs.words)
+            await audience(page, inputs)
             while still_travelling(audit(web), inputs.person, months):
                 await pass_month(page, web)
                 months += 1
@@ -269,10 +271,12 @@ class LedgerShowsArrival(Evaluator[Appointment, Played]):
 
 dataset = Dataset[Appointment, Played, Any](
     name="appointment",
-    cases=[Case(
-        name="起复袁崇焕为辽东巡抚",
-        inputs=Appointment(words="起复袁崇焕为辽东巡抚，即刻赴任。", person="袁崇焕", office="巡抚", territory="辽东"),
-    )],
+    cases=[
+        Case(name=f"{send}：起复袁崇焕为辽东巡抚", inputs=Appointment(
+            words="起复袁崇焕为辽东巡抚，即刻赴任。", send=send, person="袁崇焕", office="巡抚", territory="辽东",
+        ))
+        for send in ("明发圣旨", "问话")
+    ],
     evaluators=[LedgerShowsArrival()],
 )
 
@@ -281,7 +285,8 @@ def main() -> None:
     # Frontend and template are built from this checkout, so the run never plays stale ones.
     subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True, capture_output=True)
     build_opening(CONTENT, None)
-    report = dataset.evaluate_sync(play, max_concurrency=1)
+    # P5: trials share nothing but the read-only template, so they run side by side.
+    report = dataset.evaluate_sync(play)
     rendered = report.render(include_input=False, include_output=False, include_reasons=True, include_durations=True)
     print(rendered)
     for case in report.cases:
