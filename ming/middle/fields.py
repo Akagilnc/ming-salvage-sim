@@ -28,8 +28,8 @@ DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手�
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
-    ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。库间借还见 purpose。", "两", "delta", numeric=True),
-    ("account", "forgiven_taels"): FieldRule("本库欠 counterpart 获豁免的银数，冲减 debt_taels（按债权库列的欠银），现银不变。", "两", "delta", numeric=True),
+    ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。", "两", "delta", numeric=True),
+    ("account", "forgiven_taels"): FieldRule("counterpart 豁免本库的欠银数，现银不变。", "两", "delta", numeric=True),
     ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。军饷含京运补（改额用 region.jingyun_grant）。军饷、专款按序，国库相邻常支不足同比折支。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule(DISTRIBUTION + "按 facts、changes 顺序给散，后款不垫前支。同份先建案，再由 account.taels 起解，最后原案分笔交负数、counterpart、purpose，按余银封顶，不再扣库。text 写收方与散法，改解直接给新收方，不转另一案。", "两", "delta", numeric=True),
@@ -45,7 +45,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
     ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
-    ("historical_event", "terminal_state"): FieldRule("本局已定的终态，取值见 EventState。"),
+    ("historical_event", "terminal_state"): FieldRule("本局终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
     ("incumbency", "acting"): FieldRule("暂署完整人名名单；按戏文声明撤署时写空名单，含义见暂署。"),
