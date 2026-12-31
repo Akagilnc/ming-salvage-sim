@@ -15,12 +15,13 @@ import sys
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator, Sequence
 from typing import Any, Protocol, cast
 from concurrent.futures import Future
-from contextlib import AbstractContextManager, aclosing, asynccontextmanager, contextmanager, suppress
+from contextlib import AbstractContextManager, aclosing, asynccontextmanager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
+from time import time
 from uuid import uuid4
 
 import uvicorn
@@ -28,7 +29,6 @@ from anyio import CancelScope
 from mcp.server.mcpserver import MCPServer
 from pydantic_ai import RunContext, Tool
 from pydantic_ai._instrumentation import get_instructions
-from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
@@ -44,6 +44,7 @@ from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.settings import ModelSettings
 
+from ming.middle.client_request import current_run
 from ming.middle.watch import touch
 
 GROK_MAX_OUTPUT = 256 * 1024 * 1024
@@ -118,7 +119,7 @@ async def court_server(
         yield None
         return
     mcp = MCPServer("court")
-    context = get_current_run_context()
+    context = current_run.get().ctx
     for tool in tools:
         function = tool.function
         if tool.takes_ctx:
@@ -208,30 +209,39 @@ async def owned_process(*command: str, **options: Any) -> AsyncGenerator[asyncio
 
 
 async def stream_process[T](
+    host: "CliHost",
     argv: Sequence[list[str]],
     *,
-    prompt: Any,
+    prompt: bytes,
     events: Callable[[], HostEvents[T]],
     **options: Any,
 ) -> AsyncGenerator[T]:
     """Try the opening command only after an explicit native missing-session error."""
     for index, command in enumerate(argv):
         observer = events()
-        if not isinstance(prompt, int):
-            prompt.seek(0)
-        with TemporaryFile() as errors:
+        start = time()
+        grok = command[0] == "grok"
+        inputs = {"stdin": "", "prompt_file": prompt.decode()} if grok else {"stdin": prompt.decode()}
+        with TemporaryFile() as errors, (nullcontext(None) if grok else TemporaryFile()) as stdin:
+            if stdin is not None:
+                stdin.write(prompt)
+                stdin.seek(0)
             async with owned_process(
-                *command, stdin=prompt, stderr=errors, stdout=asyncio.subprocess.PIPE,
+                *command, stdin=stdin or asyncio.subprocess.DEVNULL, stderr=errors, stdout=asyncio.subprocess.PIPE,
                 limit=sys.maxsize, **options,
             ) as proc:
                 assert proc.stdout is not None
                 message: dict[str, Any] | None = None
-                async for line in proc.stdout:
-                    touch()
-                    message = cast(dict[str, Any], json.loads(line))
-                    for text in observer.observe(message):
-                        yield text
-                code = await proc.wait()
+                try:
+                    async for line in proc.stdout:
+                        touch()
+                        message = cast(dict[str, Any], json.loads(line))
+                        for text in observer.observe(message):
+                            yield text
+                    code = await proc.wait()
+                finally:
+                    current_run.get().record(start, backend=host.host, argv=command, **inputs,
+                                             stdout=host.response.get().text, session_id=host.session_id)
             errors.seek(0)
             try:
                 failure = observer.failure(code, errors.read().decode())
@@ -240,8 +250,7 @@ async def stream_process[T](
                     continue
                 failure = str(error)
         if failure is not None:
-            ctx = get_current_run_context()
-            raise ModelAPIError(ctx.model.model_name if ctx else command[0], f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
+            raise ModelAPIError(host.model_name, f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
         return
 
 
@@ -476,7 +485,8 @@ class CliHost(Model):
         instructions, content = cli_input(messages, get_instructions(messages, parameters))
         self._history = prior_turns(messages)
         async with aclosing(self._stream(instructions, content, parameters)) as parts:
-            yield HostStreamedResponse(parameters, self.model_name, parts)
+            self.response = HostStreamedResponse(parameters, self.model_name, parts)
+            yield self.response
 
     async def _stream(
         self, instructions: str, content: bytes, parameters: ModelRequestParameters,
@@ -524,13 +534,9 @@ class ClaudeCliModel(CliHost):
             config: dict[str, Any] = {"mcpServers": {}}
             if url is not None:
                 config = {"mcpServers": {"court": {"type": "http", "url": url}}}
-            with (
-                host_path(TemporaryDirectory(prefix="ming-claude-")) as directory,
-                TemporaryFile() as prompt,
-            ):
-                prompt.write(content)
+            with host_path(TemporaryDirectory(prefix="ming-claude-")) as directory:
                 async with aclosing(stream_process(
-                    self.argv(config, instructions), cwd=directory, prompt=prompt,
+                    self, self.argv(config, instructions), cwd=directory, prompt=content,
                     events=partial(ClaudeEvents, self.session_id), env={
                         **os.environ, "DISABLE_COMPACT": "1", "CLAUDE_CODE_MAX_RETRIES": "2",
                         "CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS": "5000",
@@ -575,7 +581,7 @@ class GrokCliModel(CliHost):
             prompt.write(content)
             prompt.close()
             async with court_server(self.tools) as url, aclosing(stream_process(
-                self.argv(prompt.name, instructions), cwd=str(project), prompt=asyncio.subprocess.DEVNULL,
+                self, self.argv(prompt.name, instructions), cwd=str(project), prompt=content,
                 events=partial(GrokEvents, self.session_id), env=grok_env(url),
             )) as parts:
                 async for text in parts:
@@ -663,18 +669,11 @@ class PiCliModel(CliHost):
                       "provider": {"maxRetries": 0}},
         }))
         async with court_server(self.tools) as url:
-            with TemporaryFile() as prompt:
-                if url is not None:
-                    write_pi_mcp(directory, url)
-                prompt.write(content)
-                async with aclosing(
-                    stream_process(
-                        self.argv(instructions, url is not None),
-                        cwd=str(directory),
-                        prompt=prompt,
-                        events=PiEvents,
-                    )
-                ) as parts:
-                    async for part in parts:
-                        yield part
+            if url is not None:
+                write_pi_mcp(directory, url)
+            async with aclosing(stream_process(
+                self, self.argv(instructions, url is not None), cwd=str(directory), prompt=content, events=PiEvents,
+            )) as parts:
+                async for part in parts:
+                    yield part
         seeded.touch()

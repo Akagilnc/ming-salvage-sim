@@ -70,9 +70,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
             "linked": linked_state(self.court, [*ids, *world.get("related", ())], date),
             "arrivals": self.court.read.arrivals("world", date),
         }
-        result = await invoke(self.agent, encode_inputs(self.court, inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
-        if result is not None:
-            self.court.log.info("model output: %s", result.output)
+        await invoke(self.agent, encode_inputs(self.court, inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
 
 
 @Works.agent.output_validator

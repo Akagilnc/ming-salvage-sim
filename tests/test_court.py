@@ -9,13 +9,13 @@ from itertools import groupby, pairwise
 from typing import Any
 
 import pytest
-from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.messages import (
     ModelMessage, ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel, DeltaToolCall
 from starlette.testclient import TestClient
 
+from ming.middle.client_request import current_run
 from ming.web import create_app
 from ming.middle.view import Officials
 from tests.desk_models import nightly, recorded_declarations, works
@@ -53,7 +53,7 @@ def replaying(
     async def reply(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         # Native async callback; model I/O alone is replaced.
         if identities is not None:
-            identities.append(get_current_run_context().deps.identity)
+            identities.append(current_run.get().ctx.deps.identity)
         if received is not None:
             received.extend(_messages)
         if toolsets is not None:

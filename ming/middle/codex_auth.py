@@ -16,6 +16,8 @@ from pydantic_ai.providers.openai_codex import (
     OpenAICodexProvider,
 )
 
+from ming.middle.client_request import CallClient
+
 _PROVIDERS: dict[tuple[str, int], OpenAICodexProvider] = {}
 
 
@@ -70,6 +72,6 @@ def codex_model(name: str, *, settings: ModelSettings | None = None) -> OpenAICo
     key = (str(path), id(asyncio.get_running_loop()))
     provider = _PROVIDERS.get(key)
     if provider is None:
-        provider = OpenAICodexProvider(credential_source=CodexAuthFile(path))
+        provider = OpenAICodexProvider(http_client=CallClient(), credential_source=CodexAuthFile(path))
         _PROVIDERS[key] = provider
     return OpenAICodexModel(name, provider=provider, settings=settings)
