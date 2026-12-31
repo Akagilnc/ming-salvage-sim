@@ -120,11 +120,13 @@ async def audience(page: Page, inputs: Appointment) -> None:
     await ready(page, composer, REPLY_MS)
     await composer.fill(inputs.words)
     await page.get_by_role("button", name=inputs.send, exact=True).click()
-    await expect(composer).to_be_disabled()
-    await ready(page, composer, REPLY_MS)
-    await page.get_by_role("button", name="退朝回殿", exact=True).click()
-    # The closed scroll lingers only when the night closes under the player's eyes.
+    # The hall may end the night itself; the closed scroll then stands where the composer was.
+    retreat = page.get_by_role("button", name="退朝回殿", exact=True)
     leave = page.get_by_role("button", name="回案头", exact=True)
+    await ready(page, retreat.or_(leave).first, REPLY_MS)
+    if await retreat.count():
+        await retreat.click()
+    # The closed scroll lingers only when the night closes under the player's eyes.
     await expect(page.get_by_role("button", name="过月：").first.or_(leave).first).to_be_visible()
     if await leave.count():
         await leave.click()
@@ -166,7 +168,7 @@ def journey(records: Item, person: str) -> tuple[Item, dict[str, Item]]:
 
 def still_travelling(records: Item, person: str, months: int) -> bool:
     facts = journey(records, person)[1]
-    if "arrived" in facts:
+    if "arrived" in facts or verdict(records, facts) not in (None, "准"):
         return False
     if "departed" not in facts:
         return months < DEPARTURE_PATIENCE
@@ -262,8 +264,8 @@ class LedgerShowsArrival(Evaluator[Appointment, Played]):
         }
         ruling = verdict(records, facts)
         if ruling not in (None, "准"):
-            # A rejection by the outer court is legal play, so it is reported as a label, never as a pass.
-            return results | {"outer_court": ruling}
+            # A rejection by the outer court is legal play, but a trial that never reached arrival is not a pass.
+            return results | {"outer_court": ruling, "arrived": EvaluationReason(False, f"外廷议处「{ruling}」，没有走到到任")}
         return results | {
             "seat_held": EvaluationReason(holders == [inputs.person], f"{seat} holders={holders}"),
         } | arrival(records, inputs, data, facts)
