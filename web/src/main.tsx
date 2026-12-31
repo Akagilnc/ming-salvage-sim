@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
-import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallPane } from './components/audienceFace';
+import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallHead } from './components/audienceFace';
 import { canAskWang, DeskModal, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
 import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
@@ -322,7 +322,7 @@ export function App() {
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
     onOrders={toggle('orders')} onHistory={toggle('history')} onSettings={toggle('settings')} />;
-  const hallPane = <HallPane setting={night?.setting ?? null} year={game.date.year} month={game.date.month} hall={hall} />;
+  const hallHead = <HallHead setting={night?.setting ?? null} year={game.date.year} month={game.date.month} />;
   const foot = <>
     {top === 'face' ? rows : null}
     {closedScroll ? <AudienceClosed onLeave={() => setLingering(null)} /> : <AudienceComposer
@@ -358,7 +358,7 @@ export function App() {
       </div>
     </section>;
     if (onScroll) return <AudienceFace
-      header={header} hall={hallPane} said={said} foot={foot} drawer={recordDrawer}
+      header={header} hallHead={hallHead} said={said} foot={foot} drawer={recordDrawer}
       live={audience ? delta : ''} waitingReply={audience && acting && !delta} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
     return <main className="game-shell">

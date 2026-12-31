@@ -1,4 +1,5 @@
 import { MarkdownText } from './markdownText';
+import { VanishingImage } from './vanishingImage';
 import type { Turn } from '../types';
 
 interface Block { speaker: string; text: string }
@@ -22,18 +23,16 @@ export function sceneBlocks(text: string, streaming = false): Block[] {
   return blocks;
 }
 
-export function lastSpeaker(blocks: Block[], hall: string[]): string {
-  let speaker = '';
-  for (const block of blocks) {
-    if (hall.includes(block.speaker) && block.speaker !== '王承恩') speaker = block.speaker;
-  }
-  return speaker;
+function speakerName(speaker: string): string {
+  return speaker.replace(/·低语$/, '').trim();
 }
 
-function blockForm(speaker: string): { className: string; who?: string } {
-  if (speaker === '王承恩·低语') return { className: 'p-whisper', who: '王承恩' };
-  if (speaker === '旁白' || !speaker) return { className: 'p-narr' };
-  return { className: 'p-speech p-first', who: speaker };
+export function lastSpeaker(blocks: Block[], hall: string[]): string {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const name = speakerName(blocks[i].speaker);
+    if (hall.includes(name)) return name;
+  }
+  return '';
 }
 
 export function EmperorLine(props: { text: string; contextLabel?: string | null }) {
@@ -48,9 +47,16 @@ export function Scene(props: { blocks: Block[]; streaming?: boolean }) {
   return <div className={streaming ? 'p-scroll p-neutral' : 'p-scroll'}>
     <div className="p-head"><span>殿上</span>{streaming && <span className="p-status-tag">殿上 · 回话中</span>}</div>
     {props.blocks.map((block, index) => {
-      const form = blockForm(block.speaker);
+      const name = speakerName(block.speaker);
+      const narration = !name || name === '旁白';
+      const whisper = block.speaker.endsWith('·低语');
+      const className = narration ? 'p-narr' : whisper ? 'p-whisper' : 'p-speech p-first';
       const caret = streaming && index === props.blocks.length - 1 ? ' p-caret' : '';
-      return <div key={index} className={`${form.className}${caret}`} data-who={form.who}>
+      return <div key={index} className={`${className}${caret}`} data-who={narration ? undefined : name}>
+        {!narration && <div className="p-speaker">
+          {name !== '旨' && <VanishingImage key={name} name={name} framed />}
+          {name}{whisper && ' · 低语'}
+        </div>}
         <MarkdownText streaming={streaming}>{block.text}</MarkdownText>
       </div>;
     })}
