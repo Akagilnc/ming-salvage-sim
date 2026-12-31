@@ -6,7 +6,7 @@ from typing import Any
 from ming.middle.reading import Records
 from ming.middle.view import EntityView
 
-LAND_SURVEY = """清丈：《万历会计录》全国在册近七亿亩，另估隐田近二亿亩。各省在册常数千万亩，估隐可达一两千万亩。以本省 registered_land（在册）、hidden_land（尚隐）两项总数对照说明试丈所得占比，均以万亩计。清出多少从 hidden_land 减多少，引擎反向增加 registered_land 守恒，按本省在册田同额正赋与三饷升科，照比例分入起运与存留。"""
+LAND_SURVEY = """清丈：《万历会计录》全国在册近七亿亩，另估隐田近二亿亩。以本省 registered_land（在册）、hidden_land（尚隐）两项总数对照说明试丈所得占比，均以万亩计。清出多少从 hidden_land 减多少，引擎反向增加 registered_land 守恒，按本省在册田同额正赋与三饷升科，照比例分入起运与存留。"""
 FISCAL_SUBSTRATE = """钱粮以各省与中央实账为准。起运与存留同担本省逋赋，起运再扣漂没与太仓亏损。太仓支京官俸、直支边饷、各省京运补与营缮。京运补扣运损、中饱后入省库。各省存留先支驻军（京营在北直隶），次支外官俸，再支宗室禄米，余银补旧欠（暂缓项除外），火耗另积。官俸_base、宗室禄米_base、内廷俸_base、妃嫔_base 只能用 payment_policy.defer 暂欠记欠，不得改额率或用 factor < 1 免债。"""
 
 DECREE = """成旨：通看整夜对话，辨明皇帝是否已明确下达明旨或密令及其实际内容。明说「明发圣旨」「传朕旨意」且近侍记下即可成旨，无须拘泥宣读或再准的仪式。商议、仅命拟稿和臣下自行增添的承诺不算皇命。"""
