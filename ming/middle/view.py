@@ -482,6 +482,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
         (E.kind == "person", "person"),
         (E.kind == "calendar", "full"),
+        (E.kind == "world", "world"),
         ((E.kind == "decree") & E.id.in_(VISIBLE_DECREES[identity_key(identity)]), "decree"),
     ]
     rules.append((READ_KIND.in_(CATALOGUE_KINDS) & REFERENCE, "full"))
@@ -492,7 +493,6 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
         rules.append((E.kind == "faction", "faction"))
     if identity == "emperor":
         rules.append((E.kind == "night", "night"))
-        rules.append((E.kind == "world", "world"))
         # ADR 0159 2026-12-09: only affairs not recorded as 往事, by name and status.
         rules.append(((E.kind == "affair") & E.data["status"].as_string().is_distinct_from("往事"), "affair"))
     return case(*rules)

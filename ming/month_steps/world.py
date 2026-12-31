@@ -55,7 +55,7 @@ waiting 用内侍口吻禀明谁在殿外求见、为什么。输入 waiting_peo
                       for f in self.court.read.facts("open", kind="reported", date=desk.date)
                       if f.detail.get("text") and f.detail.get("section") != "rumour")
         people = self.court.read.capital_people()
-        output = await ask(self.agent, encode_inputs({
+        output = await ask(self.agent, encode_inputs(self.court, {
             "today": desk_day(desk.date), "on_desk": [{"id": m.id, "title": m.title} for m in desk.matters.values() if not m.secret],
             "landed": landed,
             "arrivals": self.court.read.arrivals("open", desk.date), "in_capital": list(people),

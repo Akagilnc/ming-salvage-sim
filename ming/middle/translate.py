@@ -54,20 +54,20 @@ _RULE_FIELDS = {
 _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
 
 
-def _compact_schema(node: Any) -> Any:
+def _strip_titles(node: Any) -> Any:
     if isinstance(node, dict):
         return {
-            k: _compact_schema(v)
+            k: _strip_titles(v)
             for k, v in cast(dict[str, Any], node).items()
-            if not (k == "title" and isinstance(v, str)) and not (k == "additionalProperties" and v is False)
+            if not (k == "title" and isinstance(v, str))
         }
     if isinstance(node, list):
-        return [_compact_schema(item) for item in cast(list[Any], node)]
+        return [_strip_titles(item) for item in cast(list[Any], node)]
     return node
 
 
 def _compact_fields() -> Item:
-    schemas = {schema.__name__: _compact_schema(schema.model_json_schema())
+    schemas = {schema.__name__: _strip_titles(schema.model_json_schema())
                for schema in dict.fromkeys(FIELD_SCHEMAS.values())}
     allowed: dict[str, Any] = {}
     for kind, rules in FIELDS_BY_KIND.items():
@@ -310,6 +310,7 @@ async def translate(
 ) -> Translation | Unhandled:
     inputs = json.dumps(
         {
+            "era": materials.court.read.era(),
             "catalogue": materials.court.read.query(materials.identity),
             **FIELD_TABLE,
         },

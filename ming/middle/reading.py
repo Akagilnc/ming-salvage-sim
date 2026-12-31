@@ -185,8 +185,15 @@ class Records:
         return {**stats, "months": max(1, stats["months"] + int(desk_filled))}
 
     def era(self) -> Item:
-        """The era the emperor's months are counted in; a month being settled keeps the one it opened with."""
-        return self.entities("emperor", kind="world")[0].data["era"]
+        """The reign name in use, given beside the date to every model that writes."""
+        return self.entities("audit", kind="world")[0].data["era"]
+
+    def eras(self) -> list[Item]:
+        """Every era put into use, in ledger order."""
+        era = F.detail["actual"]["era"]
+        rows = self._ledger.facts(kind=("opening_era", "changed"), query=FACT_ROWS.with_only_columns(era.label("era")).where(
+            E.kind == "world", era["name"].as_string().is_not(None)))
+        return [row["era"] for row in rows]
 
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")

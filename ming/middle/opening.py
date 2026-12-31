@@ -137,9 +137,16 @@ def import_opening(ledger: Ledger, content: Path, written: WritePetition) -> Non
         raise ValueError(f"{path}: {exc}") from exc
     entities.extend(Entity("dossier", name, path.name, data) for name, data in dossiers.items())
     calendar = next(entity for entity in entities if entity.kind == "calendar")
+    record_era(content, calendar, next(entity for entity in entities if entity.kind == "world"))
     record_news(content, calendar)
     record_matters(content, calendar, {(entity.kind, entity.key): entity for entity in entities}, written)
     ledger.commit(entities)
+
+
+def record_era(content: Path, calendar: Entity, world: Entity) -> None:
+    """The era the game opens in is the first event of the history later declarations add to."""
+    era = {"era": json.loads((content / "opening.json").read_text())["era"]}
+    world.record("opening_era", "", {"actual": era, "date": calendar.data}, era)
 
 
 def record_news(content: Path, calendar: Entity) -> None:

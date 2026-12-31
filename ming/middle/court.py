@@ -170,6 +170,7 @@ class Court:
         material: dict[str, object] = {
             "date": calendar.data,
             "today": f"{calendar.data['year']}年{calendar.data['month']}月{DESK_DAY}日",
+            "era": self.read.era(),
             "imperial_prestige": character_input(
                 self.read.entities("audit", kind="world")[0].data
             )["imperial_prestige"],

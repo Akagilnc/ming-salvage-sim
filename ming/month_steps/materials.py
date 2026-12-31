@@ -87,8 +87,8 @@ def linked_state(
     } for entity in entities]}
 
 
-def encode_inputs(inputs: dict[str, Any]) -> str:
-    return json.dumps(inputs, ensure_ascii=False)
+def encode_inputs(court: Court, inputs: dict[str, Any]) -> str:
+    return json.dumps({"era": court.read.era(), **inputs}, ensure_ascii=False)
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
@@ -97,6 +97,7 @@ def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, An
     )} if isinstance(identity, Officials) and identity.people else {}
     return character_input({
         "date": date,
+        "era": court.read.era(),
         "context": context,
         "catalogue": court.read.query(identity),
         **({"speakers": [speakers[name] for name in identity.people if name in speakers]}

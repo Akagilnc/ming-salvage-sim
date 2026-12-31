@@ -65,7 +65,7 @@ class Echoes:
             self.court, (key for found in links.values() for key in found), date, "open",
             landed={(str(item), row["event"]) for item, rows in results.items() for row in rows},
         )
-        inputs = encode_inputs({
+        inputs = encode_inputs(self.court, {
             "today": desk_day(date), "since": desk_day(closing), "date": {k: date[k] for k in ("year", "month")},
             "treasury_wan": {k: round(v / WAN, 1) for k, v in self.court.read.treasury(live=True).items()},
             "items": [{"id": str(e.id), "key": e.key, "kind": e.kind, "unhandled": e.id in undone,
