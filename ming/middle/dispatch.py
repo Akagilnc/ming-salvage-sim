@@ -140,7 +140,7 @@ def prepare(
         existing[pair] = entity.snapshot()
         # Preserve non-payment fields already projected by project_facts.
         if changes and pair in projected:
-            for key in changes.keys() & {"taels", "arrears", "fiscal", "debt_taels"}:
+            for key in changes.keys() & {"taels", "arrears", "fiscal"}:
                 projected[pair]["data"][key] = changes[key]
 
     decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
@@ -298,7 +298,7 @@ def pay_first_month(
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
-    """Keep ordinary fields together and process each payment in declaration order."""
+    """Apply waivers before cash transfers within a fact, preserving transfer order."""
     for i, fact in enumerate(facts):
         fields = [c for c in fact.changes if c.field not in MONEY_FIELDS]
         if len(fields) == len(fact.changes):
@@ -306,7 +306,7 @@ def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
             continue
         if fields:
             yield i, False, fact.model_copy(update={"changes": fields})
-        for change in fact.changes:
+        for change in sorted(fact.changes, key=lambda c: c.field == "taels"):
             if change.field in MONEY_FIELDS:
                 yield i, True, fact.model_copy(update={"changes": [change]})
 
