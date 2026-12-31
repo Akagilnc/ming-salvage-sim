@@ -311,7 +311,7 @@ export function App() {
   const plaqueDate = settling ? closingMonth(game.desk.date) : game.date;
   const furniture = <DeskFurniture
     treasury={game.treasury} committed={committed} detail={game.treasury_detail} waitingNote={waitingNote}
-    year={plaqueDate.year} month={plaqueDate.month}
+    eras={game.eras} year={plaqueDate.year} month={plaqueDate.month}
     settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={!canAsk} onAskWang={onAskWang} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
@@ -328,7 +328,7 @@ export function App() {
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
     onAskWang={onAskWang} people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    draft={draft} setDraft={setDraft} replies={replies} displayDate={plaqueDate}
+    draft={draft} setDraft={setDraft} replies={replies} eras={game.eras} displayDate={plaqueDate}
     settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={{ ...game.desk, matters }} settling={settling} running={game.running} count={count} choosePending={choosePending}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
@@ -358,7 +358,7 @@ export function App() {
           {stats && <p className="reign-stats">
             在位 {stats.months} 个月 · 批红 {stats.approved} 疏 · 留中 {stats.held} 疏 · 改票 {stats.returned} 疏 · 强颁 {stats.forced} 次 · 召对 {stats.audiences} 场
           </p>}
-          <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.date.year, game.date.month)}
+          <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.eras, game.date.year, game.date.month)}
             {game.treasury?.国库 != null && ` · 太仓 ${formatTaels(game.treasury.国库)}`}
             {game.treasury?.内库 != null && ` · 内库 ${formatTaels(game.treasury.内库)}`}</p>
           <RequestNote streamError={streamError} error={error} form="p-sysline" />

@@ -65,7 +65,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
             inputs["fiscal_pressure"] = self.court.read.arrears_summary(date)
             if due_events := self.court.read.political_events_due(date):
                 inputs["due_events"] = due_events
-        result = await invoke(self.agent, encode_inputs(inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
+        result = await invoke(self.agent, encode_inputs(self.court, inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
         if result is not None:
             self.court.log.info("model output: %s", result.output)
 

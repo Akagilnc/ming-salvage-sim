@@ -81,6 +81,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     ]:
         source = f"{filename}.json/{collection}"
         expected = json.loads((CONTENT / f"{filename}.json").read_text())[collection]
+        if collection == "world":
+            expected[0]["era"] = {"name": "天启", "first_year": 1621}
         if collection == "regions":
             for region in expected:
                 if settle := region.get("fiscal", {}).get("settle"):
@@ -110,7 +112,8 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     assert offices["内阁大学士"]["multiple"] is True
     assert {offices[name]["external"] for name in ("巡抚", "知府", "卫指挥使")} == {True}
     assert {offices[name]["external"] for name in ("户部尚书", "南京户部尚书", "内阁大学士")} == {False}
-    assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency"}
+    assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency", "world"}
+    assert [e["data"] for e in visible if e["kind"] == "world"] == [{"era": {"name": "天启", "first_year": 1621}}]
     shown = {e["key"]: e["data"] for e in visible if e["kind"] == "person"}
     visible_fields = {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
     assert all(set(data) <= visible_fields for data in shown.values())
@@ -156,7 +159,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
     court = Court(path)
     # What the capital knew when he came to the throne stands as last month's news.
     assert {(f.detail["section"], f.detail["audience"]) for f in court.read.facts("audit", kind="desk")} == {("world", "public")}
-    assert {f.kind for f in court.read.facts("audit")} == {"desk", "matter", "petition"}
+    assert {f.kind for f in court.read.facts("audit")} == {"desk", "matter", "opening_era", "petition"}
     assert audit(path, replay=True) == audit(path)
     court.close()
     assert_first_night_opens(path)

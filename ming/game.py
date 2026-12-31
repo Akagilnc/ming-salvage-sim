@@ -252,7 +252,7 @@ class Game:
         waiting = self._waiting_people(facts)
         desk = self.month.presentation(facts.desk, pressed="month" in interactions, waiting=set(waiting))
         state: dict[str, Any] = {
-            "night": night, "date": facts.calendar.data,
+            "night": night, "date": facts.calendar.data, "eras": self.court.read.eras(),
             "treasury_detail": self.court.read.treasury_breakdown(),
             "treasury": self.court.read.treasury(
                 live=facts.game_over is not None or (facts.desk.filled and "month" not in interactions)

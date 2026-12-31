@@ -29,6 +29,11 @@ class GameOver(StrictModel):
     epitaph: str = Field(min_length=1, description="史官论崇祯失去皇位、性命或临朝之权的经过与教训，限150字。")
 
 
+class Era(StrictModel):
+    name: str = Field(min_length=1, description="年号本身，如天启。")
+    first_year: int = Field(strict=True, description="此年号元年所在的公元年。")
+
+
 class FiscalEnd(StrictModel):
     year: int
     month: int = Field(ge=1, le=12)
@@ -74,6 +79,7 @@ class OfficeFlag(RootModel[StrictBool]):
 FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
     ("region", "fund_transfer"): RegionTransfer,
     ("world", "game_over"): GameOver,
+    ("world", "era"): Era,
     ("affair", "monthly_funding"): MonthlyFunding,
     ("affair", "payment_policy"): PaymentPolicy,
     ("army", "payment_policy"): PaymentPolicy,
