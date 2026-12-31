@@ -212,7 +212,7 @@ export function DeskModal(props: DeskModalProps) {
         {desk.matters.map(matter => <Paper key={matter.id} matterId={matter.id} kicker={`${kicker} · 有司请旨`} title={matter.title}
           ask={<AskButton onAskWang={ask} label={matter.title} excerpt={() => matter.petitions.map(p =>
             [p.signer, p.text, p.options.map(o => o.title).join('、')].filter(Boolean).join('：')).join('\n')} />}
-          late={!matter.petitions.length && late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
+          late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
           entries={petitions(matter, props, { draft: activeDraft?.matterId === matter.id ? activeDraft : null, setDraft })} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
         {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
