@@ -114,7 +114,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     steps["world"] = world.model()
     report_count = len(kinds(player.client.get("/records").json(), "reported"))
     opened = player.press()
-    assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("month", None, 11)
+    assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("desk", None, 11)
     desk = opened["desk"]
     assert desk["rumour"] and [len(desk[k]) for k in ("echoes", "world", "waiting", "matters")] == [0, 1, 1, 1]
     # Each petitioner speaks for himself alone, the second having read what the first handed in.

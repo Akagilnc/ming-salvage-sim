@@ -199,8 +199,7 @@ class Game:
             return "desk"
         if facts.night and not facts.night.closed:
             return "audience"
-        # A month settles only from a press on (ADR 0167); the opening desk waits for its rulings unpressed.
-        return "month" if "month" in facts.interactions or (facts.desk.opened and not facts.desk.closed) else "desk"
+        return "month" if "month" in facts.interactions else "desk"
 
     def _waiting_people(self, facts: ActionFacts) -> list[str]:
         read = self.court.read

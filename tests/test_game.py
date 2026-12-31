@@ -3,6 +3,7 @@ import json
 from pydantic_ai.exceptions import ModelHTTPError
 
 from ming.audience import speech
+from tests.desk_models import matter, matters
 from tests.test_court import replaying
 from tests.test_desk import player
 
@@ -75,3 +76,19 @@ def test_shared_waiting_line_remains_until_last_admission(player):
     assert player.state["desk"]["waiting"] == [{"line": line}]
     court.set_hall(night_id, ["郭允厚"], [])
     assert player.state["desk"]["waiting"] == []
+
+
+def test_unruled_desk_shows_closed_night_failures(player, steps):
+    steps["matters"] = matters(matter("关宁欠饷", ["毕自严"]), months=1)
+    desk = player.press()["desk"]
+    assert desk["filled"] and desk["matters"][0]["petitions"][0]["choice"] is None
+    steps["scene"] = replaying([ModelHTTPError(429, "recording")])
+    steps["NightDeclaration"] = replaying([ModelHTTPError(429, "recording")])
+    assert player.act("open") == 204
+    player.act("say", words="还欠多少？")
+    assert player.act("dismiss") == 204
+    game = player.settle()
+    assert game["night"]["closed"]
+    assert game["failure"]["action"] == "translation"
+    assert game["reported"]["action"] == "say"
+    assert game["face"] == "desk"
