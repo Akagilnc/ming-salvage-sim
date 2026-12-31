@@ -382,7 +382,9 @@ def test_grants_after_province_falls(game_db):
         court.settle_accounts(court.read.calendar())
         parcels = data(court, "transfer").values()
         assert sorted((t["taels"], t["controlled_by"]) for t in parcels) == [(5000, "后金")] * 2 + [(10000, "后金")]
-        assert sorted(f.detail["taels"] for f in court.read.facts("audit", kind="possession_changed")) == [5000, 5000, 10000]
+        handed = court.read.facts("audit", kind="possession_changed")
+        assert sorted(f.detail["taels"] for f in handed) == [5000, 5000, 10000]
+        assert all(f.detail["date"] for f in handed)
         spend = pay(20000)["facts"][0] | {"entity_type": "affair", "entity": name}
         before = court.read.treasury(live=True)
         land(court, spend)

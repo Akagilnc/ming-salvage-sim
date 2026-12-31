@@ -144,6 +144,7 @@ class Accounts:
         entity = self.changed[pair]
         if kind == "arrived":
             detail["origin_ref"] = self.origins[detail["affair_id"]]
+        detail.setdefault("date", self.date)
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
         row.data = entity.data
