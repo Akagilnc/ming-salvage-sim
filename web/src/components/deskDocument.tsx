@@ -81,10 +81,9 @@ interface DeskModalProps extends DraftProps {
   settlingSince: number;
   running: boolean;
   count: number;
-  choosing: Set<string>;
   choosePending: boolean;
   notice: ReactNode;
-  onChoose: (petition: string, option: number, note?: string) => Promise<boolean>;
+  onChoose: (matterId: string, petition: string, option: number, note?: string) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -104,11 +103,24 @@ export type Draft = {
   note: string;
   // Keep the same options mounted when streamed choices arrive before the last response.
   submitting?: Petition[];
-  // Successful requests can precede their streamed choices.
-  remaining?: Set<string>;
+  retry?: boolean;
   accepted?: Record<string, number>;
 };
 type DraftProps = { draft: Draft | null; setDraft: React.Dispatch<React.SetStateAction<Draft | null>> };
+
+export type AcceptedByMatter = Map<string, Record<string, number>>;
+
+export function withAccepted(matters: Matter[], draft: Draft | AcceptedByMatter | null): Matter[] {
+  const byMatter = draft instanceof Map ? draft : draft?.accepted && new Map([[draft.matterId, draft.accepted]]);
+  if (!byMatter?.size) return matters;
+  return matters.map(matter => {
+    const accepted = byMatter.get(matter.id);
+    if (!accepted) return matter;
+    const petitions = matter.petitions.map(p => p.choice === null && Object.hasOwn(accepted, p.id)
+      ? { ...p, choice: accepted[p.id] } : p);
+    return { ...matter, petitions, ruled: petitions.length >= matter.signers.length && petitions.every(p => p.choice !== null) };
+  });
+}
 
 function currentDraft(draft: Draft | null, matters: Matter[]) {
   if (!draft) return null;
@@ -257,30 +269,26 @@ function answers(open: Petition[], title: string, selected?: Answer) {
   return result;
 }
 
-function openPapers(papers: Petition[], draft: Draft | null) {
-  return papers.filter(p => p.choice === null && (!draft?.remaining || draft.remaining.has(p.id)));
+function openPapers(papers: Petition[]) {
+  return papers.filter(p => p.choice === null);
 }
 
 function draftSpend(draft: Draft | null, matters: Matter[]) {
-  const open = openPapers(matters.find(m => m.id === draft?.matterId)?.petitions ?? [], draft);
+  const open = openPapers(matters.find(m => m.id === draft?.matterId)?.petitions ?? []);
   const choices = draft ? answers(open, draft.title, draft.selected) : [];
   return totalSpend(choices.map(({ paper, index }) => paper.options[index]));
 }
 
 function matterHolds(matter: Matter) {
   if (matter.ruled || matter.petitions.length < matter.signers.length) return [];
-  return answers(matter.petitions.filter(p => p.choice === null), hold);
+  return answers(openPapers(matter.petitions), hold);
 }
 
-async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose'], note?: string) {
-  const accepted: Record<string, number> = {};
+async function apply(matterId: string, choices: Answer[], onChoose: DeskModalProps['onChoose'], note?: string) {
   for (const [i, { paper, index }] of choices.entries()) {
-    if (!await onChoose(paper.id, index, note)) {
-      return { remaining: new Set(choices.slice(i).map(c => c.paper.id)), accepted };
-    }
-    accepted[paper.id] = index;
+    if (!await onChoose(matterId, paper.id, index, note)) return i;
   }
-  return null;
+  return choices.length;
 }
 
 function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps) {
@@ -288,7 +296,7 @@ function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModal
   const inFlight = useRef(false);
   const disabled = choosePending || acting;
   const bulkHolding = stage === 'holding';
-  const groups = desk.matters.map(matterHolds).filter(holds => holds.length > 0);
+  const groups = desk.matters.map(m => ({ id: m.id, holds: matterHolds(m) })).filter(g => g.holds.length);
   if (groups.length < 2 && !bulkHolding) return null;
   async function holdAll() {
     if (disabled || inFlight.current) return;
@@ -296,7 +304,9 @@ function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModal
     setDraft(null);
     setStage('holding');
     try {
-      await apply(groups.flat(), onChoose);
+      for (const { id, holds } of groups) {
+        if (await apply(id, holds, onChoose) < holds.length) break;
+      }
     } finally {
       inFlight.current = false;
       setStage('idle');
@@ -325,13 +335,8 @@ function petitions({ id, petitions: papers, signers }: Matter, props: DeskModalP
   const multi = Math.max(papers.length, signers.length) > 1;
   const pending = papers.length < signers.length;
   const { draft } = draftProps;
-  const open = draft?.submitting ?? openPapers(papers, draft);
-  const decided = papers.flatMap(p => {
-    if (draft?.submitting?.some(o => o.id === p.id)) return [];
-    if (p.choice !== null) return [p];
-    const choice = draft?.accepted?.[p.id];
-    return choice === undefined ? [] : [{ ...p, choice }];
-  });
+  const open = draft?.submitting ?? openPapers(papers);
+  const decided = papers.filter(p => p.choice !== null && !draft?.submitting?.some(o => o.id === p.id));
   return [
     multi ? <div className="petition-comparison" key="copies">{copies}</div> : copies[0],
     <div className="decision-document-section" key="ruling">
@@ -373,10 +378,10 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
   props: DeskModalProps;
 }) {
   const inFlight = useRef(false);
-  const disabled = props.choosePending || !!props.draft?.submitting || open.some(p => props.choosing.has(p.id));
+  const disabled = props.choosePending || !!props.draft?.submitting;
   function groupLabel(title: string) {
     if (title !== hold) return title;
-    return siblingApproved || draft?.remaining ? '留中余疏' : '全案留中';
+    return siblingApproved || draft?.retry ? '留中余疏' : '全案留中';
   }
   async function confirm() {
     if (!draft || disabled || inFlight.current) return;
@@ -386,13 +391,13 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
     let retry: Draft | null = draft;
     try {
       const choices = answers(open, draft.title, draft.selected);
-      const failed = await apply(choices, props.onChoose,
+      const applied = await apply(matterId, choices, props.onChoose,
         draft.title === revise ? draft.note.trim() : undefined);
-      if (!failed) retry = null;
-      else if (failed.remaining.size < choices.length) {
+      if (applied === choices.length) retry = null;
+      else if (applied > 0) {
         // The selected paper is always first. Only automatic holds remain after it succeeds.
         const next = draft.selected ? { matterId, title: hold, note: '' } : draft;
-        retry = { ...next, remaining: failed.remaining, accepted: { ...draft.accepted, ...failed.accepted } };
+        retry = { ...next, retry: true };
       }
     } finally {
       inFlight.current = false;
@@ -402,7 +407,7 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
   function option(title: string, content: ReactNode, selected?: Answer) {
     const pressed = draft?.title === title && draft.selected?.paper.id === selected?.paper.id
       && draft.selected?.index === selected?.index;
-    const retryHold = title === hold && multi && draft?.remaining;
+    const retryHold = title === hold && multi && draft?.retry;
     return <Fragment key={selected ? `${selected.paper.id}-${selected.index}` : title}>
       <button type="button" className="decision-option" aria-pressed={pressed}
         disabled={disabled || (!selected && !open.some(p => p.options.some(o => o.title === title)))}
