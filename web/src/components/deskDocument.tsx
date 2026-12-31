@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AskTopic, Desk, Entity, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
+import type { AskTopic, Desk, Entity, Era, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
@@ -65,6 +65,7 @@ export function deskReplies(desk: Desk) {
 }
 
 interface DeskModalProps extends DraftProps {
+  era: Era;
   displayDate: Desk['date'];
   replies: ReturnType<typeof deskReplies>;
   onAskWang?: AskWang;
@@ -87,12 +88,18 @@ interface DeskModalProps extends DraftProps {
   onClose: () => void;
 }
 
-export function formatMingDate(year: number, month: number, day?: number): string {
-  const era = year === 1627 ? '天启七年' : year === 1628 ? '崇祯元年'
-    : year > 1628 ? `崇祯${year - 1627}年` : `${year} 年`;
-  const months = ['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+// 1 to 99: reign years and months.
+function chineseNumber(value: number): string {
+  const digits = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const tens = Math.floor(value / 10);
+  return `${tens > 1 ? digits[tens] : ''}${tens ? '十' : ''}${digits[value % 10]}`;
+}
+
+export function formatMingDate(era: Era, year: number, month: number, day?: number): string {
+  const count = year - era.first_year + 1;
+  const reign = count < 1 ? `${year} 年` : `${era.name}${count === 1 ? '元' : chineseNumber(count)}年`;
   const suffix = day === undefined ? '' : day === 20 ? '廿日' : `${day}日`;
-  return `${era}${months[month]}月${suffix}`;
+  return `${reign}${month === 1 ? '正' : chineseNumber(month)}月${suffix}`;
 }
 
 type Answer = { paper: Petition; index: number };
@@ -165,7 +172,7 @@ export function DeskModal(props: DeskModalProps) {
     node.classList.add('desk-highlight');
     return () => node.classList.remove('desk-highlight');
   }, [target]);
-  const date = `${year} 年 ${month} 月 · ${formatMingDate(year, month, 20)}`;
+  const date = `${year} 年 ${month} 月 · ${formatMingDate(props.era, year, month, 20)}`;
   const preview = draftSpend(activeDraft, desk.matters);
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.

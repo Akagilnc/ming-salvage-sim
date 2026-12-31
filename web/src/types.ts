@@ -51,6 +51,8 @@ export type TreasuryDetail = { date: Desk["date"]; movements_date?: Desk["date"]
   unpaid?: Record<string, number>;
   net: number;
 }>;
+// The era in force: first_year is the Gregorian year of its 元年.
+export interface Era { name: string; first_year: number }
 export interface Snapshot {
   navigation: number;
   saves: { name: string; saved_at: number }[];
@@ -66,6 +68,7 @@ export interface Snapshot {
     treasury_detail: TreasuryDetail | null;
     face: 'desk' | 'audience' | 'month';
     date: { year: number; month: number };
+    era: Era;
     night: Night | null;
     running: boolean;
     failure: Interaction | null;
