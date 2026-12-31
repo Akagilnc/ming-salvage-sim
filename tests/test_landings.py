@@ -308,13 +308,48 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             })
 
 
+def transfer(source, target, purpose, amount):
+    return {"entity_type": "account", "entity": source, "create": False, "text": purpose,
+            "changes": [{"field": "taels", "value": -amount, "purpose": purpose,
+                         "counterpart": {"entity_type": "account", "entity": target}}]}
+
+
+def test_alias_loans(player):
+    player.night(facts=[transfer(source, "太仓", "借支", 1_000_000) for source in ("内库", "节慎库")])
+    player.settle()
+    read = player.client.app.state.web.game.court.read
+    assert read.arrears_summary(read.calendar().data)["debt_taels"] == {"国库": {"内库": 1_000_000, "节慎库": 600_000}}
+
+
+def test_waiver_and_repayment(player):
+    read = player.client.app.state.web.game.court.read
+    before = read.entities("audit", kind="account", key="内库")[0].data["taels"]
+    repay = transfer("国库", "内库", "归还", 800_000)
+    repay["changes"].append({"field": "forgiven_taels", "value": 100_000, "counterpart": repay["changes"][0]["counterpart"]})
+    player.night(facts=[transfer("内库", "国库", "借支", 600_000), repay])
+    player.settle()
+    assert read.entities("audit", kind="account", key="内库")[0].data["taels"] == before - 100_000
+    assert read.arrears_summary(read.calendar().data)["debt_taels"] == {}
+
+
+@pytest.mark.parametrize("secret_first", [True, False])
+def test_loan_visibility_by_creditor(player, steps, secret_first):
+    public = transfer("节慎库", "国库", "借支", 20_000)
+    player.night(decree("密借帑银。", handler="王承恩"), facts=[] if secret_first else [public])
+    steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
+    assert player.press()["failure"] is None
+    read = player.client.app.state.web.game.court.read
+    date = read.calendar().data
+    if secret_first:
+        assert read.arrears_summary(date, "open")["debt_taels"] == {}
+        player.night(facts=[public])
+        player.settle()
+    assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 10_000, "节慎库": 20_000}}
+    assert read.arrears_summary(date, "open")["debt_taels"] == {"国库": {"节慎库": 20_000}}
+
+
 def test_treasury_loan_survives_closed_affair(player, steps):
     affair = {"entity_type": "affair", "entity": "太仓借支", "text": "银已收讫", "create": True, "changes": []}
-
-    def transfer(source, target, purpose, amount):
-        return {"entity_type": "account", "entity": source, "create": False, "text": purpose,
-                "changes": [{"field": "taels", "value": -amount, "purpose": purpose,
-                             "counterpart": {"entity_type": "account", "entity": target}}]}
 
     received = []
     steps["NightDeclaration"] = replaying([
@@ -364,10 +399,3 @@ def test_treasury_loan_survives_closed_affair(player, steps):
     assert surplus["国库"]["debt_taels"] == {}
     case, = read.entities("audit", kind="affair")
     assert read.affair_material([case], read.calendar().data)[case.id]["remaining_taels"] == 800_000 - lent
-
-    player.night(decree("密借帑银。", handler="王承恩"))
-    steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
-    assert player.press()["failure"] is None
-    date = read.calendar().data
-    assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 10_000}}
-    assert read.arrears_summary(date, "open")["debt_taels"] == {}
