@@ -112,7 +112,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             assert {e["kind"] for e in responses["class"]["catalogue"]} == {"person"}
             capital, provinces, abroad = ({r["key"] for r in responses[k]["catalogue"]} for k in ("class", "provinces", "abroad"))
             assert "秦士文" in capital and "秦良玉" in provinces and "德川家光" in abroad
-            assert {"秦良玉", "张论"} <= {r["key"] for r in responses["sichuan"]["catalogue"]} <= provinces
+            assert {"秦良玉", "尹同皋"} <= {r["key"] for r in responses["sichuan"]["catalogue"]} <= provinces
             assert not (capital & provinces or capital & abroad or provinces & abroad)
             assert capital | provinces | abroad == {p.key for p in court.entities(identity, kind="person")}
             assert {e["key"] for e in responses["named"]["entities"]} == {"秦良玉", "德川家光"}
