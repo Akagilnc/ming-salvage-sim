@@ -1,3 +1,5 @@
+.audience-face .drawer-scrim { bottom: 0; }
+
 /* The study vignette covers the stage. The audience modal stacks above it; drawers stay above that. */
 .audience-face > .modal-bg-chat {
   z-index: 2;

@@ -36,7 +36,7 @@ export interface Desk {
   echoes: { decree_id: string; title: string; line: string; detail: string }[];
   reports: { decree_id: string; item_id: string; handler: string; text: string }[];
   matters: Matter[];
-  world: { line: string }[];
+  world: { line: string; priority?: '头条' | '大事' | '琐事' }[];
   waiting: { line: string }[];
   delayed: string[];
   filled: boolean;

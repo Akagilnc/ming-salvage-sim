@@ -10,9 +10,14 @@ export function sceneBlocks(text: string, streaming = false): Block[] {
   for (const [index, line] of lines.entries()) {
     if (streaming && index === lines.length - 1 && line.startsWith('【') && !line.includes('】')) continue;
     const end = line.startsWith('【') ? line.indexOf('】') : -1;
-    if (end > 0) blocks.push({ speaker: line.slice(1, end), text: line.slice(end + 1) });
-    else if (blocks.length) blocks[blocks.length - 1].text += '\n' + line;
-    else blocks.push({ speaker: '', text: line });
+    const previous = blocks.at(-1);
+    const speaker = end > 0 ? line.slice(1, end) : '';
+    const body = line.slice(end + 1);
+    if (previous && (end < 0 || (speaker === '旨' && previous.speaker === '旨'))) {
+      previous.text += '\n' + body;
+    } else {
+      blocks.push({ speaker, text: body });
+    }
   }
   return blocks;
 }
@@ -25,7 +30,6 @@ export function lastSpeaker(blocks: Block[], hall: string[]): string {
   return speaker;
 }
 
-// Speech, whisper, edict and narration. sceneBlocks still splits the text, one marker per block.
 function blockForm(speaker: string): { className: string; who?: string } {
   if (speaker === '王承恩·低语') return { className: 'p-whisper', who: '王承恩' };
   if (speaker === '旁白' || !speaker) return { className: 'p-narr' };

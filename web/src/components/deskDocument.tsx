@@ -101,6 +101,24 @@ function currentDraft(draft: Draft | null, matters: Matter[]) {
   return draft;
 }
 
+function worldSections(entries: Desk['world']) {
+  const groups: Record<NonNullable<Desk['world'][number]['priority']>, ReactNode[]> = { 头条: [], 大事: [], 琐事: [] };
+  entries.forEach(({ line, priority = '大事' }, index) => {
+    groups[priority].push(<Entry key={index} text={line} />);
+  });
+  const sections: ReactNode[] = [];
+  if (groups.头条.length) sections.push(<div key="头条" className="world-headlines">
+    <span className="decision-section-label">头条</span>{groups.头条}
+  </div>);
+  if (groups.大事.length) sections.push(<div key="大事">
+    <span className="decision-section-label">大事</span>{groups.大事}
+  </div>);
+  if (groups.琐事.length) sections.push(<details key="琐事" className="world-briefs">
+    <summary>琐事简报（{groups.琐事.length} 条）</summary>{groups.琐事}
+  </details>);
+  return sections;
+}
+
 export function DeskModal(props: DeskModalProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const { desk, target, treasury, committed } = props;
@@ -155,7 +173,8 @@ export function DeskModal(props: DeskModalProps) {
         ]} />
         <Paper kicker={kicker} title="候见" late={false} entries={lines(desk.waiting)} />
         <Paper kicker={kicker} title="天下事"
-          ask={<AskButton onAskWang={ask} label="本月天下事" excerpt={() => worldEntries.map(e => e.line).join('\n')} />} late={late('world')} entries={lines(worldEntries)} />
+          ask={<AskButton onAskWang={ask} label="本月天下事" excerpt={() => worldEntries.map(e => e.line).join('\n')} />}
+          late={late('world')} entries={worldSections(worldEntries)} />
         {desk.whisper?.trim() && <Paper kicker={kicker} title="御前低语 · 王承恩" late={false}
           entries={[<Entry key="whisper" text={desk.whisper} />]} />}
         {!props.settling && <BulkHold {...props} setDraft={setDraft} />}
@@ -230,23 +249,34 @@ async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose']) {
 }
 
 function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps & Pick<DraftProps, 'setDraft'>) {
-  const [bulkHolding, setBulkHolding] = useState(false);
+  const [stage, setStage] = useState<'idle' | 'confirm' | 'holding'>('idle');
+  const inFlight = useRef(false);
+  const disabled = choosePending || acting;
+  const bulkHolding = stage === 'holding';
   const groups = desk.matters.map(matterHolds).filter(holds => holds.length > 0);
   if (groups.length < 2 && !bulkHolding) return null;
   async function holdAll() {
+    if (disabled || inFlight.current) return;
+    inFlight.current = true;
     setDraft(null);
-    setBulkHolding(true);
+    setStage('holding');
     try {
       await apply(groups.flat(), onChoose);
     } finally {
-      setBulkHolding(false);
+      inFlight.current = false;
+      setStage('idle');
     }
   }
   return <div className="decision-document bulk-hold">
     <strong>有司请旨</strong>
-    <button type="button" className="secondary-action" disabled={choosePending || bulkHolding || acting} onClick={holdAll}>
+    {stage === 'confirm' ? <div className="decision-confirm">
+      <button type="button" className="primary-action" disabled={disabled} onClick={holdAll}>
+        确认留中余下 {groups.length} 案
+      </button>
+      <button type="button" className="secondary-action" onClick={() => setStage('idle')}>取消</button>
+    </div> : <button type="button" className="secondary-action" disabled={disabled || bulkHolding} onClick={() => setStage('confirm')}>
       {bulkHolding ? '正在留中…' : '其余全留中'}
-    </button>
+    </button>}
   </div>;
 }
 
@@ -294,6 +324,10 @@ function groupLabel(title: string) {
   return title === hold ? '全案留中' : title;
 }
 
+function optionTitle(title: string) {
+  return title.replace(/^拟批：\s*/, '');
+}
+
 function Options({ matterId, open, multi, siblingApproved, props, draft, setDraft }: DraftProps & {
   matterId: string;
   open: Petition[];
@@ -302,6 +336,10 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
   props: DeskModalProps;
 }) {
   const inFlight = useRef(false);
+  const confirmBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (draft) confirmBar.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [draft]);
   const disabled = props.choosePending || open.some(p => props.choosing.has(p.id));
   function select(title: string, selected?: Answer) {
     const cost = totalSpend(answers(open, title, selected).map(({ paper, index }) => paper.options[index]));
@@ -329,7 +367,7 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
       return <button type="button" className="decision-option" disabled={disabled} key={`${p.id}-${index}`}
         aria-pressed={draft?.selected?.paper.id === p.id && draft.selected.index === index}
         onClick={() => select(title, { paper: p, index })}>
-        <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + title}</MarkdownText></span>
+        <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + optionTitle(title)}</MarkdownText></span>
         <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
       </button>;
     }))}
@@ -337,9 +375,9 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
       disabled={disabled || !open.some(p => p.options.some(o => o.title === title))}
       aria-pressed={draft?.title === title && !draft.selected}
       onClick={() => select(title)}>{groupLabel(title)}</button>)}
-    {draft && <div className="decision-confirm">
+    {draft && <div className="decision-confirm" ref={confirmBar}>
       <span>拟批：{multi && draft.selected && source(draft.selected.paper)}
-        {draft.selected ? draft.title : groupLabel(draft.title)}</span>
+        {draft.selected ? optionTitle(draft.title) : groupLabel(draft.title)}</span>
       <button type="button" className="primary-action" disabled={disabled} onClick={confirm}>落朱批</button>
       <button type="button" className="secondary-action" onClick={() => setDraft(null)}>取消</button>
     </div>}
