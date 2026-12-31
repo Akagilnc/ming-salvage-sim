@@ -58,7 +58,7 @@ async def read_records(
     world 天下状态，calendar 历法，historical_event 历史事件，relationship 关系事件，relationship_summary 关系底色，affair 事务，decree 圣旨。office 或 incumbency 点名查官职与现任。
     追查进展可按 affair 查目录再点事务名。官员只见本人所知及传开的说法；多人同查时，person 标明谁有此见闻，旁人不因此知情，reported 不保证属实。
     key 是一个或多个账本正名或别名；点名才取实体数据与可读事件全文。date 是月份（year、month）；点名时限定事件月份，否则列该月有事件的实体。
-    scope 的筛目录字段：office 用 department（衙门），territory 用 region（账本地区）、level（属地级别）；筛目录字段与 kind 不匹配时返回 invalid_scope。给 key 时按正名或别名查详情，不用这些字段筛选点名结果。
+    scope 的筛目录字段：office 用 department（衙门），territory 用 region（账本地区）、level（属地级别）；person 按所在分 level（在京、各省、外藩外国），也可按 region 查账本地区。人物目录未指定范围或月份时只列在京者。筛目录字段与 kind 不匹配时返回 invalid_scope。给 key 时按正名或别名查详情，不用这些字段筛选点名结果。
     字段的 read 放入 scope.read 取大字段；next 放入 scope.after 续页，保留 scope.read 及其他查询参数不变；换字段时换 read 并清空 after。没有 next 即本次取阅结束。
     字符串以 text 接齐，数组以 items 追加，对象以 object 合并；fragment.text 是单条 JSON 的片段，接齐再解码。
     官职结果 status：occupied 有正任，vacant 此缺现无人在任，acting 无正任而有暂署（暂署含义见共同概念）；

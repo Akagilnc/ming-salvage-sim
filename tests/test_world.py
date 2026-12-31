@@ -103,7 +103,9 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
     assert player.press()["failure"] is None
     assert len(calls) == 2
     assert calls[0]["origin_turn"]["emperor_words"] == "就这样颁。"
-    assert any("黄立极" in seat["不能到场"] for seat in calls[0]["bench"])
+    bench = calls[0]["bench"]
+    assert bench["holders"]["户部尚书"] == ["郭允厚"] and "四川巡按御史" not in bench["holders"]
+    assert all("黄立极" not in names for role in bench.values() for names in role.values())
     verdict, = court.read.facts("audit", kind="deliberation")
     assert verdict.detail["signer"] == "郭允厚"
 

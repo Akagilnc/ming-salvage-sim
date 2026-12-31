@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext
 from pydantic_ai.models import Model
 
+from ming.middle.appointments import APPOINTMENT_ROLES
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask, gather_or_raise
@@ -22,7 +23,7 @@ from ming.month_steps.materials import TITLES, Deliberation, linked_state, promp
 @dataclass
 class Council(Materials):
     present: set[str]
-    seats: list[dict[str, Any]]
+    seats: dict[str, dict[str, list[str]]]
     prestige: int
     links: dict[UUID, dict[UUID, tuple[str, str]]]
 
@@ -53,7 +54,7 @@ class Deliberations:
         deps_type=Council,
         tools=[read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 列各官缺正任、暂署和不能到场者，按职掌与实况由在京可任事者署名议处。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -68,13 +69,10 @@ class Deliberations:
         read = self.court.read
         present = set(read.capital_people())
         seats = read.outer_seats()
-        members = {name for s in seats for name in s["holders"] + s["acting"]}
-        if not members.intersection(present):
+        bench = {role: {s["territory"] + s["office"]: names for s in seats if (names := [n for n in s[role] if n in present])}
+                 for role in APPOINTMENT_ROLES}
+        if not any(bench.values()):
             return
-        away = read.entities("audit", kind="person", key=sorted(members - present)) if members - present else ()
-        absent = {p.key: {k: p.data.get(k) for k in ("location", "status", "transit_to")} for p in away}
-        bench = [{"官职": s["office"], "正任": s["holders"], "暂署": s["acting"],
-                  "不能到场": {n: absent[n] for n in s["holders"] + s["acting"] if n in absent}} for s in seats]
         prestige = read.entities("audit", kind="world")[0].data["imperial_prestige"]
         nights: dict[str, NightView] = {key: self.court.night(UUID(key)) for key in {t.entity.data["night_id"] for t in pending}}
         links = read.links([t.entity for t in pending])

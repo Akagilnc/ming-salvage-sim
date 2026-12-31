@@ -17,7 +17,7 @@ from ming.middle import queries
 from ming.middle.appointments import (
     ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_matches, office_pairs, office_resolution,
 )
-from ming.middle.calendar import CAPITAL, DESK_DAY, calendar_row, next_month, previous_month
+from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
 from ming.middle.fiscal import settling_province
@@ -26,7 +26,7 @@ from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
-from ming.middle.record_queries import RecordQuery
+from ming.middle.record_queries import IN_CAPITAL, RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, standing, visible_appointments,
@@ -460,8 +460,7 @@ class Records:
         rows = self._ledger.read(ENTITY_ROWS.with_only_columns(
             E.key, E.id, E.data["waiting_audience"].as_boolean().label("waiting"),
         ).where(
-            E.kind == "person", E.data["location"].as_string() == CAPITAL,
-            func.coalesce(E.data["transit_to"].as_string(), "") == "",
+            E.kind == "person", IN_CAPITAL,
             func.coalesce(E.data["status"].as_string(), "active") == "active",
         ))
         return {r["key"]: (r["id"], bool(r["waiting"])) for r in rows}
@@ -471,15 +470,10 @@ class Records:
 
     def outer_seats(self) -> list[Item]:
         departments = ["内阁", "都察院", *(d + suffix for d in "吏户礼兵刑工" for suffix in ("部", "科"))]
-        offices = self._ledger.read(ENTITY_ROWS.with_only_columns(E.key).where(
-            E.kind == "office", E.data["department"].as_string().in_(departments)))
-        names = [o["key"] for o in offices]
-        seats = [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
-            E.kind == "incumbency", E.data["office"].as_string().in_(names)))]
-        occupied = {s["office"] for s in seats}
-        seats.extend({"office": name, "holders": [], "acting": []} for name in names
-                     if name not in occupied and name.endswith(("尚书", "首辅", "都御史", "都给事中")))
-        return seats
+        offices = ENTITY_ROWS.with_only_columns(E.key).where(
+            E.kind == "office", E.data["department"].as_string().in_(departments))
+        return [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
+            E.kind == "incumbency", E.data["office"].as_string().in_(offices)))]
 
     def events_due(self, date: Item) -> tuple[list[Item], list[EntityView]]:
         return events_due(self._ledger, date, self.entities("world", kind="historical_event"))
