@@ -134,6 +134,16 @@ python -m pytest tests/test_web.py -q
 
 CI 命令以 [ci.yml](.github/workflows/ci.yml) 为准。P8、禁正则、禁裸 noqa 和 Python 单文件行数检查覆盖全仓，pyright strict 与分层检查限定游戏包。
 
+### 桌面浏览器冒烟测试
+
+激活上面的 Python 虚拟环境并装好前端依赖后，首次在 `web/` 运行 `npx playwright install chromium`。之后从仓库根目录运行：
+
+```bash
+npm --prefix web run e2e
+```
+
+脚本构建前端，在临时目录开局，用录制回复离线检查御案、奏疏、过月确认和名册。两种桌面尺寸的全页截图保存在 `web/output/e2e/`。
+
 ### 读表示范：月历与夜
 
 设计真源见 [ADR 0160](docs/adr/0160-read-tables-by-library-projection.md)。照着新增读法时，沿这条链看：
