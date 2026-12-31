@@ -186,12 +186,12 @@ export function DeskModal(props: DeskModalProps) {
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
           entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
-        {!props.settling && <footer className="decision-document desk-complete">
-          {pendingPapers.length === 0 && <strong>案头奏疏已批毕</strong>}
-          <button type="button" disabled={props.acting || props.choosePending} onClick={props.onOpenAudience}>召对</button>
-          <button type="button" disabled={props.acting || props.choosePending} onClick={props.onMonth}>过月</button>
-        </footer>}
       </article>
+      {!props.settling && <footer className="decision-document desk-complete">
+        {pendingPapers.length === 0 && <strong>案头奏疏已批毕</strong>}
+        <button type="button" disabled={props.acting || props.choosePending} onClick={props.onOpenAudience}>召对</button>
+        <button type="button" disabled={props.acting || props.choosePending} onClick={props.onMonth}>过月</button>
+      </footer>}
     </div>
   </section>;
 }

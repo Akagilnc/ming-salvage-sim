@@ -13,16 +13,27 @@
   overflow: hidden;
 }
 .hud2-bg {
-  /* The backdrop paints five header slots and nine hanging signs. Keep only the occupied ones. */
-  clip-path: polygon(0 0, 57.3% 0, 57.3% 13%, 83% 13%, 83% 0,
-    100% 0, 100% 31.8%, 86% 31.8%, 86% 79%, 100% 79%, 100% 100%, 0 100%);
+  --hall: url("/bg_hud_night_concept2.png");
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  user-select: none;
+  background: var(--hall) center / 100% 100%;
   pointer-events: none;
+}
+/* Extend the beam above the empty slots and the wall beside the unused signs. */
+.hud2-bg::before, .hud2-bg::after {
+  content: "";
+  position: absolute;
+  background-image: var(--hall);
+}
+.hud2-bg::before {
+  inset: 4% 17.5% 86.6% 57.3%;
+  background-size: 100cqw 800cqh;
+  background-position: -57.3cqw -22cqh;
+}
+.hud2-bg::after {
+  inset: 30.3% 5.2% 20.5% 86%;
+  background-size: 800cqw 100cqh;
+  background-position: -674cqw -30.3cqh;
 }
 
 /* 透视梯形容器：内容正放，被 matrix3d 压斜 */

@@ -4,7 +4,7 @@ import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallHead } from './components/audienceFace';
 import { canAskWang, DeskModal, deskReplies, type Drafts, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
-import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
+import { CenterModal, DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
@@ -127,6 +127,7 @@ export function App() {
   const [pendingWords, setPendingWords] = React.useState('');
   const [askTopic, setAskTopic] = React.useState<AskTopic | null>(null);
   const [input, setInput] = React.useState('');
+  const [confirmMonth, setConfirmMonth] = React.useState(false);
   const [panel, selectPanel] = React.useState<Panel>(null);
   const [deskTarget, setDeskTarget] = React.useState<DeskTarget>();
   function setPanel(next: Panel, target?: DeskTarget) {
@@ -305,7 +306,11 @@ export function App() {
     });
   }
   function onMonth() {
-    if (count && !window.confirm(`尚有 ${count} 件未批，过月后按留中处理。确认过月？`)) return;
+    if (count) setConfirmMonth(true);
+    else advanceMonth();
+  }
+  function advanceMonth() {
+    setConfirmMonth(false);
     closePanel();
     void action({ action: 'month' });
   }
@@ -376,14 +381,24 @@ export function App() {
       header={header} hallHead={hallHead} said={said} foot={foot} drawer={recordDrawer}
       live={audience ? delta : ''} waitingReply={audience && acting && !delta} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
-    return <main className="game-shell">
-      <div className="hud2-stage">
-        {furniture}
-        {month && game.running ? <WaitingSlip /> : null}
-        <div className="hud2-sysslot">{top === 'face' ? notice : null}</div>
-      </div>
-      {layers}
-    </main>;
+    return <>
+      <main className="game-shell" inert={confirmMonth}>
+        <div className="hud2-stage">
+          {furniture}
+          {month && game.running ? <WaitingSlip /> : null}
+          <div className="hud2-sysslot">{top === 'face' ? notice : null}</div>
+        </div>
+        {layers}
+      </main>
+      {confirmMonth && <CenterModal title={`尚有 ${count} 件未批，过月后按留中处理。确认过月？`} onClose={() => setConfirmMonth(false)}>
+        <div className="game-menu">
+          <div className="menu-row">
+            <button type="button" className="menu-btn primary" disabled={deskActionDisabled} onClick={advanceMonth}>确认过月</button>
+            <button type="button" className="menu-btn" autoFocus onClick={() => setConfirmMonth(false)}>再看看</button>
+          </div>
+        </div>
+      </CenterModal>}
+    </>;
   }}</Stream>;
 }
 

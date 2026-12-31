@@ -52,7 +52,7 @@ export function DeskFurniture(props: SituationProps & {
     onAskWang: props.settling || props.audienceDisabled ? undefined : props.onAskWang,
   };
   return <>
-    <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
+    <div className="hud2-bg" />
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onJump={props.onJump} />
     <TopPlaque left="25.0%" label={<>大明 {props.settling && <span className="p-year-tag">核账</span>}</>}
@@ -231,19 +231,26 @@ export function DeskMenu(props: {
   onSettings?: () => void;
   onOrders?: () => void;
 }) {
-  return <section className="center-layer" role="dialog" aria-modal="true" aria-label="游戏菜单">
+  return <CenterModal title="游戏菜单" onClose={props.onClose} closeButton>
+    {props.notice}
+    <div className="game-menu">
+      {props.onSettings && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onSettings}>设置</button></div>}
+      <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onMainMenu}>回主菜单</button></div>
+      {props.onOrders && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onOrders}>案头</button></div>}
+    </div>
+  </CenterModal>;
+}
+
+export function CenterModal(props: { title: string; onClose: () => void; closeButton?: boolean; children: ReactNode }) {
+  return <section className="center-layer" role="dialog" aria-modal="true" aria-label={props.title}
+    onKeyDown={event => { if (event.key === 'Escape') props.onClose(); }}>
     <div className="center-scrim" onClick={props.onClose} />
     <div className="center-modal">
       <header className="center-modal-header">
-        <h1>游戏菜单</h1>
-        <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}><CloseMark size={18} /></button>
+        <h1>{props.title}</h1>
+        {props.closeButton && <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={props.onClose}><CloseMark size={18} /></button>}
       </header>
-      {props.notice}
-      <div className="game-menu">
-        {props.onSettings && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onSettings}>设置</button></div>}
-        <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onMainMenu}>回主菜单</button></div>
-        {props.onOrders && <div className="menu-row"><button type="button" className="menu-btn" onClick={props.onOrders}>案头</button></div>}
-      </div>
+      {props.children}
     </div>
   </section>;
 }
