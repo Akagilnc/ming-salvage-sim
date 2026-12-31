@@ -1,6 +1,7 @@
 # Ming_LLM — 项目 CLAUDE.md
 
 ## 📚 工作手册（每回合开始前必查，别凭"我以为"）
+- **[docs/design-principles.md](docs/design-principles.md)** — 核心设计宪法（正反例与引擎边界）+ **[ADR 0169](docs/adr/0169-no-engine-gameplay-gates.md)** 禁设玩法门禁。
 - **[docs/adr/0164-four-layers.md](docs/adr/0164-four-layers.md)** — 四层分工、四条规矩、中间层边界。**[0165](docs/adr/0165-unhandled-definition.md)** 接不住。**[0166](docs/adr/0166-stack-and-code-shapes.md)** 技术栈与合法代码形状。**[0159](docs/adr/0159-ledger-entities-events-and-landing.md)** 账本（实体＋事件）、落账与重交。**动任何代码前查。**
 - **[docs/AUDIENCE_NORTH_STAR.md](docs/AUDIENCE_NORTH_STAR.md)** — 召对体验**北极星案例**（单场·越次召对·杨嗣昌 + 连场·乾清宫一夜）：召对记录全文 + 海报 html + 王承恩递话旁白层 + 召对流程用词。**做 / 评召对时对着它比。**
 - **[M11「北极星·召对效果」总计划/进度 = issue #486](https://github.com/Akagilnc/ming-salvage-sim/issues/486)** 大方向执行顺序 
@@ -19,7 +20,8 @@
 - **P2 军备/城防建模（数据轴，判战永远 LLM 软判，代码只 clamp 不算胜负）**：军队 `firearm_equipment` 0-100（鸟铳，野战+守城）、`cannon_equipment` 随军红夷炮门数 cap 12（野战带不动多）；地区 `city_level` 0-5（静态史实分级，京师5）、`cannon` 城防红夷炮门数 cap=`city_level×8`（城头炮，守城关键）。佛郎机轻炮归 firearm；随军炮利攻、城防炮利守。
 - **P4 呈现层：DB 有数，皇帝无表**：玩家（皇帝）**不见裸数值**——忠诚/能力/家产等一律定性叙事呈现（「军事能力优秀」，不是「98」；家产例外——报约数放行：「家赀约数十万两」式奏报口吻合法）；皇帝透过奏对/行为/传闻读人，不看角色卡。数值照旧活在 DB 供引擎（与 P2 不冲突：P2 管引擎侧建模，P4 管呈现侧翻译）。配套方向：锦衣卫可查家产但不保证准、精度拟挂目标「阴谋」类能力；叙事可留线索（「国丈哭穷」本身就是信息）。落 prompt 时用正向表述（「以奏疏口吻定性描述人物」）。
 - **P5 LLM 流程并行优先**：设计任何涉 LLM 调用的流程，**第一考虑「能不能并行 LLM 调用以缩短用户等待」**。单次 LLM 调用就很慢（召对回话 ~15-30s、simulator ~47s+、extractor ~30s、codex 每调用 ~15s 固定开销）= UX 真瓶颈；而**写 DB 多写几次根本无所谓**（毫秒级、免费）。密令抽取从对话上下文取→与回话并行；结算 extractor 多模块无依赖→并行。**严禁为「省 DB 写次数 / 少建几条记录 / 少加一列」而把本可并行的 LLM 调用串起来 = 拿免费的换最贵的。** streaming 也是缩短**感知**等待的手段（simulator 边算边出填等待）。
-- **P6 判断与文字都归 LLM**（owner 2026-12-31 补强）：引擎只管物理事实账本（补 LLM 记忆之限）和客观物理演进，对戏剧、政治无裁决权、无控制权。LLM 按人物和局势做决定、判胜负、写台词，代码不改一字。严禁低智能（代码、规则、清单）控制高智能（LLM）：禁烈度公式、配额、概率门，禁写死条目数或联署人数上限，禁用 if-else 枚举触发条件教 LLM 演戏，禁用白名单锁死事件结局（如 `terminal_reason`），禁针对旧台词逐句打补丁封杀。绝不人为封堵玩家行动（如以史实、写实为由删掉「强颁」），真实后果与反噬交给物理世界和 LLM。LLM 表现差，只调它能看见的事实、角色定位、自由提示词和 UI 分层呈现。
+- **P6 判断与文字都归 LLM**：引擎只管物理事实账本与客观物理推进，不设玩法门禁，不做人工告警计数，严禁用上限、触发器或白名单控制 LLM。
+  玩家什么都能做，反馈与危机感来自世界演化和事件优先级。见[设计原则](docs/design-principles.md)与 [ADR 0169](docs/adr/0169-no-engine-gameplay-gates.md)。
 - **P7 文字模板=违宪**：玩家可感文本由 LLM 从特征化输入长出；固定句式/占位符拼装/单句模板不问理由判死。LLM 游戏与普通文本游戏的全部区别=玩家几句话摸不到模板的底。「同一话术呈皇帝」=大臣会骗人（真伪同以可信口吻呈上）。呈现准绳=docs/AUDIENCE_NORTH_STAR.md。 标题、菜单、按钮、过月／等待／锁定提示等界面固定话语不在此列——「这只是游戏必备的固定提示」。
 
 - **P8 代码规模上限**：「max-statements 200 条语句；另 max-args 5、max-branches 12、max-locals 15、max-returns 6　max-module-lines 1000 」
@@ -51,6 +53,7 @@
 ## 规则
 
 - **不考虑老存档向后兼容（owner 2026-12-30 拍）**：游戏尚在早期迭代，严禁为兼容老存档写回退分支或双口径读取，直接按新结构写。
+- **`CLAUDE.md` 限 150 行内**：只放红线与文档索引；细则、正反例进 `docs/design-principles.md` 与 ADR，审查清单进 `.claude/rules/` 与 `.cursor/BUGBOT.md`。
 - **本仓分支规则**：任何代码工作先开分支，**纯叙事文档可直改 main**。上述金手指建筑移除后，`content/buildings.json` 不再享有常驻例外。
 - **`probe/tianmu-fiscal` 孤本分支勿删**（#72 squash 后 22 轮评审迭代史只活在该分支）。
 - 测试分级见本文件「## 测试分级」。
