@@ -14,7 +14,7 @@ from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
     POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
-    paid_in, payable_army as payable_army, Payment, allocate, active_policy,
+    paid_in, payable_army as payable_army, Payment, hand_over, allocate, active_policy,
 )
 
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -143,6 +143,8 @@ class Accounts:
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
         row.data = entity.data
+        if kind == "arrived" and (region := self.regions_by_key.get(entity.data["location"])):
+            hand_over(entity, region.data.get("controlled_by"), self.record)
 
     def income(
         self, source: EntityView, account: str, amount: float, category: str

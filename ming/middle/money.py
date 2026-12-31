@@ -230,16 +230,23 @@ def index_parcel(cargo: Item, case: Item | None, region: Item | None) -> None:
         case["parcels"][cargo["id"]] = cargo
 
 
+def hand_over(cargo: Entity, owner: str | None, record: Callable[[Entity, str, Item, Item], None]) -> bool:
+    data = cargo.data
+    if not owner or not data["taels"] or data["controlled_by"] == owner:
+        return False
+    record(cargo, "possession_changed", {"from": data["controlled_by"], "to": owner, "taels": data["taels"],
+                                          "location": data["location"]}, {"controlled_by": owner})
+    return True
+
+
 def change_possession(region: Entity, projected: dict[tuple[str, str], Item], known: Callable[..., Entity],
                       record: Callable[..., None]) -> None:
     owner = region.data["controlled_by"]
     for row, case in projected["region", region.key]["local"]:
         cargo = known("transfer", row["key"], row["id"])
         data = cargo.data
-        if not data["taels"] or data["controlled_by"] == owner:
+        if not hand_over(cargo, owner, record):
             continue
-        record(cargo, "possession_changed", {"from": data["controlled_by"], "to": owner, "taels": data["taels"],
-                                              "location": region.key}, {"controlled_by": owner})
         if case is not None and "funds" in case and data["controlled_by"] == MING:
             case["funds"] -= Decimal(str(data["taels"]))
             del case["parcels"][cargo.id]

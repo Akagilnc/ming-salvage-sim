@@ -21,7 +21,7 @@ from ming.middle.declaration import (
 from ming.middle.night import NightView
 from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
 from ming.middle.money import (
-    MONEY_FIELDS, Payment, change_possession, load_payment_context, money_amounts, obligation, paid_in, record_receipts, region_transfer,
+    MONEY_FIELDS, Payment, change_possession, hand_over, load_payment_context, money_amounts, obligation, paid_in, record_receipts, region_transfer,
 )
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
@@ -142,6 +142,9 @@ def prepare(
         existing[pair] = entity.snapshot()
         if changes and "controlled_by" in changes and entity.kind == "region":
             change_possession(entity, projected, known, record)
+        if kind == "arrived" and entity.kind == "transfer" and entity.data["taels"]:
+            region = known("region", entity.data["location"])
+            hand_over(entity, region.data.get("controlled_by"), record)
         # Preserve non-payment fields already projected by project_facts.
         if changes and pair in projected:
             for key in changes.keys() & {"taels", "arrears", "fiscal"}:

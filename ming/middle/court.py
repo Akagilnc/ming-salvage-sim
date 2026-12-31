@@ -22,7 +22,7 @@ from ming.middle.calendar import CAPITAL, DESK_DAY, journeys_due
 from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.watch import Watch
-from ming.middle.money import arrived, transfer_credit
+from ming.middle.money import arrived, hand_over, transfer_credit
 from ming.middle.outcome import outcome
 from ming.middle.reading import Records
 from ming.middle.opening import opening_template
@@ -115,7 +115,11 @@ class Court:
     def settle_journeys(self, date: Item) -> None:
         changed: list[Entity] = []
         recipients: dict[UUID, Entity] = {}
-        for row in self._ledger.read(journeys_due(date).with_only_columns(E.id)):
+        region = E.id.table.alias()
+        due = journeys_due(date).outerjoin(
+            region, (region.c.kind == "region") & (region.c.key == E.data["transit_to"].as_string()),
+        ).with_only_columns(E.id, region.c.data["controlled_by"].as_string().label("controller"))
+        for row in self._ledger.read(due):
             traveller = self._ledger.get(row["id"])
             if traveller.kind == "transfer":
                 cargo = traveller.data
@@ -127,6 +131,8 @@ class Court:
                 credit = transfer_credit(recipient, cargo["taels"])
                 recipient.record("received", "", {**cargo["receipt"], **arrival}, credit)
                 traveller.record("arrived", "", arrival, arrived(recipient, cargo["transit_to"]))
+                hand_over(traveller, row["controller"], lambda cargo, kind, detail, changes: cargo.record(
+                    kind, "", {**detail, "date": arrival["date"]}, changes))
                 changed.append(traveller)
                 continue
             destination = traveller.data["transit_to"]
