@@ -1,13 +1,13 @@
 """Historical material for the monthly world turn (ADR 0014)."""
 
-from operator import eq, ge, le, lt, ne
+from operator import eq, ge, gt, le, lt, ne
 
 from ming.ledger import Item, Ledger
 from ming.middle.money import active_policy
 from ming.middle.travel import territory_regions
 from ming.middle.view import EntityView, entities
 
-COMPARE = {"==": eq, "!=": ne, "<": lt, "<=": le, ">=": ge}
+COMPARE = {"==": eq, "!=": ne, "<": lt, "<=": le, ">=": ge, ">": gt}
 
 
 def gate_values(
@@ -29,23 +29,23 @@ def gate_values(
             values[key] = data.get("status") or "active"
         elif field == "terminal_state":
             values[key] = data.get(field)
-        elif ref in bases:
-            base = rows[bases[ref]]
-            values[key] = data[field] * active_policy(base.data, date).factor
+        elif key in bases:
+            base = rows[bases[key]]
+            values[key] = data["value"] * active_policy(base.data, date).factor
         else:
             values[key] = data[field]
     return values
 
 
 def events_due(ledger: Ledger, date: Item, events: tuple[EntityView, ...]) -> tuple[list[Item], list[EntityView]]:
-    pending = [e for e in events if e.data.get("category") != "fiscal_levy" and not e.data.get("auto_trigger")
+    pending = [e for e in events if not e.data.get("auto_trigger")
                and not e.data.get("terminal_state")
                and (e.data["trigger_year"], e.data["trigger_month"]) <= (date["year"], date["month"])]
     gates = {key for e in pending for key in e.data["trigger_gate"]}
     related = {e.key: [*(key.rpartition(".")[0] for key in e.data["trigger_gate"]), *e.data.get("related", ())]
                for e in pending}
     refs = {ref for group in related.values() for ref in group}
-    bases = {ref: ref.removesuffix("_rate") + "_base" for ref in refs if ref.startswith("fiscal.")}
+    bases = {key: key.removesuffix("_rate.effective_rate") + "_base" for key in gates if key.endswith(".effective_rate")}
     refs.update(bases.values())
     rows = {f"{e.kind}.{e.key}": e for e in events}
     names = {ref.partition(".")[2] for ref in refs - rows.keys()}

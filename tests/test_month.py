@@ -14,12 +14,13 @@ from starlette.testclient import TestClient
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.outcome import figures
+from ming.middle.records import Materials
 from ming.middle.rules import CAPITAL_REGION
 from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
 from ming.month_steps.materials import linked_state
-from ming.month_steps.matters import Docket, NewMatters, references
+from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
 from tests.desk_models import decree, echoed, matter, nightly, ordered, recorded_declarations, request, works, worlds
 from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
@@ -147,7 +148,7 @@ def test_matter_references_resolve_visible_seats_and_places_in_order(game_db):
         ],
     }]})
     with closing(Court(game_db)) as court:
-        result = references(SimpleNamespace(deps=Docket(court, "open", set())), output)
+        result = references(SimpleNamespace(deps=Materials(court, "open")), output)
     assert [(a.entity_type, a.entity) for a in result.matters[0].about] == [
         ("office", "巡抚"),
         ("territory", "陕西"),
@@ -178,7 +179,7 @@ def test_matter_references_retry_unresolved_about(game_db, multiple):
             {"entity_type": "office", "entity": "巡抚"}, place]})
     output = NewMatters.model_validate({"matters": matters})
     with closing(Court(game_db)) as court, pytest.raises(ModelRetry) as error:
-        references(SimpleNamespace(deps=Docket(court, "open", set())), output)
+        references(SimpleNamespace(deps=Materials(court, "open")), output)
     retry = json.loads(str(error.value))
     if multiple:
         assert retry["field"] == "matters.about"
@@ -191,15 +192,11 @@ def test_matter_references_retry_unresolved_about(game_db, multiple):
         assert retry["current"] == person
 
 
-@pytest.mark.parametrize(("signer", "field"), [
-    ("查无此人", "matters[0].signers[0]"),
-    ("毕自严", "fiscal_events"),
-])
-def test_matter_references_retry_unknown_signer_or_missing_levy(game_db, signer, field):
-    output = NewMatters.model_validate({"matters": [{"title": "议饷", "signers": [signer], "about": []}]})
+def test_matter_references_retry_unknown_signer(game_db):
+    output = NewMatters.model_validate({"matters": [{"title": "议饷", "signers": ["查无此人"], "about": []}]})
     with closing(Court(game_db)) as court, pytest.raises(ModelRetry) as error:
-        references(SimpleNamespace(deps=Docket(court, "open", {"辽饷升至一分二厘"})), output)
-    assert json.loads(str(error.value))["field"] == field
+        references(SimpleNamespace(deps=Materials(court, "open")), output)
+    assert json.loads(str(error.value))["field"] == "matters[0].signers[0]"
 
 
 @pytest.mark.parametrize(
@@ -447,22 +444,21 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
     ],
     indirect=["opening_db"],
 )
-def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
+def test_proposed_levy_changes_only_as_declared(
     opening_db, player, steps, audit, case: tuple
 ) -> None:
     file, levy, rate = case
     recording = json.loads((RECORDED / file).read_text())
     declaration = json.loads(recording["Declaration"][0]) if "Declaration" in recording else recording
-    asked = []
-
     def present(messages):
-        events = request(messages)["fiscal_events"]
-        names = [event["entity"] for event in events]
-        asked.append(names)
-        return json.dumps({"matters": [matter(name, ["毕自严"], ("historical_event", name)) for name in names]})
+        given = request(messages)
+        assert "fiscal_events" not in given
+        proposal, = given["proposals"]
+        return json.dumps({"matters": [matter(proposal["proposal"], ["毕自严"], ("historical_event", levy))]})
 
     steps["matters"] = replaying(present)
-    steps["work"] = works(({"kind": "御批"}, declaration)).model()
+    work = works(({"kind": "天下事"}, {"facts": [], "proposal": levy}))
+    steps["work"] = work.model()
 
     def assess(liao, jiao=0, lian=0):
         assert player.press()["failure"] is None
@@ -480,11 +476,14 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
                     if (e["kind"], e["key"]) == ("historical_event", levy))
 
     assert assess(100, 100 if levy == "剿饷议停" else 0) is None
+    given, = work.inputs
+    assert levy in {event["entity"] for event in given["due_events"]}
+    assert [m["title"] for m in player.state["desk"]["matters"]] == [levy]
     player.answer()
+    steps["work"] = works(({"kind": "御批"}, declaration)).model()
     reason = declaration["facts"][0]["changes"][0]["value"]
     for _ in range(2):  # First assessment after the ruling, then another without a new order.
         assert assess(rate) == reason
-    assert asked == [[levy]]
     if rate > 100:
         for words, key, value, liao, lian in [
             ("辽饷仍照九厘。", "辽饷_rate", 100, 100, 0),
