@@ -28,7 +28,7 @@ class Works:
 凡报已到任、接印、交印、卸署、罢免、升迁或复职，须在同一份 declaration 的 facts 中交齐相关官职的 incumbency（正任 holders、暂署 acting）。transit_to 尚示赴任在途的，只报在途或待抵，不得报「已到部接印」。
 本件若有须皇帝决断的关口、任免、定罪、续拨或两难取舍，公开件在 proposal 简写请裁事由与取舍方向，并在 proposal_about 列出直接牵涉的实体正名，任免须列人和官缺。密件在 ask 写单行题目；常务有司自办留空。天下事须把真正要紧的危机与取舍呈请皇帝。
 将 due_events 中的政治节点按局势推演为本月天下事并写入 proposal，新建或更新 affair，触发或办结时据实将结局记入 historical_event.terminal_reason，免得重复触发。
-凡京城坊间可知之事，须在 declaration.reports 另交 audience="public" 的传闻或告示，只写已传开的部分。
+凡兵变、破门、城陷、抄家、罢免、大赦、废科举、重大改制等京城坊间可知之事，须在 declaration.reports 另交 audience="public" 的传闻或告示，只写已传开的部分。
 截留起运济饷须在 facts 改该省 remittance_retention，填截留后的比例。
 奉旨协济、归公或挪借火耗、清查侵冒追赃，在出款 region 交 fund_transfer，source 分别取省库（store_wan）、火耗（meltage_pool_wan，C_地方截留）、中饱（embezzlement_pool_wan，C_中饱）。amount_wan 按所请万两填，target 指向省库、国库或明军，实扣以该池余额为限，补饷又以军欠为限。跨省调拨或解京按押运行程到库，起解不算实收。
 叙事须与实变相称。欠俸欠禄、仓堡失修、屡次强颁、抽空省库、坐视饥荒的后果要在 facts 据实落账，按实情改变 arrears_rate、unrest、public_support、condition，记下挂冠、罢署、兵变、易主等实变，不可只写危言而数字如故。兵变破宫、废帝另立、软禁退位、宫廷遇弑、京师陷落等，凡崇祯本人已无法继续临朝为君，立即写 world.game_over，即使大明仍在。
