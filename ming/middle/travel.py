@@ -36,11 +36,15 @@ def journey_distances(ledger: Ledger, facts: list[Fact], existing: dict[tuple[st
     origins.update(place for name in moving if (place := existing["person", name]["data"].get("location")))
     if not origins:
         return {}
-    regions = {row["key"]: row["region"] for row in ledger.entities(kind="territory", query=ENTITY_ROWS.with_only_columns(
-        E.key, E.data["region"].as_string().label("region"),
-    ).where(E.key.in_(origins | destinations)))}
+    regions = territory_regions(ledger, origins | destinations)
     load_distances(ledger, {regions.get(place, place) for place in origins}, existing)
     return regions
+
+
+def territory_regions(ledger: Ledger, places: set[str]) -> dict[str, str]:
+    return {row["key"]: row["region"] for row in ledger.entities(kind="territory", query=ENTITY_ROWS.with_only_columns(
+        E.key, E.data["region"].as_string().label("region"),
+    ).where(E.key.in_(places)))} if places else {}
 
 
 def load_distances(ledger: Ledger, origins: set[str], existing: dict[tuple[str, str], Item]) -> None:

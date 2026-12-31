@@ -1,7 +1,7 @@
 """Dates, petition shapes and the compact material passed to a month call."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 from uuid import UUID
 
@@ -81,10 +81,20 @@ def linked_state(
     *, landed: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Current state and recent facts of what a call is about; the model reads anything else via read_records."""
-    entities, facts = court.read.recent(identity, list(dict.fromkeys(ids)), recent_months(date), landed=landed)
+    entities = court.read.entities(identity, ids=list(dict.fromkeys(ids)))
+    return state_material(court, entities, date, identity, landed=landed)
+
+
+def state_material(
+    court: Court, entities: Sequence[EntityView], date: dict[str, Any], identity: Identity = "world",
+    *, landed: set[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    facts = court.read.recent(identity, [e.id for e in entities], recent_months(date), landed=landed)
     return {"state": [{
         "kind": entity.kind, "key": entity.key,
-        "data": {k: v for k, v in entity.data.items() if k not in PROFILE and (k == "appointments" or v not in ("", None, [], {}))},
+        "data": {k: v for k, v in entity.data.items()
+                 if k not in PROFILE and (entity.kind != "historical_event" or k.startswith("terminal_"))
+                 and (k == "appointments" or v not in ("", None, [], {}))},
         "recent": list({frozenset(item.items()): item for item in facts.get(entity.id, ())}.values()),
     } for entity in entities]}
 

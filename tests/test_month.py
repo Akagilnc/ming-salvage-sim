@@ -524,18 +524,10 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
              "changes": [{"field": "external", "value": True}]},
         ], id="unplaced_incumbent"),
         pytest.param((RECORDED / "month_invalid.txt").read_text(), id="invalid_shape"),
-        pytest.param(
-            [
-                {
-                    "entity_type": "historical_event",
-                    "entity": "辽饷升至一分二厘",
-                    "create": False,
-                    "changes": [{"field": "terminal_reason", "value": " "}],
-                    "text": "结局为空",
-                }
-            ],
-            id="terminal_reason",
-        ),
+        pytest.param([fact("historical_event", "辽饷升至一分二厘", terminal_reason=" ")], id="terminal_reason"),
+        pytest.param([fact("historical_event", "改元之诏", terminal_state="过期")], id="derived_state"),
+        pytest.param([fact("historical_event", "改元之诏", terminal_state=state)
+                      for state in ("已发", "避过")], id="duplicate_terminal_state"),
         pytest.param(
             [
                 {
@@ -737,8 +729,8 @@ def test_recent_keeps_public_report_text_when_officials_cannot_see_date(player):
     officials = Officials(people=["黄立极"])
     assert court.read.facts(officials, entity_id=person.id, kind="reported")[-1].detail == {"text": report["text"]}
     item = {"kind": "奏报", "text": report["text"]}
-    assert court.read.recent(officials, [person.id], [date])[1][person.id] == [item]
-    assert court.read.recent("audit", [person.id], [date])[1][person.id] == [{**item, "month": date["month"]}]
+    assert linked_state(court, [person.id], date, officials)["state"][0]["recent"] == [item]
+    assert linked_state(court, [person.id], date, "audit")["state"][0]["recent"] == [{**item, "month": date["month"]}]
 
 
 def test_linked_state_preserves_vacancy_and_distinct_recent_facts(player):
