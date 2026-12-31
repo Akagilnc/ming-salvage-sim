@@ -26,7 +26,7 @@
 
 - `month_petition.txt`：岔路口 1 份，`signer` 黄立极。
 - `month_multiple_petitions.txt`：岔路口 6 份，依次黄立极、郭允厚、郭允厚、郭允厚、王体乾、黄立极。
-- `month_fiscal_{1631,1631-haiku,1640}.json`：`simulation` 中带岔路的那份，`signer` 毕自严。
+- `month_fiscal_{1631,1631-haiku,1640}.json`：`simulation` 中带岔路的那份，`signer` 毕自严。#2206 按 ADR 0020 手工调整三份 Declaration，1631、1640 改用财政征收率，1631-haiku 仅记「已准」作反例。
 - `deliberation.txt`、`deliberation_rejected.txt`：`signer` 黄立极；`deliberation_vital.txt`：施凤来。`deliberation_invalid.txt` 本是故意不合格的录件，不动。
 
 所补人名均为开局账本里的人，过得了新加的核人。真实模型在这两处交不交、交得对不对，见本票 P11 抓取，不由这些录件证明。

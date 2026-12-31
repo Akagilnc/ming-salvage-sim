@@ -122,14 +122,16 @@ def opening_node(tmp_path_factory, variant=None):
     content = copytree(CONTENT, directory / "content")
     opening = json.loads((content / "opening.json").read_text())
     opening["matters"] = []
+    if variant in ("shortage", 1640):
+        values = {"剿饷_rate": 100} if variant == 1640 else {"官俸_base": 2000, "宫廷_base": 1000}
+        config = json.loads((content / "fiscal_config.json").read_text())
+        for item in config["items"]:
+            if item["key"] in values:
+                item["value"] = values[item["key"]]
+        (content / "fiscal_config.json").write_text(json.dumps(config))
     if variant == "shortage":
         for account in opening["accounts"]:
             account["taels"] = 0
-        config = json.loads((content / "fiscal_config.json").read_text())
-        for item in config["items"]:
-            if item["key"] in {"官俸_base", "宫廷_base"}:
-                item["value"] = {"官俸_base": 2000, "宫廷_base": 1000}[item["key"]]
-        (content / "fiscal_config.json").write_text(json.dumps(config))
     elif variant == "prestige":
         opening["world"][0]["imperial_prestige"] = 100
     elif variant is not None:
@@ -144,12 +146,6 @@ def opening_node(tmp_path_factory, variant=None):
         {"id": "imperial_airlines", "region_id": "beizhili", "name": "帝国航空", "category": "交通", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "皇威", "output_amount": 10},
     ])
     (content / "buildings.json").write_text(json.dumps(buildings, ensure_ascii=False))
-    if variant == 1640:
-        events = json.loads((content / "events.json").read_text())
-        next(e for e in events if e["id"] == "jiao_levy_start_1637")[
-            "terminal_reason"
-        ] = "已准"
-        (content / "events.json").write_text(json.dumps(events))
     template = build_opening(content, content / "opening.sqlite")
     court = Court.new_game(directory, template)
     court.close()
