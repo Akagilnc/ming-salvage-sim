@@ -67,7 +67,8 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int, note: 
     if decided == "returned":
         choice["note"] = note.strip()
     related = [(FactView(entity_id=petition.entity_id, kind="choice", emperor_words="", detail=choice), None)]
-    if [p.detail["id"] for p in matter.open] != [petition.detail["id"]] or matter.missing:
+    matter.answers[petition.detail["id"]] = choice
+    if not matter.ruled:
         court.record(petition.entity_id, [], related=related)
         return
     ruled = {"matter_id": matter.id, "title": matter.title, "disposition": decided, "secret": matter.secret, "date": date}
@@ -82,7 +83,7 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int, note: 
             events.append(("endorsed", {**backing, "date": date}))
         court.record(UUID(matter.decree_id), events, related=related)
         return
-    answers = {**matter.answers, choice["petition_id"]: choice}
+    answers = matter.answers
     signers = list(dict.fromkeys(p.detail["signer"] for p in matter.petitions))
     data: dict[str, Any] = {
         "text": f"御批《{matter.title}》：" + "；".join(

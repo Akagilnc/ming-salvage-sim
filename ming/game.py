@@ -21,9 +21,10 @@ from ming.month_steps.desk import Desk, petition_view
 
 
 def same_call(item: dict[str, Any], action: str, payload: dict[str, Any]) -> bool:
-    return item["action"] == action and item["payload"].get("context") == payload.get("context") and all(
-        item["payload"].get(key) == value for key, value in payload.items()
-    )
+    prior = item["payload"]
+    return (item["action"] == action and prior.get("context") == payload.get("context")
+            and prior.get("public_decree", False) == payload.get("public_decree", False)
+            and all(prior.get(key) == value for key, value in payload.items() if key not in {"context", "public_decree"}))
 
 
 class InvalidAction(ValueError):
@@ -53,6 +54,7 @@ class SayContext(BaseModel):
 class Action[Name](BaseModel):
     action: Name
     words: str = ""
+    public_decree: bool = False
     context: SayContext | None = Field(default=None, exclude_if=lambda v: v is None)
     petition: UUID | None = None
     option: int = Field(default=-1, strict=True)
@@ -192,19 +194,13 @@ class Game:
     def running(self, interactions: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         return tuple(i for i in interactions.values() if i["status"] != "failed" and i["action"] != "translation")
 
-    @staticmethod
-    def blocked(facts: ActionFacts) -> bool:
-        """The next month waits for every matter to be ruled."""
-        return "month" in facts.interactions or not facts.desk.closed
-
     def face(self, facts: ActionFacts) -> str:
         if facts.game_over is not None:
             return "desk"
         if facts.night and not facts.night.closed:
             return "audience"
         # A month settles only from a press on (ADR 0167); the opening desk waits for its rulings unpressed.
-        pressed = "month" in facts.interactions or facts.desk.opened
-        return "month" if pressed and self.blocked(facts) else "desk"
+        return "month" if "month" in facts.interactions or (facts.desk.opened and not facts.desk.closed) else "desk"
 
     def _waiting_people(self, facts: ActionFacts) -> list[str]:
         read = self.court.read
@@ -330,8 +326,6 @@ class Game:
         if action == "discard":
             return None, self.discard(facts, payload)
         immediate = return_state and action == "month"
-        if action == "month" and not facts.failures and self.blocked(facts):
-            raise InvalidAction("案头的事还没批完，不能过月")
         retry = self.accept(action, payload, facts, retry_same=retry_same)
         action, payload = retry or (action, payload)
         immediate = immediate or action == "translation"
@@ -541,11 +535,7 @@ class Game:
         if action == "say":
             night = self.court.night(UUID(payload["night_id"]), complete=False)
             self.audience.open(night)
-            return await self.audience.say(
-                night, payload["words"],
-                payload["turn_id"],
-                partial(self.notify, "delta"), context=payload.get("context"),
-            )
+            return await self.audience.say(night, payload, partial(self.notify, "delta"))
         if action == "translation":
             await self.audience.translate_pending()
             return True
