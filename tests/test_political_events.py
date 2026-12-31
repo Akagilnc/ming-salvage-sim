@@ -4,6 +4,7 @@ import pytest
 from pydantic_ai.messages import SystemPromptPart
 
 from ming.middle.calendar import previous_month
+from ming.month_steps.agenda import world_front
 from tests.desk_models import ToolScript, matters, works, worlds
 from tests.test_court import fact, replaying
 from tests.test_desk import player
@@ -62,7 +63,7 @@ def test_mao_gate(player, commander, change):
 
 
 @pytest.mark.parametrize("first", [JISI, MAO])
-def test_world_event_chain(player, commander, first):
+def test_world_event_chain(player, commander, first, monkeypatch):
     def outcome(event):
         return fact("historical_event", event, terminal_state="已发", terminal_reason="援军夜至，退兵河西")
 
@@ -77,10 +78,24 @@ def test_world_event_chain(player, commander, first):
     assert "terminal_state" not in read(other) and "terminal_reason" not in read(other)
     army, = commander.read.entities("audit", kind="army", key="蓟镇兵")
     assert army.data["morale"] == 27
-    offered, _ = press(player, outcome(other))
+    offered, _ = press(player, outcome(other), fact("affair", "蓟镇查饷", create=True, status="在办"))
     assert other in offered and not {first, YUAN} & offered
+    affair, = commander.read.entities("audit", kind="affair", key="蓟镇查饷")
+    commander.record(army.id, [("changed", {"origin_ref": str(affair.id)})], {"morale": 30})
+
+    # The scheduler normally separates world work. Move the open affair into that call.
+    joint = {}
+
+    def defer_affair(court, tasks):
+        task, = tasks
+        joint[task.entity.id] = task
+        return []
+
+    monkeypatch.setattr("ming.month.partition_fronts", defer_affair)
+    monkeypatch.setattr("ming.month.world_front", lambda calendar: world_front(calendar) | joint)
     offered, linked = press(player)
     assert YUAN in offered and not {MAO, JISI} & offered
+    assert {"蓟镇兵", "毛文龙"} <= linked.keys()
     assert linked[JISI]["terminal_reason"] == "援军夜至，退兵河西"
     assert linked["毛文龙"].get("status", "active") == "active"
 
