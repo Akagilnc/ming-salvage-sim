@@ -12,7 +12,7 @@ from tests.conftest import recorded_steps
 from tests.test_court import configured_directory
 
 with TemporaryDirectory(dir="web") as home, recorded_steps():
-    os.environ["HOME"] = str(Path(home).resolve())
+    os.environ["HOME"] = os.environ["USERPROFILE"] = str(Path(home).resolve())
     build_opening()
     app = create_app(configured_directory(Path(home)), static=Path("web/dist"))
     uvicorn.run(app, host="127.0.0.1", port=0)
