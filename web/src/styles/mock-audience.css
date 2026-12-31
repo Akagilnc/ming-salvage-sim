@@ -12,7 +12,7 @@
 .p-roster.p-compact .p-roster-item { padding: 4px 6px; }
 .p-avatar { display: block; width: 46px; height: 46px; border-radius: 50%; overflow: hidden; flex-shrink: 0; background: #2c1e14; border: 1px solid #d9ae60; }
 .portrait-loading { visibility: hidden; }
-.p-caret:empty::after, .p-caret > p:last-child::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; font-style: normal; }
+.p-caret:not(:has(> p:last-child))::after, .p-caret > p:last-child::after { content: "▍"; color: #a4862f; animation: blink 1s steps(2) infinite; margin-left: 2px; font-style: normal; }
 @keyframes blink { 50% { opacity: 0; } }
 .p-status-tag { font-size: .72rem; color: #94805d; font-weight: 400; letter-spacing: .08em; }
 .chat-portrait-wrap { position: sticky; bottom: 0; flex: 0 1 auto; width: 100%; aspect-ratio: 341 / 512; max-height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; align-self: flex-start; margin: auto 0 0; position: relative; }
