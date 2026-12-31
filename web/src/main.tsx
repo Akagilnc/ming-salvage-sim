@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallHead } from './components/audienceFace';
-import { canAskWang, DeskModal, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
+import { canAskWang, DeskModal, deskReplies, type Draft, type AcceptedByMatter, totalSpend, withAccepted, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
 import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
@@ -76,16 +76,19 @@ function Stream(props: {
   return props.children(delta);
 }
 
-function recentSituations(book: Records, pending: Desk['matters'], echoes: Desk['echoes']) {
-  const situations: Situation[] = pending.map(({ id, title: name }) => ({
-    kind: 'matter', id: `matter-${id}`, name, target: { kind: 'matter', id },
-  }));
-  for (const { kind, data, key: name, id } of book.entities) {
-    if (kind !== 'affair' || data.status === '往事') continue;
-    const echo = echoes.find(e => e.decree_id === id || e.title === name);
-    if (echo) situations.push({ kind: 'echo', id, name, target: { kind: 'echo', id: echo.decree_id } });
-  }
-  return situations;
+function recentSituations(pending: Desk['matters'], replies: ReturnType<typeof deskReplies>): Situation[] {
+  return [
+    ...pending.map(({ id, title: name }): Situation => ({
+      kind: 'matter', id: `matter-${id}`, name, target: { kind: 'matter', id },
+    })),
+    ...replies.map(({ id, label: name }): Situation => ({
+      kind: 'echo', id, name, target: { kind: 'echo', id },
+    })),
+  ];
+}
+
+function closingMonth({ year, month }: Desk['date']) {
+  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
 }
 
 function useSettlingSince(snapshot: Snapshot | null, settling: boolean) {
@@ -121,8 +124,10 @@ export function App() {
   const refreshing = React.useRef(0);
   // A later navigation supersedes action effects even when it selects the same save.
   const navigation = React.useRef(0);
+  const [draft, setDraft] = React.useState<Draft | null>(null);
   const [choosePending, setChoosePending] = React.useState(false);
-  const [choosing, setChoosing] = React.useState<Set<string>>(new Set());
+  // A 204 can precede the desk stream, even after the user discards or changes drafts.
+  const [acceptedByMatter, setAcceptedByMatter] = React.useState<AcceptedByMatter>(new Map());
   const [pendingWords, setPendingWords] = React.useState('');
   const [askTopic, setAskTopic] = React.useState<AskTopic | null>(null);
   const [input, setInput] = React.useState('');
@@ -157,8 +162,15 @@ export function App() {
         // The papers lie open in a new game, and wherever a month is still being laid out.
         selectPanel(value.game?.face === 'month' || value.game?.night === null ? 'petitions' : null); setInput(''); setError('');
         setDeskTarget(undefined);
-        setChoosing(new Set());
-      } else if (before?.game?.face !== 'month' && value.game?.face === 'month') setPanel('petitions');
+        setAcceptedByMatter(new Map());
+        setDraft(null);
+      } else if (before?.game?.face !== 'month' && value.game?.face === 'month') {
+        if (!value.game.desk.filled) {
+          setAcceptedByMatter(new Map());
+          setDraft(null);
+        }
+        setPanel('petitions');
+      }
       previous.current = value;
       // Apply stream state in arrival order; a later hall event must not be
       // overwritten when this state's slower records request finishes.
@@ -184,11 +196,7 @@ export function App() {
     let shared = previous.current?.navigation ?? 0;
     setError('');
     const petition = value.action === 'choose' ? value.petition : undefined;
-    if (petition) {
-      if (choosing.has(petition)) return false;
-      setChoosePending(true);
-      setChoosing(current => new Set(current).add(petition));
-    }
+    if (petition) setChoosePending(true);
     else if (value.action !== 'dismiss' && value.action !== 'menu') setBusy(true);
     if (value.action === 'say') { setPendingWords(value.words ?? ''); follow.current = true; }
     const night = value.action === 'dismiss' ? previous.current?.game?.night?.id ?? null : null;
@@ -208,9 +216,6 @@ export function App() {
       onRejected?.();
       // A 散夜 that never took effect leaves the night to whoever closes it next.
       if (value.action === 'dismiss' && dismissed.current === night) dismissed.current = null;
-      if (petition && previous.current?.navigation === shared) {
-        setChoosing(current => new Set([...current].filter(id => id !== petition)));
-      }
       if (owner === navigation.current && previous.current?.navigation === shared) setError((reason as Error).message);
       return false;
     }
@@ -246,10 +251,12 @@ export function App() {
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
-  const pendingMatters = game.desk.matters.filter(matter => !matter.ruled && matter.petitions.some(p => p.choice === null));
-  const situations = recentSituations(book, pendingMatters, game.desk.echoes);
+  const matters = withAccepted(game.desk.matters, acceptedByMatter);
+  const pendingMatters = matters.filter(matter => !matter.ruled && matter.petitions.some(p => p.choice === null));
+  const replies = deskReplies(game.desk);
+  const situations = recentSituations(pendingMatters, replies);
   const drawerOpen = panelTitle(panel) !== null;
-  const committed = totalSpend(game.desk.matters.flatMap(matter =>
+  const committed = totalSpend(matters.flatMap(matter =>
     matter.petitions.flatMap(p => p.choice === null ? [] : [p.options[p.choice]])));
   const count = pendingMatters.length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
@@ -266,7 +273,11 @@ export function App() {
     if (ok && words) setInput(current => current || words);
   }
   const closePanel = () => setPanel(null);
-  const onChoose = (petition: string, option: number) => action({ action: 'choose', petition, option });
+  async function onChoose(matterId: string, petition: string, option: number, note?: string) {
+    if (!await action({ action: 'choose', petition, option, ...(note ? { note } : {}) })) return false;
+    setAcceptedByMatter(current => new Map(current).set(matterId, { ...current.get(matterId), [petition]: option }));
+    return true;
+  }
   const rows = <>
     {game.failure && <FailureRow item={game.failure} retryable disabled={acting} onRetry={retry} onDiscard={() => void discard()} form={form} />}
     {!audience && !month && game.reported && <FailureRow item={game.reported} retryable={false} disabled={false} onRetry={retry} form={form} />}
@@ -297,7 +308,7 @@ export function App() {
   const onMonth = () => void action({ action: 'month' });
   const waitingPeople = game.waiting_people ?? [];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
-  const plaqueDate = settling ? game.desk.date : game.date;
+  const plaqueDate = settling ? closingMonth(game.desk.date) : game.date;
   const furniture = <DeskFurniture
     treasury={game.treasury} committed={committed} detail={game.treasury_detail} waitingNote={waitingNote}
     year={plaqueDate.year} month={plaqueDate.month}
@@ -317,7 +328,8 @@ export function App() {
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
     onAskWang={onAskWang} people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={game.desk} settling={settling} running={game.running} count={count} choosing={choosing} choosePending={choosePending}
+    draft={draft} setDraft={setDraft} replies={replies} displayDate={plaqueDate}
+    settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={{ ...game.desk, matters }} settling={settling} running={game.running} count={count} choosePending={choosePending}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
@@ -325,12 +337,12 @@ export function App() {
   const hallHead = <HallHead setting={night?.setting ?? null} year={game.date.year} month={game.date.month} />;
   const foot = <>
     {top === 'face' ? rows : null}
-    {closedScroll ? <AudienceClosed onLeave={() => setLingering(null)} /> : <AudienceComposer
+    {closedScroll ? <AudienceClosed onLeave={() => { closePanel(); setLingering(null); }} /> : <AudienceComposer
       input={input} composerDisabled={acting} sendDisabled={acting || !input.trim()}
       dismissDisabled={acting} waitingPeople={waitingPeople.filter(name => !hall.includes(name))}
       onRoster={toggle('roster')}
       askTopic={askTopic} onClearAskTopic={() => setAskTopic(null)}
-      onInput={setInput} onSay={onSay} onDismiss={() => void action({ action: 'dismiss' })} />}
+      onInput={setInput} onSay={onSay} onDismiss={() => { closePanel(); void action({ action: 'dismiss' }); }} />}
   </>;
   return <Stream {...stream}>{delta => {
     const stats = game.reign_stats;

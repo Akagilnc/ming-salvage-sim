@@ -60,6 +60,21 @@ function formatDecreeWords(raw: string): string {
   return /^(?:传朕旨意|朕降旨|着即|降旨|传旨|旨意)/.test(trimmed) ? trimmed : `传朕旨意：${trimmed}`;
 }
 
+// The buttons wrap as more people arrive. Leave the whole row below both drawer layers.
+function reserveActions(actions: HTMLDivElement | null) {
+  if (!actions) return;
+  const root = actions.closest<HTMLElement>('.audience-face')!;
+  const update = () => {
+    const bottom = window.innerHeight - actions.getBoundingClientRect().top;
+    root.style.setProperty('--actions-space', `${bottom}px`);
+  };
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(actions);
+  observer.observe(root);
+  return () => observer.disconnect();
+}
+
 export function AudienceComposer(props: {
   askTopic: AskTopic | null;
   onClearAskTopic: () => void;
@@ -105,7 +120,7 @@ export function AudienceComposer(props: {
         ? '就此文书向王承恩发问…（Enter 发送，Shift+Enter 换行）'
         : '输入问话或旨意…（Enter 发送问话，Shift+Enter 换行）'} value={props.input} onChange={event => props.onInput(event.target.value)} disabled={props.composerDisabled} onKeyDown={onKeyDown} />
     </div>
-    <div className="composer-actions">
+    <div ref={reserveActions} className="composer-actions">
       <button type="submit" className="secondary-action" disabled={props.sendDisabled}
         title="按原话送呈殿上，适合问计商议（若承接拟稿表示认可仍可能成旨）">问话</button>
       <button type="button" className="primary-action" disabled={props.sendDisabled}
@@ -122,7 +137,7 @@ export function AudienceComposer(props: {
 
 export function AudienceClosed(props: { onLeave: () => void }) {
   return <div className="chat-composer">
-    <div className="composer-actions">
+    <div ref={reserveActions} className="composer-actions">
       <button type="button" className="primary-action" onClick={props.onLeave}>回案头</button>
     </div>
   </div>;

@@ -189,7 +189,7 @@ details.right-drawer-row {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
-.roster-accordion-trigger[aria-expanded="true"] .roster-accordion-chevron {
+[aria-expanded="true"] > .roster-accordion-chevron {
   transform: rotate(45deg);
 }
 .roster-accordion-panel {
@@ -351,3 +351,39 @@ button.ask-wang {
   cursor: pointer;
 }
 button.ask-wang:hover { background: #94653518; border-color: #946535; }
+
+.decision-confirm .revision-note {
+  flex: 2 1 16em;
+  min-width: 0;
+  padding: 8px 10px;
+  background: #fff8e5;
+  border: 1px solid #976338;
+  border-radius: 5px;
+  font: inherit;
+  color: #442516;
+}
+
+button.right-drawer-minister-row {
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: #704c1e;
+}
+
+.roster-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  width: 100%;
+  margin: 5px 0 0;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: #352417;
+  color: #fff1cf;
+  font-size: .9rem;
+  line-height: 1.6;
+}
+.roster-details dt { color: #e5bf77; }
+.roster-details dd { margin: 0; overflow-wrap: anywhere; }

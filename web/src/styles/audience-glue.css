@@ -1,4 +1,4 @@
-.audience-face .drawer-scrim { bottom: 0; }
+.audience-face :is(.drawer-scrim, .right-drawer) { bottom: var(--actions-space); }
 
 /* The study vignette covers the stage. The audience modal stacks above it; drawers stay above that. */
 .audience-face > .modal-bg-chat {
