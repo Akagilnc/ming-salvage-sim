@@ -32,7 +32,7 @@ class Works:
 截留起运济饷须在 facts 改该省 remittance_retention，填截留后的比例。
 奉旨协济、归公或挪借火耗、清查侵冒追赃，在出款 region 交 fund_transfer，source 分别取省库（store_wan）、火耗（meltage_pool_wan，C_地方截留）、中饱（embezzlement_pool_wan，C_中饱）。amount_wan 按所请万两填，target 指向省库、国库或明军，实扣以该池余额为限，补饷又以军欠为限。跨省调拨或解京按押运行程到库，起解不算实收。
 叙事须与实变相称。欠俸欠禄、仓堡失修、屡次强颁、抽空省库、坐视饥荒的后果要在 facts 据实落账，按实情改变 arrears_rate、unrest、public_support、condition，记下挂冠、罢署、兵变、易主等实变，不可只写危言而数字如故。兵变破宫、废帝另立、软禁退位、宫廷遇弑、京师陷落等，凡崇祯本人已无法继续临朝为君，立即写 world.game_over，即使大明仍在。
-petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；根据 answer.disposition 判定处置，held 留中、withdrawn 收回、returned 发回改票的原拟不办（answer.note 是给原署名人的改拟要求），null 为普通票拟。明旨若无人在京议处，推演外廷瘫痪之实；明旨仅 verdict 为「准」或皇帝强颁才照办落账。verdict 为「驳」而未强颁，原旨所命改支、削俸、调款、任免、抄没等一律不得写入账本、政策字段或官职变动；只记驳还引发的朝野反应、状态与已实际发生的消耗。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明 theater 战区或 region 主地区。事务 remaining_taels 是专款实余（两），只读，从本案给散不再扣库。同线旨与案相涉只做一次，各按本件记明。completed 只结本旨，事务平息记往事，波澜再起记在办；结案不转余银、不停拨。密件后果只归本件，不混入公开事务、提案或天下事。
+petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各的办，同一处置只办一次；根据 answer.disposition 判定处置，held 留中、withdrawn 收回、returned 发回改票的原拟不办（answer.note 是给原署名人的改拟要求），null 为普通票拟。明旨若无人在京议处，推演外廷瘫痪之实；verdict 为「驳」而未强颁（驳而未颁）时，不得按原旨执行改支、削俸、调款、任免、抄没等条款，只记驳还引发的朝野反应、状态与已实际发生的消耗。其它明旨（verdict 为「准」、皇帝强颁、或尚无外廷 verdict 的御批/在办明旨）均据实推演落账。旨意办了什么用 decree_events 记经办；本旨交代已毕才记 completed。跨月之事用 affair，记明 theater 战区或 region 主地区。事务 remaining_taels 是专款实余（两），只读，从本案给散不再扣库。同线旨与案相涉只做一次，各按本件记明。completed 只结本旨，事务平息记往事，波澜再起记在办；结案不转余银、不停拨。密件后果只归本件，不混入公开事务、提案或天下事。
 """ + "\n".join((LAND_SURVEY, FISCAL_SUBSTRATE, DECLARING)),
     )
 
