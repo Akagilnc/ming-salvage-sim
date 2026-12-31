@@ -39,7 +39,9 @@ from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND, check_rigid_value
 
-APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县），create=false。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 和改制对象（incumbency.multiple 或 office.multiple）按字段表填写。首次任职或单地定额由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
+CATALOGUES = ("person", "historical_event", "fiscal", "account", "office", "territory", "incumbency")
+APPOINTMENT_RULES = f"""人物来自开局名册。{"、".join(CATALOGUES)} 的声明均为 create=false。新设事务（affair）、新建军队（army）等为 create=true，已有实体为 false。
+任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县）。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 和改制对象（incumbency.multiple 或 office.multiple）按字段表填写。首次任职或单地定额由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
 普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
 升转新实职即离原任；旨里写明兼领、仍管或以原官出任的才保留旧职。没有这类写明时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
@@ -115,16 +117,11 @@ text 有定稿则保留全文，口谕则忠实记录皇帝实际下达的内容
 是待执行旨意还是当场实况，照整夜戏文判断；未认可的拟旨不能当成已经执行的事实。
 名字用账本正名或所列别名。
 戏文已经宣布任命生效、受命者当场领受的，记在任记录；赴任、查账、造炮等尚待办理，不等于已经生效的任命也留待办成时再记。尚未获准的任命不提前记。
-人在外地也可以当场起复或任职；除首辅须在任阁臣外，不以在任与否限制任命，location 不因此改变。新建实体明确 create=true，已有实体用 false。
+人在外地也可以当场起复或任职；除首辅须在任阁臣外，不以在任与否限制任命，location 不因此改变。
 无字段变化可以只记文字；对象模型之外的伤情等记入所涉实体履历，不长新字段。
 在场进出归场景名单工具，退朝归场景退朝工具；不声明进出、退朝、说话人分段、可闻性或御前主角。
 没有的项目交空列表，不凭空增添。
 """
-
-
-# Content catalogues the month accounts and event selector iterate: only the
-# imported rows exist, so a declaration may change them but never add one.
-CATALOGUES = {"historical_event", "fiscal", "account", "office", "territory", "incumbency"}
 
 
 def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> None:
@@ -158,7 +155,7 @@ def check(ledger: Ledger, out: Declaration, decrees: Sequence[Item] = ()) -> Non
             if (key is not None) == fact.create:
                 fail(
                     f"facts[{i}].entity", key or fact.entity,
-                    {"create": key is None, **name_expected(ledger, fact.entity_type, key or fact.entity)},
+                    {"create": key is None and fact.entity_type not in CATALOGUES, **name_expected(ledger, fact.entity_type, key or fact.entity)},
                     "按 expected 类别用 read_records 查正名或参考候选核对 entity 与 create；确无该实体不得换成另一实体，重交整份。",
                 )
             if key is not None:
@@ -280,7 +277,7 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
     if isinstance(out, NightDeclaration):
         for i, decree in enumerate(out.decrees):
             for j, person in enumerate(decree.people):
-                decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION, out.facts)
+                decree.people[j] = require_reference(ledger, ("person", person), f"decrees[{i}].people[{j}]", MEMBER_ACTION)
 
 
 def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translation]:

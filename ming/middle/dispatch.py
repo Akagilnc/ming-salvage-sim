@@ -64,7 +64,7 @@ def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | N
         turn_ids = {turn.id for turn in turns}
         for i, decree in enumerate(out.decrees):
             if decree.secret and decree.handler is not None:
-                decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION, out.facts)
+                decree.handler = require_reference(ledger, ("person", decree.handler), f"decrees[{i}].handler", HANDLER_ACTION)
             if decree.turn > len(turns):
                 fail(
                     f"decrees[{i}].turn",
@@ -82,7 +82,7 @@ def check_decrees(ledger: Ledger, out: Declaration | Unhandled, origin: UUID | N
                     )
                 if endorsement.form != "御笔手敕":
                     endorsement.endorser = require_reference(ledger, ("person", endorsement.endorser),
-                                                             f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION, out.facts)
+                                                             f"decrees[{i}].endorsements[{j}].endorser", ENDORSER_ACTION)
     return "\n".join(turn.emperor_words for turn in turns)
 
 

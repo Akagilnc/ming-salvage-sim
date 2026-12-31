@@ -707,6 +707,25 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
                 assert failure["expected"] == {"maxItems": 1}
 
 
+def test_person_creation_is_unhandled_and_month_completes(player, steps, audit):
+    name = "爱新觉罗·胤禛"
+    newcomer = fact("person", name, "奉召入京。", create=True, name=name, location="京师")
+    reply = json.dumps({"decrees": [], "facts": [newcomer]}, ensure_ascii=False)
+    received = []
+    steps["NightDeclaration"] = replaying([reply, reply], received)
+    for action in ("open", "dismiss"):
+        assert player.act(action) == 204
+    assert player.settle()["night"]["result"] == "unhandled"
+    failure, = retried(received)
+    assert failure["field"] == "facts[0].create" and failure["expected"]["create"] is False
+    opened = player.press()
+    assert opened["date"]["month"] == 11 and opened["desk"]["filled"] and opened["failure"] is None
+    book = audit(player.save)
+    assert not any(e["kind"] == "person" and e["key"] == name for e in book["entities"])
+    refused, = [f["detail"]["result"] for f in book["facts"] if f["kind"] == "unhandled"]
+    assert json.loads(refused["model_text"])["facts"] == [newcomer]
+
+
 def test_standing_refusal_needs_no_new_matters_call(player, steps, audit):
     calls = []
     steps["work"] = works().model()
