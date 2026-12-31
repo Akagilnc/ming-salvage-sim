@@ -14,7 +14,7 @@ def test_ask_about_document_retries_and_replays_in_its_own_turn(player, steps):
     context = {"label": f" {label}余 ", "excerpt": f" {excerpt}余 "}
     assert player.act("open") == 204
     steps["scene"] = replaying([ModelHTTPError(429, "recording")])
-    player.act("say", words="何意？", context=context)
+    player.act("say", words="何意？", context=context, public_decree=True)
     assert player.settle()["failure"]["payload"]["context"] == {"label": label, "excerpt": excerpt}
     player.reopen()
     messages = []
@@ -22,11 +22,12 @@ def test_ask_about_document_retries_and_replays_in_its_own_turn(player, steps):
     assert player.act("retry") == 204
     turn, = player.settle()["night"]["turns"]
     assert turn["emperor_words"] == "何意？" and turn["context_label"] == label
+    assert turn["public_decree"] is True
     assert "context_excerpt" not in turn
     records = player.client.get("/records").json()
     recorded, = (e["data"] for e in records["entities"] if e["kind"] == "night")
     assert recorded["turns"] == [turn]
-    first = f"[皇帝指着案头「{label}」问道]\n{excerpt}\n\n{speech('何意？')}"
+    first = f"[皇帝指着案头「{label}」问道]\n{excerpt}\n\n[明发圣旨]\n{speech('何意？')}"
     assert messages[-1].parts[-1].content == first
     player.reopen()
     messages.clear()

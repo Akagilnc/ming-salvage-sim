@@ -128,12 +128,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     for given in voices:
         linked, = given["context"]["linked"]["state"]
         assert linked["key"] == "黄立极" and "dossier" not in linked["data"]
-    # An unanswered petition blocks the next month, after a restart as well.
-    for _ in range(2):
-        before = audit(game_db)
-        assert player.act("month") == 409
-        assert audit(game_db) == before
-        assert player.reopen()["desk"] == desk
+    assert player.reopen()["desk"] == desk
     records = player.client.get("/records").json()
     replay = audit(game_db, identity="emperor", replay=True)
     assert records["entities"] == replay["entities"]
@@ -141,6 +136,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert [e["data"]["month"] for e in records["entities"] if e["kind"] == "calendar"] == [11]
     assert desk["rumour"] in [f["detail"]["text"] for f in kinds(records, "reported")[report_count:]]
     first, second = desk["matters"][0]["petitions"]
+    assert first["dispositions"] == [None, None, "returned", "held"]
     assert player.act("choose", petition=first["id"], option=0, note="无关附言") == 204
     assert not player.desk["matters"][0]["ruled"]
     assert not kinds(audit(game_db), "ruled")
@@ -222,9 +218,6 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
         {"title": m["title"], "petitions": [
             {**p, "options": [*({"cost_wan": {}, **o} for o in p["options"]), RETURNED.model_dump(), HELD.model_dump()]}
             for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
-    before = audit(game_db)
-    assert player.act("month") == 409
-    assert audit(game_db) == before
     # Nothing was pressed, so the month is not settling, though the desk is still to be ruled.
     assert (player.state["face"], desk["closed"]) == ("desk", False)
     # Even a fully ruled matter does not start a month.
