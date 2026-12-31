@@ -12,7 +12,7 @@ from ming.middle.calendar import CAPITAL_REGION
 from ming.middle.declaration import Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
-from ming.middle.view import EntityView
+from ming.middle.view import DEBT_PREFIX, EntityView
 
 WAN = 10_000
 MING = "大明"
@@ -228,11 +228,25 @@ def affair_funds(
             projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
 
 
+MONEY_FIELDS = {"taels", "forgiven_taels"}
+
+
+def is_loan(change: Change) -> bool:
+    return change.field == "forgiven_taels" or change.purpose in {"借支", "归还"}
+
+
 def check_money(fact: Fact, change: Change, path: str) -> None:
+    if is_loan(change):
+        if (fact.entity_type != "account" or change.field not in MONEY_FIELDS or change.counterpart is None
+                or change.counterpart.entity_type != "account"
+                or (change.field == "forgiven_taels" and change.purpose is not None)):
+            fail(path, change.model_dump(), "两库间的借还或豁免", "核对账户与 counterpart。")
+        if change.field == "forgiven_taels":
+            return
     if change.field != "taels":
         if change.counterpart is not None:
             fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
-                 "删掉 counterpart。它只属于 taels，重交整份。")
+                 "删掉 counterpart。它只属于钱粮往来，重交整份。")
         return
     if fact.entity_type == "affair" and (change.counterpart is None or change.counterpart.entity_type == "affair"):
         fail(path + ".counterpart", change.model_dump()["counterpart"],
@@ -267,6 +281,47 @@ def remaining_arrears(data: Item, taels: float) -> float:
     return max(0.0, data.get("arrears", 0) - taels / WAN)
 
 
+def against_obligation(sent: Decimal, due: Decimal, rate: Decimal = Decimal(0)) -> tuple[Decimal, Decimal]:
+    """Gross silver spent and net silver received, capped by the outstanding obligation."""
+    if rate >= 1:
+        return min(sent, due), Decimal(0)
+    net = sent * (1 - rate)
+    return (due / (1 - rate), due) if net > due else (sent, net)
+
+
+def debt_balance(borrower: Entity, creditor: str) -> Decimal:
+    return Decimal(str(borrower.data.get(DEBT_PREFIX + creditor, 0)))
+
+
+def reduce_debt(
+    fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item], amount: Decimal, reason: str | None,
+) -> Item:
+    change = fact.changes[0]
+    assert change.counterpart is not None
+    creditor = change.counterpart.entity
+    owed = debt_balance(payer, creditor)
+    if change.field == "forgiven_taels":
+        detail = field_values(fact, payer.data, None)
+        paid = min(owed, max(Decimal(0), Decimal(str(change.value))))
+        detail["actual"][change.field] = float(paid)
+        detail["changes"] = {}
+    else:
+        spent, paid = against_obligation(-amount, owed)
+        surplus = -amount - spent
+        if surplus:
+            reason = "obligation"
+            if fact.affair is None:
+                amount = -spent
+            elif "funds" in (row := projected.get(("affair", fact.affair), {})):
+                row["funds"] += surplus
+        detail = field_values(fact, payer.data, float(amount))
+        detail["limit_reason"] = reason
+        if surplus and fact.affair is not None:
+            detail.update(received=float(paid), surplus=float(surplus))
+    detail["changes"][DEBT_PREFIX + creditor] = float(owed - paid)
+    return detail
+
+
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
 ) -> tuple[Item, Item]:
@@ -276,12 +331,14 @@ def money_amounts(
     requested = Decimal(str(change.value))
     amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
+    if change.field == "forgiven_taels" or change.purpose == "归还":
+        return reduce_debt(fact, payer, projected, amount, reason), {}
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
     rate = Decimal(0)
     if recipient is not None and _via_jingyun(payer, recipient[0]):
         rate = Decimal(str(central_loss("jingyun", projected)))
-    delivered = -amount * (Decimal(1) - rate)
+    delivered = None
     row = projected.get(recipient) if recipient else None
     if recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}:
         owes = has_obligation(change.purpose, recipient[0], row["data"])
@@ -292,14 +349,10 @@ def money_amounts(
             if change.purpose == "补欠":
                 arrears_taels(row)
             elif limit not in row:
-                due = obligation(recipient, projected) - prior if owes else 0
-                row[limit] = Decimal(str(max(0, due))) * WAN
-            if rate >= 1 and -amount > row[limit]:
-                amount, reason = -row[limit], "obligation"
-            elif delivered > row[limit]:
-                reason = "obligation"
-                delivered = row[limit]
-                amount = -(row[limit] / (Decimal(1) - rate))
+                row[limit] = Decimal(str(max(0, obligation(recipient, projected) - prior))) * WAN if owes else Decimal(0)
+            spent, delivered = against_obligation(-amount, row[limit], rate)
+            if spent < -amount:
+                amount, reason = -spent, "obligation"
             row[limit] -= delivered
             if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
@@ -310,7 +363,7 @@ def money_amounts(
     if row is not None and "funds" in row:
         row["funds"] -= amount
     return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
-            **({"received": float(delivered)} if rate > 0 else {})}, receipt
+            **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt
 
 
 POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
@@ -401,19 +454,28 @@ def record_receipts(
     record: Callable[..., None],
 ) -> None:
     change = fact.changes[0]
-    if not change.counterpart:
+    if not change.counterpart or change.field == "forgiven_taels":
         return
     amount = detail["actual"]["taels"]
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
     received = detail.get("received", -amount)
+    if fact.affair and (surplus := detail.get("surplus")):
+        record_receipt(known("affair", fact.affair), {
+            "nominal": surplus, "actual": surplus, "source": fact.entity, "purpose": "余银",
+        }, {}, detail, record)
+        amount = -received
     if recipient.kind in ("account", "person"):
         changes.update(transfer_credit(recipient, received))
+    if change.purpose == "借支":
+        changes[DEBT_PREFIX + fact.entity] = float(debt_balance(recipient, fact.entity) + Decimal(str(received)))
     record_receipt(recipient, {
         "nominal": -change.value,
         "actual": received,
         **({"loss": -amount - received} if -amount > received else {}),
         "source": fact.entity,
         "purpose": change.purpose,
+        # The open view follows the last write to each field, including a secret loan receipt.
+        **({"changes": changes} if change.purpose == "借支" else {}),
     }, changes, detail, record)
 
 

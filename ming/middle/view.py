@@ -251,6 +251,26 @@ def standing(identity: Identity) -> ColumnElement[Any]:
     return OPEN_DATA if identity == "open" else E.data
 
 
+# Each creditor has its own last writer. Group balances only after visibility filtering.
+DEBT_PREFIX = "debt_taels:"
+
+
+def display_units(kind: str, data: Item, identity: Identity) -> Item:
+    if kind == "distance" and identity != "audit":
+        return {destination: travel_days(distance) for destination, distance in data.items()}
+    if kind != "account":
+        return data
+    result: Item = {}
+    for key, value in data.items():
+        if key.startswith(DEBT_PREFIX):
+            debts = result.setdefault("debt_taels", {})
+            if value:
+                debts[key.removeprefix(DEBT_PREFIX)] = value
+        else:
+            result[key] = value
+    return result
+
+
 UNBORN = "尚未出生"
 
 
@@ -333,8 +353,6 @@ def entities(
                     )) if prepare is not None and row.get("dossier") is not None else dossiers.get(row["key"], {}),
                     row, identity, appointments, qualitative=prepare is None or prepare.numeric,
                 )
-            row["data"] = ({destination: travel_days(distance) for destination, distance in row["data"].items()}
-                           if row["kind"] == "distance" and identity != "audit" else row["data"])
             if identity not in ("audit", "world", "open"):
                 if row["exposure"] == "account_name" or (row["exposure"] == "faction" and row["key"] not in factions):
                     row["data"] = {"name": row["key"]}
@@ -345,6 +363,7 @@ def entities(
                         k: EMPEROR_ORIGIN.get(cast(str, v), v) if identity == "emperor" and k == "origin" else v
                         for k, v in row["data"].items() if k in EXPOSED_FIELDS[row["exposure"]]
                     }
+            row["data"] = display_units(row["kind"], row["data"], identity)
             yield EntityView.model_validate(prepare.entity(row, original) if prepare is not None else row)
 
 

@@ -99,13 +99,13 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
 class Change(StrictModel):
     field: str
     value: Any = Field(description="任意 JSON 值；按输入 allowed_fields 中（实体类型, field）对应行的含义、单位、bounds（落账范围）与写法填写：仅标 [delta] 的交带正负号增减，其余（含 _other(交新值，不交增减)）一律交新值覆盖，勿交增减。")
-    purpose: Literal["补欠", "当月饷", "犒赏", "专项"] | None = Field(
+    purpose: Literal["补欠", "当月饷", "犒赏", "专项", "借支", "归还"] | None = Field(
         default=None,
-        description="账户或事务付军队、财政科目必填：补欠冲减欠额且以欠额封顶；当月饷计当月已付且以本月未付封顶；犒赏、专项不按义务封顶。付给其他收方留空。",
+        description="库间借支是付方借给收方，归还是付方偿还收方。军队、财政科目收款用途：补欠以欠额为限，当月饷以本月未付为限，犒赏、专项不按义务封顶。",
     )
     counterpart: EntityRef | None = Field(
         default=None,
-        description="钱粮另一边的实体引用；每笔只声明付方一次，收方由引擎按实际金额记账，不必另写 fact。无出处收入可不填。",
+        description="钱粮收方，按付方实付自动入账。豁免时为债权库。",
     )
 
 
