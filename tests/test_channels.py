@@ -402,8 +402,7 @@ def assert_scene(state: dict[str, object], events: asyncio.Queue, game_db: Path)
         live = text["replace"] if isinstance(text, dict) else live + text
     assert live == night["turns"][-1]["scene"]
     scene, = (c for c in map(json.loads, game_db.with_suffix(".calls.jsonl").read_text().splitlines()) if c["call"] == "scene")
-    assert "宣王承恩" in (scene.get("input") or scene.get("prompt_file") or scene["stdin"])
-    assert live == (scene.get("output") or scene.get("stdout"))
+    assert "宣王承恩" in scene["input"] and live == scene["output"] and scene["error"] is None
     assert not game_db.with_suffix(".errors.log").read_text()
 
 
@@ -458,6 +457,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert state["game"]["failure"]["action"] == "say"
         assert state["game"]["failure"]["payload"]["type"] == "ModelAPIError"
         assert Path(state["game"]["failure"]["payload"]["log"]).is_file()
+        assert json.loads(game_db.with_suffix(".calls.jsonl").read_text().splitlines()[-1])["error"]
         return
     assert_scene(state, events, game_db)
     translation_args = next(args for args, kwargs in calls if kwargs["agent"] == "NightDeclaration")

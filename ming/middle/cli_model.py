@@ -221,34 +221,34 @@ async def stream_process[T](
         observer = events()
         start = time()
         grok = command[0] == "grok"
-        inputs = {"stdin": "", "prompt_file": prompt.decode()} if grok else {"stdin": prompt.decode()}
+        failure, missing = "interrupted", False
         with TemporaryFile() as errors, (nullcontext(None) if grok else TemporaryFile()) as stdin:
             if stdin is not None:
                 stdin.write(prompt)
                 stdin.seek(0)
-            async with owned_process(
-                *command, stdin=stdin or asyncio.subprocess.DEVNULL, stderr=errors, stdout=asyncio.subprocess.PIPE,
-                limit=sys.maxsize, **options,
-            ) as proc:
-                assert proc.stdout is not None
-                message: dict[str, Any] | None = None
-                try:
+            try:
+                async with owned_process(
+                    *command, stdin=stdin or asyncio.subprocess.DEVNULL, stderr=errors, stdout=asyncio.subprocess.PIPE,
+                    limit=sys.maxsize, **options,
+                ) as proc:
+                    assert proc.stdout is not None
+                    message: dict[str, Any] | None = None
                     async for line in proc.stdout:
                         touch()
                         message = cast(dict[str, Any], json.loads(line))
                         for text in observer.observe(message):
                             yield text
                     code = await proc.wait()
-                finally:
-                    current_run.get().record(start, backend=host.host, argv=command, **inputs,
-                                             stdout=host.response.get().text, session_id=host.session_id)
-            errors.seek(0)
-            try:
-                failure = observer.failure(code, errors.read().decode())
-            except SessionNotFound as error:
-                if index < len(argv) - 1:
-                    continue
-                failure = str(error)
+                errors.seek(0)
+                try:
+                    failure = observer.failure(code, errors.read().decode())
+                except SessionNotFound as error:
+                    failure, missing = str(error), True
+            finally:
+                current_run.get().record(start, backend=host.host, session_id=host.session_id, argv=command,
+                                         input=prompt.decode(), output=host.response.get().text, error=failure)
+        if missing and index < len(argv) - 1:
+            continue
         if failure is not None:
             raise ModelAPIError(host.model_name, f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
         return
