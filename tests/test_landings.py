@@ -6,7 +6,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
-from tests.desk_models import decree, ordered
+from tests.desk_models import decree, ordered, works
 from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying, retried
 from tests.test_desk import player
@@ -306,3 +306,68 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
                 "changes": [{"field": "payment_order", "value": [recipient, *original]}],
                 "text": "改序",
             })
+
+
+def test_treasury_loan_survives_closed_affair(player, steps):
+    affair = {"entity_type": "affair", "entity": "太仓借支", "text": "银已收讫", "create": True, "changes": []}
+
+    def transfer(source, target, purpose, amount):
+        return {"entity_type": "account", "entity": source, "create": False, "text": purpose,
+                "changes": [{"field": "taels", "value": -amount, "purpose": purpose,
+                             "counterpart": {"entity_type": "account", "entity": target}}]}
+
+    received = []
+    steps["NightDeclaration"] = replaying([
+        json.dumps({"decrees": [], "facts": [affair, dict(transfer("内库", target, "借支", 1_000_000), affair=affair["entity"])]})
+        for target in ("无此库", "太仓")
+    ], received)
+    player.act("open")
+    player.act("dismiss")
+    player.settle()
+    refusal, = retried(received)
+    assert refusal["field"] == "facts[1].changes[0].counterpart.entity"
+    assert refusal["current"] == "无此库"
+    player.night(facts=[dict(affair, create=False, changes=[{"field": "status", "value": "往事"}])])
+    assert player.press()["failure"] is None
+    player.reopen()
+    work = works()
+    steps["work"] = work.model()
+    state = player.press()
+    assert state["failure"] is None
+    assert not any(item["kind"] == "事务" for call in work.inputs for item in call["items"])
+    assert next(call["fiscal_pressure"] for call in work.inputs if "fiscal_pressure" in call)["debt_taels"] == {"国库": {"内库": 1_000_000}}
+    assert "debt_taels" not in json.dumps([state, player.client.get("/records").json()])
+
+    read = player.client.app.state.web.game.court.read
+
+    def settle(*facts):
+        player.night(facts=facts)
+        player.settle()
+        return {a.key: a.data for a in read.entities("audit", kind="account")}
+
+    accounts = settle(transfer("国库", "内库", "归还", 400_000))
+    assert accounts["国库"]["debt_taels"] == {"内库": 600_000}
+    waived = {"field": "forgiven_taels", "value": 100_000, "counterpart": {"entity_type": "account", "entity": "内库"}}
+    repay = transfer("国库", "内库", "归还", 800_000)
+    cleared = settle(dict(repay, changes=[waived, *repay["changes"]]))
+    assert cleared["国库"]["debt_taels"] == {}
+    for key, delta in (("国库", -500_000), ("内库", 500_000)):
+        assert cleared[key]["taels"] == accounts[key]["taels"] + delta
+    borrowed = settle(transfer("节慎库", "太仓", "借支", 1_000_000))
+    lent = cleared["节慎库"]["taels"]
+    assert 0 < lent < 800_000
+    assert borrowed["节慎库"]["taels"] == 0
+    assert borrowed["国库"]["debt_taels"] == {"节慎库": lent}
+    surplus = settle(dict(transfer("国库", "节慎库", "归还", 800_000), affair=affair["entity"]))
+    assert surplus["国库"]["taels"] == borrowed["国库"]["taels"] - 800_000
+    assert surplus["节慎库"]["taels"] == lent
+    assert surplus["国库"]["debt_taels"] == {}
+    case, = read.entities("audit", kind="affair")
+    assert read.affair_material([case], read.calendar().data)[case.id]["remaining_taels"] == 800_000 - lent
+
+    player.night(decree("密借帑银。", handler="王承恩"))
+    steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
+    assert player.press()["failure"] is None
+    date = read.calendar().data
+    assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 10_000}}
+    assert read.arrears_summary(date, "open")["debt_taels"] == {}
