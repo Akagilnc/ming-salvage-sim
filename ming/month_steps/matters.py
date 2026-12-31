@@ -1,8 +1,6 @@
 """Fix what the emperor must rule on and who petitions about it; nobody's words are written here."""
 
-from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -35,15 +33,10 @@ class NewMatters(StrictModel):
     matters: list[NewMatter]
 
 
-@dataclass
-class Docket(Materials):
-    levies: set[str]
-
-
 class Matters:
     agent = Agent(
-        name="matters", output_type=PromptedOutput(NewMatters), deps_type=Docket, tools=[read_records], retries=1,
-        instructions="""你给皇帝排案头。今天是 today，era 是现行年号。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的大事，按轻重缓急排案，其余常务留待有司。fiscal_events 是到期饷率，每桩必列一次，在 about 标 historical_event 和 entity 正名。
+        name="matters", output_type=PromptedOutput(NewMatters), deps_type=Materials, tools=[read_records], retries=1,
+        instructions="""你给皇帝排案头。今天是 today，era 是现行年号。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的大事，按轻重缓急排案，其余常务留待有司。
 按是否同一取舍合并提案，同一署名人的同一案不得拆成两件，只有须独立裁决的不同请求才分列。title 先点明事由，不冠冗长官衔。同案主张一致的合疏，确有不同处置路线的由各自主张者并呈。
 拟 title 前先核对 linked.state 中的现职 appointments、在途 transit_to 与 status。官缺已授人或受任者正在赴任途中，不得再写成空缺待补。
 standing 是已有封驳与发回改票，保留原件，不再另列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
@@ -104,12 +97,11 @@ standing 是已有封驳与发回改票，保留原件，不再另列。旨意�
         standing = [*self.refused(previous_month(desk.date)), *self.returned()]
         proposals = [f for kind in ("worked", "world_activity") for f in desk.facts[kind]
                      if not f.detail["secret"] and f.detail["proposal"]]
-        due = self.court.read.levies_due(desk.date)
         new_matters: Sequence[NewMatter] = ()
-        if proposals or due:
-            deps = Docket(self.court, "open", {e["entity"] for e in due})
+        if proposals:
+            deps = Materials(self.court, "open")
             inputs: dict[str, Any] = {
-                "today": desk_day(desk.date), "fiscal_events": due,
+                "today": desk_day(desk.date),
                 "proposals": [{"id": str(f.entity_id), "proposal": f.detail["proposal"]} for f in proposals],
                 "standing": [{k: m[k] for k in ("id", "title", "signers", "source", "about")} for m in standing],
             }
@@ -168,7 +160,7 @@ def _about_rows(read: Records, refs: set[Pair], *, proposals: bool = False) -> d
 
 
 @Matters.agent.output_validator
-def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
+def references(ctx: RunContext[Materials], output: NewMatters) -> NewMatters:
     read = ctx.deps.court.read
     known(ctx.deps.court, {
         f"matters[{i}].signers[{j}]": name for i, m in enumerate(output.matters) for j, name in enumerate(m.signers)})
@@ -188,8 +180,4 @@ def references(ctx: RunContext[Docket], output: NewMatters) -> NewMatters:
         if len(missing) == 1:
             fail(missing[0]["field"], missing[0]["current"], "账本里已有的实体", "用 read_records 查正名，或去掉这一个，重交整份。")
         fail("matters.about", missing, "账本里已有的实体", "用 read_records 查正名，或去掉查不到的条目，重交整份。")
-    listed = [a.entity for m in output.matters for a in m.about
-              if a.entity_type == "historical_event" and a.entity in ctx.deps.levies]
-    if Counter(listed) != Counter(ctx.deps.levies):
-        fail("fiscal_events", listed, sorted(ctx.deps.levies), "各到期饷率必列一次，在 about 中注明历史事件。")
     return output
