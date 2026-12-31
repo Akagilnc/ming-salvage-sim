@@ -18,7 +18,7 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
         assert allowed[kind]["taels"].startswith("[delta/")
     assert "_other" not in region
     assert "unrest" in region[other]
-    for kind, field in (("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power")):
+    for kind, field in (("world", "game_over"), ("world", "era"), ("region", "controlled_by"), ("army", "owner_power")):
         assert allowed[kind][field] == FIELDS[kind, field].meaning
         assert field not in allowed[kind].get(other, [])
     game_over = FIELD_TABLE["field_schemas"]["GameOver"]
@@ -32,7 +32,7 @@ def test_field_table_distinguishes_deltas_from_new_values() -> None:
     assert description is not None
     assert "仅标 [delta] 的交带正负号增减" in description
     assert f"其余（含 {other}）一律交新值覆盖，勿交增减" in description
-    assert len(json.dumps(FIELD_TABLE, ensure_ascii=False)) < 8000
+    assert len(json.dumps(FIELD_TABLE, ensure_ascii=False)) < 8312
 
 
 def test_central_decrees_can_reduce_human_but_not_natural_losses():

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Snapshot, Treasury, TreasuryDetail } from '../types';
+import type { Era, Snapshot, Treasury, TreasuryDetail } from '../types';
 import { AskButton, type AskWang, formatMingDate, formatTaels, treasuryDisplay, type DeskTarget } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
@@ -30,6 +30,7 @@ export function DeskFurniture(props: SituationProps & {
   committed: Record<Treasury, number>;
   detail: TreasuryDetail | null;
   waitingNote: string;
+  eras: Era[];
   year: number;
   month: number;
   settling: boolean;
@@ -46,9 +47,9 @@ export function DeskFurniture(props: SituationProps & {
   onToggleHistory: () => void;
   onMonth: () => void;
 }) {
-  const date = formatMingDate(props.year, props.month, 20);
+  const date = formatMingDate(props.eras, props.year, props.month, 20);
   const ledgerProps = {
-    date: formatMingDate(props.year, props.month), detail: props.detail,
+    date: formatMingDate(props.eras, props.year, props.month), detail: props.detail,
     onAskWang: props.settling || props.audienceDisabled ? undefined : props.onAskWang,
   };
   const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';

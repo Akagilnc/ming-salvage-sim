@@ -26,6 +26,7 @@ EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
 EXPOSED_FIELDS = {
     "decree": {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"},
     "affair": {"status"},
+    "world": {"era"},
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
 READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
@@ -481,6 +482,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
         (E.kind == "person", "person"),
         (E.kind == "calendar", "full"),
+        (E.kind == "world", "world"),
         ((E.kind == "decree") & E.id.in_(VISIBLE_DECREES[identity_key(identity)]), "decree"),
     ]
     rules.append((READ_KIND.in_(CATALOGUE_KINDS) & REFERENCE, "full"))

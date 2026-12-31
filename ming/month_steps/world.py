@@ -73,7 +73,7 @@ waiting 用内侍口吻禀明谁在殿外求见、为什么。输入 waiting_peo
         if desk.section("waiting"):
             return
         ids = [f.entity_id for f in desk.facts["worked"] if not f.detail["secret"]]
-        output = await ask(self.agent, encode_inputs({
+        output = await ask(self.agent, encode_inputs(self.court, {
             "today": desk_day(desk.date), "since": desk_day(prior.date), "date": {k: desk.date[k] for k in ("year", "month")},
             **self.answered(ids, desk, prior), **self.beyond(desk),
         }), Answers(self.court, "open", set(ids)), self.model(), watch)

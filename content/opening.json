@@ -6,6 +6,7 @@
     {"name": "常盈库", "aliases": ["太仆寺常盈库"], "taels": 1200000, "department": "太仆寺", "known_to": ["阉党"], "source": "《明史》卷74·太仆寺：常盈库大使一人；卷92·马政：成化四年始建常盈库，贮备用马价，崇祯初核三部借支马价一千三百余万。银额及阉党在天启末知马价库实况为游戏设定（P9）。", "distinction": "太仆寺马价储备，收民间养马折银以备购马，不是太仓常赋，也非皇室内库；跨库借支须另有事实声明。"}
   ],
   "world": [{"name": "天下", "imperial_prestige": 20, "public_support": 50}],
+  "era": {"name": "天启", "first_year": 1621},
   "calendar": [{"id": "world", "year": 1627, "month": 10}],
   "matters": [
     {

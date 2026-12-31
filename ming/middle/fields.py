@@ -50,6 +50,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("incumbency", "multiple"): FieldRule("仅改单地外官员额用此项，entity 写属地加官名；true 多员、false 一员。优先于官名通则，空缺也可单定，不改名单。"),
     ("world", "imperial_prestige"): FieldRule("皇威。", "量表点", "value", (0, 100), True),
     ("world", "game_over"): FieldRule("崇祯本人失去皇位、性命或临朝听政之权即写入，不论朝廷是否延续（见 GameOver），一经落账本局结束。"),
+    ("world", "era"): FieldRule("现行年号（见 Era）。改元之旨生效、新年号开始纪年时写入，诏定来年改元的到来年正月写；未改元则旧号续用。"),
     ("world", "public_support"): FieldRule("天下民心。", "量表点", "value", (0, 100), True),
     ("faction", "satisfaction"): FieldRule("派系满意度。", "量表点", "value", (0, 100), True),
     ("class", "satisfaction"): FieldRule("地区阶级满意度。", "量表点", "value", (0, 100), True),

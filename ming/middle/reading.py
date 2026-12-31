@@ -184,6 +184,17 @@ class Records:
                 None, "desk", date=self.calendar().data, detail={"section": "waiting"})
         return {**stats, "months": max(1, stats["months"] + int(desk_filled))}
 
+    def era(self) -> Item:
+        """The reign name in use, given beside the date to every model that writes."""
+        return self.entities("audit", kind="world")[0].data["era"]
+
+    def eras(self) -> list[Item]:
+        """Every era put into use, in ledger order."""
+        era = F.detail["actual"]["era"]
+        rows = self._ledger.facts(kind=("opening_era", "changed"), query=FACT_ROWS.with_only_columns(era.label("era")).where(
+            E.kind == "world", era["name"].as_string().is_not(None)))
+        return [row["era"] for row in rows]
+
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")
         return dict(cast(Item, data)) if isinstance(data, dict) else None

@@ -45,7 +45,8 @@ APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（�
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
 _RULE_FIELDS = {
-    ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power"),
+    ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("world", "era"),
+    ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
     ("person", "identity_description"), ("army", "payment_policy"),
     ("building", "output_metric"), ("office", "multiple"),
@@ -309,6 +310,7 @@ async def translate(
 ) -> Translation | Unhandled:
     inputs = json.dumps(
         {
+            "era": materials.court.read.era(),
             "catalogue": materials.court.read.query(materials.identity),
             **FIELD_TABLE,
         },

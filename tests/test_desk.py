@@ -119,6 +119,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert desk["rumour"] and [len(desk[k]) for k in ("echoes", "world", "waiting", "matters")] == [0, 1, 1, 1]
     # Each petitioner speaks for himself alone, the second having read what the first handed in.
     assert [given["speakers"][0]["key"] for given in voices] == ["毕自严", "崔呈秀"]
+    assert [given["era"]["name"] for given in (*voices, *world.inputs)] == ["天启"] * 3
     assert "submitted" not in voices[0]["context"]
     assert voices[1]["context"]["submitted"] == [
         {k: desk["matters"][0]["petitions"][0][k] for k in ("signer", "text", "options")}]
