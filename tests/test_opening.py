@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 from ming.__main__ import main
 from ming.middle.court import Court
+from ming.middle.opening import CONTENT
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, choose_all, decree, matter, matters, works
 from tests.test_court import configured_directory, fact, replaying
@@ -19,7 +20,39 @@ from tests.test_read_budget import measure_reads
 
 __all__ = ["player"]
 
-CONTENT = Path(__file__).parents[1] / "content"
+
+
+def test_opening_actors_have_person_records(opening_desk, audit):
+    def data(file):
+        return json.loads((CONTENT / f"{file}.json").read_text())
+
+    entities = audit(opening_desk)["entities"]
+    people = {e["key"] for e in entities if e["kind"] == "person"}
+    actors = {name for e in entities if e["kind"] == "incumbency"
+              for role in ("holders", "acting") for name in e["data"][role]}
+    # Command labels include offices and collectives as well as personal names.
+    commands = {name.removesuffix("等") for army in data("armies")["armies"]
+                for field in ("commander", "controller") for name in army[field].split("、")}
+    actors.update(commands - {
+        "京营诸将", "山海关总兵", "宣大总督", "蓟镇总兵", "登莱巡抚", "陕西巡抚与边将",
+        "南京守备", "福建巡抚与水师将领", "广东巡抚与水师将领", "各土司", "朝鲜备边司诸将",
+        "兵部", "边镇", "南京兵部", "地方督抚", "后金汗廷", "察哈尔汗廷", "朝鲜朝廷", "自立",
+    })
+    for matter in data("opening")["matters"]:
+        actors.update(p["signer"] for p in matter["petitions"])
+        actors.update(name for kind, name in matter["about"] if kind == "person")
+    for event in data("seed_events") + data("events"):
+        actors.update(event.get("audiences", []))
+        actors.update(ref.split(".")[1] for ref in [*event["trigger_gate"], *event.get("related", [])]
+                      if ref.startswith("person."))
+    for group in data("relation_seed").values():
+        actors.update(row[end] for row in group for end in ("source", "target"))
+    actors.update(data("minister_dossiers"))
+    actors.update(power["leader"].partition("（")[0] for power in data("powers")["powers"])
+    # Living individuals identified in prose only, including past cases and later events.
+    actors.update({"吴襄", "熊文灿", "岳托", "李实", "王二", "钱千秋", "张国纪", "方震孺", "唐绍尧"})
+    actors.difference_update({"皇帝", "崇祯帝", "杨涟", "藏巴汗与青海蒙古诸部", "后黎朝与郑阮诸权臣"})
+    assert not actors - people
 
 
 def assert_first_night_opens(path: Path) -> None:
