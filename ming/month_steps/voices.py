@@ -27,7 +27,7 @@ class Voices:
 正文先说主张，再说缘由。options 是你请皇帝批的处置，都是真正可行的办法：title 一句处置，用人的写明是谁，拨银的写明哪个库、多少两；note 用一句白话说清批后谁参与、具体怎么办、付什么代价，参与者和处置须与 title 一致。同疏若列多项拨银方案，须在金额或处置办法上有实质区别，不得把同一笔银数换个说法再列一项。
 仅从太仓、内帑直接新拨现银时，cost_wan 按出银的库分填万两数，太仓用「国库」，内帑用「内库」，两库合拨各填各数，与题中金额相符；动用已拨事务专款、省库存留或火耗等均填 {}。
 军饷积欠以 context.linked 中结算后的军队 arrears（万两）为准，勿沿用月内 worked 旧数。议钱粮须顾省库存留能否支外官俸与宗禄，地方或户部可因情请留起运、调江南协济、提解火耗羡余或暂缓宗禄。
-同案分疏须从本人权责与利害出发，在时机、路径、人选、银源或权责上提出实质不同的办法，勿与他疏雷同。title 若称依某人疏，须核明署名及原请立场。
+context.submitted 是本案已经递上、你已读过的他疏。同案分疏从本人权责与利害出发，在时机、路径、人选、银源或权责上提出实质不同的办法。title 若称依某人疏，须核明署名及原请立场。
 凡涉及现职、身份或案情，须据 context.linked 或 read_records 核实，仍在任不得称已罢，仍抵赖不得称已招，未落实的进展不得编造。已经裁定的事不再请裁，留中的日后可以再上疏。
 输入有 original 的，是你奉旨改票：原案皇帝不取，按 original 中 note 所附圣意另拟办法，无附言自行改拟，不复述原案。输入有 errand 的，是你承办的密令，这一疏就是给皇帝的密报：先说办到哪一步，再说要他拿主意的事。
 """ + "\n".join((TITLES, UNHANDLED, LAND_SURVEY, FISCAL_SUBSTRATE, PUBLIC_DECREES, ACTING, SECRET, HANDLER)),
@@ -48,10 +48,12 @@ class Voices:
 
         public = public_decrees(self.court.read, previous_month(desk.date), stood)
 
-        async def one(matter: Matter, signer: str) -> None:
+        async def one(matter: Matter, signer: str, submitted: list[dict[str, Any]]) -> dict[str, Any]:
             # Only his own errand's request may speak of a secret.
             identity = Officials(people=[signer], exclude_secrets=not matter.secret, drafting=desk.date)
             context: dict[str, Any] = {"matter_id": matter.id, "title": matter.title, "public_decrees": public}
+            if submitted:
+                context["submitted"] = [{k: p[k] for k in ("signer", "text", "options")} for p in submitted]
             if original := returned.get(matter.revises.get(signer)):
                 context["original"] = [{k: original[k] for k in ("signer", "text", "options", "note")}]
             if matter.secret:
@@ -60,8 +62,14 @@ class Voices:
             detail = await self.write(matter, identity, context, watch(f"petition:{matter.id}:{signer}"))
             self.court.record(ids[signer], [("petition", detail)])
             written()
+            return detail
 
-        await gather_or_raise(*(one(matter, signer) for matter, signer in missing))
+        async def in_turn(matter: Matter) -> None:
+            submitted = [p.detail for p in matter.petitions]
+            for signer in matter.missing:
+                submitted.append(await one(matter, signer, submitted))
+
+        await gather_or_raise(*(in_turn(matter) for matter in desk.matters.values()))
 
     async def write(
         self, matter: Matter, identity: Officials, context: dict[str, Any], watch: Watch,

@@ -44,7 +44,7 @@ name = "month steps communicate only through the ledger door"
 type = "independence"
 # The desk, agenda, tools and petition rules are shared; these steps never call one another.
 modules = [
-    "ming.month_steps.deliberation", "ming.month_steps.work", "ming.month_steps.echoes", "ming.month_steps.secrets",
+    "ming.month_steps.deliberation", "ming.month_steps.work", "ming.month_steps.secrets",
     "ming.month_steps.matters", "ming.month_steps.voices", "ming.month_steps.world", "ming.month_steps.rumour",
 ]
 
