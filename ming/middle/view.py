@@ -26,6 +26,7 @@ EMPEROR_ORIGIN = {"emperor": "御旨", "minister": "臣请"}
 EXPOSED_FIELDS = {
     "decree": {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"},
     "affair": {"status"},
+    "world": {"era"},
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
 READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
@@ -491,6 +492,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
         rules.append((E.kind == "faction", "faction"))
     if identity == "emperor":
         rules.append((E.kind == "night", "night"))
+        rules.append((E.kind == "world", "world"))
         # ADR 0159 2026-12-09: only affairs not recorded as 往事, by name and status.
         rules.append(((E.kind == "affair") & E.data["status"].as_string().is_distinct_from("往事"), "affair"))
     return case(*rules)

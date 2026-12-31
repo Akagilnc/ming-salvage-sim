@@ -45,7 +45,8 @@ APPOINTMENT_RULES = f"""任免只声明 incumbency：entity 用史书官名（�
 尚书现任只算掌部的一员；阁臣的尚书兼衔只记身份与履历文字，不写入在任记录。内阁首辅为单员职务，须为在任阁臣；同份声明可先任大学士再任首辅。离开全部阁职时同时卸首辅，新首辅只替原首辅这一职、不免其大学士。次辅只记身份。"""
 
 _RULE_FIELDS = {
-    ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("region", "controlled_by"), ("army", "owner_power"),
+    ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("world", "era"),
+    ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
     ("person", "identity_description"), ("army", "payment_policy"),
     ("building", "output_metric"), ("office", "multiple"),
@@ -53,20 +54,20 @@ _RULE_FIELDS = {
 _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
 
 
-def _strip_titles(node: Any) -> Any:
+def _compact_schema(node: Any) -> Any:
     if isinstance(node, dict):
         return {
-            k: _strip_titles(v)
+            k: _compact_schema(v)
             for k, v in cast(dict[str, Any], node).items()
-            if not (k == "title" and isinstance(v, str))
+            if not (k == "title" and isinstance(v, str)) and not (k == "additionalProperties" and v is False)
         }
     if isinstance(node, list):
-        return [_strip_titles(item) for item in cast(list[Any], node)]
+        return [_compact_schema(item) for item in cast(list[Any], node)]
     return node
 
 
 def _compact_fields() -> Item:
-    schemas = {schema.__name__: _strip_titles(schema.model_json_schema())
+    schemas = {schema.__name__: _compact_schema(schema.model_json_schema())
                for schema in dict.fromkeys(FIELD_SCHEMAS.values())}
     allowed: dict[str, Any] = {}
     for kind, rules in FIELDS_BY_KIND.items():

@@ -184,6 +184,10 @@ class Records:
                 None, "desk", date=self.calendar().data, detail={"section": "waiting"})
         return {**stats, "months": max(1, stats["months"] + int(desk_filled))}
 
+    def era(self) -> Item:
+        """The era the emperor's months are counted in; a month being settled keeps the one it opened with."""
+        return self.entities("emperor", kind="world")[0].data["era"]
+
     def game_over(self) -> Item | None:
         data = self.entities("audit", kind="world")[0].data.get("game_over")
         return dict(cast(Item, data)) if isinstance(data, dict) else None

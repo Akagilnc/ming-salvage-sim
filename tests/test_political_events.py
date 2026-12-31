@@ -1,7 +1,7 @@
 from contextlib import closing
 
 from ming.middle.court import Court
-from tests.desk_models import works
+from tests.desk_models import ToolScript, matters, works, worlds
 from tests.test_court import fact
 from tests.test_desk import player
 
@@ -66,3 +66,58 @@ def test_world_front_receives_and_closes_impeachment(player, steps):
     node, = work.inputs[0]["due_events"]
     assert node["data"]["id"] == "wei_impeachment_1627"
     assert due(player.client.app.state.web.game.court, JANUARY) == {"new_era_1628", "eunuch_obstruction_1627"}
+
+
+def test_reign_name_changes_only_when_a_decree_proclaims_it(player, steps):
+    def shown(state):
+        return {k: state["date"][k] for k in ("year", "month")}, state["era"]
+
+    def pass_month():
+        state = player.press()
+        assert state["failure"] is None
+        return shown(state)
+
+    old, new = {"name": "天启", "first_year": 1621}, {"name": "永昌", "first_year": 1628}
+    steps["matters"] = matters()
+    assert shown(player.state) == ({"year": 1627, "month": 10}, old)
+    assert pass_month() == (NOVEMBER, old)
+    assert pass_month() == ({"year": 1627, "month": 12}, old)
+    assert pass_month() == (JANUARY, old)
+
+    settling = []
+    news = worlds(("新元诏下。", {}))
+
+    def reported(given):
+        settling.append(shown(player.client.app.state.web.game.presentation()))
+        return news.rounds(given)
+
+    steps["world"] = ToolScript(reported).model()
+    steps["work"] = works(({"kind": "天下事"}, {"facts": [fact("world", "天下", era=new)]})).model()
+    assert pass_month() == ({"year": 1628, "month": 2}, new)
+    # The month being settled keeps the era it opened with.
+    assert [era for _, era in settling] == [old]
+
+    steps["world"], steps["work"] = news.model(), works().model()
+    for month in range(3, 13):
+        assert pass_month() == ({"year": 1628, "month": month}, new)
+    assert pass_month() == ({"year": 1629, "month": 1}, new)
+    player.reopen()
+    assert shown(player.state) == ({"year": 1629, "month": 1}, new)
+
+
+def test_malformed_era_is_refused_and_the_corrected_one_lands(player, steps):
+    def declared(era):
+        return {"facts": [fact("world", "天下", era=era)], "reports": [], "decree_events": []}
+
+    good = {"name": "弘光", "first_year": 1627}
+
+    def rounds(given):
+        item, = given["items"]
+        return [[("declare", {"items": [{"id": item["id"], "declaration": declared(era)}]})]
+                for era in ({"name": "", "first_year": "1627"}, good)]
+
+    script = ToolScript(rounds)
+    steps["work"] = script.model()
+    state = player.press()
+    assert (state["failure"], state["era"]) == (None, good)
+    assert len(script.results[0]) == 2
