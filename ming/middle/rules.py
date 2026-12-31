@@ -16,7 +16,7 @@ from ming.middle.appointments import (
 from ming.middle.calendar import CAPITAL, CAPITAL_REGION
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS
-from ming.middle.money import check_money, money_amounts as money_amounts
+from ming.middle.money import MONEY_FIELDS, check_money, is_loan
 from ming.middle.fields import FIELDS_BY_KIND, fail as fail, field_values as field_values
 from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
@@ -120,6 +120,8 @@ def check_rules(out: Declaration, ledger: Ledger) -> None:
                     ledger, (recipient.entity_type, recipient.entity), f"facts[{i}].changes[{j}].counterpart.entity",
                     "按 expected 类别用 read_records 查正名或参考候选填写收方正名，重交整份；不必另交收方 fact。", out.facts,
                 )
+                if is_loan(change) and recipient.entity == fact.entity:
+                    fail(f"facts[{i}].changes[{j}].counterpart.entity", recipient.entity, "另一库", "核对借贷双方正名。")
 
 
 REFERENCE_ACTION = "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体。"
@@ -129,7 +131,7 @@ MEMBER_ACTION = "people 里的名字用 read_records 查 person 正名，重交�
 def check_changes(fact: Fact, index: int) -> None:
     """Check the submitted fields and values before looking up any references."""
     fields = FIELDS_BY_KIND[fact.entity_type]
-    seen = [change.field for change in fact.changes if change.field != "taels"]
+    seen = [change.field for change in fact.changes if change.field not in MONEY_FIELDS]
     if len(set(seen)) != len(seen):
         fail(f"facts[{index}].changes", [field for field in seen if seen.count(field) > 1],
              "每个字段只出现一次", "删掉重名的字段变更，重交整份，不能静默丢项。")

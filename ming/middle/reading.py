@@ -114,11 +114,11 @@ class Records:
         if not live and (opening := self._opening("emperor", snapshot=True)):
             if isinstance(frozen := opening["detail"].get("treasury"), dict):
                 return dict(cast(dict[str, int | float], frozen))
-        return {
-            account.key: account.data["taels"]
-            for account in self.entities("open", kind="account")
-            if account.key in TREASURIES and "taels" in account.data
-        }
+        return self._balances(self.entities("open", kind="account", key=list(TREASURIES)))
+
+    @staticmethod
+    def _balances(accounts: Iterable[EntityView]) -> dict[str, int | float]:
+        return {a.key: a.data["taels"] for a in accounts if a.key in TREASURIES and "taels" in a.data}
 
     def treasury_breakdown(self) -> Item | None:
         """Routine accounts close on date. Decrees in the same balance change land on movements_date."""
@@ -200,7 +200,7 @@ class Records:
         return dict(cast(Item, data)) if isinstance(data, dict) else None
 
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
-        """Report visible salary shortfalls net of visible repayments."""
+        """Report treasury debts and visible salary shortfalls net of repayments."""
         sources, _ = self._sources(identity)
         treasury = (E.kind == "account") & (E.key == "国库")
         category = F.detail["category"].as_string()
@@ -210,8 +210,10 @@ class Records:
             (treasury & (category != "京运补")) | ((E.kind == "region") & (category == "军饷")),
         )
         monthly = payment_totals(project_facts(self._ledger, identity, payments), identity)
+        accounts = self.entities(identity, kind="account")
         result: Item = {
-            "treasury_wan": {k: round(v / WAN, 1) for k, v in self.treasury(live=True).items()},
+            "treasury_wan": {k: round(v / WAN, 1) for k, v in self._balances(accounts).items()},
+            "debt_taels": {a.key: debt for a in accounts if (debt := a.data.get("debt_taels"))},
             "unpaid_last_month_wan": {k: row["unpaid_wan"] for k, row in monthly.items() if row["unpaid_wan"]},
             "last_month_payments_wan": monthly,
             "army_arrears": self._army_arrears(identity),
