@@ -67,10 +67,13 @@ class RegionFiscal(FiscalData):
     def with_store(self, **balances: float) -> "RegionFiscal":
         return self.model_copy(update={"st": self.st.model_copy(update=balances)})
 
-    def assess(self, liao_rate: float, jiao: bool, lian: bool) -> tuple["RegionFiscal", dict[str, float]]:
+    def assess(self, rates: dict[str, float]) -> tuple["RegionFiscal", dict[str, float]]:
         base = self.meta.正赋起运基线
-        components = {"辽饷": self.meta.辽饷九厘基线 * liao_rate, "剿饷": self.meta.剿饷基线 if jiao else 0.0,
-                      "练饷": self.meta.练饷基线 if lian else 0.0}
+        components = {
+            "辽饷": self.meta.辽饷九厘基线 * rates["辽饷"],
+            "剿饷": self.meta.剿饷基线 * rates["剿饷"],
+            "练饷": self.meta.练饷基线 * rates["练饷"],
+        }
         levies = sum(components.values())
         params = self.p.model_copy(update={"三饷应征": levies, "起运定额": max(0.0, base + levies)})
         return self.model_copy(update={"p": params}), components
