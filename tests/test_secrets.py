@@ -60,7 +60,7 @@ def record_queries(catalogue):
 def assert_model_read_tools(received, tools, model_invocations, court, continuations):
     expected = {
         "scene": Officials(people=["王承恩"]),
-        "NightDeclaration": "world", "deliberation": "open", "work": "world", "matters": "open", "world": "open", "rumour": "public", "echo": "open",
+        "NightDeclaration": "world", "deliberation": "open", "work": "world", "matters": "open", "world": "open", "rumour": "public",
         "secret_report": Officials(people=["王承恩"]),
     }
     for name, messages in received.items():
@@ -171,7 +171,8 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
               for origin, people in (("emperor", ["洪承畴", "王承恩"]), ("minister", ["洪承畴"]))],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
         ]}),
-        "matters": json.dumps({"matters": [matter("陕西饥荒", ["黄立极", "王体乾"], ("person", "洪承畴"))]}),
+        "matters": json.dumps({"matters": [
+            matter(title, [signer], ("person", "洪承畴")) for title, signer in (("陕西饥荒", "黄立极"), ("陕西军粮", "王体乾"))]}),
     }
     scripts = {"work": works(WORLD_PROPOSAL, ({"secret": False, "kind": "夜旨"}, {"facts": [], "reports": [{
         "entity_type": "incumbency", "entity": "户部尚书", "text": report, "audience": "official",
@@ -192,7 +193,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
                 return ModelResponse(parts=[
                     ToolCallPart("read_records", {"kind": kind}, tool_call_id=kind) for kind in ("account", "army")])
             if "office" in returned:
-                if name == "echo":
+                if name == "world":
                     return echoed(request(messages))
                 if name in scripts:
                     return scripts[name].reply(messages, None)
@@ -224,7 +225,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         refused = next(str(d.id) for d in court.entities("audit", kind="decree") if d.data["origin"] == "minister")
         assert [(f.detail["decree_id"], f.detail["signers"]) for f in court.facts("audit", kind="matter") if f.detail["decree_id"]] == [(refused, ["黄立极"])]
         assert overlap == {"deliberation", "work", "petition"}
-        assert all(t == ["read_records"] for name in ("echo", "world", "matters") for t in tools[name])
+        assert all(t == ["read_records"] for name in ("world", "matters") for t in tools[name])
         office = next(e for e in court.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书")
         assert court.facts(Officials(people=["郭允厚"]), entity_id=office.id, kind="reported")
         for identity in ("public", "emperor"):

@@ -133,7 +133,7 @@ def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
 
 
 def reply_for(name):
-    if name == "echo":
+    if name == "world":
         return echoed(json.loads(get_current_run_context().prompt))
     return REPLIES[name]
 
@@ -670,8 +670,8 @@ MONTH_CALLS = FAILED_CALLS + Counter({"rumour": 1, "matters": 1, "petition": 1, 
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 1, "echo": 1, "secret_report": 1, "deliberation": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1, "echo": 1})),
+    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 1, "secret_report": 1, "deliberation": 1})),
+    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel

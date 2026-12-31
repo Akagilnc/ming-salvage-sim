@@ -804,13 +804,13 @@ def test_world_and_echo_distinguish_this_months_reports_and_results(player, step
         ]}),
     ).model()
     world = worlds()
-    steps["world"], steps["echo"] = world.model(), answering(answers := [])
+    steps["world"] = world.model()
     assert player.press()["desk"]["rumour"] == "街谈。"
     landed = world.inputs[0]["landed"]
     assert "街谈。" not in str(world.inputs[0])
     assert [r["text"] for r in landed if r["event"] == "reported"] == ["入宫谢恩。"]
     assert [r["changes"] for r in landed if r.get("text") == "出宫。"] == [{}]
-    given, = answers
+    given, = world.inputs
     person = next(row for row in given["linked"]["state"] if row["key"] == "魏忠贤")
     assert [(r["kind"], r["text"]) for r in person["recent"] if r.get("month") == date["month"]] == [
         ("实况", "出宫。"), ("奏报", "入宫谢恩。")]
@@ -869,7 +869,7 @@ def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, au
 
     monkeypatch.setattr(Works, "run", observe)
     monkeypatch.setattr(court, "settle_accounts", accounts)
-    steps["echo"], steps["rumour"] = replaying(echo), replaying(rumour)
+    steps["world"], steps["rumour"] = replaying(echo), replaying(rumour)
     steps["work"] = works(({"text": "着户部拨银百两入内库。"}, pay(100))).model()
     player.night(decree("着户部拨银百两入内库。"), *(decree(f"京营查饷第{i}队。", ["黄立极"]) for i in range(5)))
     before = stock(audit(game_db))
@@ -893,8 +893,8 @@ def test_rumour_receives_three_most_recent_months_newest_first(player, steps):
 
 def test_whisper_is_private_to_the_months_desk(player, steps):
     line = "皇爷，省里先紧着大营发饷，余下的怕是轮不到守城的弟兄。"
-    steps["world"] = replaying([json.dumps({"world": [], "waiting": "无人候见。", "whisper": f" {line} "}),
-                                worlds().rounds({})])
+    steps["world"] = replaying([json.dumps({"echoes": [], "world": [], "waiting": "无人候见。", "whisper": f" {line} "}),
+                                echoed({"items": []})])
     desk = player.press()["desk"]
     assert desk["whisper"] == line and desk["world"] == []
     read = player.client.app.state.web.game.court.read
