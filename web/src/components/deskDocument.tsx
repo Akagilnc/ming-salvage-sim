@@ -104,6 +104,8 @@ export type Draft = {
   note: string;
   // Keep the same options mounted when streamed choices arrive before the last response.
   submitting?: Petition[];
+  // Successful requests can precede their streamed choices.
+  remaining?: Set<string>;
 };
 type DraftProps = { draft: Draft | null; setDraft: React.Dispatch<React.SetStateAction<Draft | null>> };
 
@@ -254,8 +256,12 @@ function answers(open: Petition[], title: string, selected?: Answer) {
   return result;
 }
 
+function openPapers(papers: Petition[], draft: Draft | null) {
+  return papers.filter(p => p.choice === null && (!draft?.remaining || draft.remaining.has(p.id)));
+}
+
 function draftSpend(draft: Draft | null, matters: Matter[]) {
-  const open = matters.find(m => m.id === draft?.matterId)?.petitions.filter(p => p.choice === null) ?? [];
+  const open = openPapers(matters.find(m => m.id === draft?.matterId)?.petitions ?? [], draft);
   const choices = draft ? answers(open, draft.title, draft.selected) : [];
   return totalSpend(choices.map(({ paper, index }) => paper.options[index]));
 }
@@ -266,10 +272,10 @@ function matterHolds(matter: Matter) {
 }
 
 async function apply(choices: Answer[], onChoose: DeskModalProps['onChoose'], note?: string) {
-  for (const { paper, index } of choices) {
-    if (!await onChoose(paper.id, index, note)) return false;
+  for (const [i, { paper, index }] of choices.entries()) {
+    if (!await onChoose(paper.id, index, note)) return new Set(choices.slice(i).map(c => c.paper.id));
   }
-  return true;
+  return null;
 }
 
 function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps) {
@@ -313,14 +319,14 @@ function petitions({ id, petitions: papers, signers }: Matter, props: DeskModalP
   const copies = papers.map(p => <PetitionCopy key={p.id} petition={p} people={props.people} />);
   const multi = Math.max(papers.length, signers.length) > 1;
   const pending = papers.length < signers.length;
-  const open = draftProps.draft?.submitting ?? papers.filter(p => p.choice === null);
+  const open = draftProps.draft?.submitting ?? openPapers(papers, draftProps.draft);
   const decided = papers.filter(p => p.choice !== null && !draftProps.draft?.submitting?.some(o => o.id === p.id));
   return [
     multi ? <div className="petition-comparison" key="copies">{copies}</div> : copies[0],
     <div className="decision-document-section" key="ruling">
       <span className="decision-section-label">{multi ? '圣断' : glossaryText('内阁票拟')}</span>
       {pending ? <p role="status">同案诸疏尚在呈递，待齐后一并圣断。</p> : <>
-        {open.length === 0 && ruling(papers)}
+        {open.length === 0 && ruling(decided)}
         {open.length > 0 && decided.length > 0 && ruling(decided, true)}
         {open.length > 0 && <Options {...draftProps} matterId={id} open={open} multi={multi} props={props}
           siblingApproved={multi && decided.some(p => isApproval(p.options[p.choice!].title))} />}
@@ -344,10 +350,6 @@ function ruling(papers: Petition[], partial = false) {
     <MarkdownText key={paper.id} glossary>{`已批：${source(paper)}${title}`}</MarkdownText>);
 }
 
-function groupLabel(title: string) {
-  return title === hold ? '全案留中' : title;
-}
-
 function optionTitle(title: string) {
   return title.replace(/^拟批：\s*/, '');
 }
@@ -361,23 +363,34 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
 }) {
   const inFlight = useRef(false);
   const disabled = props.choosePending || !!props.draft?.submitting || open.some(p => props.choosing.has(p.id));
+  function groupLabel(title: string) {
+    if (title !== hold) return title;
+    return siblingApproved || draft?.remaining ? '留中余疏' : '全案留中';
+  }
   async function confirm() {
     if (!draft || disabled || inFlight.current) return;
     inFlight.current = true;
     const pending = { ...draft, submitting: open };
     setDraft(pending);
-    let success = false;
+    let retry: Draft | null = draft;
     try {
-      success = await apply(answers(open, draft.title, draft.selected), props.onChoose,
+      const choices = answers(open, draft.title, draft.selected);
+      const remaining = await apply(choices, props.onChoose,
         draft.title === revise ? draft.note.trim() : undefined);
+      if (!remaining) retry = null;
+      else if (remaining.size < choices.length) {
+        // The selected paper is always first. Only automatic holds remain after it succeeds.
+        retry = draft.selected ? { matterId, title: hold, note: '', remaining } : { ...draft, remaining };
+      }
     } finally {
       inFlight.current = false;
-      setDraft(current => current === pending ? (success ? null : draft) : current);
+      setDraft(current => current === pending ? retry : current);
     }
   }
   function option(title: string, content: ReactNode, selected?: Answer) {
     const pressed = draft?.title === title && draft.selected?.paper.id === selected?.paper.id
       && draft.selected?.index === selected?.index;
+    const retryHold = title === hold && multi && draft?.remaining;
     return <Fragment key={selected ? `${selected.paper.id}-${selected.index}` : title}>
       <button type="button" className="decision-option" aria-pressed={pressed}
         disabled={disabled || (!selected && !open.some(p => p.options.some(o => o.title === title)))}
@@ -390,7 +403,7 @@ function Options({ matterId, open, multi, siblingApproved, props, draft, setDraf
           onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
           onChange={event => setDraft({ ...draft, note: event.target.value })} />}
         <button type="button" className="primary-action" disabled={disabled} onClick={confirm}>
-          {draft.submitting ? '落批中…' : '落朱批'}
+          {draft.submitting ? '落批中…' : retryHold ? '重试留中余疏' : '落朱批'}
         </button>
         <button type="button" className="secondary-action" disabled={disabled} onClick={() => setDraft(null)}>取消</button>
       </div>}
