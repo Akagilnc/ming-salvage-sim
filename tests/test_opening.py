@@ -382,10 +382,10 @@ def test_records_thaw_when_desk_fills_before_rulings(player, steps):
     steps["petition"] = lost_once(steps["petition"])
     names = ["魏忠贤", "曹化淳", "王承恩"]
     text = "罢魏忠贤，曹化淳掌秉笔，王承恩提督东厂。"
-    player.night(facts=[fact("person", "毕自严", location="京师", departure_day=1)])
+    player.submit_facts([fact("person", "毕自严", location="京师", departure_day=1)])
     assert player.settle()["failure"] is None
     # A failed background translation lands only after the month has opened.
-    steps["NightDeclaration"] = replaying([ConnectionError(), json.dumps({"facts": [], "decrees": [decree(text, names)]})])
+    steps["NightDeclaration"] = replaying([ConnectionError(), json.dumps({"decrees": [decree(text, names)]})])
     for action in ("open", "say", "dismiss"):
         assert player.act(action, words="就这样颁。") == 204
     assert player.settle()["failure"]["action"] == "translation"

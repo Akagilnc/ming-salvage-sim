@@ -60,12 +60,7 @@ class Bench(Materials):
             item = Submission.model_validate(raw)
             if (item.ask and not task.secret) or (task.secret and item.proposal):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
-            declaration = item.declaration
-            if task.origin or entity.kind == "decree":
-                for part in (*declaration.facts, *declaration.decree_events):
-                    if part.decree is None:
-                        part.decree = 0
-            work, result = self.court.propose(declaration, entity, self.calendar, task.origin)
+            work, result = self.court.propose(item.declaration, entity, self.calendar, task.origin)
         except (ModelRetry, ValidationError) as error:
             return self.refuse(task, raw, error)
         detail: dict[str, Any] = {"secret": task.secret, "ask": item.ask, "proposal": item.proposal}
@@ -100,7 +95,7 @@ class Bench(Materials):
 async def declare(ctx: RunContext[Bench], items: list[Annotated[
     Any, PlainValidator(lambda value: value, json_schema_input_type=Submission),
 ]]) -> dict[str, Any]:
-    """批交本线事项，每项用输入 id，declaration 只属本件，内部 decree 省略。recorded 已入真账，不可重交；可分批交齐。"""
+    """批交本线事项，每项用输入 id，declaration 只属本件。recorded 已入真账，不可重交；可分批交齐。"""
     bench = ctx.deps
     batch: dict[str, list[Any]] = defaultdict(list)
     for raw in items:

@@ -339,7 +339,7 @@ def funded_month(opening_db, tmp_path_factory, name, account):
         "text": "每月拨五十万两",
     }]}
     with recorded_steps() as replies, TestClient(create_app(configured_directory(path.parent))) as client:
-        replies["NightDeclaration"] = TestModel(call_tools=[], custom_output_text=json.dumps({"facts": [], "decrees": [decree("每月拨五十万两。")]}))
+        replies["NightDeclaration"] = TestModel(call_tools=[], custom_output_text=json.dumps({"decrees": [decree("每月拨五十万两。")]}))
         replies["work"] = ordered(declaration).model()
         client.post("/actions", json={"action": "load", "save": path.name}).raise_for_status()
         for action in ("open", "say", "dismiss", "month"):

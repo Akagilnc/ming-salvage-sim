@@ -6,9 +6,9 @@ import pytest
 from starlette.testclient import TestClient
 
 from ming.web import create_app
-from tests.desk_models import worlds
+from tests.desk_models import submit, worlds
 from tests.recorded import RECORDED
-from tests.test_court import feedback_payload, replaying, retried
+from tests.test_court import fact
 
 
 @pytest.mark.parametrize("case", ["journeys", "restart", "retry", "missing_day", "invalid_speed", "missing_distance"])
@@ -31,7 +31,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
     retry = None
     if case == "missing_day":
         # Isolate the missing day first. The recorded retry also has obsolete numeric speeds.
-        retry = json.dumps({**json.loads((RECORDED / "month_travel.txt").read_text()), "decrees": []})
+        retry = (RECORDED / "month_travel.txt").read_text()
         reply["facts"] = reply["facts"][:1]
         del reply["facts"][0]["changes"][1]
     elif case == "invalid_speed":
@@ -50,7 +50,7 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
              "changes": [{"field": "status", "value": "active"}, {"field": "location", "value": "山东"},
                          {"field": "departure_day", "value": 20}]},
         ]
-    first = json.dumps({**reply, "decrees": []})
+    first = json.dumps(reply)
     replies = [first, retry or first]
     if case == "retry":
         invalid = json.loads(replies[0])
@@ -61,13 +61,9 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
              "changes": [{"field": "status", "value": "active"}, {"field": "location", "value": "山东"}]},
         ])
         replies[0] = json.dumps(invalid)
-    received = []
-    steps["NightDeclaration"] = replaying(replies, received)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        client.post("/actions", json={"action": "open"}).raise_for_status()
-        client.post("/actions", json={"action": "dismiss"}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
+        feedback = submit(client, *replies)
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
         if case not in {"journeys", "restart", "retry"}:
@@ -75,16 +71,16 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
                 "missing_day": "facts[0].departure_day",
                 "invalid_speed": "facts[0].changes[2].value", "missing_distance": "facts[0].location",
             }[case]
-            assert retried(received)[0]["field"] == expected
+            assert feedback[0]["field"] == expected
             assert not [f for f in ledger["facts"] if f["kind"] in {"departed", "arrived"}]
             unhandled = [f for f in ledger["facts"] if f["kind"] == "unhandled"]
             assert len(unhandled) == 1
-            failure = unhandled[0]["detail"]["result"]["failure_point"]
-            assert feedback_payload(failure)["field"] == ("facts[0].changes[1].value" if case == "missing_day" else expected)
+            failure = next(f for f in ledger["facts"] if f["kind"] == "refused")["detail"]["result"]["failure_point"]
+            assert json.loads(failure)["field"] == ("facts[0].changes[1].value" if case == "missing_day" else expected)
             return
         assert not [f for f in ledger["facts"] if f["kind"] == "unhandled"]
         assert len([f for f in ledger["facts"] if f["kind"] == "departed"]) == (8 if case == "restart" else 7)
-        assert [content["field"] for content in retried(received)] == (
+        assert [content["field"] for content in feedback] == (
             ["facts[8].departure_day"] if case == "retry" else []
         )
         data = {e["key"]: e["data"] for e in ledger["entities"] if e["kind"] == "person"}
@@ -101,13 +97,12 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
         }
         assert returned["entities"][0]["data"]["北直隶 / 京师"]["distance"] == 0
         # A second location declaration while travelling cannot change this journey.
-        steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], "facts": [{
+        assert not submit(client, {"facts": [{
             "entity_type": "person", "entity": "杨嗣昌", "create": False,
-            "changes": [{"field": "location", "value": "山东"}], "text": ""}]})])
+            "changes": [{"field": "location", "value": "山东"}], "text": ""}]})
         news = worlds()
         steps["world"] = news.model()
-        for action in ("open", "dismiss", "month"):
-            client.post("/actions", json={"action": action}).raise_for_status()
+        client.post("/actions", json={"action": "month"}).raise_for_status()
         assert client.get("/state").json()["game"]["failure"] is None
         ledger = audit(game_db)
         # Whoever is due by the day the emperor sits down again is there and reported to the desk brief.
@@ -130,23 +125,11 @@ def test_declared_journey_dates_and_month_end_arrival(game_db, steps, audit, cas
 
 
 def test_arrived_official_with_empty_transit_to_is_in_capital(game_db, steps):
-    steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], "facts": [
-        {"entity_type": "person", "entity": "黄立极", "create": False,
-         "changes": [{"field": "location", "value": "山东"}, {"field": "departure_day", "value": 1}], "text": ""},
-    ]})])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        for action in ("open", "dismiss"):
-            client.post("/actions", json={"action": action}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
+        assert not submit(client, {"facts": [fact("person", "黄立极", location="山东", departure_day=1)]})
         court = client.app.state.web.game.court
         court.settle_journeys({"id": "world", "year": 1627, "month": 12, "day": 1})
-        steps["NightDeclaration"] = replaying([json.dumps({"decrees": [], "facts": [
-            {"entity_type": "person", "entity": "黄立极", "create": False,
-             "changes": [{"field": "location", "value": "京师"}, {"field": "departure_day", "value": 1}], "text": ""},
-        ]})])
-        for action in ("open", "dismiss"):
-            client.post("/actions", json={"action": action}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
+        assert not submit(client, {"facts": [fact("person", "黄立极", location="京师", departure_day=1)]})
         court.settle_journeys({"id": "world", "year": 1628, "month": 2, "day": 1})
         assert "黄立极" in court.read.capital_people()

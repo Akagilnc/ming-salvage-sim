@@ -16,7 +16,7 @@ from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
 from ming.web import create_app
-from tests.desk_models import decree, nightly, ordered, works
+from tests.desk_models import decree, ordered, submit, works
 from tests.recorded import ENGINEERING, REPAIRS, CENTRAL_PAY, GRANTS, OPENING_INCOME, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_TREASURY, REPLAY_TREASURY, GUOKU_ORDER, ARMY_PAY
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import player
@@ -191,7 +191,9 @@ def test_salary_arrears_accumulate_across_months(game_db):
 def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, prior, new):
     key = "南直隶 / 南京"
     initial = [fact("region", key, remittance_retention=prior)] if prior else []
-    player.night(decree("准南京奏留起运银。"), facts=initial)
+    if initial:
+        player.submit_facts(initial)
+    player.night(decree("准南京奏留起运银。"))
     steps["work"] = ordered({"facts": [fact("region", key, remittance_retention=new)]}).model()
     read = player.client.app.state.web.game.court.read
     balance = 0
@@ -276,7 +278,7 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
 
 
 def test_raising_tax_bases_increases_monthly_treasury_income(player):
-    player.night(facts=[fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10)])
+    player.submit_facts([fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10)])
     assert player.press()["failure"] is None
     court = player.client.app.state.web.game.court
     income = court.read.facts("audit", kind="monthly_income", detail={"account": "国库"})
@@ -401,13 +403,9 @@ def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, ste
 
 
 def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, audit) -> None:
-    steps["NightDeclaration"] = replaying([
-        nightly(json.loads((RECORDED / "month_money_once_5000000.json").read_text())["reply"])])
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        for action in ("open", "dismiss"):
-            client.post("/actions", json={"action": action}).raise_for_status()
-        client.portal.call(client.app.state.web.game.drain)
+        assert not submit(client, json.loads((RECORDED / "month_money_once_5000000.json").read_text())["reply"])
         reports = client.app.state.web.game.court.read.facts(Officials(people=["郭允厚"]), kind="reported")
     ledger = audit(game_db)
     public = audit(game_db, identity="public")
@@ -513,7 +511,7 @@ def test_decree_loads_maintenance_and_paired_rate_without_explicit_changes(playe
          "counterpart": {"entity_type": "fiscal", "entity": key}}
         for key in ("建筑维护_base", "工程_base")
     ]
-    player.night(facts=[payment])
+    player.submit_facts([payment])
     assert player.settle()["failure"] is None
     read = player.client.app.state.web.game.court.read
     assert {item.key: item.data["month_paid"]["amount"] for item in read.entities(
@@ -523,7 +521,7 @@ def test_decree_loads_maintenance_and_paired_rate_without_explicit_changes(playe
 
 @pytest.mark.parametrize("quota", [0, 8])
 def test_decreed_provincial_grant_changes_only_the_named_quota(player, quota):
-    player.night(facts=[fact("region", "陕西", jingyun_grant=quota)])
+    player.submit_facts([fact("region", "陕西", jingyun_grant=quota)])
     state = player.press()
     assert state["failure"] is None
     read = player.client.app.state.web.game.court.read

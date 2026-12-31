@@ -317,7 +317,7 @@
         "parts": [
           {
             "part_kind": "text",
-            "content": "{\"facts\":[],\"reports\":[],\"decree_events\":[],\"decrees\":[]}"
+            "content": "{\"decrees\":[]}"
           }
         ]
       }

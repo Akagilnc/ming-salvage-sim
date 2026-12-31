@@ -473,7 +473,7 @@ def test_process_subscription_scene_lands_and_streams(
         # The second turn hands the host the rule the recorded reply broke and what to do about it.
         feedback = feedback_payload(translations[1][1]["stdin_bytes"].decode())
         assert set(feedback) == {"field", "current", "expected", "action"}
-        assert (feedback["field"], feedback["expected"]) == ("facts[0].entity", {"create": False, "catalogue": "person"})
+        assert (feedback["field"], feedback["expected"]) == ("decrees[0].people[0]", {"catalogue": "person"})
     if backend == "grok":
         assert "--trust" in args
         assert args[args.index("--tools") + 1] == "search_tool,use_tool"
