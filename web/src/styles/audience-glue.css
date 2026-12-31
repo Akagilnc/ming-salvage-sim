@@ -58,11 +58,11 @@
   --paper: #f4e2b8;
   --muted: #c8b288;
 }
-/* Allow one column when two avatars and names no longer fit. Cap at whole 44px rows plus 6px gaps. */
+/* Allow one column when two avatars and names no longer fit. Cap at whole 56px rows plus 6px gaps. */
 .audience-face .p-roster {
   flex: 0 0 auto;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
-  max-height: calc(round(down, 45% + 6px, 50px) - 6px);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+  max-height: calc(round(down, 45% + 6px, 62px) - 6px);
   overflow-y: auto;
   align-content: start;
 }
@@ -72,13 +72,18 @@
   color: #f4e2b8;
   border: 1px solid rgba(214, 175, 89, 0.24);
 }
-.audience-face .portrait-loading { visibility: hidden; }
-.audience-face .p-avatar {
-  background: rgba(44, 30, 20, 0.9);
-  border: 1px solid rgba(214, 175, 89, 0.45);
+.audience-face .p-roster-item.is-speaking {
+  border-color: #efc673;
+  background: rgba(202, 135, 47, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 218, 138, 0.55), 0 0 8px rgba(236, 163, 66, 0.32);
 }
-.audience-face .p-roster-item > div {
+.audience-face .p-roster-item:focus-visible {
+  outline-color: #fff0c8;
+  outline-offset: -4px;
+}
+.audience-face .p-roster-item > span:last-child {
   min-width: 0;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -98,6 +103,13 @@
   min-height: 0;
   max-height: none;
   margin: 0;
+  border: 1px solid rgba(227, 180, 94, 0.65);
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 50% 35%, rgba(255, 182, 77, 0.38), transparent 75%);
+  box-shadow: 0 0 18px rgba(231, 146, 49, 0.16);
+}
+.audience-face .chat-portrait-wrap img {
+  filter: brightness(1.12);
 }
 .audience-face .p-portrait-cap {
   max-width: calc(100% - 20px);
@@ -117,8 +129,7 @@
   background: rgba(253, 246, 226, 0.82);
   border: 1px solid rgba(111, 83, 46, 0.28);
 }
-.audience-face .p-scroll .p-speech.p-first::before,
-.audience-face .p-scroll .p-whisper::before,
+.audience-face .p-scroll .p-speaker,
 .audience-face .chat-message.user span {
   color: #7c2419;
 }

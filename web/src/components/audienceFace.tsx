@@ -2,48 +2,24 @@ import React, { type KeyboardEvent, type ReactNode, type RefObject } from 'react
 import type { AskTopic, Entity, Night } from '../types';
 import { personLine } from './recordDrawer';
 import { lastSpeaker, Scene, sceneBlocks } from './scrollMessages';
+import { VanishingImage } from './vanishingImage';
 
-function portraitSrc(name: string): string {
-  return `/portraits/minister_${encodeURIComponent(name)}.png`;
-}
-
-function VanishingImage(props: { name: string; framed: boolean; onFailure?: (failed: true) => void }) {
-  const [status, setStatus] = React.useState<'loading' | 'ready' | 'failed'>('loading');
-  const ref = React.useRef<HTMLImageElement>(null);
-  React.useEffect(() => {
-    const el = ref.current;
-    if (el?.complete) setStatus(el.naturalWidth > 0 ? 'ready' : 'failed');
-  }, []);
-  React.useEffect(() => {
-    if (status === 'failed') props.onFailure?.(true);
-  }, [status, props.onFailure]);
-  if (!props.name.trim() || status === 'failed') return null;
-  const image = <img ref={ref} src={portraitSrc(props.name)} alt="" className={status === 'loading' ? 'portrait-loading' : undefined}
-    onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />;
-  return props.framed ? <div className="p-avatar">{image}</div> : image;
-}
-
-function HallHead(props: { setting: Night['setting']; year: number; month: number }) {
+export function HallHead(props: { setting: Night['setting']; year: number; month: number }) {
   return <div className="minister-profile"><div>
     {props.setting && <h2>{props.setting.location} · {props.setting.time_of_day}</h2>}
     <p>{props.year} 年 {props.month} 月 · 在场诸人</p>
   </div></div>;
 }
 
-function HallRoster(props: { hall: string[] }) {
+function HallRoster(props: { hall: string[]; speaker: string; onSelect: (name: string) => void }) {
   return <div className="p-roster p-compact" aria-label="在殿花名册">
-    {props.hall.map(name => <div className="p-roster-item" key={name}>
-      <VanishingImage key={name} name={name} framed />
-      <div>{name}</div>
-    </div>)}
+    {props.hall.map(name => <button type="button" key={name}
+      className={name === props.speaker ? 'p-roster-item is-speaking' : 'p-roster-item'}
+      aria-pressed={name === props.speaker} onClick={() => props.onSelect(name)}>
+      <VanishingImage name={name} framed />
+      <span>{name}</span>
+    </button>)}
   </div>;
-}
-
-export function HallPane(props: { setting: Night['setting']; year: number; month: number; hall: string[] }) {
-  return <>
-    <HallHead setting={props.setting} year={props.year} month={props.month} />
-    <HallRoster hall={props.hall} />
-  </>;
 }
 
 function SpeakerColumn(props: { speaker: string; caption: string }) {
@@ -154,7 +130,7 @@ export function AudienceClosed(props: { onLeave: () => void }) {
 
 export function AudienceFace(props: {
   header: ReactNode;
-  hall: ReactNode;
+  hallHead: ReactNode;
   said: ReactNode;
   foot: ReactNode;
   drawer: ReactNode;
@@ -167,7 +143,10 @@ export function AudienceFace(props: {
 }) {
   const scroll = React.useRef<HTMLDivElement>(null);
   const liveBlocks = sceneBlocks(props.live, true);
-  const speaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker;
+  const activeSpeaker = lastSpeaker(liveBlocks, props.names) || props.finishedSpeaker || props.names[0] || '';
+  const [selectedSpeaker, setSelectedSpeaker] = React.useState('');
+  React.useLayoutEffect(() => setSelectedSpeaker(''), [activeSpeaker]);
+  const speaker = props.names.includes(selectedSpeaker) ? selectedSpeaker : activeSpeaker;
   const record = props.people.find(person => person.key === speaker);
   const caption = record ? personLine(record) : '';
   // Every commit can move the log's end: a new turn or stream chunk, the emperor's pending line, or a failure row in the foot that shortens the log.
@@ -179,7 +158,8 @@ export function AudienceFace(props: {
       {props.header}
       <div className="chat-full-grid">
         <aside className="modal-pane minister-side">
-          {props.hall}
+          {props.hallHead}
+          <HallRoster hall={props.names} speaker={speaker} onSelect={setSelectedSpeaker} />
           <SpeakerColumn key={speaker} speaker={speaker} caption={caption} />
         </aside>
         <section className="modal-pane chat-main">
