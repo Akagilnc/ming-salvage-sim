@@ -27,7 +27,7 @@ class Secrets:
         tools=[read_records],
         instructions=(
             "以承办人本人立场与利害，将本月所领各道密令合写一封文言密奏，逐事简叙。"
-            "对照 context.last_month_report，先报新进展，无进展的线索一笔带过。"
+            "对照 context.last_month_report，先报新进展。"
             "用连贯奏疏散文，只报事，不请旨。禁用 Markdown 表格（|…|）、项目符号或编号列表。"
             "据本人所知分清实据与风闻。凡欲称某事尚未施行，须先按 catalogue 用 read_records 核对公开及本人已知的账载事实，"
             "未闻其事不可断为未办。人物的打算与文字由你发挥。"

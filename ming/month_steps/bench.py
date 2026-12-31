@@ -21,7 +21,7 @@ from ming.month_steps.materials import single_line
 
 FIGURES = "军心民心这类数值化作人情景象。"
 UNDERWAY = "到 today 为止还没到、没查清、没散完的，写成还在途、在办，照行期说几时能有回音。"
-WORDS = "内廷奏报口吻，直说朝政实情，不用「账上」「账本」「未见记录」「#1」等系统用语；银两实付实收、官职任免、生死下狱、行程皆以 landed 所载为准，付不足的写实付，未发生的变动不写成已办。"
+WORDS = "内廷奏报口吻，直说朝政实情；银两实付实收、官职任免、生死下狱、行程皆以 landed 所载为准，付不足的写实付，未发生的变动不写成已办。"
 DECLARING = "\n".join((
     f"""声明只用 allowed_fields 里的字段，嵌套对象照 field_schemas。官职 office、属地 territory、账户 account、财政科目 fiscal、历史剧情事件 historical_event 不许新建。人名、官名、事务名用账本正名；同一桩事沿用已有的事务，不另立一桩。任免、人物状态与启程是各自独立的事实。人事任免、拨款、定罪凭旨意。
 facts 的 text 写何人何日做了什么；经手人的为难、争执、请求也是事实，挑要紧的记。{FIGURES}
