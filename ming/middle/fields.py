@@ -28,7 +28,8 @@ DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手�
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
-    ("account", "taels"): FieldRule("有出处只在付方交负数及 counterpart，按余额封顶，收方自动入账。正数无 counterpart 限无来源存量的抄没、捐输等一次进项。勿报例行收支。", "两", "delta", numeric=True),
+    ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。库间借还见 purpose。", "两", "delta", numeric=True),
+    ("account", "forgiven_taels"): FieldRule("本库欠 counterpart 获豁免的银数，冲减 debt_taels（按债权库列的欠银），现银不变。", "两", numeric=True),
     ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。军饷含京运补（改额用 region.jingyun_grant）。军饷、专款按序，国库相邻常支不足同比折支。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule(DISTRIBUTION + "按 facts、changes 顺序给散，后款不垫前支。同份先建案，再由 account.taels 起解，最后原案分笔交负数、counterpart、purpose，按余银封顶，不再扣库。text 写收方与散法，改解直接给新收方，不转另一案。", "两", "delta", numeric=True),

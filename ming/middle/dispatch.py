@@ -20,7 +20,7 @@ from ming.middle.declaration import (
 )
 from ming.middle.night import NightView
 from ming.middle.rules import check_journey, fail, field_values, owned, require_reference
-from ming.middle.money import region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
+from ming.middle.money import MONEY_FIELDS, region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -140,7 +140,7 @@ def prepare(
         existing[pair] = entity.snapshot()
         # Preserve non-payment fields already projected by project_facts.
         if changes and pair in projected:
-            for key in changes.keys() & {"taels", "arrears", "fiscal"}:
+            for key in changes.keys() & {"taels", "arrears", "fiscal", "debt_taels"}:
                 projected[pair]["data"][key] = changes[key]
 
     decrees = [*(decree.snapshot() for decree in record_decrees(work, known, record)), *decrees]
@@ -300,14 +300,14 @@ def pay_first_month(
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:
     """Keep ordinary fields together and process each payment in declaration order."""
     for i, fact in enumerate(facts):
-        fields = [c for c in fact.changes if c.field != "taels"]
+        fields = [c for c in fact.changes if c.field not in MONEY_FIELDS]
         if len(fields) == len(fact.changes):
             yield i, False, fact
             continue
         if fields:
             yield i, False, fact.model_copy(update={"changes": fields})
         for change in fact.changes:
-            if change.field == "taels":
+            if change.field in MONEY_FIELDS:
                 yield i, True, fact.model_copy(update={"changes": [change]})
 
 
