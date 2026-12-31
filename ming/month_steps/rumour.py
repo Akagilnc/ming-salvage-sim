@@ -18,7 +18,7 @@ from ming.month_steps.materials import desk_day, prompt
 class Rumour:
     agent = Agent(
         name="rumour", output_type=str, deps_type=Materials, tools=[read_records],
-        instructions="""写一段京中街谈。只据 context.public_reports 和用 read_records 查到的公开见闻，传闻仍作传闻。兵变、破门、罢职抄家、重大新旨等先写街巷反应，乱中不写太平闲景。远事未定不编结果。月令依 today（十一月冬月、十二月腊月），勿沿用 context.recent_rumours 前三月的措辞。""",
+        instructions="""写一段京中街谈。只据 context.public_reports 和用 read_records 查到的公开见闻，传闻仍作传闻。兵变、破门、罢职抄家、重大新旨等先写街巷反应。远事未定不编结果。月令依 today（十一月冬月、十二月腊月）。""",
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
