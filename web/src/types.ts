@@ -75,13 +75,16 @@ export interface Snapshot {
     desk: Desk;
   };
 }
-export interface Action {
-  action: 'new' | 'load' | 'continue' | 'menu' | 'settings' | 'open' | 'say' | 'dismiss' | 'month' | 'choose' | 'retry' | 'discard';
+export type Action = {
+  action: 'choose';
+  petition: string;
+  option: number;
+  note?: string;
+} | {
+  action: 'new' | 'load' | 'continue' | 'menu' | 'settings' | 'open' | 'say' | 'dismiss' | 'month' | 'retry' | 'discard';
   save?: string;
   words?: string;
   context?: AskTopic;
   turn_id?: string;
-  petition?: string;
-  option?: number;
   settings?: Configuration;
 }

@@ -89,6 +89,20 @@ function rosterGroup(person: Entity, officeDepartments: Record<string, string>):
   return '民间与其他';
 }
 
+function PersonDetails({ person, departments }: { person: Entity; departments: Record<string, string> }) {
+  const posts = appointments(person);
+  const { location, transit_to, status, waiting_audience } = person.data;
+  const fields = [
+    [posts.length ? '官职' : '身份', officeLine(person)],
+    ['部院', [...new Set(posts.map(post => departments[post.office]).filter(Boolean))].join('、')],
+    ['所在', location], ['正往', transit_to], ['状态', status], ['召对', waiting_audience && '候见'],
+  ] as const;
+  return <dl className="roster-details">
+    {fields.map(([label, value]) => typeof value === 'string' && value &&
+      <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}
+  </dl>;
+}
+
 function RosterList(props: {
   people: Entity[];
   officeDepartments: Record<string, string>;
@@ -98,6 +112,7 @@ function RosterList(props: {
   alert: ReactNode;
   onSummon: (name: string) => void;
 }) {
+  const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const search = query.trim();
   const rows = props.people.map(person => ({
@@ -115,14 +130,17 @@ function RosterList(props: {
 
   const matches = search ? rows.filter(({ person, line }) => person.key.includes(search) || line.includes(search)) : [];
   const renderRow = ({ person, line, group, inHall, summonable }: typeof rows[number]) => <div key={person.id} className="right-drawer-row right-drawer-row-minister">
-    <div className="right-drawer-minister-row">
-      <div className="right-drawer-row-name"><MarkdownText>{person.key}</MarkdownText></div>
+    <button type="button" className="right-drawer-minister-row" aria-expanded={expandedId === person.id}
+      onClick={() => setExpandedId(current => current === person.id ? null : person.id)}>
+      <span className="right-drawer-row-name">{person.key}</span>
       {search && <span className="roster-search-category">{group}</span>}
-      <div className="right-drawer-minister-office"><MarkdownText>{line}</MarkdownText></div>
-    </div>
+      <span className="right-drawer-minister-office">{line}</span>
+      <span className="roster-accordion-chevron" aria-hidden="true" />
+    </button>
     {props.audience && (inHall || !summonable
       ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
       : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => props.onSummon(person.key)}>宣召</button>)}
+    {expandedId === person.id && <PersonDetails person={person} departments={props.officeDepartments} />}
   </div>;
 
   return <>
