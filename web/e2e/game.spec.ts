@@ -12,12 +12,10 @@ test('opening court', async ({ page }, info) => {
     errors.push(req.url() + ' ' + reason);
   });
   page.on('response', res => { if (res.status() >= 400) errors.push(res.status() + ' ' + res.url()); });
-  const shot = (name: string) => page.screenshot({ fullPage: true, path: info.outputPath(name + '.png') });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
 
   await page.goto(process.env.GAME_URL!);
   await expect(button('新开一局')).toBeVisible();
-  await shot('title');
   await button('新开一局').click();
   await expect(page.locator('.hud2-nav')).toHaveText(['菜单', '召对', '名册']);
   await expect(page.locator('.hud2-year')).toHaveText([/大明/, /太仓.*\d/, /内库.*\d/]);
@@ -35,7 +33,7 @@ test('opening court', async ({ page }, info) => {
     image.src = texture.slice(5, -2);
     await image.decode();
   });
-  await shot('hall');
+  await page.screenshot({ fullPage: true, path: info.outputPath('hall.png') });
 
   const state: Snapshot = await (await page.request.get(process.env.GAME_URL + '/state')).json();
   const papers = state.game!.desk.matters.flatMap(m => m.petitions);
@@ -55,7 +53,6 @@ test('opening court', async ({ page }, info) => {
   const groups = list.locator('.decision-options');
   await expect(groups).toHaveCount(papers.length);
   for (const [i, paper] of papers.entries()) {
-    await groups.nth(i).evaluate(el => el.scrollIntoView({ block: 'center' }));
     const options = groups.nth(i).locator('.decision-option');
     await expect(options).toHaveCount(paper.options.length);
     for (const [j, { title }] of paper.options.entries()) {
@@ -64,40 +61,32 @@ test('opening court', async ({ page }, info) => {
       await option.click({ trial: true });
       await expect(option).toBeInViewport({ ratio: 0.99 });
     }
-    await shot('paper-' + i);
   }
 
   const first = groups.first().locator('.decision-option').first();
   await first.click();
   await groups.nth(1).locator('.decision-option').first().click();
-  await first.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expect(first).toHaveAttribute('aria-pressed', 'true');
-  await shot('draft');
   await groups.first().getByRole('button', { name: '落朱批' }).click();
   await expect(list.getByText(/^已批：/)).toBeVisible();
   await expect(groups).toHaveCount(papers.length - 1);
   for (const group of await groups.all()) await group.locator('.decision-option').first().click({ trial: true });
-  await list.getByText(/^已批：/).evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expect(groups.first().getByRole('button', { name: '落朱批' })).toBeEnabled();
-  await shot('remaining');
 
   for (const cancel of ['再看看', 'Escape']) {
     await bar.getByRole('button', { name: '过月' }).click();
     const confirmation = page.getByText('尚有 ' + (papers.length - 1) + ' 件未批，过月后按留中处理。确认过月？');
     await expect(confirmation).toBeVisible();
-    await shot('confirm-' + cancel);
     if (cancel === 'Escape') await page.keyboard.press(cancel);
     else await button(cancel).click();
     await expect(confirmation).toBeHidden();
     await expect(list).toBeVisible();
-    await shot('cancel-' + cancel);
   }
   await button('关闭弹窗').click();
   await page.getByRole('button', { name: /^名册：/ }).click();
   await page.getByPlaceholder('搜索姓名/职位…').fill('王承恩');
   await page.getByRole('button', { name: /王承恩/ }).click();
   await expect(page.locator('.roster-details')).toContainText('所在');
-  await shot('roster');
   await page.keyboard.press('Escape');
   await button('游戏菜单').click();
   await button('回主菜单').click();
