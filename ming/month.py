@@ -1,6 +1,5 @@
 """One real ledger from the press until the desk is filled (ADR 0167)."""
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
@@ -16,7 +15,6 @@ from ming.middle.watch import Watch
 from ming.month_steps.agenda import agenda, partition_fronts, world_front
 from ming.month_steps.deliberation import Deliberations
 from ming.month_steps.desk import Desk
-from ming.month_steps.echoes import Echoes
 from ming.month_steps.matters import Matters
 from ming.month_steps.petitions import answer
 from ming.month_steps.rumour import Rumour
@@ -35,7 +33,7 @@ class Month:
         light = lambda: self.light_model if self.light_model is not None else self.model
         self.deliberations, self.secrets = Deliberations(court, model), Secrets(court, model)
         self.matters, self.voices = Matters(court, light), Voices(court, model)
-        self.world, self.rumour, self.echoes = World(court, light), Rumour(court, light), Echoes(court, light)
+        self.world, self.rumour = World(court, light), Rumour(court, light)
         self.delayed: set[str] = set()
 
     def presentation(self, desk: Desk, *, pressed: bool, waiting: set[str] | None = None) -> dict[str, Any]:
@@ -135,22 +133,13 @@ class Month:
                 self.shown(date=date)
                 return
         # World activity can still change the armies and regions read by the open reports.
-        items = resumed | {key for front in fronts for key in front}
-        worked = self.court.read.facts("open", entity_id=list(items), kind="worked", date=date)
         reports = self.rumour.reports(date)
-        echo = asyncio.create_task(self.answer(date, worked, prior))
-        jobs: list[Awaitable[None]] = [echo, self.present(Desk(self.court.read, date), None if reports else echo)]
+        jobs = [self.present(Desk(self.court.read, date), prior, headlines=not reports)]
         if reports:
             jobs.append(self.tell(date, reports))
         await gather_or_raise(*jobs)
 
-    async def answer(self, date: dict[str, Any], worked: tuple[FactView, ...], prior: Desk) -> None:
-        if not worked:
-            return
-        await self.echoes.write(date, worked, self.watch("echo"), prior)
-        self.shown(date=date)
-
-    async def present(self, desk: Desk, headlines: Awaitable[None] | None) -> None:
+    async def present(self, desk: Desk, prior: Desk, *, headlines: bool) -> None:
         date = desk.date
         if not desk.facts["matters_set"]:
             await self.matters.run(desk, self.watch("matters"))
@@ -160,9 +149,8 @@ class Month:
         shown = partial(self.shown, date=date)
 
         async def brief() -> None:
-            await self.world.run(desk, shown, self.watch("world"))
-            if headlines is not None:
-                await headlines
+            await self.world.run(desk, prior, shown, self.watch("echo"))
+            if headlines:
                 await self.tell(date, [])
 
         await gather_or_raise(self.voices.run(desk, shown, self.watch), brief(),

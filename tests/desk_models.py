@@ -56,11 +56,13 @@ class ToolScript:
                 yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
 
 
-def echoed(given, *, together=False):
+def echoed(given, *, together=False, **rest):
+    """The month's one brief: every item answered, then the news."""
     items = given["items"]
     folded = [i["id"] for i in items[1:]] if together else []
     return json.dumps({"echoes": [{"entity_id": i["id"], "folded": folded, "title": i.get("title", ""), "known": "public",
-                                  "line": "照办。", "detail": "详情。"} for i in (items[:1] if together else items)]})
+                                  "line": "照办。", "detail": "详情。"} for i in (items[:1] if together else items)],
+                       "world": [], "waiting": "今夜无人求见。"} | rest)
 
 
 def works(*done: tuple[dict, dict]) -> ToolScript:
@@ -80,8 +82,7 @@ def ordered(declaration: dict) -> ToolScript:
 
 
 def worlds(*news: tuple[str, dict]) -> ToolScript:
-    return ToolScript(lambda _: json.dumps({"world": [{"line": line, "known": "public"} for line, _ in news],
-                                           "waiting": "今夜无人求见。"}))
+    return ToolScript(lambda given: echoed(given, world=[{"line": line, "known": "public"} for line, _ in news]))
 
 
 def decree(text: str, people=(), handler: str | None = None, **data) -> dict:

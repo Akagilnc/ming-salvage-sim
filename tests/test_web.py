@@ -599,6 +599,6 @@ def test_light_channel_routes_month_calls(game_db, monkeypatch, light):
     assert state["game"]["failure"] is None
     assert state["settings"]["light_model"] == (settings["light_model"] | {"interface": "responses"} if light else None)
     assert {(r.extensions["run"][0], json.loads(r.content)["model"]) for r in requests} == {
-        *((name, light or "month") for name in ("rumour", "echo", "matters", "world")),
+        *((name, light or "month") for name in ("rumour", "matters", "world")),
         *((name, "month") for name in ("deliberation", "work", "petition", "secret_report")),
     }

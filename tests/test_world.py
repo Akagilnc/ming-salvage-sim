@@ -52,6 +52,7 @@ def test_public_headlines_whispers_and_real_visitors(player, steps):
     for name in ("田尔耕", "许显纯"):
         court.record(("person", name), [("changed", {})], {"status": "jailed", "waiting_audience": True})
     brief = {
+        "echoes": [],
         "waiting": "郭允厚候见，禀田尔耕、许显纯狱事。",
         "waiting_people": ["郭允厚", "田尔耕", "许显纯"],
         "whisper": "皇爷，可问户部。",
