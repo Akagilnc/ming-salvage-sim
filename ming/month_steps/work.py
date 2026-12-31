@@ -17,7 +17,7 @@ from ming.middle.view import EntityView
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import Task
 from ming.month_steps.bench import DECLARING, Bench, declare
-from ming.month_steps.materials import desk_day, encode_inputs, linked_state, state_material
+from ming.month_steps.materials import desk_day, encode_inputs, linked_state
 
 
 class Works:
@@ -46,8 +46,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         if self.calendar.id in front:
             date = self.calendar.data
             due, related = self.court.read.events_due(date)
-            world = {"fiscal_pressure": self.court.read.arrears_summary(date),
-                     "linked": state_material(self.court, related, date)}
+            world = {"fiscal_pressure": self.court.read.arrears_summary(date), "related": [e.id for e in related]}
             if due:
                 world["due_events"] = due
         await watch.run(lambda: self.call(bench, world))
@@ -67,7 +66,8 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         inputs = {
             "today": desk_day(date), "since": desk_day(previous_month(date)),
             "items": [task.material() | material.get(task.entity.id, {}) for task in tasks],
-            **(world or {"linked": linked_state(self.court, ids, date)}),
+            **{k: v for k, v in world.items() if k != "related"},
+            "linked": linked_state(self.court, [*ids, *world.get("related", ())], date),
             "arrivals": self.court.read.arrivals("world", date),
         }
         result = await invoke(self.agent, encode_inputs(self.court, inputs), deps=bench, model=self.model(), done=lambda: not bench.pending)
