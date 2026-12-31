@@ -114,7 +114,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     steps["world"] = world.model()
     report_count = len(kinds(player.client.get("/records").json(), "reported"))
     opened = player.press()
-    assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("month", None, 11)
+    assert (opened["face"], opened["failure"], opened["date"]["month"]) == ("desk", None, 11)
     desk = opened["desk"]
     assert desk["rumour"] and [len(desk[k]) for k in ("echoes", "world", "waiting", "matters")] == [0, 1, 1, 1]
     # Each petitioner speaks for himself alone, the second having read what the first handed in.
@@ -128,12 +128,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     for given in voices:
         linked, = given["context"]["linked"]["state"]
         assert linked["key"] == "黄立极" and "dossier" not in linked["data"]
-    # An unanswered petition blocks the next month, after a restart as well.
-    for _ in range(2):
-        before = audit(game_db)
-        assert player.act("month") == 409
-        assert audit(game_db) == before
-        assert player.reopen()["desk"] == desk
+    assert player.reopen()["desk"] == desk
     records = player.client.get("/records").json()
     replay = audit(game_db, identity="emperor", replay=True)
     assert records["entities"] == replay["entities"]
@@ -141,6 +136,7 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert [e["data"]["month"] for e in records["entities"] if e["kind"] == "calendar"] == [11]
     assert desk["rumour"] in [f["detail"]["text"] for f in kinds(records, "reported")[report_count:]]
     first, second = desk["matters"][0]["petitions"]
+    assert first["dispositions"] == [None, None, "returned", "held"]
     assert player.act("choose", petition=first["id"], option=0, note="无关附言") == 204
     assert not player.desk["matters"][0]["ruled"]
     assert not kinds(audit(game_db), "ruled")
@@ -222,9 +218,6 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
         {"title": m["title"], "petitions": [
             {**p, "options": [*({"cost_wan": {}, **o} for o in p["options"]), RETURNED.model_dump(), HELD.model_dump()]}
             for p in m["petitions"]]} for m in json.loads((CONTENT / "opening.json").read_text())["matters"]]
-    before = audit(game_db)
-    assert player.act("month") == 409
-    assert audit(game_db) == before
     # Nothing was pressed, so the month is not settling, though the desk is still to be ruled.
     assert (player.state["face"], desk["closed"]) == ("desk", False)
     # Even a fully ruled matter does not start a month.
@@ -349,11 +342,61 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
         assert [m["signers"] for m in desk["matters"]] == [["毕自严"]]
 
 
+def test_redraft_is_a_new_ruling_and_only_the_chosen_version_reaches_work(player, steps, audit):
+    drafts = [
+        PetitionOption(title="户部核清库银再议", note="先呈四柱清册。").model_dump(),
+        PetitionOption(title="国库拨银二万两入内库", note="分两次起解。", cost_wan={"国库": 2}).model_dump(),
+    ]
+    steps["deliberation"] = replaying([json.dumps({**json.loads(REJECTED), "options": drafts})])
+    work = works()
+    steps["work"] = work.model()
+    player.night(decree("太仓三百二十万两悉入内库。"))
+    paper, = player.press()["petitions"]
+    assert paper["options"] == drafts + [o.model_dump() for o in DELIBERATION_OPTIONS.values()]
+    original = player.desk["echoes"][0]["decree_id"]
+    assert all(d[field] not in str(work.inputs) for d in drafts for field in ("title", "note"))
+    assert player.act("choose", petition=paper["id"], option=1) == 204
+    player.reopen()
+    ledger = audit(player.save)
+    ruling, = kinds(ledger, "landed")
+    assert ruling["entity_id"] != original
+    assert [f["kind"] for f in kinds(ledger, "decreed", "deliberation", "ruled") if f["entity_id"] == original] == [
+        "decreed", "deliberation"]
+    key = next(e["key"] for e in ledger["entities"] if e["id"] == original)
+    seen, items = [], []
+
+    def consult(messages):
+        if len(messages) == 1 and request(messages)["items"][0]["kind"] != "天下事":
+            items.extend(request(messages)["items"])
+            return ModelResponse(parts=[ToolCallPart("read_records", {"kind": "decree", "key": key})])
+        return work.reply(messages, None)
+
+    steps["work"] = replaying(consult, seen)
+    for _ in range(2):
+        state = player.press()
+        assert state["failure"] is None
+        assert not state["petitions"]
+        assert player.act("choose", petition=paper["id"], option=len(drafts)) == 400
+    item, = items
+    assert (item["kind"], item["id"]) == ("御批", ruling["entity_id"])
+    assert drafts[1]["title"] in item["text"]
+    assert item["petitions"][0]["answer"]["note"] == drafts[1]["note"]
+    records = kinds(returns(seen)[0], "petition", "deliberation")
+    assert {f["kind"] for f in records} == {"petition", "deliberation"}
+    assert all("options" not in f["detail"] for f in records)
+    assert all(drafts[0][field] not in str(seen) for field in ("title", "note"))
+    ledger = audit(player.save)
+    assert [f["detail"]["verdict"] for f in kinds(ledger, "deliberation")] == ["驳"]
+    assert [f["entity_id"] for f in kinds(ledger, "landed")] == [ruling["entity_id"]]
+    assert [f["entity_id"] for f in kinds(ledger, "decreed")] == [original, ruling["entity_id"]]
+    assert [f["entity_id"] for f in kinds(ledger, "worked")].count(ruling["entity_id"]) == 1
+
+
 @pytest.mark.parametrize("verdict", ["准", "驳"])
 def test_a_direct_edict_is_attempted_once_whatever_the_court_says(player, steps, game_db, audit, verdict):
     steps["deliberation"] = replaying([ACCEPTED if verdict == "准" else REJECTED])
     player.night(decree("着即中旨颁行。", interim=True))
-    player.press()
+    assert bool(player.press()["petitions"]) == (verdict == "驳")
     marks = [f["kind"] for f in kinds(audit(game_db), "interim", "landed", "attempted")]
     assert marks == ["interim", "landed" if verdict == "准" else "attempted"]
 

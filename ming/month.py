@@ -85,7 +85,14 @@ class Month:
     async def advance(self, translated: Callable[..., Awaitable[EntityView | None]]) -> bool:
         calendar = self.court.read.calendar()
         desk = Desk(self.court.read, calendar.data)
-        closing = desk.date if desk.filled else {**desk.date, **previous_month(desk.date)}
+        # Resume a confirmed press after interruption, leaving the incoming desk untouched.
+        closing = desk.date
+        if desk.filled:
+            for matter in desk.matters.values():
+                for petition in matter.open:
+                    answer(self.court, matter, petition, petition.detail["dispositions"].index("held"))
+        else:
+            closing = {**desk.date, **previous_month(desk.date)}
         return bool(await self.settle(calendar, closing, translated))
 
     async def tell(self, date: dict[str, Any], reports: list[str]) -> None:

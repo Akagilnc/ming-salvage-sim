@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 from ming.middle.calendar import DESK_DAY, previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import StrictModel
+from ming.middle.petitions import PetitionOption
 from ming.middle.rules import fail, owned
 from ming.middle.view import EntityView, Identity, Officials, character_input
 
@@ -47,6 +48,7 @@ class Deliberation(StrictModel):
     text: str = Field(description="外廷议处原文。")
     signer: str = Field(min_length=1, description="议处署名官员的账本正名，须在京师、在职且行动自由。")
     verdict: Literal["准", "驳"] = Field(description="议处结局，含义见外廷判词。")
+    options: list[PetitionOption] = Field(default_factory=list[PetitionOption], description="驳时可附能代替原旨独立施行的改拟方案，也可不附。")
 
 
 def desk_day(date: dict[str, Any]) -> str:

@@ -29,6 +29,7 @@ class TurnView(BaseModel):
     id: str
     emperor_words: str
     scene: str
+    public_decree: bool = Field(default=False, exclude_if=lambda v: not v)
     context_label: str | None = Field(default=None, exclude_if=lambda v: v is None)
     context_excerpt: str = Field(default="", exclude_if=lambda v: not v)
     hall: tuple[str, ...]

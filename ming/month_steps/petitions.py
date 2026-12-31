@@ -25,20 +25,26 @@ def written(matter: dict[str, Any], signer: str, petition: Petition) -> dict[str
     """Append the fixed choices in display order, keeping each disposition with its option."""
     fixed = {} if matter["secret"] else {"returned": RETURNED}
     fixed["held"] = HELD
-    options = [o.model_dump() for o in (*petition.options, *fixed.values())]
-    return petition_detail(matter, signer, petition.text, options) | {
-        "dispositions": [None] * len(petition.options) + list(fixed),
+    return with_fixed(matter, signer, petition.text, [o.model_dump() for o in petition.options], fixed)
+
+
+def with_fixed(
+    matter: dict[str, Any], signer: str, text: str, drafts: list[dict[str, Any]], fixed: dict[str, PetitionOption],
+) -> dict[str, Any]:
+    options = [*drafts, *(o.model_dump() for o in fixed.values())]
+    return petition_detail(matter, signer, text, options) | {
+        "dispositions": [None] * len(drafts) + list(fixed),
     }
 
 
 build_opening = partial(opening.build_opening, written)
 
 
-def deliberation_options(decree: EntityView, reconsidered: bool) -> list[str]:
-    dispositions = ["forced", "withdrawn", "held"]
-    if not reconsidered and not decree.data.get("endorsements"):
-        dispositions.append("endorsed")
-    return dispositions
+def deliberation_options(reconsidered: bool) -> dict[str, PetitionOption]:
+    fixed = DELIBERATION_OPTIONS.copy()
+    if reconsidered:
+        del fixed["endorsed"]
+    return fixed
 
 
 def stood(decree: EntityView, history: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -67,11 +73,12 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int, note: 
     if decided == "returned":
         choice["note"] = note.strip()
     related = [(FactView(entity_id=petition.entity_id, kind="choice", emperor_words="", detail=choice), None)]
-    if [p.detail["id"] for p in matter.open] != [petition.detail["id"]] or matter.missing:
+    matter.answers[petition.detail["id"]] = choice
+    if not matter.ruled:
         court.record(petition.entity_id, [], related=related)
         return
     ruled = {"matter_id": matter.id, "title": matter.title, "disposition": decided, "secret": matter.secret, "date": date}
-    if matter.source == "deliberation":
+    if matter.source == "deliberation" and decided is not None:
         assert matter.decree_id is not None
         events = [("ruled", ruled)]
         if decided == "forced":
@@ -82,7 +89,7 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int, note: 
             events.append(("endorsed", {**backing, "date": date}))
         court.record(UUID(matter.decree_id), events, related=related)
         return
-    answers = {**matter.answers, choice["petition_id"]: choice}
+    answers = matter.answers
     signers = list(dict.fromkeys(p.detail["signer"] for p in matter.petitions))
     data: dict[str, Any] = {
         "text": f"御批《{matter.title}》：" + "；".join(
@@ -96,7 +103,7 @@ def answer(court: Court, matter: Matter, petition: FactView, option: int, note: 
     if all(a["disposition"] == "held" for a in answers.values()):
         court.record(decree, [("ruled", ruled)], related=related)
         return
-    if not matter.secret:
+    if not matter.secret and matter.source != "deliberation":
         for signatory in dict.fromkeys(p.entity_id for p in matter.petitions):
             related.append((FactView(entity_id=signatory, kind="decreed", emperor_words="",
                                      detail={"decree_id": str(decree.id), "date": date}), None))

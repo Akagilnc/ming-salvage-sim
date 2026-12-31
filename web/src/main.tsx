@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallHead } from './components/audienceFace';
-import { canAskWang, DeskModal, deskReplies, type Draft, type AcceptedByMatter, totalSpend, withAccepted, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
-import { DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
+import { canAskWang, DeskModal, deskReplies, type Drafts, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
+import { CenterModal, DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
 import { panelTitle, RecordDrawer } from './components/recordDrawer';
@@ -87,10 +87,6 @@ function recentSituations(pending: Desk['matters'], replies: ReturnType<typeof d
   ];
 }
 
-function closingMonth({ year, month }: Desk['date']) {
-  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
-}
-
 function useSettlingSince(snapshot: Snapshot | null, settling: boolean) {
   const date = snapshot?.game?.desk.date;
   const key = date ? `ming:settling:${snapshot?.save ?? ''}:${date.year}-${date.month}` : null;
@@ -124,13 +120,14 @@ export function App() {
   const refreshing = React.useRef(0);
   // A later navigation supersedes action effects even when it selects the same save.
   const navigation = React.useRef(0);
-  const [draft, setDraft] = React.useState<Draft | null>(null);
+  const [drafts, setDrafts] = React.useState<Drafts>({});
   const [choosePending, setChoosePending] = React.useState(false);
   // A 204 can precede the desk stream, even after the user discards or changes drafts.
-  const [acceptedByMatter, setAcceptedByMatter] = React.useState<AcceptedByMatter>(new Map());
+  const [accepted, setAccepted] = React.useState<Record<string, number>>({});
   const [pendingWords, setPendingWords] = React.useState('');
   const [askTopic, setAskTopic] = React.useState<AskTopic | null>(null);
   const [input, setInput] = React.useState('');
+  const [confirmMonth, setConfirmMonth] = React.useState(false);
   const [panel, selectPanel] = React.useState<Panel>(null);
   const [deskTarget, setDeskTarget] = React.useState<DeskTarget>();
   function setPanel(next: Panel, target?: DeskTarget) {
@@ -159,17 +156,15 @@ export function App() {
         setLingering(null);
         setBook({ entities: [], facts: [] });
         setPendingWords(''); setBusy(false);
-        // The papers lie open in a new game, and wherever a month is still being laid out.
-        selectPanel(value.game?.face === 'month' || value.game?.night === null ? 'petitions' : null); setInput(''); setError('');
+        selectPanel(null);
+        setInput(''); setError('');
         setDeskTarget(undefined);
-        setAcceptedByMatter(new Map());
-        setDraft(null);
-      } else if (before?.game?.face !== 'month' && value.game?.face === 'month') {
-        if (!value.game.desk.filled) {
-          setAcceptedByMatter(new Map());
-          setDraft(null);
-        }
-        setPanel('petitions');
+      }
+      const date = value.game?.desk.date;
+      if (before?.navigation !== value.navigation || before?.game?.desk.date.month !== date?.month ||
+          before?.game?.desk.date.year !== date?.year) {
+        setAccepted({});
+        setDrafts({});
       }
       previous.current = value;
       // Apply stream state in arrival order; a later hall event must not be
@@ -246,19 +241,25 @@ export function App() {
     && game.night?.closed === true && game.night.id === lingering.night;
   const onScroll = audience || closedScroll;
   const month = game.face === 'month';
-  const deskClosed = game.desk.closed;
-  const deskActionDisabled = acting || settling || !deskClosed;
+  const deskActionDisabled = acting || settling || choosePending;
   const turns = night?.turns ?? [];
   const hall = night?.hall ?? [];
   const people = book.entities.filter(entity => entity.kind === 'person');
-  const matters = withAccepted(game.desk.matters, acceptedByMatter);
-  const pendingMatters = matters.filter(matter => !matter.ruled && matter.petitions.some(p => p.choice === null));
+  const matters = game.desk.matters.map(matter => ({
+    ...matter,
+    petitions: matter.petitions.map(p => p.choice === null && Object.hasOwn(accepted, p.id)
+      ? { ...p, choice: accepted[p.id] } : p),
+  }));
+  const pendingMatters = matters.map(matter => ({
+    ...matter, petitions: matter.petitions.filter(p => p.choice === null),
+  })).filter(matter => matter.petitions.length);
+  const pendingPapers = pendingMatters.flatMap(m => m.petitions);
   const replies = deskReplies(game.desk);
   const situations = recentSituations(pendingMatters, replies);
   const drawerOpen = panelTitle(panel) !== null;
   const committed = totalSpend(matters.flatMap(matter =>
     matter.petitions.flatMap(p => p.choice === null ? [] : [p.options[p.choice]])));
-  const count = pendingMatters.length;
+  const count = pendingPapers.length;
   const top = drawerOpen ? 'drawer' : onScroll ? 'face' : panel === 'menu' ? 'menu' : panel === 'petitions' ? 'petitions' : 'face';
   // The chat row is the audience. Every other landing uses the desk row.
   const form = onScroll ? 'chat-system-note danger chat-failure-note' : 'p-sysline';
@@ -273,9 +274,9 @@ export function App() {
     if (ok && words) setInput(current => current || words);
   }
   const closePanel = () => setPanel(null);
-  async function onChoose(matterId: string, petition: string, option: number, note?: string) {
+  async function onChoose(petition: string, option: number, note?: string) {
     if (!await action({ action: 'choose', petition, option, ...(note ? { note } : {}) })) return false;
-    setAcceptedByMatter(current => new Map(current).set(matterId, { ...current.get(matterId), [petition]: option }));
+    setAccepted(current => ({ ...current, [petition]: option }));
     return true;
   }
   const rows = <>
@@ -289,30 +290,38 @@ export function App() {
   const scenes = turns.map(turn => sceneBlocks(turn.scene));
   const said = <><Turns turns={turns} scenes={scenes} />{pending && <EmperorLine text={pending} />}</>;
   const finishedSpeaker = lastSpeaker(scenes.flat(), hall);
-  const onOpenAudience = () => action({ action: 'open' });
+  const onOpenAudience = () => { closePanel(); return action({ action: 'open' }); };
   const canAsk = canAskWang(game.desk, acting, settling);
   async function onAskWang({ label, excerpt }: AskTopic) {
     setAskTopic({ label: [...label.trim()].slice(0, 120).join(''), excerpt: [...excerpt.trim()].slice(0, 2500).join('') });
-    closePanel();
     if (!await onOpenAudience() && previous.current?.navigation === snapshot?.navigation) setAskTopic(null);
   }
-  async function onSay(words: string) {
+  async function onSay(words: string, publicDecree = false) {
     setAskTopic(null);
-    await action({ action: 'say', words, ...(askTopic ? { context: askTopic } : {}) }, () => {
+    await action({ action: 'say', words, public_decree: publicDecree, ...(askTopic ? { context: askTopic } : {}) }, () => {
       if (previous.current?.navigation !== snapshot?.navigation || previous.current?.game?.face !== 'audience') return;
       setPendingWords('');
       setInput(current => current || words);
       setAskTopic(askTopic);
     });
   }
-  const onMonth = () => void action({ action: 'month' });
+  function onMonth() {
+    if (count) setConfirmMonth(true);
+    else advanceMonth();
+  }
+  function advanceMonth() {
+    setConfirmMonth(false);
+    // The player just pressed it: settlement progress and arriving papers show in this dialog.
+    setPanel('petitions');
+    void action({ action: 'month' });
+  }
   const waitingPeople = game.waiting_people ?? [];
   const waitingNote = waitingPeople.length ? `${waitingPeople.join("、")}候见` : "";
-  const plaqueDate = settling ? closingMonth(game.desk.date) : game.date;
+  const plaqueDate = game.desk.date;
   const furniture = <DeskFurniture
     treasury={game.treasury} committed={committed} detail={game.treasury_detail} waitingNote={waitingNote}
     eras={game.eras} year={plaqueDate.year} month={plaqueDate.month}
-    settling={settling} deskClosed={deskClosed} situations={situations} nightUnhandled={night?.result === 'unhandled'}
+    settling={settling} situations={situations} nightUnhandled={night?.result === 'unhandled'}
     audienceDisabled={!canAsk} onAskWang={onAskWang} rosterOpen={panel === 'roster'} petitionCount={count}
     monthDisabled={deskActionDisabled}
     onToggleMenu={toggle('menu')} onOpenAudience={onOpenAudience} onToggleRoster={toggle('roster')}
@@ -327,9 +336,9 @@ export function App() {
     notice={top === 'menu' ? notice : null} onSettings={() => setPanel('settings')} onMainMenu={mainMenu}
     onOrders={() => setPanel('orders')} onClose={closePanel} /> : null;
   const layers = <>{recordDrawer}{deskMenu}{panel === 'petitions' && <DeskModal
-    onAskWang={onAskWang} people={people} deskClosed={deskClosed} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
-    draft={draft} setDraft={setDraft} replies={replies} eras={game.eras} displayDate={plaqueDate}
-    settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={{ ...game.desk, matters }} settling={settling} running={game.running} count={count} choosePending={choosePending}
+    onAskWang={onAskWang} people={people} acting={acting} onOpenAudience={onOpenAudience} onMonth={onMonth}
+    drafts={drafts} setDrafts={setDrafts} replies={replies} eras={game.eras}
+    settlingSince={settlingSince} target={deskTarget} treasury={game.treasury} committed={committed} desk={{ ...game.desk, matters }} settling={settling} running={game.running} pendingPapers={pendingPapers} choosePending={choosePending}
     notice={top === 'petitions' ? notice : null} onChoose={onChoose} onClose={closePanel} />}</>;
   const header = <AudienceHeader
     year={game.date.year} month={game.date.month} onMenu={mainMenu} onRoster={toggle('roster')}
@@ -373,14 +382,24 @@ export function App() {
       header={header} hallHead={hallHead} said={said} foot={foot} drawer={recordDrawer}
       live={audience ? delta : ''} waitingReply={audience && acting && !delta} names={hall} people={people}
       finishedSpeaker={finishedSpeaker} follow={follow} />;
-    return <main className="game-shell">
-      <div className="hud2-stage">
-        {furniture}
-        {month && game.running ? <WaitingSlip /> : null}
-        <div className="hud2-sysslot">{top === 'face' ? notice : null}</div>
-      </div>
-      {layers}
-    </main>;
+    return <>
+      <main className="game-shell" inert={confirmMonth}>
+        <div className="hud2-stage">
+          {furniture}
+          {month && game.running ? <WaitingSlip /> : null}
+          <div className="hud2-sysslot">{top === 'face' ? notice : null}</div>
+        </div>
+        {layers}
+      </main>
+      {confirmMonth && <CenterModal title={`尚有 ${count} 件未批，过月后按留中处理。确认过月？`} onClose={() => setConfirmMonth(false)}>
+        <div className="game-menu">
+          <div className="menu-row">
+            <button type="button" className="menu-btn primary" disabled={deskActionDisabled} onClick={advanceMonth}>确认过月</button>
+            <button type="button" className="menu-btn" autoFocus onClick={() => setConfirmMonth(false)}>再看看</button>
+          </div>
+        </div>
+      </CenterModal>}
+    </>;
   }}</Stream>;
 }
 

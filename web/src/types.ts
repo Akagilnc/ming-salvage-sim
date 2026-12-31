@@ -27,7 +27,7 @@ export interface Night {
 }
 export interface Interaction { action: string; status: string; payload: { words?: string; turn_id?: string; log?: string; message?: string; type?: string } }
 export interface PetitionOption { title: string; note: string; cost_wan?: Partial<Record<Treasury, number>>; }
-export interface Petition { id: string; text: string; options: PetitionOption[]; signer?: string | null; revision_of?: string | null; choice: number | null }
+export interface Petition { id: string; text: string; options: PetitionOption[]; dispositions: (string | null)[]; signer?: string | null; revision_of?: string | null; choice: number | null }
 export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[]; ruled?: boolean }
 export interface Desk {
   date: { year: number; month: number };
@@ -88,6 +88,7 @@ export type Action = {
   save?: string;
   words?: string;
   context?: AskTopic;
+  public_decree?: boolean;
   turn_id?: string;
   settings?: Configuration;
 }

@@ -21,7 +21,7 @@ from ming.month_steps.bench import Bench
 from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import Docket, NewMatters, references
 from ming.web import create_app
-from tests.desk_models import choose_all, decree, echoed, nightly, recorded_declarations, request, works, worlds
+from tests.desk_models import decree, echoed, matter, nightly, ordered, recorded_declarations, request, works, worlds
 from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying, retried
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
@@ -440,46 +440,60 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
 @pytest.mark.parametrize(
     ("opening_db", "case"),
     [
-        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", None, 1)),
-        (1631, ("month_fiscal_1631.json", "辽饷升至一分二厘", "已准", 4 / 3)),
-        (1640, ("month_fiscal_1640.json", "剿饷议停", "已停", 1)),
-        pytest.param(1631, ("month_fiscal_reject.txt", "辽饷升至一分二厘", "已驳", 1), id="rejected"),
+        (1631, ("month_fiscal_1631-haiku.json", "辽饷升至一分二厘", 100)),
+        (1631, ("month_fiscal_1631.json", "辽饷升至一分二厘", 133.33)),
+        (1640, ("month_fiscal_1640.json", "剿饷议停", 100)),
+        pytest.param(1631, ("month_fiscal_reject.txt", "辽饷升至一分二厘", 100), id="rejected"),
     ],
     indirect=["opening_db"],
 )
 def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
-    opening_db, game_db: Path, steps, audit, case: tuple
+    opening_db, player, steps, audit, case: tuple
 ) -> None:
-    file, levy, reason, multiplier = case
+    file, levy, rate = case
     recording = json.loads((RECORDED / file).read_text())
     declaration = json.loads(recording["Declaration"][0]) if "Declaration" in recording else recording
     asked = []
-    steps["matters"] = replaying(lambda messages: json.dumps({"matters": [{
-        "title": event["entity"], "signers": ["毕自严"], "about": [{"entity_type": "historical_event", "entity": event["entity"]}],
-    } for event in asked.append(json.loads(messages[0].parts[0].content)) or asked[-1]["fiscal_events"]]}, ensure_ascii=False))
+
+    def present(messages):
+        events = request(messages)["fiscal_events"]
+        names = [event["entity"] for event in events]
+        asked.append(names)
+        return json.dumps({"matters": [matter(name, ["毕自严"], ("historical_event", name)) for name in names]})
+
+    steps["matters"] = replaying(present)
     steps["work"] = works(({"kind": "御批"}, declaration)).model()
-    with TestClient(create_app(game_db.parent)) as client:
-        client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
-        outcomes = []
-        for _ in range(3):
-            client.post("/actions", json={"action": "month"}).raise_for_status()
-            client.portal.call(client.app.state.web.game.drain)
-            state = client.get("/state").json()["game"]
-            assert state["failure"] is None
-            choose_all(client)
-            client.portal.call(client.app.state.web.game.drain)
-            ledger = audit(game_db)
-            outcomes.append((
-                next(e["data"].get("terminal_reason") for e in ledger["entities"]
-                     if (e["kind"], e["key"]) == ("historical_event", levy)),
-                sum(e["data"]["fiscal"]["settle"]["p"]["三饷应征"] for e in ledger["entities"]
-                    if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})),
-            ))
-            steps["work"] = works().model() if len(outcomes) == 2 else works(({"kind": "御批"}, declaration)).model()
-    assert [[e["entity"] for e in given["fiscal_events"]] for given in asked] == [[levy]]
-    # Nothing moves until the answer is worked; the next assessment levies by it.
-    assert [outcome for outcome, _ in outcomes] == [None, reason, reason]
-    assert outcomes[-1][1] == pytest.approx(40.67636519425 * multiplier)
+
+    def assess(liao, jiao=0, lian=0):
+        assert player.press()["failure"] is None
+        entities = audit(player.save)["entities"]
+        rows = [e["data"]["fiscal"]["settle"] for e in entities
+                if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})]
+        assert rows
+        for row in rows:
+            base = row["_meta"]
+            expected = (base["辽饷九厘基线"] * liao + base["剿饷基线"] * jiao + base["练饷基线"] * lian) / 100
+            assert row["p"]["三饷应征"] == pytest.approx(expected)
+            assert row["p"]["起运定额"] == pytest.approx(base.get("正赋起运基线", 0) + expected)
+
+        return next(e["data"].get("terminal_reason") for e in entities
+                    if (e["kind"], e["key"]) == ("historical_event", levy))
+
+    assert assess(100, 100 if levy == "剿饷议停" else 0) is None
+    player.answer()
+    reason = declaration["facts"][0]["changes"][0]["value"]
+    for _ in range(2):  # First assessment after the ruling, then another without a new order.
+        assert assess(rate) == reason
+    assert asked == [[levy]]
+    if rate > 100:
+        for words, key, value, liao, lian in [
+            ("辽饷仍照九厘。", "辽饷_rate", 100, 100, 0),
+            ("辽饷停征。", "辽饷_rate", 0, 0, 0),
+            ("练饷减半开征。", "练饷_rate", 50, 0, 50),
+        ]:
+            steps["work"] = ordered({"facts": [fact("fiscal", key, words, value=value)]}).model()
+            player.night(decree(words))
+            assess(liao, lian=lian)
 
 
 @pytest.mark.parametrize(
@@ -503,6 +517,7 @@ def test_a_due_levy_is_put_to_the_emperor_and_changes_only_as_declared(
             ("unknown_recipient", "facts[0].changes[0].counterpart.entity"),
             ("positive_counterpart", "facts[0].changes[0].value"),
         ]],
+        pytest.param([fact("fiscal", "辽饷_rate", "加征三厘", value="一分二厘")], id="levy_rate_type"),
         pytest.param([fact("person", "魏忠贤", "抄没四万八千两", taels=-48_000)], id="seizure_without_recipient"),
         pytest.param([
             {"entity_type": "office", "entity": "户部郎中", "create": False, "text": "",

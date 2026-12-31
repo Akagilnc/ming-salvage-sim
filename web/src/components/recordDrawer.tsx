@@ -31,21 +31,10 @@ export function personLine(person: Entity): string {
   ].filter(Boolean).join(' · ');
 }
 
-const BLOCKED_STATUS = new Set(['身故', '已故', '亡故', '下狱', '禁锢']);
+const DEAD_STATUS = new Set(['身故', '已故', '亡故']);
 
 function inCapital({ data }: Entity): boolean {
   return !data.location || data.location === '京师';
-}
-
-function canSummon(person: Entity): boolean {
-  const { transit_to, status } = person.data;
-  return inCapital(person) && !transit_to && !BLOCKED_STATUS.has(String(status ?? ''));
-}
-
-function unavailableReason(person: Entity): string {
-  const { transit_to, status, location } = person.data;
-  if (transit_to) return '在途';
-  return BLOCKED_STATUS.has(String(status ?? '')) ? String(status) : String(location ?? '不在京师');
 }
 
 const MINISTRIES = ['吏部', '户部', '礼部', '兵部', '刑部', '工部'];
@@ -117,7 +106,7 @@ function RosterList(props: {
   const search = query.trim();
   const rows = props.people.map(person => ({
     person, line: officeLine(person), group: rosterGroup(person, props.officeDepartments),
-    inHall: props.hall.includes(person.key), summonable: canSummon(person),
+    inHall: props.hall.includes(person.key), summonable: !DEAD_STATUS.has(String(person.data.status)),
   })).sort((a, b) => Number(b.inHall || b.summonable) - Number(a.inHall || a.summonable));
 
   const groups = new Map(ROSTER_ORDER.map(id => [id, [] as typeof rows]));
@@ -138,7 +127,7 @@ function RosterList(props: {
       <span className="roster-accordion-chevron" aria-hidden="true" />
     </button>
     {props.audience && (inHall || !summonable
-      ? <span className="roster-status-tag">{inHall ? '已在殿' : unavailableReason(person)}</span>
+      ? <span className="roster-status-tag">{inHall ? '已在殿' : String(person.data.status)}</span>
       : <button type="button" className="secondary-action" disabled={props.busy} onClick={() => props.onSummon(person.key)}>宣召</button>)}
     {expandedId === person.id && <PersonDetails person={person} departments={props.officeDepartments} />}
   </div>;

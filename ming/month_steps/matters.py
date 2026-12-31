@@ -14,7 +14,7 @@ from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.middle.declaration import EntityRef, StrictModel
 from ming.middle.invoke import ask
-from ming.middle.petitions import new_matter, petition_detail
+from ming.middle.petitions import new_matter
 from ming.middle.reading import Records
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
@@ -22,7 +22,7 @@ from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk
 from ming.month_steps.materials import desk_day, encode_inputs, known, linked_state
-from ming.month_steps.petitions import DELIBERATION_OPTIONS, deliberation_options
+from ming.month_steps.petitions import deliberation_options, with_fixed
 
 
 class NewMatter(StrictModel):
@@ -65,7 +65,7 @@ standing 是已有封驳与发回改票，保留原件，不再另列。旨意�
             found.append({
                 **new_matter(verdict["detail"]["title"], [verdict["detail"]["signer"]], "deliberation"),
                 "about": [list(pair) for pair in links[decree].values()], "decree_id": str(decree),
-                "petition": (decree, verdict["detail"]["text"], deliberation_options(decrees[decree], verdict["detail"]["decision_key"] is not None)),
+                "petition": (decree, verdict["detail"]),
             })
         return found
 
@@ -126,10 +126,10 @@ standing 是已有封驳与发回改票，保留原件，不再另列。旨意�
         related: list[tuple[FactView, None]] = []
         for matter in matters:
             if opened := matter.pop("petition", None):
-                entity, text, dispositions = opened
-                options = [DELIBERATION_OPTIONS[key].model_dump() for key in dispositions]
-                related.append((FactView(entity_id=entity, kind="petition", emperor_words="", detail=petition_detail(
-                    matter, matter["signers"][0], text, options) | {"date": desk.date, "dispositions": dispositions}), None))
+                entity, verdict = opened
+                fixed = deliberation_options(verdict["decision_key"] is not None)
+                detail = with_fixed(matter, verdict["signer"], verdict["text"], verdict["options"], fixed)
+                related.append((FactView(entity_id=entity, kind="petition", emperor_words="", detail=detail | {"date": desk.date}), None))
         self.court.record(("calendar", "world"), [
             *(("matter", {**matter, "date": desk.date}) for matter in matters), ("matters_set", {"date": desk.date}),
         ], related=related)

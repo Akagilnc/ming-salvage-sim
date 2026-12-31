@@ -501,9 +501,12 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
 def fact_exposure(identity: Identity) -> ColumnElement[str]:
     if identity == "audit":
         return literal("full")
-    if identity in ("world", "open"):
+    if identity == "world":
+        return case((F.kind == "refused", None),
+                    ((E.kind == "decree") & F.kind.in_(("deliberation", "petition")), "without_options"), else_="full")
+    if identity == "open":
         # A declaration turned down for good is kept for the audit alone (ADR 0165).
-        return case((or_(F.kind == "refused", *([PERSONAL, OF_SECRET] if identity == "open" else [])), None), else_="full")
+        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
@@ -624,10 +627,16 @@ def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = Fal
     return query
 
 
+def without_options(detail: Item) -> Item:
+    return {k: v for k, v in detail.items() if k not in ("options", "dispositions")}
+
+
 def project(identity: Identity, item: Item) -> FactView:
     """Project one row, shared by complete reads and demand-driven model pages."""
     detail = item["detail"]
-    if identity not in ("audit", "world", "open"):
+    if item["exposure"] == "without_options":
+        detail = without_options(detail)
+    elif identity not in ("audit", "world", "open"):
         if item["exposure"] in ("text", "dated", "personal"):
             detail = {
                 # A choice keeps the chosen option's title as its one line.

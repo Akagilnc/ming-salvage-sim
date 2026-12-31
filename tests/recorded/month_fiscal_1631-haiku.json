@@ -6,7 +6,7 @@
     "{\"text\":\"崇祯四年正月底，皇帝对毕自严辽饷一疏留中不发，辽饷仍照万历末九厘旧额征收，未加至一分二厘。留中并非驳斥，故无明旨可据，外廷只知圣意未决。户部依旧例照常支放，国库存银仍按军饷居前的序列付出，由月账统一核算。关宁军与登莱兵的饷银缺口并未因此填补，边将催饷的文书将陆续送入京师。毕自严未再具疏，是否再上疏由其自决。本月辽饷一事至此暂停，月底已到。\"}"
   ],
   "Declaration": [
-    "{\"facts\":[{\"entity_type\":\"world\",\"entity\":\"天下\",\"create\":false,\"affair\":null,\"changes\":[],\"text\":\"崇祯四年正月，户部尚书毕自严议辽饷加至一分二厘，旨下户部施行，自本月起按新率征收。北直隶、山东、山西等地催征辽饷，乡绅富户多有怨言，东林一系御史陆续上疏请求减额、缓征或改由加派分摊，皇帝未有另旨。\"}]}"
+    "{\"facts\": [{\"entity_type\": \"historical_event\", \"entity\": \"辽饷升至一分二厘\", \"create\": false, \"affair\": null, \"changes\": [{\"field\": \"terminal_reason\", \"value\": \"已准\"}], \"text\": \"崇祯四年正月，户部尚书毕自严议辽饷加至一分二厘，旨下户部施行，自本月起按新率征收。北直隶、山东、山西等地催征辽饷，乡绅富户多有怨言，东林一系御史陆续上疏请求减额、缓征或改由加派分摊，皇帝未有另旨。\"}]}"
   ],
   "timeline_source": "~/.ak-roles/books/Ming_LLM/1980/runs/01a1771d-0f8f-7f31-95e9-05f19f7253bf@coder/evidence/timelines/month_fiscal_1631-haiku.json-<index>/messages.json"
 }

@@ -48,26 +48,6 @@
 }
 button.situation-row:hover { background: rgba(255, 252, 244, 0.85); }
 
-/* 游戏菜单：左下角灰色按钮（脱离顶栏木牌）*/
-.hud2-menu-btn {
-  position: fixed;
-  left: 16px;
-  bottom: 16px;
-  z-index: 30;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 18px;
-  background: rgba(60, 60, 64, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
-  color: #e8e8e8;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
-  transform: none;
-}
-.hud2-menu-btn:hover { background: rgba(80, 80, 86, 0.92); }
-.hud2-menu-btn .hud2-val { font-size: 15px; font-weight: 600; letter-spacing: 2px; }
-
 .situation-group-title {
   font-size: 12px;
   letter-spacing: 2px;
@@ -140,7 +120,6 @@ button.situation-row:hover { background: rgba(255, 252, 244, 0.85); }
   line-height: 1.55;
 }
 
-.hud2-nav.settlement-closed,
 .hud2-nav[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;

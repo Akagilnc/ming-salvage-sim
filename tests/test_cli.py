@@ -22,7 +22,7 @@ from ming.__main__ import main
 from tests.desk_models import matter, matters, worlds
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import replaying
-from tests.test_desk import player
+from tests.test_desk import kinds, player
 from tests.test_web import committed, state_updates
 
 
@@ -45,14 +45,32 @@ def test_waiting_people_follow_admissions_only_in_the_current_month(player):
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_pending_petitions_allow_audience_but_block_month(player):
+def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advance(player, game_db, audit):
     desk = player.desk
     assert desk["filled"] and not desk["closed"]
     assert player.act("open") == 204
     assert player.state["face"] == "audience"
     assert player.act("dismiss") == 204
     assert player.settle()["desk"] == desk
-    assert player.act("month") == 409
+    papers = player.state["petitions"]
+    first = papers[0]["id"]
+    assert player.act("choose", petition=first, option=0) == 204
+    player.reopen()
+    snapshots = {stage: game_db.with_name(f"{stage}.sqlite") for stage in ("accepted", "product")}
+    capture = partial(committed, game_db, "choice", "month", snapshots)
+    event.listen(Session, "after_commit", capture)
+    try:
+        assert player.press()["failure"] is None
+    finally:
+        event.remove(Session, "after_commit", capture)
+    # Reopen both right after confirmation and partway through holding the remaining papers.
+    for player.save in (game_db, *snapshots.values()):
+        resumed = player.reopen()
+        assert resumed["failure"] is None and resumed["date"]["month"] == 11
+        ledger = audit(player.save, replay=True)
+        assert sorted((f["detail"]["petition_id"], f["detail"]["disposition"]) for f in kinds(ledger, "choice")) == sorted(
+            (p["id"], None if p["id"] == first else "held") for p in papers)
+        assert len(kinds(ledger, "ruled")) == len({p["matter_id"] for p in papers})
 
 
 def state_before_the_month_ends():

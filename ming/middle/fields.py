@@ -44,8 +44,8 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
-    ("fiscal", "value"): FieldRule("财政科目的新值，不累加；具体科目按账本目录。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
-    ("historical_event", "terminal_reason"): FieldRule("历史事件结局，据实写非空文字；留中的办理见留中。"),
+    ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
+    ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
     ("incumbency", "acting"): FieldRule("暂署完整人名名单；按戏文声明撤署时写空名单，含义见暂署。"),
     ("incumbency", "multiple"): FieldRule("仅改单地外官员额用此项，entity 写属地加官名；true 多员、false 一员。优先于官名通则，空缺也可单定，不改名单。"),
@@ -67,7 +67,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
     ("region", "jingyun_grant"): FieldRule("奉旨调整本省京运补月额，交扣除沿途损耗前的新定额，零为停拨。", "万两/月", numeric=True),
-    ("region", "fiscal_surcharge"): FieldRule("省加派月额目标值，不逐月累加，不写进三饷应征。", "万两/月", numeric=True),
+    ("region", "fiscal_surcharge"): FieldRule("三饷以外的本省加派月额。", "万两/月", numeric=True),
     ("region", "arrears_rate"): FieldRule("省逋赋率，灾荒兵变抬高，清丈招抚压低。", "比例", "value", (0, 1), True),
     ("region", "remittance_retention"): FieldRule("奏留或截留起运比例，默认0，留本省库。", "比例", "value", (0, 1), True),
     ("region", "embezzlement_rate"): FieldRule("京运补中饱率，贪墨抬高，查办压低。", "比例", "value", (0, 1), True),
