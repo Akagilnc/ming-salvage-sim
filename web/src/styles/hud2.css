@@ -8,10 +8,14 @@
   width: min(100vw, calc(100vh * 2560 / 1440));
   height: min(100vh, calc(100vw * 1440 / 2560));
   z-index: 2;
+  background: #100a05;
   container-type: size;
   overflow: hidden;
 }
 .hud2-bg {
+  /* The backdrop paints five header slots and nine hanging signs. Keep only the occupied ones. */
+  clip-path: polygon(0 0, 57.3% 0, 57.3% 13%, 83% 13%, 83% 0,
+    100% 0, 100% 31.8%, 86% 31.8%, 86% 79%, 100% 79%, 100% 100%, 0 100%);
   position: absolute;
   inset: 0;
   width: 100%;

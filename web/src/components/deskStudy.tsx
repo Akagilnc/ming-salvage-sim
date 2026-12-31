@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Era, Snapshot, Treasury, TreasuryDetail } from '../types';
-import { AskButton, type AskWang, formatMingDate, formatTaels, treasuryDisplay, type DeskTarget } from './deskDocument';
+import { AskButton, type AskWang, formatMingDate, formatTaels, ledgerId, treasuryDisplay, type DeskTarget } from './deskDocument';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -34,7 +34,6 @@ export function DeskFurniture(props: SituationProps & {
   year: number;
   month: number;
   settling: boolean;
-  deskClosed: boolean;
   audienceDisabled: boolean;
   onAskWang?: AskWang;
   rosterOpen: boolean;
@@ -52,8 +51,6 @@ export function DeskFurniture(props: SituationProps & {
     date: formatMingDate(props.eras, props.year, props.month), detail: props.detail,
     onAskWang: props.settling || props.audienceDisabled ? undefined : props.onAskWang,
   };
-  const hint = props.deskClosed ? undefined : '请先批毕案头奏疏';
-  const ready = props.deskClosed && !props.settling;
   return <>
     <img className="hud2-bg" src="/bg_hud_night_concept2.png" alt="" />
     <TerrainFrame />
@@ -64,13 +61,14 @@ export function DeskFurniture(props: SituationProps & {
     </TopPlaque>
     <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} {...ledgerProps} title="太仓账面存银（户部国库：起运与盐商税 − 边镇军饷、京运补、京官俸禄与营缮；各省宗禄与外官俸禄由本省存留支给）" amount={props.treasury?.国库} />
     <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} {...ledgerProps} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
-    <MenuButton onClick={props.onToggleMenu} />
+    <WoodPlaque label="菜单" title="游戏菜单" top="10.5%" onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
     <WoodPlaque label="名册" title="名册：查看朝野人物" top="28.3%" active={props.rosterOpen} onClick={props.onToggleRoster} />
-    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 案待览`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
+    <DeskCommand spec={CMD.奏疏} caption="奏疏" sub={`${props.petitionCount} 件待批`} badge={props.petitionCount} onClick={props.onTogglePetitions} />
     <DeskCommand spec={CMD.史册} caption="史册" sub="召对起居录" onClick={props.onToggleHistory} />
-    <DeskCommand spec={CMD.过月} caption="过月" title={hint} ready={ready} sub="成案并过月" disabled={props.monthDisabled} closed={!props.deskClosed} onClick={props.onMonth} />
+    <DeskCommand spec={CMD.过月} caption="过月" ready={!props.monthDisabled}
+      sub={props.petitionCount ? `尚有 ${props.petitionCount} 件未批` : '成案并过月'} disabled={props.monthDisabled} onClick={props.onMonth} />
   </>;
 }
 
@@ -82,12 +80,6 @@ export function CloseMark(props: { size: number }) {
   </svg>;
 }
 
-function MenuButton(props: { onClick: () => void }) {
-  return <button type="button" className="hud2-menu-btn" title="游戏菜单" aria-label="游戏菜单" onClick={props.onClick}>
-    <span className="hud2-val">菜单</span>
-  </button>;
-}
-
 function TreasuryPlaque(props: {
   date: string; onAskWang?: AskWang;
   left: string; account: Treasury; title: string; amount?: number; committed: number; detail: TreasuryDetail | null;
@@ -95,7 +87,7 @@ function TreasuryPlaque(props: {
   const { amount, account, detail, committed } = props;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
   const { label, className, summary } = treasuryDisplay(account, amount, committed);
-  const id = `ledger-${account}`;
+  const id = ledgerId(account);
   const ledger = detail?.[account];
   const groups = ledger ? [ledgerGroup('收入', ledger.income), ledgerGroup('支出', ledger.expense)] : [];
   if (ledger?.unpaid && Object.keys(ledger.unpaid).length) groups.push(ledgerGroup('本月欠发', ledger.unpaid));
@@ -154,14 +146,10 @@ export function WaitingSlip() {
   </div>;
 }
 
-function deskControlState(props: { closed?: boolean; ready?: boolean }) {
-  return props.closed ? ' settlement-closed' : props.ready ? ' ready' : '';
-}
-
 function WoodPlaque(props: { label: string; title: string; top: string; waitingNote?: string; active?: boolean; disabled?: boolean; ready?: boolean; onClick: () => void }) {
   const title = props.waitingNote ? `${props.title}｜候见：${props.waitingNote}` : props.title;
   const active = props.active ? ' active' : '';
-  const state = deskControlState(props);
+  const state = props.ready ? ' ready' : '';
   return <button type="button" className={`hud2-slot hud2-nav${active}${state}`} style={{ left: '90.4%', top: props.top }}
     title={title} aria-label={title} disabled={props.disabled} aria-disabled={props.disabled} onClick={props.onClick}>
     {props.label}
@@ -173,21 +161,19 @@ function DeskCommand(props: {
   spec: { image: string; box: CSSProperties; text: CSSProperties };
   caption: string;
   sub: string;
-  title?: string;
   badge?: number;
   disabled?: boolean;
-  closed?: boolean;
   ready?: boolean;
   onClick: () => void;
 }) {
   const name = `${props.caption}：${props.sub}`;
-  const state = deskControlState(props);
+  const state = props.ready ? ' ready' : '';
   return <>
-    <button type="button" className={`hud2-cmd${state}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} title={props.title} aria-label={name}>
+    <button type="button" className={`hud2-cmd${state}`} style={props.spec.box} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <img className="hud2-cmd-img" src={`/ui/exact/cmd/${props.spec.image}.png`} alt="" />
       {props.badge ? <span className="hud2-cmd-badge">{props.badge}</span> : null}
     </button>
-    <button type="button" className={`hud2-slot hud2-cmd-caption${state}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} title={props.title} aria-label={name}>
+    <button type="button" className={`hud2-slot hud2-cmd-caption${state}`} style={props.spec.text} disabled={props.disabled} onClick={props.onClick} aria-label={name}>
       <b>{props.caption}</b><small>{props.sub}</small>
     </button>
   </>;

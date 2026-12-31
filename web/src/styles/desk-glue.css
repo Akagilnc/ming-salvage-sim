@@ -224,25 +224,17 @@ details.right-drawer-row {
   overflow-wrap: anywhere;
 }
 
-/* 过月 is a command, not .hud2-nav. Same closed look as .hud2-nav.settlement-closed. */
-.hud2-cmd.settlement-closed,
-.hud2-cmd-caption.settlement-closed {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.hud2-cmd:disabled:hover,
-.hud2-cmd.settlement-closed:hover {
+.hud2-cmd:disabled:hover {
   background: none;
 }
-.hud2-cmd:disabled:hover .hud2-cmd-img,
-.hud2-cmd.settlement-closed:hover .hud2-cmd-img {
+.hud2-cmd:disabled:hover .hud2-cmd-img {
   transform: none;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
 }
 
 /* The plain button:disabled rule is gone. These controls still need that fade. */
-.hud2-stage .hud2-cmd:disabled:not(.settlement-closed),
-.hud2-stage .hud2-cmd-caption:disabled:not(.settlement-closed),
+.hud2-stage .hud2-cmd:disabled,
+.hud2-stage .hud2-cmd-caption:disabled,
 .decision-option:disabled,
 .right-drawer-row:disabled,
 .secondary-action:disabled {

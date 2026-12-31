@@ -28,12 +28,13 @@ export function treasuryDisplay(account: Treasury, balance: number, committed: n
   };
 }
 
+export const ledgerId = (account: Treasury) => `ledger-${account}`;
+
 function Balance({ account, amount, committed, draft = 0 }: { account: Treasury; amount: number; committed: number; draft?: number }) {
-  const Tag = account === '国库' ? 'b' : 'span';
   const { label, className, summary } = treasuryDisplay(account, amount, committed + draft, draft > 0);
-  return <Tag className={className}>
+  return <button type="button" popoverTarget={ledgerId(account)} className={className} title={label + '月结'}>
     {label} {formatTaels(amount)}{summary && `（${summary}）`}
-  </Tag>;
+  </button>;
 }
 
 export type DeskTarget = { kind: 'matter' | 'echo'; id: string };
@@ -64,16 +65,18 @@ export function deskReplies(desk: Desk) {
   ];
 }
 
-interface DeskModalProps extends DraftProps {
+export type Drafts = Record<string, { index: number; note: string }>;
+
+interface DeskModalProps {
+  drafts: Drafts;
+  setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
   eras: Era[];
-  displayDate: Desk['date'];
   replies: ReturnType<typeof deskReplies>;
   onAskWang?: AskWang;
   target?: DeskTarget;
   treasury: NonNullable<Snapshot['game']>['treasury'];
   committed: Record<Treasury, number>;
   people: Entity[];
-  deskClosed: boolean;
   acting: boolean;
   onOpenAudience: () => void;
   onMonth: () => void;
@@ -81,10 +84,10 @@ interface DeskModalProps extends DraftProps {
   settling: boolean;
   settlingSince: number;
   running: boolean;
-  count: number;
+  pendingPapers: Petition[];
   choosePending: boolean;
   notice: ReactNode;
-  onChoose: (matterId: string, petition: string, option: number, note?: string) => Promise<boolean>;
+  onChoose: (petition: string, option: number, note?: string) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -100,46 +103,6 @@ export function formatMingDate(eras: Era[], year: number, month: number, day?: n
   const count = year - era.first_year + 1;
   const suffix = day === undefined ? '' : day === 20 ? '廿日' : `${day}日`;
   return `${era.name}${count === 1 ? '元' : chineseNumber(count)}年${month === 1 ? '正' : chineseNumber(month)}月${suffix}`;
-}
-
-type Answer = { paper: Petition; index: number };
-export type Draft = {
-  matterId: string;
-  title: string;
-  selected?: Answer;
-  note: string;
-  // Keep the same options mounted when streamed choices arrive before the last response.
-  submitting?: Petition[];
-  retry?: boolean;
-  accepted?: Record<string, number>;
-};
-type DraftProps = { draft: Draft | null; setDraft: React.Dispatch<React.SetStateAction<Draft | null>> };
-
-export type AcceptedByMatter = Map<string, Record<string, number>>;
-
-export function withAccepted(matters: Matter[], draft: Draft | AcceptedByMatter | null): Matter[] {
-  const byMatter = draft instanceof Map ? draft : draft?.accepted && new Map([[draft.matterId, draft.accepted]]);
-  if (!byMatter?.size) return matters;
-  return matters.map(matter => {
-    const accepted = byMatter.get(matter.id);
-    if (!accepted) return matter;
-    const petitions = matter.petitions.map(p => p.choice === null && Object.hasOwn(accepted, p.id)
-      ? { ...p, choice: accepted[p.id] } : p);
-    return { ...matter, petitions, ruled: petitions.length >= matter.signers.length && petitions.every(p => p.choice !== null) };
-  });
-}
-
-function currentDraft(draft: Draft | null, matters: Matter[]) {
-  if (!draft) return null;
-  const matter = matters.find(m => m.id === draft.matterId);
-  if (draft.submitting) return draft;
-  if (!matter || matter.ruled) return null;
-  const selected = draft.selected;
-  if (selected && !matter.petitions.some(p => p.id === selected.paper.id && p.choice === null)) return null;
-  if (selected && isApproval(draft.title) && matter.petitions.some(p =>
-    p.id !== selected.paper.id && p.choice !== null && isApproval(p.options[p.choice].title)
-  )) return null;
-  return draft;
 }
 
 function worldSections(entries: Desk['world']) {
@@ -161,9 +124,10 @@ function worldSections(entries: Desk['world']) {
 }
 
 export function DeskModal(props: DeskModalProps) {
-  const { desk, target, treasury, committed, draft, setDraft, displayDate: { year, month } } = props;
+  const { desk, target, treasury, committed, drafts, pendingPapers } = props;
+  const { year, month } = desk.date;
   const ask = canAskWang(desk, props.acting, props.settling) ? props.onAskWang : undefined;
-  const activeDraft = currentDraft(draft, desk.matters);
+
   useEffect(() => {
     if (!target) return;
     const node = document.querySelector(`[data-${target.kind}-id="${CSS.escape(target.id)}"]`);
@@ -173,7 +137,7 @@ export function DeskModal(props: DeskModalProps) {
     return () => node.classList.remove('desk-highlight');
   }, [target]);
   const date = `${year} 年 ${month} 月 · ${formatMingDate(props.eras, year, month, 20)}`;
-  const preview = draftSpend(activeDraft, desk.matters);
+  const preview = totalSpend(pendingPapers.flatMap(p => drafts[p.id] ? [p.options[drafts[p.id].index]] : []));
   const kicker = props.settling ? `${date} · 核账中` : date;
   // A delayed call is named after its section, then the paper or decree it is for.
   const late = (...slots: string[]) => desk.delayed.some(call => slots.some(slot => call === slot || call.startsWith(`${slot}:`)));
@@ -188,7 +152,7 @@ export function DeskModal(props: DeskModalProps) {
         <div className="modal-title">
           <div>
             <h1>奏疏</h1>
-            <span>{props.settling && props.running && props.count === 0 ? '核账呈报中' : `${props.count} 案待览`} · {date}</span>
+            <span>{props.settling && props.running && pendingPapers.length === 0 ? '核账呈报中' : `${pendingPapers.length} 件待批`} · {date}</span>
             {treasury && <span>
               {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={preview.国库} />}
               {treasury.国库 != null && treasury.内库 != null && ' · '}
@@ -202,7 +166,7 @@ export function DeskModal(props: DeskModalProps) {
       </header>
       <article key={date} className="state-document modal-scroll" aria-label="奏疏列表" aria-busy={props.settling}>
         {props.notice}
-        {props.settling && props.running && <SettlingProgress key={props.settlingSince} desk={desk} date={date} settlingSince={props.settlingSince} />}
+        {props.settling && props.running && <SettlingProgress key={props.settlingSince} desk={desk} petitionCount={pendingPapers.length} date={date} settlingSince={props.settlingSince} />}
         {summary.length > 0 && <Paper kicker={kicker} title="御览提要" late={false}
           entries={summary.map(({ line }, i) => <Entry key={i} text={line.replace(/^【御览提要】/, '')} />)} />}
         <Paper kicker={kicker} title="京中见闻" ask={<AskButton onAskWang={ask} label="本月京中见闻" excerpt={() => desk.rumour ?? ''} />}
@@ -220,19 +184,19 @@ export function DeskModal(props: DeskModalProps) {
           ask={<AskButton onAskWang={ask} label={matter.title} excerpt={() => matter.petitions.map(p =>
             [p.signer, p.text, p.options.map(o => o.title).join('、')].filter(Boolean).join('：')).join('\n')} />}
           late={late(...matter.signers.map(signer => `petition:${matter.id}:${signer}`))}
-          entries={petitions(matter, props, { draft: activeDraft?.matterId === matter.id ? activeDraft : null, setDraft })} />)}
+          entries={petitions(matter, props)} />)}
         <Paper kicker={kicker} title="有司请旨" late={late('matters')} entries={[]} />
-        {props.deskClosed && !props.settling && <footer className="decision-document desk-complete">
-          <strong>案头奏疏已批毕</strong>
-          <button type="button" disabled={props.acting} onClick={props.onOpenAudience}>召对</button>
-          <button type="button" disabled={props.acting} onClick={props.onMonth}>过月</button>
+        {!props.settling && <footer className="decision-document desk-complete">
+          {pendingPapers.length === 0 && <strong>案头奏疏已批毕</strong>}
+          <button type="button" disabled={props.acting || props.choosePending} onClick={props.onOpenAudience}>召对</button>
+          <button type="button" disabled={props.acting || props.choosePending} onClick={props.onMonth}>过月</button>
         </footer>}
       </article>
     </div>
   </section>;
 }
 
-function SettlingProgress({ desk, date, settlingSince }: { desk: Desk; date: string; settlingSince: number }) {
+function SettlingProgress({ desk, date, settlingSince, petitionCount }: { desk: Desk; petitionCount: number; date: string; settlingSince: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -241,7 +205,6 @@ function SettlingProgress({ desk, date, settlingSince }: { desk: Desk; date: str
   const seconds = Math.max(0, Math.floor((now - settlingSince) / 1000));
   const rumour = Boolean(desk.rumour);
   const replyCount = desk.echoes.length + desk.reports.length;
-  const petitionCount = desk.matters.reduce((sum, m) => sum + m.petitions.length, 0);
   const postSettle = rumour || replyCount > 0 || desk.matters.length > 0;
   const states = { done: '（已完成）', active: '（进行中）', pending: '（待开始）' };
   const stage = (state: keyof typeof states, label: string) => (
@@ -262,57 +225,19 @@ function SettlingProgress({ desk, date, settlingSince }: { desk: Desk; date: str
   </div>;
 }
 
-const hold = '留中';
-const revise = '发回改票';
-
-function answers(open: Petition[], title: string, selected?: Answer) {
-  const result = selected && open.some(p => p.id === selected.paper.id) ? [selected] : [];
-  const remainingTitle = selected ? hold : title;
-  for (const paper of open) {
-    if (paper.id === selected?.paper.id) continue;
-    const index = paper.options.findIndex(option => option.title === remainingTitle);
-    if (index >= 0) result.push({ paper, index });
-  }
-  return result;
-}
-
-function openPapers(papers: Petition[]) {
-  return papers.filter(p => p.choice === null);
-}
-
-function draftSpend(draft: Draft | null, matters: Matter[]) {
-  const open = openPapers(matters.find(m => m.id === draft?.matterId)?.petitions ?? []);
-  const choices = draft ? answers(open, draft.title, draft.selected) : [];
-  return totalSpend(choices.map(({ paper, index }) => paper.options[index]));
-}
-
-function matterHolds(matter: Matter) {
-  if (matter.ruled || matter.petitions.length < matter.signers.length) return [];
-  return answers(openPapers(matter.petitions), hold);
-}
-
-async function apply(matterId: string, choices: Answer[], onChoose: DeskModalProps['onChoose'], note?: string) {
-  for (const [i, { paper, index }] of choices.entries()) {
-    if (!await onChoose(matterId, paper.id, index, note)) return i;
-  }
-  return choices.length;
-}
-
-function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModalProps) {
+function BulkHold({ pendingPapers: papers, choosePending, acting, onChoose }: DeskModalProps) {
   const [stage, setStage] = useState<'idle' | 'confirm' | 'holding'>('idle');
   const inFlight = useRef(false);
   const disabled = choosePending || acting;
   const bulkHolding = stage === 'holding';
-  const groups = desk.matters.map(m => ({ id: m.id, holds: matterHolds(m) })).filter(g => g.holds.length);
-  if (groups.length < 2 && !bulkHolding) return null;
+  if (papers.length < 2 && !bulkHolding) return null;
   async function holdAll() {
     if (disabled || inFlight.current) return;
     inFlight.current = true;
-    setDraft(null);
     setStage('holding');
     try {
-      for (const { id, holds } of groups) {
-        if (await apply(id, holds, onChoose) < holds.length) break;
+      for (const paper of papers) {
+        if (!await onChoose(paper.id, paper.dispositions.indexOf('held'))) break;
       }
     } finally {
       inFlight.current = false;
@@ -323,7 +248,7 @@ function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModal
     <strong>有司请旨</strong>
     {stage === 'confirm' ? <div className="decision-confirm">
       <button type="button" className="primary-action" disabled={disabled} onClick={holdAll}>
-        确认留中余下 {groups.length} 案
+        确认留中余下 {papers.length} 件
       </button>
       <button type="button" className="secondary-action" onClick={() => setStage('idle')}>取消</button>
     </div> : <button type="button" className="secondary-action" disabled={disabled || bulkHolding} onClick={() => setStage('confirm')}>
@@ -332,119 +257,61 @@ function BulkHold({ desk, choosePending, acting, onChoose, setDraft }: DeskModal
   </div>;
 }
 
-function isApproval(title: string) {
-  return title !== hold && title !== revise;
-}
-
-function petitions({ id, petitions: papers, signers }: Matter, props: DeskModalProps, draftProps: DraftProps) {
+function petitions({ petitions: papers, signers }: Matter, props: DeskModalProps) {
   if (!papers.length) return [];
   const copies = papers.map(p => <PetitionCopy key={p.id} petition={p} people={props.people} />);
-  const multi = Math.max(papers.length, signers.length) > 1;
-  const pending = papers.length < signers.length;
-  const { draft } = draftProps;
-  const open = draft?.submitting ?? openPapers(papers);
-  const decided = papers.filter(p => p.choice !== null && !draft?.submitting?.some(o => o.id === p.id));
+  const multi = signers.length > 1;
   return [
     multi ? <div className="petition-comparison" key="copies">{copies}</div> : copies[0],
     <div className="decision-document-section" key="ruling">
       <span className="decision-section-label">{multi ? '圣断' : glossaryText('内阁票拟')}</span>
-      {pending ? <p role="status">同案诸疏尚在呈递，待齐后一并圣断。</p> : <>
-        {open.length === 0 && ruling(decided)}
-        {open.length > 0 && decided.length > 0 && ruling(decided, true)}
-        {open.length > 0 && <Options {...draftProps} matterId={id} open={open} multi={multi} props={props}
-          siblingApproved={multi && decided.some(p => isApproval(p.options[p.choice!].title))} />}
-      </>}
+      {papers.map(p => {
+        const source = multi && p.signer ? `依${p.signer}疏：` : '';
+        return p.choice === null
+          ? <Options key={p.id} paper={p} source={source} props={props} />
+          : <MarkdownText key={p.id} glossary>{`已批：${source}${p.options[p.choice].title}`}</MarkdownText>;
+      })}
     </div>,
   ];
 }
 
-function source(p: Petition) {
-  return p.signer ? `依${p.signer}疏：` : '';
-}
-
-function ruling(papers: Petition[], partial = false) {
-  const choices = papers.map(p => ({ paper: p, title: p.options[p.choice!].title }));
-  const approved = choices.filter(c => isApproval(c.title));
-  if (papers.length === 1) return <MarkdownText glossary>{`已批：${choices[0].title}`}</MarkdownText>;
-  if (!partial && choices.every(c => c.title === hold)) return <p>已批：全案留中</p>;
-  if (!partial && choices.every(c => c.title === revise)) return <p>已批：发回改票</p>;
-  const shown = !partial && approved.length === 1 && !choices.some(c => c.title === revise) ? approved : choices;
-  return shown.map(({ paper, title }) =>
-    <MarkdownText key={paper.id} glossary>{`已批：${source(paper)}${title}`}</MarkdownText>);
-}
-
-function optionTitle(title: string) {
-  return title.replace(/^拟批：\s*/, '');
-}
-
-function Options({ matterId, open, multi, siblingApproved, props, draft, setDraft }: DraftProps & {
-  matterId: string;
-  open: Petition[];
-  multi: boolean;
-  siblingApproved: boolean;
-  props: DeskModalProps;
-}) {
-  const inFlight = useRef(false);
-  const disabled = props.choosePending || !!props.draft?.submitting;
-  function groupLabel(title: string) {
-    if (title !== hold) return title;
-    return siblingApproved || draft?.retry ? '留中余疏' : '全案留中';
+function Options({ paper, source, props }: { paper: Petition; source: string; props: DeskModalProps }) {
+  const { drafts, setDrafts, choosePending, treasury, onChoose } = props;
+  const draft = drafts[paper.id];
+  function select(index: number, note = '') {
+    setDrafts(current => ({ ...current, [paper.id]: { index, note } }));
   }
-  async function confirm() {
-    if (!draft || disabled || inFlight.current) return;
-    inFlight.current = true;
-    const pending = { ...draft, submitting: open };
-    setDraft(pending);
-    let retry: Draft | null = draft;
-    try {
-      const choices = answers(open, draft.title, draft.selected);
-      const applied = await apply(matterId, choices, props.onChoose,
-        draft.title === revise ? draft.note.trim() : undefined);
-      if (applied === choices.length) retry = null;
-      else if (applied > 0) {
-        // The selected paper is always first. Only automatic holds remain after it succeeds.
-        const next = draft.selected ? { matterId, title: hold, note: '' } : draft;
-        retry = { ...next, retry: true };
-      }
-    } finally {
-      inFlight.current = false;
-      setDraft(current => current === pending ? retry : current);
-    }
+  function cancel() {
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[paper.id];
+      return next;
+    });
   }
-  function option(title: string, content: ReactNode, selected?: Answer) {
-    const pressed = draft?.title === title && draft.selected?.paper.id === selected?.paper.id
-      && draft.selected?.index === selected?.index;
-    const retryHold = title === hold && multi && draft?.retry;
-    return <Fragment key={selected ? `${selected.paper.id}-${selected.index}` : title}>
-      <button type="button" className="decision-option" aria-pressed={pressed}
-        disabled={disabled || (!selected && !open.some(p => p.options.some(o => o.title === title)))}
-        onClick={() => { if (!pressed) setDraft({ ...draft, matterId, title, selected, note: '' }); }}>{content}</button>
-      {pressed && <div className="decision-confirm">
-        <span>拟批：{multi && selected && source(selected.paper)}
-          {selected ? optionTitle(title) : groupLabel(title)}</span>
-        {title === revise && <input type="text" className="revision-note" aria-label="改票谕旨"
-          placeholder="可附一句改票谕旨（选填）" value={draft.note} disabled={disabled}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }}
-          onChange={event => setDraft({ ...draft, note: event.target.value })} />}
-        <button type="button" className="primary-action" disabled={disabled} onClick={confirm}>
-          {draft.submitting ? '落批中…' : retryHold ? '重试留中余疏' : '落朱批'}
-        </button>
-        <button type="button" className="secondary-action" disabled={disabled} onClick={() => setDraft(null)}>取消</button>
-      </div>}
-    </Fragment>;
-  }
-  const emptyTreasury = props.treasury?.国库 != null && props.treasury.国库 <= 0;
   return <div className="decision-options">
-    {emptyTreasury && !siblingApproved && open.some(p => p.options.some(o => (o.cost_wan?.国库 ?? 0) > 0)) &&
+    {treasury?.国库 != null && treasury.国库 <= 0 && paper.options.some(o => (o.cost_wan?.国库 ?? 0) > 0) &&
       <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
-    {!siblingApproved && open.map(p => p.options.map(({ title, note }, index) => {
-      if (multi && !isApproval(title)) return null;
-      return option(title, <>
-        <span className="decision-option-label"><MarkdownText glossary>{(multi ? source(p) : '拟批：') + optionTitle(title)}</MarkdownText></span>
-        <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
-      </>, { paper: p, index });
-    }))}
-    {multi && [hold, revise].map(title => option(title, groupLabel(title)))}
+    {paper.options.map(({ title, note }, index) => {
+      const pressed = draft?.index === index;
+      const returned = paper.dispositions[index] === 'returned';
+      const label = source + title.replace(/^拟批：\s*/, '');
+      return <Fragment key={index}>
+        <button type="button" className="decision-option" aria-pressed={pressed}
+          disabled={choosePending} onClick={() => { if (!pressed) select(index); }}>
+          <span className="decision-option-label"><MarkdownText glossary>{(source ? '' : '拟批：') + label}</MarkdownText></span>
+          <span className="decision-option-hint"><MarkdownText glossary>{note}</MarkdownText></span>
+        </button>
+        {pressed && <div className="decision-confirm">
+          <span>拟批：{label}</span>
+          {returned && <input type="text" className="revision-note" aria-label="改票谕旨"
+            placeholder="可附一句改票谕旨（选填）" value={draft.note} disabled={choosePending}
+            onChange={event => select(index, event.target.value)} />}
+          <button type="button" className="primary-action" disabled={choosePending}
+            onClick={() => onChoose(paper.id, index, returned ? draft.note.trim() : undefined)}>落朱批</button>
+          <button type="button" className="secondary-action" disabled={choosePending} onClick={cancel}>取消</button>
+        </div>}
+      </Fragment>;
+    })}
   </div>;
 }
 
