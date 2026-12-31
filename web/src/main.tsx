@@ -311,7 +311,8 @@ export function App() {
   }
   function advanceMonth() {
     setConfirmMonth(false);
-    closePanel();
+    // The player just pressed it: settlement progress and arriving papers show in this dialog.
+    setPanel('petitions');
     void action({ action: 'month' });
   }
   const waitingPeople = game.waiting_people ?? [];
