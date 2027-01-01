@@ -49,7 +49,7 @@ _RULE_FIELDS = {
     ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("world", "era"),
     ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
-    ("person", "identity_description"), ("army", "payment_policy"),
+    ("person", "identity_description"), ("army", "pay_account"), ("army", "payment_policy"),
     ("building", "output_metric"), ("office", "multiple"),
 }
 _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
