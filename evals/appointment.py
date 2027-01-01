@@ -208,6 +208,10 @@ async def play(inputs: Appointment) -> Played:
                 months += 1
             assert web.game is not None
             save = web.game.court.db_path
+        except Exception as error:
+            # A trial that raises never reaches the report, so its directory keeps the reason itself.
+            (directory / "failure.txt").write_text(f"{inputs.send}：{inputs.words}\n{error!r}\n")
+            raise
         finally:
             await page.screenshot(path=directory / "last.png")
             await context.tracing.stop(path=directory / "trace.zip")
