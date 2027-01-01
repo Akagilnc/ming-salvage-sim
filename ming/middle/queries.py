@@ -78,7 +78,10 @@ def first_origin(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]])
         first.position).limit(1).correlate(entity.id.table).scalar_subquery()
 
 
-FUNDED_AFFAIRS = ENTITY_ROWS.add_columns(first_origin(E).label("origin")).where(
+GRANT_ORIGIN = select(F.detail["origin_ref"].as_string()).where(
+    F.entity_id == E.id, func.json_type(F.detail, "$.changes.monthly_funding").is_not(None),
+).order_by(F.position.desc()).limit(1).correlate(E.id.table).scalar_subquery()
+FUNDED_AFFAIRS = ENTITY_ROWS.add_columns(GRANT_ORIGIN.label("origin")).where(
     E.kind == "affair", E.data["monthly_funding"]["account"].as_string().is_not(None)
 )
 

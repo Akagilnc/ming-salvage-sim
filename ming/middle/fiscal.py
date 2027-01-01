@@ -142,7 +142,7 @@ class Accounts:
         if pair not in self.changed:
             self.changed[pair] = row if isinstance(row, Entity) else self.ledger.get(row.id)
         entity = self.changed[pair]
-        if kind == "arrived":
+        if "affair_id" in detail:
             detail["origin_ref"] = self.origins[detail["affair_id"]]
         detail.setdefault("date", self.date)
         entity.record(kind, "", detail, changes)

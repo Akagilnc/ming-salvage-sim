@@ -251,23 +251,29 @@ def standing(identity: Identity) -> ColumnElement[Any]:
     return OPEN_DATA if identity == "open" else E.data
 
 
-# Each creditor has its own last writer. Group balances only after visibility filtering.
+WAN = 10_000
 DEBT_PREFIX = "debt_taels:"
 
 
-def display_units(kind: str, data: Item, identity: Identity) -> Item:
-    if kind == "distance" and identity != "audit":
-        return {destination: travel_days(distance) for destination, distance in data.items()}
-    if kind != "account":
-        return data
-    result: Item = {}
-    for key, value in data.items():
-        if key.startswith(DEBT_PREFIX):
-            debts = result.setdefault("debt_taels", {})
-            if value:
-                debts[key.removeprefix(DEBT_PREFIX)] = value
-        else:
-            result[key] = value
+def display_units(row: Item, identity: Identity) -> Item:
+    """Project cash and debts from actual movements, including balances on historical facts."""
+    if row["kind"] == "distance" and identity != "audit":
+        return {destination: travel_days(distance) for destination, distance in row["data"].items()}
+    if "data" in row and row["kind"] != "account":
+        return row["data"]
+    result = (row["data"] if "data" in row else row["detail"]["changes"]).copy()
+    postings = row.get("postings") or ()
+    for own, key, cash, debt in postings:
+        if not own and "taels" in result:
+            result["taels"] -= cash
+        if not own and key in result:
+            result[key] -= debt
+    if "detail" in row:
+        return result
+    if row["exposure"] == "account_name":
+        result = {"name": row["key"], **{k: result[k] for own, k, *_ in postings if own and k}}
+    if keys := [k for k in result if k.startswith(DEBT_PREFIX)]:
+        result["debt_taels"] = {k.removeprefix(DEBT_PREFIX): v for k in keys if (v := result.pop(k)) > 0}
     return result
 
 
@@ -318,6 +324,7 @@ def entities(
     parameters["read_kind"] = selection.get("kind") or ("office" if prepare is not None else None)
     query = with_exposure(query, ENTITY_EXPOSURE[identity_key(identity)])
     query = query.with_only_columns(*(standing(identity) if c.key == "data" else c for c in query.selected_columns))
+    query = query.add_columns(ACCOUNT_FLOWS) if identity == "open" or isinstance(identity, Officials) else query
     if prepare is None:
         rows = ledger.read(query, parameters)
     else:
@@ -354,7 +361,7 @@ def entities(
                     row, identity, appointments, qualitative=prepare is None or prepare.numeric,
                 )
             if identity not in ("audit", "world", "open"):
-                if row["exposure"] == "account_name" or (row["exposure"] == "faction" and row["key"] not in factions):
+                if row["exposure"] == "faction" and row["key"] not in factions:
                     row["data"] = {"name": row["key"]}
                 elif row["exposure"] == "night":
                     row["data"] = nights[row["id"]]
@@ -363,7 +370,7 @@ def entities(
                         k: EMPEROR_ORIGIN.get(cast(str, v), v) if identity == "emperor" and k == "origin" else v
                         for k, v in row["data"].items() if k in EXPOSED_FIELDS[row["exposure"]]
                     }
-            row["data"] = display_units(row["kind"], row["data"], identity)
+            row["data"] = display_units(row, identity)
             yield EntityView.model_validate(prepare.entity(row, original) if prepare is not None else row)
 
 
@@ -412,12 +419,12 @@ FROM_SECRET = or_(
 FIELD = func.json_each(E.data).table_valued("key")
 
 
-def written_in_secret(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]], field: Any, *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
-    """What last wrote the field, by then, is not open."""
+def written_in_secret(field: ColumnElement[str]) -> ColumnElement[bool]:
+    """What last wrote the field is not open."""
     secret = select(FROM_SECRET).where(F.position == PAST.position).correlate(PAST.position.table).scalar_subquery()
     return select(secret).select_from(PAST.position.table.join(CHANGED, true())).where(
-        PAST.entity_id == entity.id, CHANGED.c.key == field, *by_then,
-    ).order_by(PAST.position.desc()).limit(1).correlate(entity.id.table, FIELD, F.position.table).scalar_subquery().is_(True)
+        PAST.entity_id == E.id, CHANGED.c.key == field,
+    ).order_by(PAST.position.desc()).limit(1).correlate(E.id.table, FIELD).scalar_subquery().is_(True)
 
 
 # An account's paying orders list everything it pays for, secret cases too; they are bookkeeping, and not open.
@@ -426,23 +433,31 @@ PAYING_ORDERS = ("payment_order", "army_order")
 OF_SECRET = or_(
     FROM_SECRET, E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
     F.kind == "payment_order", *(func.json_type(F.detail, f"$.changes.{order}").is_not(None) for order in PAYING_ORDERS),
-    # Paid, by then, on a secret grant.
-    (F.kind == "monthly_payment") & select(CASE.id).where(
-        CASE.kind == "affair", CASE.key == F.detail["recipient"].as_string(),
-        written_in_secret(CASE, "monthly_funding", PAST.position < F.position),
-    ).correlate(F.position.table).exists(),
 )
 # Anything as it stands, less what was last written in secret; an affair's dues go with its grant.
-# What anyone can see of a person stays, as do an account's balance and who holds a seat, which has its own rule.
+# Outside paying orders, only balances change on accounts. They accumulate across writers.
 OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FIELD.c.key, null())).where(
-    FIELD.c.key.in_(PAYING_ORDERS) | written_in_secret(
-        E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
+    FIELD.c.key.in_(PAYING_ORDERS) | (E.kind != "account") & written_in_secret(
+        case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
     ) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
-        ("person", PERSON_IN_SIGHT), ("account", ("taels",)), ("incumbency", APPOINTMENT_ROLES),
+        ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
+HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.position.table).exists()
+ACTUAL = F.detail["actual"]
+CASH = case((F.kind == "received", ACTUAL.as_float()), else_=func.coalesce(ACTUAL["taels"].as_float(), -F.detail["paid"].as_float() * WAN, 0))
+DEBT = func.coalesce(-F.detail["received"].as_float(), -ACTUAL["forgiven_taels"].as_float(), CASH)
+GRANT_PAYMENT = (E.kind == "account") & (F.kind == "monthly_payment") & F.affair_id.is_not(None)
+SECRET_POSTING = (GRANT_PAYMENT | (E.kind == "account") & F.kind.in_(("changed", "received"))) & OF_SECRET
+POSTINGS = FACT_ROWS.outerjoin(ROLE, ROLE.c.key.startswith(DEBT_PREFIX)).where(SECRET_POSTING).with_only_columns(
+    F.entity_id, F.position, func.json_array(HANDLED, ROLE.c.key, CASH, DEBT).label("flow"),
+).order_by(None).subquery().c
+FLOWS = select(func.json_group_array(func.json(POSTINGS.flow), type_=JSON)).where(POSTINGS.entity_id == E.id).correlate(E.id.table, F.position.table)
+ACCOUNT_FLOWS = case((E.kind == "account", FLOWS.scalar_subquery())).label("postings")
+PAST_FLOWS = FLOWS.where(POSTINGS.position <= F.position).scalar_subquery()
+
 # Only the latest change of each role governs the current seat. Select the
 # positions before checking secrecy: a later public change supersedes a secret one.
 LATEST_ROLES = FACT_ROWS.join(ROLE, true()).where(
@@ -524,8 +539,9 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         return case((F.kind == "refused", None),
                     ((E.kind == "decree") & F.kind.in_(("deliberation", "petition")), "without_options"), else_="full")
     if identity == "open":
-        # A declaration turned down for good is kept for the audit alone (ADR 0165).
-        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None), else_="full")
+        # Only "full" may page the raw detail. Balances need projection before delivery.
+        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None),
+                    ((E.kind == "account") & func.json_type(F.detail, "$.changes").is_not(None), "balance"), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
@@ -601,6 +617,8 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     decision = case(
         (F.position.in_(bindparam("hidden_changes", expanding=True)), "hidden"),
         (F.position.in_(bindparam("visible_changes", expanding=True)), "dated"),
+        (GRANT_PAYMENT, case((HANDLED, "full"))),
+        (SECRET_POSTING & ~HANDLED, "hidden"),
         (DISCOVERED, select(discovery).where(SECRET_ORIGIN).correlate(E.id.table, F.position.table).scalar_subquery()),
         (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
             SECRET_ORIGIN,
@@ -638,6 +656,8 @@ def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = Fal
         return query.with_only_columns(
             F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), link.label("link"),
         ).order_by(None)
+    if identity == "open":
+        return query.add_columns(case((exposure == "balance", PAST_FLOWS)).label("postings"))
     if isinstance(identity, Officials):
         affair = E.id.table.alias().c
         query = query.add_columns(E.key.label("person"), select(affair.key).where(
@@ -653,6 +673,8 @@ def without_options(detail: Item) -> Item:
 def project(identity: Identity, item: Item) -> FactView:
     """Project one row, shared by complete reads and demand-driven model pages."""
     detail = item["detail"]
+    if item.get("postings"):
+        detail = {**detail, "changes": display_units(item, identity)}
     if item["exposure"] == "without_options":
         detail = without_options(detail)
     elif identity not in ("audit", "world", "open"):

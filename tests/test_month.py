@@ -99,18 +99,30 @@ def test_open_arrears_exclude_secret_grants(player, steps):
     assert "暗查魏宅" not in read.arrears_summary(date, "open")["unpaid_last_month_wan"]
 
 
-def test_secret_monthly_parcels(player, steps):
-    player.night(decree("暗查魏宅。", handler="李若琏"))
-    grant = fact("affair", "暗查魏宅", "按月支给。", True, monthly_funding={"amount": 5000, "account": "国库"})
-    steps["work"] = works(({"secret": True}, {"facts": [grant]})).model()
+@pytest.mark.parametrize(("birth", "secret_grant"), [(None, True), ("public", True), ("secret", False)])
+def test_secret_monthly_parcels(player, steps, birth, secret_grant):
+    if birth is not None:
+        player.night(decree("查核魏宅。", handler="李若琏" if birth == "secret" else None))
+        steps["work"] = ordered({"facts": [fact("affair", "查核魏宅", "立案。", True)]}).model()
+        assert player.press()["failure"] is None
+    player.night(decree("按月支给。", handler="郭允厚" if secret_grant else None))
+    grant = fact("affair", "查核魏宅", "按月支给。", birth is None, monthly_funding={"amount": 5000, "account": "国库"})
+    steps["work"] = ordered({"facts": [grant]}).model()
     assert player.press()["failure"] is None
     court = player.client.app.state.web.game.court
     calendar = court.read.calendar()
     court.settle(calendar, next_month(calendar.data))
     court.settle_accounts(court.read.calendar())
-    parcels = court.read.read_records("audit", "transfer")["entities"]
-    assert [p["data"]["taels"] for p in parcels] == [5000, 5000]
-    assert court.read.read_records("open", "transfer") == {"entities": [], "facts": []}
+    read = court.read
+    actual = read.treasury(live=True)["国库"]
+    handler = Officials(people=["郭允厚"])
+    assert read.entities("open", kind="account", key="国库")[0].data["taels"] == actual + (10000 if secret_grant else 0)
+    assert read.entities(handler, kind="account", key="国库")[0].data["taels"] == actual
+    parcels = read.read_records("audit", "transfer")
+    assert [p["data"]["taels"] for p in parcels["entities"]] == [5000, 5000]
+    assert read.read_records("open", "transfer") == ({"entities": [], "facts": []} if secret_grant else parcels)
+    payments = read.read_records(handler if secret_grant else "open", "account", "国库")["facts"]
+    assert [f["detail"]["paid"] for f in payments if f["kind"] == "monthly_payment" and f["detail"]["recipient"] == "查核魏宅"] == [0.5, 0.5]
 
 
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
