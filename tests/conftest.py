@@ -138,6 +138,12 @@ PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
           "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
 GATES = {"person.毛文龙.loyalty": ["<", 65], "power.后金.military_strength": [">=", 1], "fiscal.辽饷_rate.value": ["<=", 100],
          "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
+# A levy is proposed while there is none, and its end while there is one.
+LEVIED = {"剿饷开征": {"fiscal.剿饷_rate.value": ["==", 0]}, "练饷开征": {"fiscal.练饷_rate.value": ["==", 0]}, "剿饷议停": {"fiscal.剿饷_rate.value": [">", 0]}}
+# When the events these worlds reach fall due; any other, long after.
+DUE = {"改元之诏": (1628, 1), "袁崇焕斩毛文龙": (1629, 6), "己巳之变：皇太极绕道入喜峰口": (1629, 11), "袁崇焕下狱": (1629, 12),
+       "辽饷升至一分二厘": (1631, 1), "剿饷开征": (1637, 1), "练饷开征": (1639, 1), "剿饷议停": (1640, 1),
+       "钱嘉征疏劾魏忠贤十大罪": (1627, 11), "阉党把持会推与厂卫掣肘": (1627, 12), "抄没魏党家产与东林请复": (1628, 1), "削宗禄引藩王抗疏": (1628, 1)}
 # Li by road; any other is 3000.
 ROADS = {("beizhili", "nanzhili"): 3445, ("beizhili", "shandong"): 900, ("beizhili", "shanxi"): 1200, ("beizhili", "liaodong"): 930,
          ("nanzhili", "jiangxi"): 730, ("shandong", "liaodong"): 500, ("shandong", "nanzhili"): 2545, ("shanxi", "shaanxi"): 1450,
@@ -169,7 +175,8 @@ def settle_surroundings(content):
             person.update(PEOPLE.get(person["name"], {}))
     with rewriting(content, "events") as events:
         for event in events:
-            event["trigger_gate"].update({key: GATES[key] for key in GATES.keys() & event["trigger_gate"].keys()})
+            event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))
+            event["trigger_gate"].update({key: GATES[key] for key in GATES.keys() & event["trigger_gate"].keys()} | LEVIED.get(event["title"], {}))
     with rewriting(content, "distance_graph") as graph:
         for road in graph["edges"]:
             road["cost"] = ROADS.get((road["from"], road["to"]), 3000)
@@ -182,6 +189,7 @@ def opening_node(tmp_path_factory, variant=None):
     content = copytree(CONTENT, directory / "content")
     with rewriting(content, "opening") as opening:
         opening["matters"] = []
+        opening["era"] = {"name": "天启", "first_year": 1621}
         opening["accounts"] = [account for account in opening["accounts"] if account["name"] in CASH]
         cash = {"still": {"国库": 200_000}, "shortage": {}}.get(variant, CASH)
         for account in opening["accounts"]:

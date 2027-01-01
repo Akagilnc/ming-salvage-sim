@@ -283,7 +283,8 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
     content = shutil.copytree(CONTENT, tmp_path / "content")
     path = content / "opening.json"
     opening = json.loads(path.read_text())
-    opening["calendar"][0]["year"] = 1628
+    year = opening["calendar"][0]["year"]
+    opening["calendar"][0]["year"] = year + 1
     path.write_text(json.dumps(opening))
     games = tmp_path / "games"
     original = audit(template)
@@ -295,12 +296,12 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
         main(["new", "--directory", str(games)])
         court = Court(Path(json.loads(capsys.readouterr().out)["db"]))
         calendar = court.read.calendar()
-        assert calendar.data["year"] == (1628 if rebuild else 1627)
+        assert calendar.data["year"] == year + rebuild
         assert calendar.id != previous_id
         previous_id = calendar.id
         before_record = audit(template)
-        court.record(calendar.id, [("observation", {"year": 1629})], {"year": 1629})
-        assert court.read.calendar().data["year"] == 1629
+        court.record(calendar.id, [("observation", {"year": year + 2})], {"year": year + 2})
+        assert court.read.calendar().data["year"] == year + 2
         assert audit(template) == before_record
         court.close()
         if not rebuild:
@@ -309,7 +310,7 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
             other = audit(Path(json.loads(capsys.readouterr().out)["db"]))
             assert next(
                 e["data"]["year"] for e in other["entities"] if e["kind"] == "calendar"
-            ) == 1627
+            ) == year
 
 
 @pytest.mark.usefixtures("steps")
