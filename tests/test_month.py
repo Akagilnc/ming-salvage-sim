@@ -55,8 +55,11 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     assert unpaid["军饷"] == 19.8
     payments = pressure["last_month_payments_wan"]
     assert payments["军饷"] == {"due_wan": 66.53, "paid_wan": 46.73, "unpaid_wan": unpaid["军饷"]}
-    assert work.inputs[0]["fiscal_pressure"] == {
-        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 20.13},
+    physical = work.inputs[0]["fiscal_pressure"]
+    assert "living" not in pressure
+    assert any("关宁军 / 宁锦防线 0 55800 144000 744000 1 1 1" in row for row in physical.pop("living"))
+    assert physical == {
+        **{k: v for k, v in pressure.items() if k not in ("army_arrears", "provincial_fiscal")}, "unpaid_last_month_wan": {**unpaid, "军饷": 20.13},
         "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 46.4, "unpaid_wan": 20.13}},
     }
     assert unpaid["官俸_base"] == round(2000 - SHORTAGE_AVAILABLE - 14.4, 2)

@@ -21,9 +21,9 @@ from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_mo
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
 from ming.middle.fiscal import settling_province
-from ming.middle.money import GRANT, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army
+from ming.middle.money import GRANT, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, net_payment
 from ming.middle.night import known_people
-from ming.middle.outcome import landed, net_payment
+from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
 from ming.middle.record_queries import IN_CAPITAL, RecordQuery
@@ -215,9 +215,12 @@ class Records:
             "debt_taels": {a.key: debt for a in accounts if (debt := a.data.get("debt_taels"))},
             "unpaid_last_month_wan": {k: row["unpaid_wan"] for k, row in monthly.items() if row["unpaid_wan"]},
             "last_month_payments_wan": monthly,
-            "army_arrears": self._army_arrears(identity),
-            "provincial_fiscal": self.provincial_fiscal(self.entities(identity, kind="region")),
         }
+        if identity == "world":
+            result["living"] = self._living(previous_month(date))
+        else:
+            result["army_arrears"] = self._army_arrears(identity)
+            result["provincial_fiscal"] = self.provincial_fiscal(self.entities(identity, kind="region"))
         if cuts := self._fiscal_cuts(date, identity):
             result["fiscal_cuts"] = cuts
         # Routine settlement uses the fiscal item's key as its category.
@@ -239,6 +242,33 @@ class Records:
         if remaining > 1e-6:
             result["official_salary_arrears"] = {"total_wan": round(remaining, 2), "months": int(row["months"])}
         return result
+
+    def _living(self, date: Item) -> list[str]:
+        lines: dict[str, list[str]] = {}
+        rows = ENTITY_ROWS.with_only_columns(
+            E.key, E.kind, E.data["living"].label("living"), E.data["station_region"].as_string().label("station"),
+            E.data["arrears"].as_float().label("debt"), E.data["fiscal"]["settle"]["st"].label("store"),
+        ).where(E.kind.in_(("region", "army")), *(
+            E.data["living"]["date"][k].as_integer() == v for k, v in date.items()
+        )).order_by(None).order_by(E.kind.desc(), E.key)
+        for row in self._ledger.scan(rows):
+            key, store = row["key"], row["store"]
+            if row["kind"] == "region":
+                parts = lines[key] = [f'{key} {round(store["省库库银"] * WAN)} {round(store["C_中饱"] * WAN)}']
+            else:
+                province = row["station"] or "无驻省"
+                parts = lines.setdefault(province, [province + " — —"])
+            for category, pay in row["living"].items():
+                if category == "date":
+                    continue
+                name, debt = {"地方官俸": ("官", "官俸欠"), "宗室禄米": ("宗", "宗禄欠")}.get(category, (key, ""))
+                amounts = [pay["当前"], *([] if category == "宗室禄米" else [pay.get("最低")]), pay["期望"], store[debt] if debt else row["debt"]]
+                runs = [pay["低于期望"], *([] if category == "宗室禄米" else [pay.get("低于最低")]), pay["零收"]]
+                parts.append(" ".join([name, *("?" if v is None else str(round(v * WAN)) for v in amounts),
+                                       *("?" if n is None else str(n) for n in runs)]))
+        return [f'{date["year"]}-{date["month"]:02} 两（天下事私账，表内数字不写入叙事、见闻或请裁）｜省 库 中饱｜官/宗/军名 当前 最低 期望 累欠 连低于期望月 连低于最低月 连零收月'
+                '（宗省略最低及连低于最低）。当前为当月实领含补欠、犒赏，官加实收火耗。官最低应俸，期望应俸加旧例火耗。兵最低实兵口粮，兵宗期望应饷应禄。',
+                *(" | ".join(parts) for parts in lines.values())]
 
     @staticmethod
     def provincial_fiscal(regions: Iterable[EntityView]) -> list[Item]:

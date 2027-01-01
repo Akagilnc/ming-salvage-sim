@@ -4,16 +4,17 @@ from collections.abc import Container, Sequence
 from operator import itemgetter
 from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger
 from ming.middle.view import EntityView
+from ming.middle.calendar import previous_month
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
     GRANT, POOLS, grant_delivery, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
-    paid_in, payable_army as payable_army, Payment, hand_over, active_policy,
+    paid_in, payable_army as payable_army, Payment, hand_over, active_policy, net_payment,
 )
 
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -100,7 +101,13 @@ class Accounts:
         ]
         self.calendar = next(e for e in self.rows if e.kind == "calendar")
         self.date = self.calendar.data if date is None else date
-        self._retentions = self._closing_retentions()
+        self._rates = self._closing_rates()
+        self.meltage: dict[str, tuple[float, float]] = {}
+        receipts = FACT_ROWS.order_by(None).with_only_columns(
+            F.entity_id, func.sum(F.detail["actual"].as_float()).label("paid"),
+        ).where((E.kind == "army") & F.detail["purpose"].as_string().in_(("补欠", "犒赏")) |
+                (E.kind == "region") & (F.detail["salary_paid_taels"].as_float() > 0)).group_by(F.entity_id)
+        self.received = {r["entity_id"]: r["paid"] / WAN for r in ledger.facts(query=receipts, kind="received", date=self.date)}
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
         self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
@@ -108,33 +115,59 @@ class Accounts:
         self.existing = {(e.kind, e.key): e.model_dump() for e in self.rows}
         self.existing["calendar", "world"]["data"] = self.date
 
-    def _closing_retentions(self) -> dict[str, float]:
-        """Works may have already changed next month's rates on the live regions."""
+    def _closing_rates(self) -> dict[str, Item]:
+        """Pre-settlement work can already have changed the new desk month's rates."""
         month = itemgetter("year", "month")
-        closing = month(self.date)
-        if closing >= month(self.calendar.data):
-            return {}
-
-        rate = F.detail["changes"]["remittance_retention"].as_float()
-        month_no = F.date["year"].as_integer() * 12 + F.date["month"].as_integer()
-        closing_no = closing[0] * 12 + closing[1]
-        changes = FACT_ROWS.with_only_columns(E.key).order_by(None).where(
-            E.kind == "region", F.kind == "changed", rate.is_not(None),
-        )
-        changed_later = [
-            row["key"] for row in self.ledger.scan(changes.where(month_no > closing_no).distinct())
-        ]
-        if not changed_later:
-            return {}
-
-        ranked = changes.add_columns(
-            rate.label("rate"),
-            func.row_number().over(partition_by=E.key, order_by=F.position.desc()).label("rn"),
-        ).where(E.key.in_(changed_later), month_no <= closing_no).subquery()
-        latest = select(ranked.c.key, ranked.c.rate).where(ranked.c.rn == 1)
-        rates = dict.fromkeys(changed_later, 0.0)
-        rates.update((row["key"], row["rate"]) for row in self.ledger.scan(latest))
+        rates: dict[str, Item] = {}
+        if month(self.date) < month(self.calendar.data):
+            fields = ("remittance_retention", "meltage_rate")
+            changes = F.detail["changes"]
+            query = FACT_ROWS.with_only_columns(E.key, F.date, changes.label("rates")).where(
+                E.kind == "region", F.kind == "changed", or_(*(changes[k].as_float().is_not(None) for k in fields)))
+            for row in self.ledger.scan(query):
+                for field in fields:
+                    if field in row["rates"]:
+                        prior = rates.setdefault(row["key"], {})
+                        if month(row["date"]) <= month(self.date):
+                            prior[field] = row["rates"][field]
+                        else:
+                            prior.setdefault(field, None)
         return rates
+
+    def record_living(self, row: EntityView | Entity, postings: list[tuple[Item, Item]]) -> None:
+        """Write once on the last payroll posting, after any automatic repayments."""
+        payments = [detail for detail, _ in postings]
+        prior: Item = row.data.get("living", {})
+        if prior.get("date") != previous_month(self.date):
+            prior = {}
+        result: Item = {"date": {"year": self.date["year"], "month": self.date["month"]}}
+        for pay in payments:
+            category = pay["category"]
+            if category.startswith("补发"):
+                continue
+            expected = pay["due"]
+            current = pay["prior_paid"] + net_payment(pay) + sum(
+                net_payment(p) for p in payments if p["category"] == "补发" + category)
+            if category != "宗室禄米":
+                current += self.received.get(row.id, 0)
+            if category == "地方官俸":
+                actual, custom = self.meltage[row.key]
+                minimum = expected
+                current += actual
+                expected += custom
+            elif category == "军饷" and "actual_manpower" in row.data:
+                minimum = row.data["actual_manpower"] * self.existing["world", "天下"]["data"]["soldier_ration_taels"] / WAN
+            else:
+                minimum = None
+            last = prior.get(category, {})
+            result[category] = {
+                "当前": current, "期望": expected,
+                "低于期望": last.get("低于期望", 0) + 1 if current + 1e-6 < expected else 0,
+                "零收": last.get("零收", 0) + 1 if current == 0 else 0,
+            }
+            if minimum is not None:
+                result[category].update(最低=minimum, 低于最低=last.get("低于最低", 0) + 1 if current + 1e-6 < minimum else 0)
+        postings[-1][1]["living"] = result
 
     def record(self, row: EntityView | Entity, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
@@ -143,6 +176,9 @@ class Accounts:
         entity = self.changed[pair]
         if "affair_id" in detail:
             detail["origin_ref"] = self.origins[detail["affair_id"]]
+        if row.kind == "army" and kind == "monthly_payment":
+            assert changes is not None
+            self.record_living(row, [(detail, changes)])
         detail.setdefault("date", self.date)
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
@@ -197,9 +233,10 @@ class Accounts:
         assessed, gross = _land_tax(region, p)
         arrears_rate = _arrears_rate(region, p)
         collected = assessed * (1 - arrears_rate)
-        uncollected = max(0.0, assessed - collected)
-        meltage = collected * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率)))
-        retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
+        rate = self._rates.get(region.key, {}).get("meltage_rate", region.data.get("meltage_rate"))
+        meltage = collected * (p.火耗率 if rate is None else rate)
+        self.meltage[region.key] = meltage, collected * p.火耗率
+        retention = self._rates.get(region.key, {}).get("remittance_retention", region.data.get("remittance_retention")) or 0
         pool = min(collected, gross * (1 - arrears_rate) * (1 - retention))
         retained = max(0.0, collected - pool)
         arrived = pool * (1 - transit_rate)
@@ -211,6 +248,7 @@ class Accounts:
         })
 
         if assessed > 0 or p.正赋应征 > 0:
+            uncollected = max(0.0, assessed - collected)
             updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,
                                         民欠旧赋=fiscal.st.民欠旧赋 + uncollected)
             self.record(region, "monthly_retention", {
@@ -325,29 +363,25 @@ class Accounts:
             if not settling_province(region):
                 continue
             row = RegionFiscal.read(region)
-            for key, category, withheld in stipends:
-                due = row.p.Due.get(key, 0)
-                if due <= 0:
-                    continue
-                payment = Payment(region, self.date, due, 0, due, due * (1 - withheld), 0)
-                detail, _ = payment.flow(region.key, category, row.st.省库库银)
-                debt = key + "欠"
-                row = row.with_store(省库库银=row.st.省库库银 - detail["paid"],
-                                     **{debt: getattr(row.st, debt) + detail["unpaid"]})
-                self.record(region, "monthly_payment", detail, row.changes(region))
-
-            for key, category, withheld in stipends:
-                if row.st.省库库银 <= 0:
-                    break
-                debt = key + "欠"
-                due = getattr(row.st, debt)
-                if withheld > 0 or due <= 0:
-                    continue
-                payment = Payment(region, self.date, due, 0, due, due, 0)
-                detail, repaid = payment.flow(region.key, "补发" + category, row.st.省库库银)
-                detail["purpose"] = "补欠"
-                row = row.with_store(省库库银=row.st.省库库银 - repaid, **{debt: due - repaid})
-                self.record(region, "monthly_payment", detail, row.changes(region))
+            postings: list[tuple[Item, Item]] = []
+            for back in (False, True):
+                for key, category, withheld in stipends:
+                    debt = key + "欠"
+                    owed = getattr(row.st, debt)
+                    due = owed if back else row.p.Due.get(key, 0)
+                    if due <= 0 or back and (withheld or row.st.省库库银 <= 0):
+                        continue
+                    payment = Payment(region, self.date, due, 0, due, due * (1 - withheld), 0)
+                    detail, paid = payment.flow(region.key, "补发" + category if back else category, row.st.省库库银)
+                    if back:
+                        detail["purpose"] = "补欠"
+                    row = row.with_store(省库库银=row.st.省库库银 - paid,
+                                         **{debt: owed - paid if back else owed + detail["unpaid"]})
+                    postings.append((detail, row.changes(region)))
+            if postings:
+                self.record_living(region, postings)
+                for detail, changes in postings:
+                    self.record(region, "monthly_payment", detail, changes)
 
     def pay_provincial_armies(self, armies: list[EntityView]) -> None:
         for army in armies:

@@ -18,7 +18,7 @@ from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPag
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
     CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input,
-    emperor_roster_visible, entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
+    emperor_roster_visible, entities, fact_body, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
 if TYPE_CHECKING:
@@ -336,7 +336,7 @@ class RecordQuery:
                     page.cursor = cursor.model_copy(update={"row": index})
                     if original is not None:
                         projected = record["turns" if category == "turn" else "facts"][0]
-                        source = page.source = FACT_ROWS.where(F.position == _row["position"])
+                        source = page.source = fact_body(self.identity, FACT_ROWS.where(F.position == _row["position"]))
                         projected["emperor_words"] = page.whole("emperor_words", payload=(projected["emperor_words"], original["emperor_words"], source))
                         if category == "turn":
                             projected["scene"] = page.whole("detail", payload=(projected["scene"], original["detail"]["scene"], source), path="$.scene")

@@ -65,6 +65,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
     ("region", "fiscal_surcharge"): FieldRule("三饷以外的本省加派月额。", "万两/月", numeric=True),
+    ("region", "meltage_rate"): FieldRule("地方官吏征收正税时向粮户实际加收的比率，火耗及随征所取纸笔、脚费等均折银计入，变动须写明缘由，耗率不外传。", "比例", bounds=(0, 1), numeric=True),
     ("region", "arrears_rate"): FieldRule("省逋赋率，灾荒兵变抬高，清丈招抚压低。", "比例", "value", (0, 1), True),
     ("region", "remittance_retention"): FieldRule("奏留或截留起运比例，默认0，留本省库。", "比例", "value", (0, 1), True),
     ("region", "embezzlement_rate"): FieldRule("京运补中饱率，贪墨抬高，查办压低。", "比例", "value", (0, 1), True),

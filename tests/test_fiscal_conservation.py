@@ -177,6 +177,8 @@ def test_rigid_obligations_survive_deferral(game_db):
         assert payments and all(p.detail["account"] == p.detail["recipient"] and p.detail["due"] > 0
                                 and p.detail["paid"] == 0 and p.detail["limit_reason"] == "policy" for p in payments)
 
+        calendar = court.read.calendar()
+        court.settle(calendar, next_month(calendar.data))
         province, fund = "北直隶 / 京师", "补外官旧俸"
         assert local[province]["官俸欠"] == 2
         salary = {"field": "taels", "purpose": "官俸", "counterpart": {"entity_type": "region", "entity": province}}
@@ -203,6 +205,10 @@ def test_rigid_obligations_survive_deferral(game_db):
         assert "taels" not in region
         st = region["fiscal"]["settle"]["st"]
         assert (st["省库库银"], st["官俸欠"]) == (.1, 0)
+        court.settle_accounts(calendar)
+        living = court.read.arrears_summary(next_month(calendar.data), "world")["living"]
+        assert any("官 28618 20000 28618 20000 0 0 0" in line for line in living)
+        assert any("宗 0 7900 15800 2 2" in line for line in living)
 
 
 def transfer(key, pool, kind, target, amount=999):
