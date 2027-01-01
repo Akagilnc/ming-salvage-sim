@@ -66,6 +66,8 @@ def test_the_opening_books_agree(opening_desk):
             listed = [item for item in account.get("payment_order", []) if item != "军饷"]
             assert sorted(listed) == sorted(key for key, payer in payable if payer == name), name
         assert {payer for _, payer in payable} <= accounts.keys()
+        assert sorted(accounts["国库"]["army_order"]) == sorted(
+            key for (kind, key), data in rows.items() if kind == "army" and "salary_rate" in data)
         settles = [settle for (kind, _), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))]
         assert sum(s["p"]["三饷应征"] for s in settles) == pytest.approx(rows["fiscal", "辽饷_base"]["value"])
         for settle in settles:
