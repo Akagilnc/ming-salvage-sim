@@ -23,7 +23,7 @@ from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
 from tests.desk_models import decree, echoed, matter, ordered, recorded_declarations, request, submit, works, worlds
-from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
+from tests.recorded import ENGINEERING, REPAIRS, GRANT_ITEMS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
@@ -33,7 +33,7 @@ ARMY_ORDER = [
     "京营", "关宁军 / 宁锦防线", "山海关守军", "宣大边军", "蓟镇兵", "登莱兵与水师",
     "东江镇", "陕西边军", "南京守备军", "福建水师", "广东水师", "西南土司兵",
 ]
-BORDER_ORDER = ["军饷", "官俸_base", "赈灾_base", "建筑维护_base", "工程_base"]
+BORDER_ORDER = ["军饷", *GRANT_ITEMS, "官俸_base", "赈灾_base", "建筑维护_base", "工程_base"]
 BORDER_ARMIES = [
     "关宁军 / 宁锦防线", "宣大边军", "蓟镇兵", "山海关守军", "陕西边军", "登莱兵与水师",
     "东江镇", "京营", "南京守备军", "福建水师", "广东水师", "西南土司兵",
@@ -276,7 +276,8 @@ def test_matter_references_retry_unknown_signer(game_db):
         pytest.param(
             None,
             {
-                "recording": (RECORDED / "month_fiscal_reorder.txt").read_text(),
+                "recording": (RECORDED / "month_fiscal_reorder.txt").read_text().replace(
+                    '"军饷", ', json.dumps(BORDER_ORDER[:-4], ensure_ascii=False)[1:-1] + ", "),
                 "payment_order": BORDER_ORDER,
                 "army_order": BORDER_ARMIES,
             },
@@ -418,7 +419,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             expected = [
                 name
                 for category in case["payment_order"]
-                for name in (["关宁军 / 宁锦防线", "东江镇", "西南土司兵", *GRANTS] if category == "军饷" else [category])
+                for name in (["关宁军 / 宁锦防线", "东江镇", "西南土司兵"] if category == "军饷" else [category])
             ]
             assert paid[-len(expected) :] == expected
             if case.get("building"):

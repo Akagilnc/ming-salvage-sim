@@ -10,6 +10,7 @@ from pydantic_ai import ModelRetry
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
+from tests.recorded import GRANTS
 from tests.test_court import fact
 from tests.test_desk import pay, player
 
@@ -39,12 +40,13 @@ def cash(court):
     )
 
 
-def provincial_oracle(seed, military, losses):
+def provincial_oracle(key, seed, military, losses):
+    granted = GRANTS.get(key, 0)
     p, st = seed["p"], seed["st"]
     assessment = p["正赋应征"] + p["三饷应征"]
     receipts = assessment * (1 - p["逋赋率"])
     shipped = min(assessment, p["起运定额"]) * (1 - p["逋赋率"])
-    grant = p["拨付gross"] * (1 - losses["jingyun"])
+    grant = granted * (1 - losses["jingyun"])
     leak = grant * p["中饱率"]
     available = st["省库库银"] + receipts - shipped + grant - leak
     due = p["Due"]
@@ -58,7 +60,7 @@ def provincial_oracle(seed, military, losses):
         "C_中饱": st["C_中饱"] + leak,
         "省库库银": max(0, remaining - st["官俸欠"] - st["宗禄欠"]),
     }
-    sunk = shipped * (1 - (1 - p["漂没率"]) * (1 - losses["taicang"])) + p["拨付gross"] - grant
+    sunk = shipped * (1 - (1 - p["漂没率"]) * (1 - losses["taicang"])) + granted - grant
     return balances, receipts - sunk - (available - balances["省库库银"])
 
 
@@ -102,8 +104,8 @@ def test_opening_cash_and_waterfall_by_province(game_db, arrears):
         central = sum(amount for key, amount in military.items() if key not in seeds)
         central += sum(b.get("maintenance", 0) for b in buildings)
         central += sum(config[k + "_base"] * config[k + "_rate"] / 100 for k in ("官俸", "工程", "赈灾"))
-        assert central + sum(s["p"]["拨付gross"] for s in seeds.values()) < court.read.treasury(live=True)["国库"] / 10000
-        oracle = {k: provincial_oracle(seed, military[k], losses) for k, seed in seeds.items()}
+        assert central + sum(GRANTS.values()) < court.read.treasury(live=True)["国库"] / 10000
+        oracle = {k: provincial_oracle(k, seed, military[k], losses) for k, seed in seeds.items()}
         delta = other_income(regions, buildings, config) - central + sum(flow for _, flow in oracle.values())
         before = cash(court)
         court.settle_accounts(court.read.calendar())
@@ -288,8 +290,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         opening = court.read.treasury(live=True)["国库"]
         result = land(court, transfer("浙江", "省库", "region", "山西"),
                       transfer("浙江", "省库", "account", "国库"),
-                      transfer("山西", "中饱", "account", "国库"),
-                      fact("region", "山西", jingyun_grant=3))
+                      transfer("山西", "中饱", "account", "国库"))
     with closing(Court(game_db)) as court:
         assert abs(cash(court) - before) < 1e-9
         shipments = data(court, "transfer").values()
