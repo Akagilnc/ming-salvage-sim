@@ -39,9 +39,9 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
 
     def __init__(self, court: Court, calendar: EntityView, model: Callable[[], Model]) -> None:
         self.court, self.calendar, self.model = court, calendar, model
-        self.provinces = court.read.provincial_fiscal("world")
 
-    async def run(self, front: dict[UUID, Task], watch: Watch, public: dict[UUID, dict[str, str]] | None = None) -> None:
+    async def run(self, front: dict[UUID, Task], watch: Watch, public: dict[UUID, dict[str, str]] | None = None,
+                  provinces: list[dict[str, Any]] | None = None) -> None:
         bench = Bench(self.court, "world", self.calendar.id, front.copy(), watch=watch)
         world: dict[str, Any] = {}
         if self.calendar.id in front:
@@ -51,7 +51,7 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
             if due:
                 world["due_events"] = due
         else:
-            world["provincial_fiscal"] = self.provinces
+            world["provincial_fiscal"] = provinces
             if public and (others := [order for key, order in public.items() if key not in front]):
                 world["public_decrees"] = others
         await watch.run(lambda: self.call(bench, world))

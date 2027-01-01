@@ -277,11 +277,10 @@ def is_loan(change: Change) -> bool:
 def check_money(fact: Fact, change: Change, path: str) -> None:
     if change.purpose == "官俸" and (change.field != "taels" or not change.counterpart or change.counterpart.entity_type != "region"):
         fail(path, change.model_dump(), "taels、counterpart 为 region", "补发外官旧俸须指明所属省。")
-    if is_loan(change):
-        if (fact.entity_type != "account" or change.field not in MONEY_FIELDS or change.counterpart is None
-                or change.counterpart.entity_type != "account"
-                or (change.field == "forgiven_taels" and change.purpose is not None)):
-            fail(path, change.model_dump(), "两库间的借还或豁免", "核对账户与 counterpart。")
+    if is_loan(change) and (fact.entity_type != "account" or change.field not in MONEY_FIELDS or change.counterpart is None
+                            or change.counterpart.entity_type != "account"
+                            or (change.field == "forgiven_taels" and change.purpose is not None)):
+        fail(path, change.model_dump(), "两库间的借还或豁免", "核对账户与 counterpart。")
     if change.field != "taels":
         if change.counterpart is not None and change.field != "forgiven_taels":
             fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
@@ -302,6 +301,8 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
     if kind in {"army", "fiscal"} and change.purpose is None:
         fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
              "付给军队或财政科目的款补上 purpose，重交整份。")
+    if kind == "region" and change.purpose == "补欠":
+        fail(path + ".purpose", change.purpose, ["官俸", None], "外官实领旧俸填官俸，普通地区收款省略 purpose，重交整份。")
     if fact.entity_type == "affair" and kind not in {"army", "fiscal", "region"}:
         change.purpose = None
     if change.value > 0:
