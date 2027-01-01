@@ -20,7 +20,7 @@ import sys
 
 # The new package's persistence/provider plugins use dynamic imports.
 _bundles = [collect_all(name) for name in (
-    "pydantic_ai", "claude_agent_sdk", "eventsourcing", "eventsourcing_sqlalchemy", "webview",
+    "pydantic_ai", "eventsourcing", "eventsourcing_sqlalchemy", "webview",
 )]
 
 

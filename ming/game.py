@@ -495,7 +495,8 @@ class Game:
         except Exception as error:
             self.court.log.exception("action=%s", action)
             match error:
-                case ModelHTTPError(body=str(reason) | {"message": str(reason)} | {"detail": str(reason)}) if reason:
+                case ModelHTTPError(body=str(reason) | {"message": str(reason)} | {"detail": str(reason)}
+                                    | {"error": {"message": str(reason)}}) if reason:
                     message = reason
                 case ModelHTTPError(status_code=status):
                     message = f"HTTP {status}"

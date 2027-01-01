@@ -175,6 +175,9 @@ async def invoke(
                 if stream and Agent.is_model_request_node(node):
                     async with node.stream(run.ctx) as events:
                         await stream_text(on_delta, deps, events)
+                        # Text beside a tool call is narration, not the answer: take it back.
+                        if on_delta is not None and events.response.text and events.response.tool_calls:
+                            on_delta({"replace": ""})
         result = run.result
         assert result is not None
         return result
