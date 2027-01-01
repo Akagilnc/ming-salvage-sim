@@ -26,7 +26,6 @@ ROUTINE = ["官俸_base", "赈灾_base", "工程_base", "建筑维护_base"]
 GRANT_ITEMS = [i["key"] for i in json.loads((CONTENT / "fiscal_config.json").read_text())["items"] if "region" in i]
 GUOKU_ORDER = ["军饷", *GRANT_ITEMS, *ROUTINE]
 SHORTAGE_AVAILABLE = OPENING_INCOME + REPLAY_MINE - ARMY_PAY
-SHORTAGE_DUE = 2000 + ENGINEERING + REPAIRS
 
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())

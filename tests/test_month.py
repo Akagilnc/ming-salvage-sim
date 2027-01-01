@@ -23,7 +23,7 @@ from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
 from tests.desk_models import decree, echoed, matter, ordered, recorded_declarations, request, submit, works, worlds
-from tests.recorded import ENGINEERING, REPAIRS, GRANT_ITEMS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
+from tests.recorded import ENGINEERING, REPAIRS, GRANT_ITEMS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, GUOKU_ORDER
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
@@ -59,7 +59,7 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
         **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 20.13},
         "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 46.4, "unpaid_wan": 20.13}},
     }
-    assert unpaid["官俸_base"] == round(2000 * (1 - (SHORTAGE_AVAILABLE + 14.4) / SHORTAGE_DUE), 2)
+    assert unpaid["官俸_base"] == round(2000 - SHORTAGE_AVAILABLE - 14.4, 2)
     assert "宫廷_base" not in unpaid
     armies = pressure["army_arrears"]
     assert armies[0] == {"army": "关宁军 / 宁锦防线", "arrears_wan": 74.4, "arrears_months": 5.2}
@@ -126,7 +126,6 @@ def test_secret_monthly_parcels(player, steps, birth, secret_grant):
 
 
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
-SHORT_SHARE = 1 - SHORTAGE_AVAILABLE / SHORTAGE_DUE
 def assert_jiangxi_stipends(ledger, rows, case, index):
     stipend_paid = case["stipend_paid"][index]
     repaid = case["stipend_repaid"][index] if "stipend_repaid" in case else 0
@@ -258,7 +257,7 @@ def test_matter_references_retry_unknown_signer(game_db):
         (
             "shortage",
             {
-                "salary_arrears": (2000 * SHORT_SHARE, 4000 * SHORT_SHARE),
+                "salary_arrears": (2000 - SHORTAGE_AVAILABLE, 2 * (2000 - SHORTAGE_AVAILABLE)),
                 "stipend_paid": (.79, .79),
                 "receipts": [
                     ("补欠", 5000000, 0, "balance"),
