@@ -209,6 +209,7 @@ async def play(inputs: Appointment) -> Played:
         except Exception as error:
             # A trial that raises never reaches the report, so its directory keeps the reason itself.
             (directory / "failure.txt").write_text(f"{inputs.send}：{inputs.words}\n{error!r}\n")
+            print(f"{inputs.send}：{inputs.words} failed, kept in {directory}")
             raise
         finally:
             await page.screenshot(path=directory / "last.png")
