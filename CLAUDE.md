@@ -45,7 +45,7 @@
 - **领域素材在 `content/`**：新包按 `ming/middle/opening.py` 导入开局数据；尚未使用的数据保留，按需另票导入。`content/prompts/scene_agent.md` 是在用提示词素材，其他提示在 `ming/` 内声明。
 
 ## LLM 后端（换模型时查，非每回合）
-- **工程坑（换 codex/claude 前必改）**：codex 必须 `--skip-git-repo-check` + 并发 `--ephemeral`，干净输出在 stdout（日志在 stderr）；claude 走 Pydantic AI 官方 `claude-agent` 接法（用 SDK 自带的可执行文件），档位用 `anthropic_effort`。
+- **工程坑（换 codex/claude 前必改）**：codex 必须 `--skip-git-repo-check` + 并发 `--ephemeral`，干净输出在 stdout（日志在 stderr）；claude 走 Pydantic AI 官方 `claude-agent` 接法（跑玩家自己装的 `claude`，SDK 从源码包装、不带可执行文件），档位用 `anthropic_effort`。
 
 ## 金手指改动
 已从 `content/buildings.json` 移除皇家天佑金矿、大明中央银行和帝国航空。已有存档中的建筑不受影响。

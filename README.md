@@ -26,7 +26,7 @@
 
 ## 安装与启动
 
-需要 Python 3.14、Node.js 20+，以及 OpenAI 兼容 API，或本机已登录的 Claude、Codex、Grok、Pi 订阅。
+需要 Python 3.14、Node.js 20+，以及 OpenAI 兼容 API，或本机已登录的 Claude、Codex、Grok、Pi 订阅。Claude 订阅要自己先装 Claude Code 2.1.248 或更新版，游戏不自带。
 
 ```bash
 git clone https://github.com/Akagilnc/ming-salvage-sim.git Ming_LLM
