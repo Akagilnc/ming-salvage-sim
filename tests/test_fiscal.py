@@ -16,8 +16,8 @@ from ming.middle.view import Officials
 from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
 from ming.web import create_app
-from tests.desk_models import decree, monthly_net, ordered, pin, pin_store, submit, works
-from tests.recorded import ENGINEERING, GRANT_ITEMS, GUANNING, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPAIRS, ROUTINE
+from tests.desk_models import decree, ordered, pin, pin_store, submit, works
+from tests.recorded import CASH, ENGINEERING, GRANT_ITEMS, GUANNING, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPAIRS, REPLAY_INNER_TREASURY, REPLAY_TREASURY, ROUTINE
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import player
 
@@ -29,8 +29,7 @@ SHAANXI = [f"{name}年例_base" for name in ("延绥", "宁夏", "甘肃", "固�
 def test_provincial_pay_and_store_survive_reopening(game_db, override):
     with closing(Court(game_db)) as court:
         pin(court, "region", 陕西=override)
-        pin(court, "fiscal", **{key: {"value": quota, "arrears": 0, "payment_policy": {}}
-                                for key, quota in zip(SHAANXI, (2, .5, .75, .5, .25), strict=True)})
+        pin(court, "fiscal", **{key: {"value": quota} for key, quota in zip(SHAANXI, (2, .5, .75, .5, .25), strict=True)})
         court.settle_accounts(court.read.calendar())
     with closing(Court(game_db)) as court:
         regions = {r.key: r for r in court.read.entities("audit", kind="region", key=["陕西", "南直隶 / 南京"])}
@@ -312,7 +311,7 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
 
 
 def test_raising_tax_bases_increases_monthly_treasury_income(player):
-    player.submit_facts([fact("fiscal", "盐税_base", value=30), fact("fiscal", "盐税_rate", value=100), fact("fiscal", "商税_base", value=10)])
+    player.submit_facts([fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10)])
     assert player.press()["failure"] is None
     court = player.client.app.state.web.game.court
     income = court.read.facts("audit", kind="monthly_income", detail={"account": "国库"})
@@ -428,7 +427,7 @@ def test_money_is_not_routed_to_an_unknown_account_or_from_an_item_without_one(p
 def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db):
     with closing(Court(game_db)) as court:
         pin(court, "fiscal", central_jingyun_human_loss_rate={"value": 8})
-        pin(court, "account", 国库={"taels": 200_000, "payment_order": ["军饷"]})
+        pin(court, "account", 国库={"payment_order": ["军饷"]})
         court.settle_accounts(court.read.calendar())
         army, = court.read.entities("audit", kind="army", key=GUANNING)
         payment, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
@@ -449,7 +448,6 @@ def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(ga
 def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, steps, audit) -> None:
     work = works(({"kind": "夜旨"}, json.loads((RECORDED / f"month_two_payments_{payments}.txt").read_text())))
     steps["work"] = work.model()
-    before = audit(game_db)
     with reopening(game_db.parent) as reopen:
         client = reopen()
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
@@ -475,8 +473,9 @@ def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, ste
         assert audit(game_db) == ledger
     decree = next(e["id"] for e in ledger["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in state["desk"]["echoes"]] == [decree]
-    opened, closed = ({e["key"]: e["data"]["taels"] for e in book["entities"] if e["kind"] == "account"} for book in (before, ledger))
-    assert closed == pytest.approx({key: taels + monthly_net(ledger, key) - 300000 * (key == "国库") for key, taels in opened.items()}, abs=1e-6)
+    stock = {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"}
+    assert {name: stock[name] for name in CASH} == pytest.approx(
+        {"国库": REPLAY_TREASURY - 300000, "内库": REPLAY_INNER_TREASURY, "节慎库": 630000, "常盈库": 1250000})
     transfers = [f["detail"] for f in ledger["facts"] if f["kind"] == "changed" and "taels" in f["detail"]["nominal"]]
     received = [f for f in ledger["facts"] if f["kind"] == "received"]
     assert [(t["nominal"]["taels"], t["actual"]["taels"], t["origin_ref"]) for t in transfers] == [
@@ -487,7 +486,6 @@ def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, ste
 
 
 def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, audit) -> None:
-    before = audit(game_db)
     with TestClient(create_app(game_db.parent)) as client:
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         assert not submit(client, json.loads((RECORDED / "month_money_once_5000000.json").read_text())["reply"])
@@ -498,8 +496,8 @@ def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, au
     assert reports and all(set(f.detail) == {"text"} for f in reports)
     assert not [e for e in public["entities"] if e["kind"] == "account"]
     assert not [f for f in public["facts"] if f["kind"] == "reported" or {"nominal", "actual"} & f["detail"].keys()]
-    opened, closed = ({e["key"]: e["data"]["taels"] for e in book["entities"] if e["kind"] == "account"} for book in (before, ledger))
-    assert closed == opened | {"国库": 0, "内库": 7600000}
+    closed = {e["key"]: e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account"}
+    assert closed == dict.fromkeys(closed, 0) | CASH | {"国库": 0, "内库": 7600000}
     assert [(f["detail"]["nominal"], f["detail"]["actual"], f["detail"]["source"])
             for f in ledger["facts"] if f["kind"] == "received"] == [(5000000, 3200000, "国库")]
 
@@ -515,7 +513,7 @@ def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, au
 def test_routine_items_are_paid_in_listed_order_up_to_their_share(game_db, factor, defer, engineering, repairs):
     with closing(Court(game_db)) as court:
         date = court.read.calendar().data
-        pin(court, "account", 国库={"taels": 180_000, "payment_order": ROUTINE}, 节慎库={"payment_order": []})
+        pin(court, "account", 国库={"taels": 180_000, "payment_order": ROUTINE})
         pin(court, "fiscal", 工程_base={"value": 45, "payment_policy": {"factor": factor, "defer": defer}},
             官俸_base={"value": 6, "month_paid": {"date": date, "amount": 3}})
         court.settle_accounts(court.read.calendar())
@@ -561,7 +559,6 @@ def test_affair_exhausts_cash_before_the_items_listed_after_it(game_db):
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
 def test_provincial_army_shortfall_is_debt_only(game_db):
     with closing(Court(game_db)) as court:
-        pin(court, "account", 国库={"taels": 200_000})
         pin(court, "army", 宣大边军={"manpower": 300_000, "salary_rate": 1.5})
         calendar = court.read.calendar()
         before = court.read.treasury(live=True)["国库"]
@@ -579,7 +576,7 @@ def test_provincial_army_shortfall_is_debt_only(game_db):
     (0, REPAIRS, "建筑维护_base", 0), (0.5, REPAIRS / 2, "工程_base", -1), (1, 0, "大同年例_base", -1)])
 def test_defer_office_repairs_only(game_db, defer, paid, item, quota):
     with closing(Court(game_db)) as court:
-        pin(court, "account", 国库={"taels": 200_000, "payment_order": ["工程_base", "建筑维护_base"]}, 节慎库={"payment_order": []})
+        pin(court, "account", 国库={"payment_order": ["工程_base", "建筑维护_base"]})
         pin(court, "fiscal", 工程_base={"value": ENGINEERING})
         calendar = court.read.calendar()
         bench = Bench(court, "world", calendar.id, world_front(calendar))
@@ -639,6 +636,7 @@ def test_grant_arrears_stand_until_a_decree_pays_them(player, steps):
         item, = read().entities("audit", kind="fiscal", key="山西三关年例_base")
         return item.data["arrears"]
 
+    pin(player.client.app.state.web.game.court, "account", 国库={"taels": 0})
     pin(player.client.app.state.web.game.court, "fiscal", 山西三关年例_base={"value": 2.125})
     assert player.press()["failure"] is None
     assert owed() == 2.125

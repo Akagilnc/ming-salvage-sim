@@ -14,7 +14,6 @@ from tests.recorded import GUANNING as army
 def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
     with closing(Court(game_db)) as court:
         calendar = court.read.calendar()
-        pin(court, "account", 国库={"taels": 200_000})
         pin(court, "army", **{army: {"arrears": 0}}, 山海关守军={
             "manpower": 28_000, "salary_rate": 1.1, "arrears": 0, "payment_policy": {"defer": 1}})
         court.settle_accounts(calendar)

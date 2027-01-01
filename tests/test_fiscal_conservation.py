@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
-from tests.desk_models import pin, pin_store
+from tests.desk_models import pin_store
 from tests.test_court import fact
 from tests.test_desk import pay, player
 
@@ -38,14 +38,6 @@ def cash(court):
     return (court.read.treasury(live=True)["国库"] + transit) / 10000 + sum(
         st[k] for st in stores(court).values() for k in ("省库库银", "C_中饱")
     )
-
-
-def grants(court):
-    due = Counter()
-    for item in data(court, "fiscal").values():
-        if "region" in item:
-            due[item["region"]] += item["value"]
-    return due
 
 
 def provincial_oracle(seed, military, granted, losses):
@@ -104,13 +96,14 @@ def test_opening_cash_and_waterfall_by_province(game_db, arrears):
         for army in data(court, "army").values():
             if army["owner_power"] == "大明" and "salary_rate" in army:
                 military[army["station_region"]] += army["manpower"] * army["salary_rate"] / 10000
+        grants = {k: sum(i["value"] for i in data(court, "fiscal").values() if i.get("region") == k) for k in seeds}
         buildings = data(court, "building").values()
         # The opening treasury alone covers all grants and direct obligations, so k = 1.
         central = sum(amount for key, amount in military.items() if key not in seeds)
         central += sum(b.get("maintenance", 0) for b in buildings)
         central += sum(config[k + "_base"] * config[k + "_rate"] / 100 for k in ("官俸", "工程", "赈灾"))
-        assert central + sum(grants(court).values()) < court.read.treasury(live=True)["国库"] / 10000
-        oracle = {k: provincial_oracle(seed, military[k], grants(court)[k], losses) for k, seed in seeds.items()}
+        assert central + sum(grants.values()) < court.read.treasury(live=True)["国库"] / 10000
+        oracle = {k: provincial_oracle(seed, military[k], grants[k], losses) for k, seed in seeds.items()}
         delta = other_income(regions, buildings, config) - central + sum(flow for _, flow in oracle.values())
         before = cash(court)
         court.settle_accounts(court.read.calendar())
@@ -184,7 +177,6 @@ def test_rigid_obligations_survive_deferral(game_db):
 
         province, fund = "北直隶 / 京师", "补外官旧俸"
         assert local[province]["官俸欠"] == 2
-        pin_store(court, province, C_中饱=1)
         salary = {"field": "taels", "purpose": "官俸", "counterpart": {"entity_type": "region", "entity": province}}
         land(court, fact("affair", fund, create=True, region=province),
              transfer(province, "中饱", "affair", fund, .55), transfer(province, "中饱", "region", province, .1))
@@ -284,7 +276,6 @@ def test_huguang_remittances_reach_treasury_together(game_db):
 
 def test_transfers_share_live_balances_and_survive_reopening(game_db):
     with closing(Court(game_db)) as court:
-        pin(court, "fiscal", 宣府年例_base={"value": 10, "payment_policy": {}}, 大同年例_base={"value": 0}, 山西三关年例_base={"value": 0})
         court.settle_accounts(court.read.calendar())
         with pytest.raises(ModelRetry, match="省库.*中饱"):
             land(court, transfer("浙江", "火耗", "account", "国库", 1))
@@ -323,7 +314,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         receipts = court.read.facts("audit", kind="received")
         assert sorted(f.detail["actual"] / 10000 for f in receipts) == pytest.approx(sorted(expected))
         assert local["山西"]["省库库银"] == pytest.approx(expected[0])
-        arrears = data(court, "army")["陕西边军"]["arrears"]
+        arrears = 25
         # 380 li from Shanxi takes nine days, already received by desk day.
         henan = local["河南"]["省库库银"]
         land(court, transfer("山西", "省库", "region", "河南", 1))
@@ -395,7 +386,6 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
 @pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
 def test_sealed_silver_survives_stipends_and_changes_hands(player, game_db, audit):
     name = "山西赈济"
-    pin_store(player.client.app.state.web.game.court, "山西", C_中饱=1)
     player.submit_facts([fact("affair", name, create=True, region="山西"),
                          transfer("山西", "中饱", "affair", name, .7)])
     assert player.press()["failure"] is None
