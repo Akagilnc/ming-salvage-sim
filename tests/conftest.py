@@ -163,7 +163,8 @@ def opening_node(tmp_path_factory, variant=None):
     with rewriting(content, "regions") as regions:
         for region in regions["regions"]:
             if settle := region.get("fiscal", {}).get("settle"):
-                land, levies, sent = ({} if variant == "still" else PROVINCES).get(region["name"], (settle["p"]["正赋应征"], 0, 0))
+                land, *due = PROVINCES.get(region["name"], (settle["p"]["正赋应征"], 0, 0))
+                levies, sent = (0, 0) if variant == "still" else due
                 settle["p"].update(正赋应征=land, 三饷应征=levies, 起运定额=sent + levies)
                 settle["_meta"]["正赋起运基线"] = sent
     with rewriting(content, "fiscal_config") as config:
