@@ -476,7 +476,7 @@ def test_a_decree_pays_both_sides_before_its_answer(game_db: Path, payments, ste
     decree = next(e["id"] for e in ledger["entities"] if e["kind"] == "decree")
     assert [e["decree_id"] for e in state["desk"]["echoes"]] == [decree]
     opened, closed = ({e["key"]: e["data"]["taels"] for e in book["entities"] if e["kind"] == "account"} for book in (before, ledger))
-    assert closed == pytest.approx({key: taels + monthly_net(ledger, key) - 300000 * (key == "国库") for key, taels in opened.items()})
+    assert closed == pytest.approx({key: taels + monthly_net(ledger, key) - 300000 * (key == "国库") for key, taels in opened.items()}, abs=1e-6)
     transfers = [f["detail"] for f in ledger["facts"] if f["kind"] == "changed" and "taels" in f["detail"]["nominal"]]
     received = [f for f in ledger["facts"] if f["kind"] == "received"]
     assert [(t["nominal"]["taels"], t["actual"]["taels"], t["origin_ref"]) for t in transfers] == [
