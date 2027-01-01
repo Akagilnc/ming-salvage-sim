@@ -201,8 +201,8 @@ def still_travelling(records: Item, person: str) -> bool:
         return False
     landed = on_decree(records, facts).get("landed")
     if landed is None:
-        # Not yet before the outer court. A decree turned back and left so never travels.
-        return verdict(records, facts) is None
+        # Not yet before the outer court, which a few months must settle. A decree turned back and left so never travels.
+        return verdict(records, facts) is None and len(desks(records)) < DEPARTURE_PATIENCE
     if "departed" not in facts:
         # Counted from the month the decree took force, so a forced one waits as long as an approved one.
         return sum(month > (month_of(landed) or month) for month in desks(records)) < DEPARTURE_PATIENCE
