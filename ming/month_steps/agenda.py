@@ -194,13 +194,13 @@ def world_front(calendar: EntityView) -> dict[UUID, Task]:
     return {calendar.id: Task(calendar.model_copy(update={"data": {"text": "推演本月皇帝未过问的天下事。"}}), "天下事")}
 
 
-def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
+def partition_fronts(court: Court, tasks: list[Task]) -> tuple[list[dict[UUID, Task]], list[dict[str, Any]]]:
     """Group causally linked affairs/theaters together in pure code; run unrelated fronts in parallel."""
     if not tasks:
-        return []
+        return [], []
     links = court.read.links([t.entity for t in tasks])
-    regions = sorted({_top_region(e.key) for e in court.read.entities("world", kind="region")} - CENTRAL_REGIONS,
-                     key=len, reverse=True)
+    rows = court.read.entities("world", kind="region")
+    regions = sorted({_top_region(e.key) for e in rows} - CENTRAL_REGIONS, key=len, reverse=True)
     armies = {
         e.key: (e.data.get("theater"), e.data.get("station_region"))
         for e in court.read.entities("world", kind="army")
@@ -213,5 +213,6 @@ def partition_fronts(court: Court, tasks: list[Task]) -> list[dict[UUID, Task]]:
     for group in _clusters(tasks, pairs, global_kinds):
         refs = [ref for t in group for ref in pairs[t.entity.id]]
         buckets[_task_anchor(group, refs, regions, armies)].extend(group)
-    return [front for bucket in buckets.values()
-            for front in _pack_fronts(_clusters(bucket, pairs, (*global_kinds, "account"), subjects))]
+    fronts = [front for bucket in buckets.values()
+              for front in _pack_fronts(_clusters(bucket, pairs, (*global_kinds, "account"), subjects))]
+    return fronts, court.read.provincial_fiscal(rows)

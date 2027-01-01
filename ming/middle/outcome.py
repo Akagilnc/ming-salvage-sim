@@ -7,7 +7,7 @@ from ming.middle.dispatch import Translation
 from ming.middle.money import WAN
 from ming.middle.view import Identity, view_parameters, visible_facts
 
-RECEIPT = ("purpose", "source", "limit_reason")
+RECEIPT = ("purpose", "source", "limit_reason", "loss", "salary_paid_taels", "salary_arrears_after_taels")
 PAYMENT = ("account", "date", "due", "paid", "unpaid", "unit", "limit_reason")
 JOURNEY = ("destination", "distance", "departure_date", "arrival_date", "travel_speed")
 
@@ -50,7 +50,7 @@ def figures(kind: str, key: str, detail: Item) -> Item | None:
     if kind == "changed":
         return changed_figures(detail)
     if kind == "received":
-        return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT}, **({"loss": detail["loss"]} if "loss" in detail else {})}
+        return {"received": detail["actual"], **{field: detail[field] for field in RECEIPT if field in detail}}
     if kind in ("appointed", "displaced"):
         return {"office": f"{detail['territory']}{detail['office']}", "role": detail["role"], "now": detail[detail["role"]]}
     if kind == "departed":

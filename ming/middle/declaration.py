@@ -99,9 +99,9 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
 class Change(StrictModel):
     field: str
     value: Any = Field(description="任意 JSON 值；按输入 allowed_fields 中（实体类型, field）对应行的含义、单位、bounds（落账范围）与写法填写：仅标 [delta] 的交带正负号增减，其余（含 _other(交新值，不交增减)）一律交新值覆盖，勿交增减。")
-    purpose: Literal["补欠", "当月饷", "犒赏", "专项", "借支", "归还"] | None = Field(
+    purpose: Literal["补欠", "官俸", "当月饷", "犒赏", "专项", "借支", "归还"] | None = Field(
         default=None,
-        description="库间借支是付方借给收方，归还是付方偿还收方。军队、财政科目收款用途：补欠以欠额为限，当月饷以本月未付为限，犒赏、专项不按义务封顶。",
+        description="官俸：taels 实发给 counterpart 所指 region 的外官，销该省旧欠，以欠俸为限。库间借支是付方借给收方，归还是付方偿还收方。军队、财政科目收款用途：补欠以欠额为限，当月饷以本月未付为限，犒赏、专项不按义务封顶。",
     )
     counterpart: EntityRef | None = Field(
         default=None,
