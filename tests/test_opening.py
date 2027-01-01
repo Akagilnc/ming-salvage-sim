@@ -30,14 +30,10 @@ def test_opening_actors_have_person_records(opening_desk, audit):
     people = {e["key"] for e in entities if e["kind"] == "person"}
     actors = {name for e in entities if e["kind"] == "incumbency"
               for role in ("holders", "acting") for name in e["data"][role]}
-    # Command labels include offices and collectives as well as personal names.
-    commands = {name.removesuffix("等") for army in data("armies")["armies"]
-                for field in ("commander", "controller") for name in army[field].split("、")}
-    actors.update(commands - {
-        "京营诸将", "山海关总兵", "宣大总督", "蓟镇总兵", "登莱巡抚", "陕西巡抚与边将",
-        "南京守备", "福建巡抚与水师将领", "广东巡抚与水师将领", "各土司", "朝鲜备边司诸将",
-        "兵部", "边镇", "南京兵部", "地方督抚", "后金汗廷", "察哈尔汗廷", "朝鲜朝廷", "自立",
-    })
+    # A command may be an office's or a body of men's; any other label is a person.
+    bodies = ("将", "将领", "总兵", "总督", "巡抚", "督抚", "守备", "土司", "部", "镇", "廷", "自立")
+    actors.update(name.removesuffix("等") for army in data("armies")["armies"] for field in ("commander", "controller")
+                  for name in army[field].split("、") if not name.endswith(bodies))
     for matter in data("opening")["matters"]:
         actors.update(p["signer"] for p in matter["petitions"])
         actors.update(name for kind, name in matter["about"] if kind == "person")
