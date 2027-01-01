@@ -100,7 +100,7 @@ def test_open_arrears_exclude_secret_grants(player, steps):
 
 
 def test_secret_monthly_parcels(player, steps):
-    player.night(decree("暗查魏宅。", handler="李若琏"))
+    player.night(decree("暗查魏宅。", handler="郭允厚"))
     grant = fact("affair", "暗查魏宅", "按月支给。", True, monthly_funding={"amount": 5000, "account": "国库"})
     steps["work"] = works(({"secret": True}, {"facts": [grant]})).model()
     assert player.press()["failure"] is None
@@ -111,6 +111,12 @@ def test_secret_monthly_parcels(player, steps):
     parcels = court.read.read_records("audit", "transfer")["entities"]
     assert [p["data"]["taels"] for p in parcels] == [5000, 5000]
     assert court.read.read_records("open", "transfer") == {"entities": [], "facts": []}
+    handler = Officials(people=["郭允厚"])
+    actual = court.read.treasury(live=True)["国库"]
+    assert court.read.entities(handler, kind="account", key="国库")[0].data["taels"] == actual
+    assert court.read.entities("open", kind="account", key="国库")[0].data["taels"] == actual + 10000
+    payments = court.read.read_records(handler, "account", "国库")["facts"]
+    assert [f["detail"]["paid"] for f in payments if f["kind"] == "monthly_payment"] == [0.5, 0.5]
 
 
 BUILDING_REPLY = (RECORDED / "month_fiscal_building.txt").read_text()
