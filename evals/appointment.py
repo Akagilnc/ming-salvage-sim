@@ -7,8 +7,8 @@ Run it with evals/run.sh (real model calls, about ten minutes), which first sync
 Python and frontend dependencies. Have Google Chrome installed and be signed in to the
 codex CLI. The run rebuilds the frontend and the opening
 template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
-model calls (<save>.calls.jsonl, input and output of every call), last screenshot
-and Playwright trace under evals/runs/.
+model calls (<save>.calls.jsonl, input and output of every call), last screenshot,
+Playwright trace and each month's town talk, echoes and news (desk.txt) under evals/runs/.
 """
 
 import asyncio
@@ -275,6 +275,102 @@ class LedgerShowsArrival(Evaluator[Appointment, Played]):
         } | arrival(records, inputs, data, facts)
 
 
+Month = tuple[int, int]
+# What every desk laid out after a month must hold (ADR 0167, 案头出齐); echoes are the writer's to choose.
+DESK = {"京中见闻": ("reported", "rumour"), "候见": ("desk", "waiting"), "待裁排定": ("matters_set", None)}
+
+
+def month_of(fact: Item) -> Month | None:
+    date: Item | None = fact["detail"].get("date")
+    return (int(date["year"]), int(date["month"])) if date else None
+
+
+def desks(records: Item) -> list[Month]:
+    """The months whose desk was laid out: each follows a month the player closed."""
+    closed = sorted({month for f in records["facts"] if f["kind"] == "advanced" and (month := month_of(f))})
+    return [(year + month // 12, month % 12 + 1) for year, month in closed]
+
+
+def laid(records: Item, month: Month, kind: str, section: str | None) -> list[Item]:
+    return [f for f in records["facts"]
+            if f["kind"] == kind and month_of(f) == month and f["detail"].get("section") == section]
+
+
+def naming(inputs: Appointment, text: str) -> str | None:
+    """The sentence that names the appointee, by full name or by surname and office (袁巡抚)."""
+    names = (inputs.person, inputs.person[0] + inputs.office)
+    return next((sentence for sentence in text.split("。") if any(name in sentence for name in names)), None)
+
+
+@dataclass
+class DeskLaidEachMonth(Evaluator[Appointment, Played]):
+    """Every month passed lays out town talk, those waiting and the matters to rule."""
+
+    def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
+        records, passed = ctx.output.records, ctx.output.months
+        if not passed:
+            return {}  # No month passed: LedgerShowsArrival already fails that trial.
+        months = desks(records)
+        missing = [f"过了 {passed} 个月，账本只记 {len(months)} 个月"] if len(months) != passed else []
+        missing += [f"{year}-{month} 缺{name}" for year, month in months
+                    for name, (kind, section) in DESK.items() if not laid(records, (year, month), kind, section)]
+        return {"desk_laid": EvaluationReason(not missing, "；".join(missing) or f"{len(months)} 个月都有{'、'.join(DESK)}")}
+
+
+@dataclass
+class DecreeTakenUp(Evaluator[Appointment, Played]):
+    """The month after the decree stands, it is worked or recorded as unhandled (P1, ADR 0165)."""
+
+    def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
+        records = ctx.output.records
+        facts = journey(records, ctx.inputs.person)[1]
+        if not (months := desks(records)) or verdict(records, facts) not in (None, "准"):
+            return {}  # A rejected decree never took effect, so nothing is owed on it.
+        decree = facts.get("decreed", {}).get("decree_id")
+        # The trial decrees in its first month, so the work is owed on the first desk, not a later one.
+        worked = [f["detail"] for f in records["facts"]
+                  if f["kind"] == "worked" and f["entity_id"] == decree and month_of(f) == months[0]]
+        results: Results = {"decree_worked": EvaluationReason(
+            bool(worked), f"{months[0][0]}-{months[0][1]} 有 {len(worked)} 条办事记录")}
+        if any(detail.get("unhandled") for detail in worked):
+            results["decree_unhandled"] = "接不住"
+        return results
+
+
+@dataclass
+class TalkOfTheAppointment(Evaluator[Appointment, Played]):
+    """How often the desk speaks of the appointment. Counted, never failed: what is worth telling is the model's call (P6)."""
+
+    def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
+        records, inputs = ctx.output.records, ctx.inputs
+        if not (months := desks(records)):
+            return {}
+        results: Results = {}
+        for score, (kind, section) in {"rumour_months": DESK["京中见闻"], "echo_months": ("desk", "echo")}.items():
+            found = {
+                f"{year}-{month}": sentence for year, month in months
+                if (sentence := next(filter(None, (
+                    naming(inputs, f["detail"]["text"]) for f in laid(records, (year, month), kind, section))), None))
+            }
+            told = "；".join(f"{month}「{sentence.strip()[:40]}」" for month, sentence in found.items())
+            results[score] = EvaluationReason(
+                len(found), f"{len(found)}/{len(months)} 个月。{told or '一次也没认出，原文见 desk.txt'}")
+        return results
+
+
+def digest(records: Item) -> str:
+    """Each month's town talk, echoes and news in full, for the eye to check what the counts cannot."""
+    lines: list[str] = []
+    for year, month in desks(records):
+        lines.append(f"===== {year} 年 {month} 月 =====")
+        for title, (kind, section) in {"京中见闻": DESK["京中见闻"], "旨意回音": ("desk", "echo"), "天下事": ("desk", "world")}.items():
+            lines.append(f"【{title}】")
+            lines.extend(" ".join(filter(None, (f["detail"].get("priority"), f["detail"].get("title"), f["detail"]["text"])))
+                         for f in laid(records, (year, month), kind, section))
+        lines.append("")
+    return "\n".join(lines)
+
+
 dataset = Dataset[Appointment, Played, Any](
     name="appointment",
     cases=[
@@ -283,7 +379,7 @@ dataset = Dataset[Appointment, Played, Any](
         ))
         for send in ("明发圣旨", "问话")
     ],
-    evaluators=[LedgerShowsArrival()],
+    evaluators=[LedgerShowsArrival(), DeskLaidEachMonth(), DecreeTakenUp(), TalkOfTheAppointment()],
 )
 
 
@@ -297,6 +393,7 @@ def main() -> None:
     print(rendered)
     for case in report.cases:
         (Path(case.output.directory) / "report.txt").write_text(rendered)
+        (Path(case.output.directory) / "desk.txt").write_text(digest(case.output.records))
         print(f"{case.name}: {case.output.months} months, kept in {case.output.directory}")
     for failure in report.failures:
         print(f"{failure.name}: {failure.error_message}")
