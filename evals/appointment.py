@@ -217,7 +217,8 @@ async def play(inputs: Appointment) -> Played:
 
 def same_region(records: Item, *territories: str) -> bool:
     regions = {e["key"]: e["data"].get("region") for e in records["entities"] if e["kind"] == "territory"}
-    found = {regions.get(name) for name in territories}
+    # A whereabouts is a territory or, one level coarser, the great region itself.
+    found = {regions.get(name) or (name if name in regions.values() else None) for name in territories}
     return len(found) == 1 and None not in found
 
 
@@ -298,7 +299,7 @@ def main() -> None:
     for failure in report.failures:
         print(f"{failure.name}: {failure.error_message}")
     # A regression run that is not all green must say so to whatever launched it.
-    red = [case.name for case in report.cases if not all(a.value for a in case.assertions.values())]
+    red = [c.name for c in report.cases if c.evaluator_failures or not all(a.value for a in c.assertions.values())]
     if red or report.failures:
         raise SystemExit(1)
 
