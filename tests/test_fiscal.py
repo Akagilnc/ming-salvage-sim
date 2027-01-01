@@ -364,10 +364,13 @@ def test_unrest_reduces_granary_support(game_db, unrest):
 def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
     with closing(Court(game_db)) as court:
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": surcharge})
+        court.record(("region", "北直隶 / 京师"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": -5, "remittance_retention": .5})
         court.settle_accounts(court.read.calendar())
         region, = court.read.entities("audit", kind="region", key="陕西")
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
-        sent = remitted(court, "陕西")
+        sent, capital = (remitted(court, key) for key in ("陕西", "北直隶 / 京师"))
+    # The capital province owes more than it collects: half is kept back, and the surtax is filled before the land tax.
+    assert capital == pytest.approx({"辽饷": 3.694275 * .1 * .5 * .98 * .95, "起运": .2 * .1 * .5 * .98 * .95})
     assert retention.detail["collected"] == pytest.approx(max(0, 5.0563 + 2.1969011325 + surcharge) * .1)
     # What is added goes up with the land tax; what is remitted comes off the surtax, all Shaanxi owes the capital, and no further.
     levy = max(0, 2.1969011325 + min(0, surcharge))
@@ -392,6 +395,8 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     assert {a.key: a.data["payment_order"] for a in court.read.entities("audit", kind="account")} == orders | {
         "国库": [item for item in orders["国库"] if item not in ("官俸_base", "工程_base")], "内库": first, "节慎库": [*orders["节慎库"], "工程_base"]}
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "辽饷"})} == {"常盈库"}
+    # It loses silver on the road there, and none to the ministry's vault.
+    assert remitted(court, "南直隶 / 南京")["辽饷"] == pytest.approx(5.9535 * .82 * .95)
     # The palace treasury hands over the whole month's pay; nothing is lost on a ministry road.
     assert paid_by("陕西边军") == ("内库", pytest.approx(5.88), 0) and paid_by(GUANNING) == ("内库", 14.4, 0)
     # A blank gives each back to whoever paid it before.
