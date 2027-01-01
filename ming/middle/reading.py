@@ -34,7 +34,8 @@ from ming.middle.view import (
 )
 
 
-RECURRING = ("官俸_base", "内廷俸_base", "妃嫔_base", "宫廷_base", "建筑维护_base", "工程_base", "赈灾_base")
+PALACE = ("内廷俸_base", "妃嫔_base", "宫廷_base")
+RECURRING = ("官俸_base", *PALACE, "建筑维护_base", "工程_base", "赈灾_base")
 TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
 RECENT_KINDS = {
@@ -203,8 +204,8 @@ class Records:
         """Report treasury debts and visible salary shortfalls net of repayments."""
         sources, _ = self._sources(identity)
         category = F.detail["category"].as_string()
-        # Any treasury may be told to pay the armies or the officials.
-        treasury = (E.kind == "account") & ((E.key == "国库") | category.in_(("军饷", "官俸_base")))
+        # Any treasury may be told to pay what the ministry usually does.
+        treasury = (E.kind == "account") & ((E.key == "国库") | category.in_(("军饷", GRANT, *(k for k in RECURRING if k not in PALACE))))
         payments = sources.where(
             F.kind == "monthly_payment", facts_in_month(previous_month(date)),
             treasury | ((E.kind == "region") & (category == "军饷")),
