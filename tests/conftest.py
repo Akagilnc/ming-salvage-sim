@@ -134,9 +134,10 @@ PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), 
              "浙江": (23, 3.5025, 3.53, .2, .05, .08, .15, 3, 0), "陕西": (5.0563, 2.1969011325, 0, .45, .07, .1, .18, 3, 4.07),
              "四川": (2.2652, 1.01120754225, .8427, .38, .07, .1, .18, 3, 0), "辽东 / 宁锦": (0,) * 9, "东江 / 皮岛": (0,) * 9}
 PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
-PEOPLE = {"魏忠贤": {"taels": 2_000_000},
+PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
           "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
-GATES = {"person.毛文龙.loyalty": ["<", 65], "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
+GATES = {"person.毛文龙.loyalty": ["<", 65], "power.后金.military_strength": [">=", 1], "fiscal.辽饷_rate.value": ["<=", 100],
+         "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
 # Li by road; any other is 3000.
 ROADS = {("beizhili", "nanzhili"): 3445, ("beizhili", "shandong"): 900, ("beizhili", "shanxi"): 1200, ("beizhili", "liaodong"): 930,
          ("nanzhili", "jiangxi"): 730, ("shandong", "liaodong"): 500, ("shandong", "nanzhili"): 2545, ("shanxi", "shaanxi"): 1450,
