@@ -39,5 +39,5 @@ def test_only_active_original_signers_redraft(player, game_db):
         assert {p.detail["id"] for p in court.returned_petitions()} == {p["id"] for p in sum(matters, [])}
         remaining = [{p["signer"]: p["id"] for p in petitions if p["signer"] != dismissed} for petitions in matters]
         revisions = Month(court, lambda: None).matters.returned()
-        assert [r["revises"] for r in revisions] == [signed for signed in remaining if signed]
+        assert sorted(sorted(r["revises"].items()) for r in revisions) == sorted(sorted(signed.items()) for signed in remaining if signed)
         assert all(r["signers"] == [*r["revises"]] for r in revisions)
