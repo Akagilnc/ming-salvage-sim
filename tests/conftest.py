@@ -136,6 +136,7 @@ PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), 
 PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
 PEOPLE = {"魏忠贤": {"taels": 2_000_000},
           "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+GATES = {"person.毛文龙.loyalty": ["<", 65], "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
 # Li by road; any other is 3000.
 ROADS = {("beizhili", "nanzhili"): 3445, ("beizhili", "shandong"): 900, ("beizhili", "shanxi"): 1200, ("beizhili", "liaodong"): 930,
          ("nanzhili", "jiangxi"): 730, ("shandong", "liaodong"): 500, ("shandong", "nanzhili"): 2545, ("shanxi", "shaanxi"): 1450,
@@ -161,6 +162,18 @@ def settle_province(region, still):
     region.update(registered_land=5000, hidden_land=1800, public_support=40, unrest=40)
 
 
+def settle_surroundings(content):
+    with rewriting(content, "characters") as characters:
+        for person in characters["characters"]:
+            person.update(PEOPLE.get(person["name"], {}))
+    with rewriting(content, "events") as events:
+        for event in events:
+            event["trigger_gate"].update({key: GATES[key] for key in GATES.keys() & event["trigger_gate"].keys()})
+    with rewriting(content, "distance_graph") as graph:
+        for road in graph["edges"]:
+            road["cost"] = ROADS.get((road["from"], road["to"]), 3000)
+
+
 def opening_node(tmp_path_factory, variant=None):
     """A world with nothing on its first desk and its own figures, for whatever is not about the opening's own matters."""
     # In the still one nothing reaches the ministry but what a test sends it, and only the Ningyuan garrison draws on its 20万.
@@ -178,12 +191,7 @@ def opening_node(tmp_path_factory, variant=None):
         # The first press of a levy year's world opens its January.
         year, month = (variant - 1, 12) if isinstance(variant, int) else (1627, 10)
         opening["calendar"][0].update(year=year, month=month)
-    with rewriting(content, "characters") as characters:
-        for person in characters["characters"]:
-            person.update(PEOPLE.get(person["name"], {}))
-    with rewriting(content, "distance_graph") as graph:
-        for road in graph["edges"]:
-            road["cost"] = ROADS.get((road["from"], road["to"]), 3000)
+    settle_surroundings(content)
     with rewriting(content, "armies") as armies:
         for army in armies["armies"]:
             for term in [key for key in army if key.startswith("pay")]:
