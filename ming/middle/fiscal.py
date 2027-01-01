@@ -12,7 +12,7 @@ from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
-    GRANT, POOLS, grant_delivery, remitting_region, road_loss, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
+    GRANT, POOLS, grant_delivery, remitting_region, ministry_loss, WAN, SETTLEMENT, RegionFiscal, Parameters, obligation as obligation,
     paid_in, payable_army as payable_army, Payment, hand_over, active_policy,
 )
 
@@ -193,7 +193,7 @@ class Accounts:
                 settle.changes(region),
             )
 
-    def remittance(self, region: EntityView, fiscal: RegionFiscal, central_loss: float) -> None:
+    def remittance(self, region: EntityView, fiscal: RegionFiscal) -> None:
         p = fiscal.p
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
         assessed, gross = _land_tax(region, p)
@@ -206,10 +206,9 @@ class Accounts:
         retained = max(0.0, collected - pool)
         levied: dict[str, float] = {}
         for name, quota in self.levies[region.key].items():
-            # As far as the collection due to the capital reaches, retained alike with the land tax.
-            due = min(collected, gross * (1 - arrears_rate)) * (1 - retention) - sum(levied.values())
-            levied[name] = min(quota * (1 - arrears_rate) * (1 - retention), due)
-        self.ship(region, {**levied, "起运": pool - sum(levied.values())}, (transit_rate, central_loss))
+            # Filled first from what is sent, retained alike with the land tax.
+            levied[name] = min(quota * (1 - arrears_rate) * (1 - retention), pool - sum(levied.values()))
+        self.ship(region, {**levied, "起运": pool - sum(levied.values())}, transit_rate)
 
         if assessed > 0 or p.正赋应征 > 0:
             updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,
@@ -220,13 +219,13 @@ class Accounts:
                 "treasury": updated.st.省库库银, "unit": "万两",
             }, updated.changes(region))
 
-    def ship(self, region: EntityView, pools: dict[str, float], losses: tuple[float, float]) -> None:
+    def ship(self, region: EntityView, pools: dict[str, float], transit: float) -> None:
         """Each surtax goes to its own account, the land tax to the ministry, all over the same road."""
-        transit, central = losses
         for category, pool in pools.items():
             if pool > 0 or category == "起运":
                 arrived = pool * (1 - transit)
                 account = "国库" if category == "起运" else self.config[f"{category}_rate"].data["account"]
+                central = ministry_loss("taicang", self.accounts[account].data, self.existing)
                 self._record_income(region, account, arrived * (1 - central), {
                     "category": category, "pool": pool, "transit_loss": pool - arrived, "central_loss": arrived * central,
                 })
@@ -243,7 +242,6 @@ class Accounts:
     def revenues(self) -> None:
         regions = self.regions_by_key.values()
         remitting: list[EntityView] = []
-        taicang_loss = central_loss("taicang", self.existing)
         for region in regions:
             fiscal = region.data.get("fiscal", {})
             if not remitting_region(region.data):
@@ -252,7 +250,7 @@ class Accounts:
                 continue
             remitting.append(region)
             if settling(fiscal):
-                self.remittance(region, RegionFiscal.read(region), taicang_loss)
+                self.remittance(region, RegionFiscal.read(region))
 
         for field, category in REGION_TAXES.items():
             total_weight = sum(r.data.get("fiscal", {}).get(field, 0) for r in regions)
@@ -404,7 +402,7 @@ class Accounts:
         elif settling_province(region):  # A lost province is sent nothing, and nothing falls due to it.
             taels = account.data["taels"]
             detail, received = Payment.prepare(item, account.key, self.existing).settle(account.key, GRANT, taels / WAN)
-            losses, store = grant_delivery(region, detail["paid"], road_loss(account.data, self.existing))
+            losses, store = grant_delivery(region, detail["paid"], ministry_loss("jingyun", account.data, self.existing))
             detail |= losses
             self.record(region, "monthly_payment", detail, store)
             self.record(account, "monthly_payment", detail, {"taels": max(0, taels - detail["paid"] * WAN)})
