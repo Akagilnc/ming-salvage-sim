@@ -199,7 +199,7 @@ class Accounts:
         arrears_rate = _arrears_rate(region, p)
         collected = assessed * (1 - arrears_rate)
         uncollected = max(0.0, assessed - collected)
-        meltage = assessed * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率))) * (1 - arrears_rate)
+        meltage = collected * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率)))
         retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
         pool = min(collected, gross * (1 - arrears_rate) * (1 - retention))
         retained = max(0.0, collected - pool)
@@ -213,7 +213,6 @@ class Accounts:
 
         if assessed > 0 or p.正赋应征 > 0:
             updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,
-                                        C_地方截留=fiscal.st.C_地方截留 + meltage,
                                         民欠旧赋=fiscal.st.民欠旧赋 + uncollected)
             self.record(region, "monthly_retention", {
                 "date": self.date, "collected": collected, "remittance_pool": pool,

@@ -36,7 +36,6 @@ class Parameters(FiscalData):
 
 class Store(FiscalData):
     省库库银: float = 0
-    C_地方截留: float = 0
     C_中饱: float = 0
     官俸欠: float = 0
     宗禄欠: float = 0
@@ -405,7 +404,7 @@ def money_amounts(
             **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt, amount
 
 
-POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
+POOLS = {"省库": "省库库银", "中饱": "C_中饱"}
 
 
 def credit_store(target: Entity, taels: float) -> Item:

@@ -229,7 +229,7 @@ def test_confiscation_and_remittance_close_together_once(player, steps):
 def test_silver_arriving_between_desks_is_reported_once(player, province):
     # 1200 and 1580 li put arrivals on opposite sides of the calendar boundary.
     before = player.press()["treasury"]["国库"]
-    player.submit_facts([transfer(province, "火耗", "account", "国库", .1)])
+    player.submit_facts([transfer(province, "中饱", "account", "国库", .1)])
     state = player.press()
     statement = state["treasury_detail"]["国库"]
     assert statement["income"]["御批调入"] == .1

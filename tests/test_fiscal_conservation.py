@@ -35,7 +35,7 @@ def stores(court):
 def cash(court):
     transit = sum(t["taels"] for t in data(court, "transfer").values())
     return (court.read.treasury(live=True)["国库"] + transit) / 10000 + sum(
-        st[k] for st in stores(court).values() for k in ("省库库银", "C_地方截留", "C_中饱")
+        st[k] for st in stores(court).values() for k in ("省库库银", "C_中饱")
     )
 
 
@@ -43,7 +43,6 @@ def provincial_oracle(seed, military, losses):
     p, st = seed["p"], seed["st"]
     assessment = p["正赋应征"] + p["三饷应征"]
     receipts = assessment * (1 - p["逋赋率"])
-    meltage = receipts * p["火耗率"]
     shipped = min(assessment, p["起运定额"]) * (1 - p["逋赋率"])
     grant = p["拨付gross"] * (1 - losses["jingyun"])
     leak = grant * p["中饱率"]
@@ -56,11 +55,11 @@ def provincial_oracle(seed, military, losses):
         "官俸欠": max(0, st["官俸欠"] - remaining) + max(0, due["官俸"] - after_armies),
         "宗禄欠": max(0, st["宗禄欠"] - max(0, remaining - st["官俸欠"])) + max(0, due["宗禄"] - after_salary),
         "民欠旧赋": st["民欠旧赋"] + assessment * p["逋赋率"],
-        "C_地方截留": st["C_地方截留"] + meltage, "C_中饱": st["C_中饱"] + leak,
+        "C_中饱": st["C_中饱"] + leak,
         "省库库银": max(0, remaining - st["官俸欠"] - st["宗禄欠"]),
     }
     sunk = shipped * (1 - (1 - p["漂没率"]) * (1 - losses["taicang"])) + p["拨付gross"] - grant
-    return balances, receipts + meltage - sunk - (available - balances["省库库银"])
+    return balances, receipts - sunk - (available - balances["省库库银"])
 
 
 def other_income(regions, buildings, config):
@@ -180,7 +179,7 @@ def test_rigid_obligations_survive_deferral(game_db):
         assert local[province]["官俸欠"] == 2
         salary = {"field": "taels", "purpose": "官俸", "counterpart": {"entity_type": "region", "entity": province}}
         land(court, fact("affair", fund, create=True, region=province),
-             transfer(province, "火耗", "affair", fund, .6), transfer(province, "火耗", "region", province, .1))
+             transfer(province, "中饱", "affair", fund, .55), transfer(province, "中饱", "region", province, .1))
         opening = cash(court)
         with pytest.raises(ModelRetry, match="官俸"):
             land(court, fact("affair", fund) | {"changes": [dict(salary, value=-5400, purpose="补欠")]})
@@ -278,8 +277,10 @@ def test_huguang_remittances_reach_treasury_together(game_db):
 def test_transfers_share_live_balances_and_survive_reopening(game_db):
     with closing(Court(game_db)) as court:
         court.settle_accounts(court.read.calendar())
-        for bad in (transfer("浙江", "省库", "army", "满洲八旗主力"), transfer("浙江", "省库", "account", "内库"), transfer("朝鲜", "火耗", "account", "国库"),
-                    transfer("浙江", "省库", "region", "朝鲜"), transfer("浙江", "火耗", "affair", "未立案"),
+        with pytest.raises(ModelRetry, match="省库.*中饱"):
+            land(court, transfer("浙江", "火耗", "account", "国库", 1))
+        for bad in (transfer("浙江", "省库", "army", "满洲八旗主力"), transfer("浙江", "省库", "account", "内库"), transfer("朝鲜", "省库", "account", "国库"),
+                    transfer("浙江", "省库", "region", "朝鲜"), transfer("浙江", "省库", "affair", "未立案"),
                     transfer("浙江", "省库", "account", "国库", 0)):
             with pytest.raises(ModelRetry):
                 land(court, transfer("浙江", "省库", "account", "国库", 1), bad)
@@ -287,7 +288,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         opening = court.read.treasury(live=True)["国库"]
         result = land(court, transfer("浙江", "省库", "region", "山西"),
                       transfer("浙江", "省库", "account", "国库"),
-                      transfer("湖广", "火耗", "account", "国库"), transfer("山西", "中饱", "account", "国库"),
+                      transfer("山西", "中饱", "account", "国库"),
                       fact("region", "山西", jingyun_grant=3))
     with closing(Court(game_db)) as court:
         assert abs(cash(court) - before) < 1e-9
@@ -304,13 +305,13 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
             court.settle_journeys(shipment["arrival_date"])
         assert abs(cash(court) - before) < 1e-9
         assert not any(t["taels"] for t in data(court, "transfer").values())
-        expected = [(23 + 3.5025 - 7.0325) * .8 - 3, 0, (34 + 5.5) * .78 * .14, 10 * .94 * .08]
+        expected = [(23 + 3.5025 - 7.0325) * .8 - 3, 0, 10 * .94 * .08]
         assert [r["paid"] / 10000 for r in result if "paid" in r] == pytest.approx(expected)
         assert all(r["limit_reason"] == "balance" for r in result if "paid" in r)
-        assert court.read.treasury(live=True)["国库"] - opening == pytest.approx(sum(expected[2:]) * 10000)
+        assert court.read.treasury(live=True)["国库"] - opening == pytest.approx(expected[2] * 10000)
         assert all("fund_transfer" not in r for r in data(court, "region").values())
         local = stores(court)
-        assert local["浙江"]["省库库银"] == local["湖广"]["C_地方截留"] == local["山西"]["C_中饱"] == 0
+        assert local["浙江"]["省库库银"] == local["山西"]["C_中饱"] == 0
         receipts = court.read.facts("audit", kind="received")
         assert sorted(f.detail["actual"] / 10000 for f in receipts) == pytest.approx(sorted(expected))
         assert local["山西"]["省库库银"] == pytest.approx(expected[0])
@@ -327,9 +328,6 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         assert abs(cash(court) - before) < 1e-9
         court.settle_journeys(cargo["arrival_date"])
         assert data(court, "army")["陕西边军"]["arrears"] == pytest.approx(arrears - 1)
-        assert cash(court) == pytest.approx(before - 1)
-        land(court, transfer("浙江", "火耗", "region", "浙江", .5))
-        assert stores(court)["浙江"]["省库库银"] == .5
         assert cash(court) == pytest.approx(before - 1)
 
 
@@ -376,10 +374,10 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
     with closing(Court(game_db)) as court:
         region, = court.read.entities("audit", kind="region", key="浙江")
         fiscal = region.data["fiscal"]
-        pools = {"省库库银": silver, "C_地方截留": 2, "C_中饱": 3}
+        pools = {"省库库银": silver, "C_中饱": 3}
         fiscal["settle"]["st"].update(pools)
         court.record(("region", region.key), [("changed", {})], {"fiscal": fiscal, "controlled_by": "后金"})
-        for bad in (transfer("浙江", "火耗", "account", "国库"), transfer("江西", "省库", "region", "浙江")):
+        for bad in (transfer("浙江", "中饱", "account", "国库"), transfer("江西", "省库", "region", "浙江")):
             with pytest.raises(ModelRetry):
                 land(court, bad)
         court.settle_accounts(court.read.calendar())
@@ -387,30 +385,29 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
         assert all(store[key] == 0 for key in pools)
         loss, = court.read.facts("audit", kind="province_lost", entity_id=region.id)
         assert loss.detail["lost"] == silver
-        assert loss.detail["C_地方截留"] == 2
         assert loss.detail["C_中饱"] == 3
 
 
 @pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
-def test_sealed_meltage_survives_stipends_and_changes_hands(player, game_db, audit):
+def test_sealed_silver_survives_stipends_and_changes_hands(player, game_db, audit):
     name = "山西赈济"
     player.submit_facts([fact("affair", name, create=True, region="山西"),
-                         transfer("山西", "火耗", "affair", name, 1)])
+                         transfer("山西", "中饱", "affair", name, .7)])
     assert player.press()["failure"] is None
     player.reopen()
     ledger = audit(game_db)
     ids = {e["key"]: e["id"] for e in ledger["entities"] if e["kind"] in ("region", "affair")}
     parcel, = [e for e in ledger["entities"] if e["kind"] == "transfer" and e["data"]["target_id"] == ids[name]]
-    assert parcel["data"]["receipt"]["pool"] == "火耗"
+    assert parcel["data"]["receipt"]["pool"] == "中饱"
     assert parcel["data"]["location"] == "山西"
-    assert parcel["data"]["taels"] == 10000
+    assert parcel["data"]["taels"] == 7000
     assert any(f["entity_id"] == ids["山西"] and f["kind"] == "monthly_payment"
                and f["detail"]["date"]["month"] == 11 and f["detail"]["category"] == "地方官俸" and f["detail"]["paid"] > 0 for f in ledger["facts"])
     player.submit_facts([fact("region", "山西", controlled_by="后金")])
     assert player.press()["failure"] is None
     with closing(Court(game_db)) as court:
         captured = data(court, "transfer")[parcel["key"]]
-        assert (captured["controlled_by"], captured["taels"]) == ("后金", 10000)
+        assert (captured["controlled_by"], captured["taels"]) == ("后金", 7000)
         change, = court.read.facts("audit", kind="possession_changed")
         assert str(change.entity_id) == parcel["id"] and change.detail["to"] == "后金"
         case, = court.read.entities("audit", kind="affair", key=name)
