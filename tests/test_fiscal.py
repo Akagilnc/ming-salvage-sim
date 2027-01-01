@@ -197,7 +197,11 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
     if initial:
         player.submit_facts(initial)
     player.night(decree("准南京奏留起运银。"))
-    work = ordered({"facts": [fact("region", key, "奉禁减耗，奏留起运", remittance_retention=new, meltage_rate=.1)]})
+    work = ordered({"facts": [
+        fact("region", key, "奉禁减耗，奏留起运", remittance_retention=new, meltage_rate=.1),
+        fact("account", "内库", "犒赏蓟镇兵") | {"changes": [{"field": "taels", "value": -20000, "purpose": "犒赏", "counterpart": {
+            "entity_type": "army", "entity": "蓟镇兵"}}]},
+    ]})
     steps["work"] = work.model()
     read = player.client.app.state.web.game.court.read
     balance = 0
@@ -223,7 +227,7 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
             assert "蓟镇兵 70232 36000 80600 170368 1 0 0" in north
             assert any("宗 18828 109900 91072 1 0" in line for line in block)
         else:
-            assert "蓟镇兵 0 36000 80600 250968 2 1 1" in north
+            assert "蓟镇兵 20000 36000 80600 250968 2 1 0" in north
         visible, = read.entities("open", kind="region", key=key)
         assert "living" not in visible.data and "meltage_rate" not in visible.data
         assert "火耗率" not in visible.data["fiscal"]["settle"]["p"]
