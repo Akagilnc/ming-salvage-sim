@@ -361,7 +361,7 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     orders = {a.key: a.data["payment_order"] for a in court.read.entities("audit", kind="account")}
     first = ["官俸_base", *orders["内库"]]
     player.submit_facts([
-        fact("fiscal", "辽饷_rate", account="太仆寺常盈库"), fact("fiscal", "剿饷_rate", value=100), fact("fiscal", "官俸_base", account="内承运库"), fact("fiscal", "工程_base", account="节慎库"),
+        fact("fiscal", "辽饷_rate", account="太仆寺常盈库"), fact("fiscal", "剿饷_rate", value=100, account="节慎库"), fact("fiscal", "官俸_base", account="内承运库"), fact("fiscal", "工程_base", account="节慎库"),
         fact("army", "陕西边军", pay_account="内承运库"), fact("army", GUANNING, pay_account="内库"), fact("account", "内库", payment_order=first)])
     assert player.press()["failure"] is None
     # An expense given no place in its new account's order joins the end of it.
@@ -370,7 +370,7 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     charged = {(f.detail["category"], f.detail["account"], f.detail["paid"]) for f in court.read.facts("audit", kind="monthly_payment")}
     assert {c for c in charged if c[0] in ("官俸_base", "工程_base")} == {("官俸_base", "内库", 6), ("工程_base", "节慎库", 5)}
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "辽饷"})} == {"常盈库"}
-    assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "剿饷"})} == {"国库"}
+    assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "剿饷"})} == {"节慎库"}
     # It loses silver on the road there, and none to the ministry's vault.
     assert remitted(court, "南直隶 / 南京")["辽饷"] == pytest.approx(5.9535 * .82 * .95)
     # The palace treasury hands over the whole month's pay; nothing is lost on a ministry road.
