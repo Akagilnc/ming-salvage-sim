@@ -97,9 +97,6 @@ def auth_file(path: Path, *, expired: bool) -> None:
 
 def mcp_url(args: tuple[str, ...], kwargs: dict[str, object]) -> str | None:
     cwd = Path(str(kwargs.get("cwd") or "."))
-    if args[0] == "claude":
-        config = json.loads(args[args.index("--mcp-config") + 1])
-        return config["mcpServers"].get("court", {}).get("url")
     if args[0] == "grok":
         config = cwd / ".grok" / "config.toml"
         if not config.is_file():
@@ -138,25 +135,11 @@ def reply_for(name):
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
     native = {"ok": current_run.get().ctx.agent.name, "empty": "empty"}.get(mode)
-    if binary in {"grok", "pi"} and native and (stream := recorded_stream(binary, native)):
+    if native and (stream := recorded_stream(binary, native)):
         return [stream]
     error = "down" if mode == "error" else None
     events: list[dict[str, object]]
-    if binary == "claude":
-        events = [
-            {"type": "stream_event", "event": {
-                "type": "content_block_delta",
-                "delta": {"type": "text_delta", "text": chunk},
-            }}
-            for chunk in chunks
-        ]
-        if chunks and current_run.get().ctx.agent.name == "rumour":
-            # A completed tool round can stream prose which the final result omits.
-            events[:0] = [events[0], {"type": "stream_event", "event": {
-                "type": "message_delta", "delta": {"stop_reason": "tool_use"},
-            }}]
-        events.append({"type": "result", "is_error": bool(error), "result": error or "".join(chunks)})
-    elif binary == "grok":
+    if binary == "grok":
         events = [{"type": "text", "data": chunk} for chunk in chunks]
         events.append({"type": "error", "message": error} if error else {"type": "end"})
     else:
@@ -199,8 +182,7 @@ def install_process(monkeypatch, *, mode: str = "ok"):
             raise FileNotFoundError(2, "No such file or directory", args[0])
         if mode == "retry" and agent == "NightDeclaration":
             translations = [info for _, info in calls if info["agent"] == "NightDeclaration"]
-            translations[-1]["stdin_bytes"] = kwargs["stdin"].read()
-            kwargs["stdin"].seek(0)
+            translations[-1]["prompt"] = Path(args[args.index("--prompt-file") + 1]).read_text(encoding="utf-8")
         if mode == "exit" or ("--model" in args and args[args.index("--model") + 1] == "rejected-model"):
             output.feed_eof()
             proc.returncode = 1
@@ -408,12 +390,9 @@ def assert_scene(state: dict[str, object], events: asyncio.Queue, game_db: Path)
 
 @pytest.mark.parametrize(
     ("channel", "mode"),
-    [(("claude-cli", "", ""), "ok"), (("claude-cli", "sonnet", "native-unknown"), "ok"),
-     (("grok", "", ""), "ok"), (("grok", "grok-4.7", "medium"), "ok"),
+    [(("grok", "", ""), "ok"), (("grok", "grok-4.7", "medium"), "ok"),
      (("pi", "", ""), "ok"), (("pi", f"{PI_MODEL}:high", "native-unknown"), "ok"),
-     (("claude-cli", "", ""), "retry"),
-     (("claude-cli", "", ""), "exit"), (("claude-cli", "", ""), "error"),
-     (("grok", "", ""), "exit")],
+     (("grok", "", ""), "retry"), (("grok", "", ""), "exit"), (("grok", "", ""), "error")],
 )
 def test_process_subscription_scene_lands_and_streams(
     game_db: Path, monkeypatch, clock, channel: tuple[str, str, str], mode: str
@@ -440,12 +419,12 @@ def test_process_subscription_scene_lands_and_streams(
     assert state["settings"]["model"] == model
     assert calls
     for args, _ in calls:
-        assert args[0] == ("claude" if backend == "claude-cli" else backend)
+        assert args[0] == backend
         if model:
             assert args[args.index("--model") + 1] == model
         else:
             assert "--model" not in args
-        flag = {"claude-cli": "--effort", "grok": "--reasoning-effort", "pi": "--thinking"}[backend]
+        flag = {"grok": "--reasoning-effort", "pi": "--thinking"}[backend]
         assert args[args.index(flag) + 1] == (effort or "low")
     args, scene_info = next(call for call in calls if call[1]["agent"] == "scene")
     assert args[args.index("--session-id" if backend == "pi" else "--resume") + 1] == state["game"]["night"]["id"]
@@ -471,7 +450,7 @@ def test_process_subscription_scene_lands_and_streams(
         assert all(args[args.index("--resume") + 1] == translation_args[translation_args.index("--session-id") + 1]
                    for args, _ in translations[1:])
         # The second turn hands the host the rule the recorded reply broke and what to do about it.
-        feedback = feedback_payload(translations[1][1]["stdin_bytes"].decode())
+        feedback = feedback_payload(translations[1][1]["prompt"])
         assert set(feedback) == {"field", "current", "expected", "action"}
         assert (feedback["field"], feedback["expected"]) == ("decrees[0].people[0]", {"catalogue": "person"})
     if backend == "grok":
@@ -672,8 +651,8 @@ MONTH_CALLS = FAILED_CALLS + Counter({"rumour": 1, "matters": 1, "petition": 1, 
     (("codex", "before"), "opening_db", FAILED_CALLS),
     # The provider ended the answer as cut short, then the stream drops: the same failure.
     (("codex", "length"), "opening_db", FAILED_CALLS),
-    (("claude-cli", None), "secret_night", MONTH_CALLS + Counter({"work": 1, "secret_report": 1, "deliberation": 1})),
-    (("claude-cli", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1})),
+    (("pi", None), "secret_night", MONTH_CALLS + Counter({"work": 1, "secret_report": 1, "deliberation": 1})),
+    (("pi", None), "backed_night", MONTH_CALLS + Counter({"NightDeclaration": 1, "deliberation": 1, "work": 1})),
 ], indirect=["game_db"])
 def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Path, expected_calls) -> None:
     backend, drop = channel
@@ -696,20 +675,20 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     app = create_app(game_db.parent)
     with TestClient(app) as client:
         settings = {
-            "backend": "claude-cli" if backend == "claude-cli" else "pi",
-            "model": PI_MODEL, "effort": "medium",
+            "backend": "pi", "model": PI_MODEL, "effort": "medium",
             "month_model": {"backend": backend, "model": {"api": CHAT_MODEL, "codex": CODEX_MODEL}.get(backend, PI_MODEL),
                             "effort": "high", "base_url": "https://month.example.test/v1", "api_key": "month-key"},
         }
-        open_game(client, settings if backend == "claude-cli" else {"backend": "claude-cli", "model": "stale-model"}, game_db)
-        if backend != "claude-cli":
+        waiting = expected_calls["deliberation"]  # A dismissed night is already being translated.
+        open_game(client, settings if waiting else {"backend": "grok", "model": "stale-model"}, game_db)
+        if not waiting:
             client.portal.call(app.state.web.game.drain)
             assert not calls
         client.post("/actions", json={"action": "settings", "settings": settings}).raise_for_status()
-        if backend == "pi":
+        if expected_calls["scene"]:
             client.post("/actions", json={"action": "open"}).raise_for_status()
             client.post("/actions", json={"action": "say", "words": "宣王承恩"}).raise_for_status()
-        if backend in {"pi", "claude-cli"}:
+        if backend == "pi":
             client.post("/actions", json={"action": "dismiss"}).raise_for_status()
             client.portal.call(app.state.web.game.drain)
         state = play_month(client)
@@ -731,13 +710,9 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
         )
     for args, info in calls:
         if info["agent"] in {"scene", "NightDeclaration"}:
-            assert args[0] == ("claude" if backend == "claude-cli" else "pi")
-            flag = "--effort" if backend == "claude-cli" else "--thinking"
-            assert args[args.index(flag) + 1] == "medium"
+            assert args[0] == "pi" and args[args.index("--thinking") + 1] == "medium"
         else:
-            assert args[0] == ("claude" if backend == "claude-cli" else backend)
-            flag = {"claude-cli": "--effort", "pi": "--thinking"}[backend]
-            assert args[args.index(flag) + 1] == "high"
+            assert args[0] == backend and args[args.index("--thinking") + 1] == "high"
     # A completed answer is never asked for again: no request of a run repeats an earlier one.
     assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
     # Only a drop after completion is logged as one; the player sees neither it nor a retry.
@@ -754,8 +729,10 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     {"month_model": {"backend": "api", "model": CHAT_MODEL, "base_url": ""}},
 ])
 def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch, optional):
+    monkeypatch.setenv("HOME", str(game_db.parent))
+    monkeypatch.setenv("USERPROFILE", str(game_db.parent))
     calls = install_process(monkeypatch)
-    settings = {"backend": "claude-cli", "model": "sonnet", "effort": "medium", **optional}
+    settings = {"backend": "grok", "model": "grok-4.7", "effort": "medium", **optional}
     (game_db.parent / "settings.json").write_text(json.dumps(settings))
     app = create_app(game_db.parent)
     with TestClient(app) as client:
@@ -767,9 +744,9 @@ def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch,
         assert play_month(client)["game"]["date"]["month"] == 11
         assert calls
         for args, _ in calls:
-            assert args[0] == "claude"
-            assert args[args.index("--model") + 1] == "sonnet"
-            assert args[args.index("--effort") + 1] == "medium"
+            assert args[0] == "grok"
+            assert args[args.index("--model") + 1] == "grok-4.7"
+            assert args[args.index("--reasoning-effort") + 1] == "medium"
         if not optional:
             calls.clear()
             settings["month_model"] = {"backend": "pi", "model": PI_MODEL, "effort": "high"}
@@ -916,10 +893,7 @@ def test_pi_empty_assistant_is_not_a_transport_failure(
     assert state["game"]["failure"]["status"] == "failed"
 
 
-@pytest.mark.parametrize(("backend", "mode"), [
-    ("grok", "exit"), ("grok", "missing"), ("pi", "error"),
-    ("claude-cli", "exit"), ("claude-cli", "error"),
-])
+@pytest.mark.parametrize(("backend", "mode"), [("grok", "exit"), ("grok", "missing"), ("pi", "error")])
 def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, mode: str, game_db: Path) -> None:
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -927,7 +901,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     install_process(monkeypatch)
     app = create_app(game_db.parent)
     with TestClient(app) as client:
-        open_game(client, {"backend": "claude-cli", "model": "sonnet", "effort": "medium",
+        open_game(client, {"backend": "pi", "model": PI_MODEL, "effort": "medium",
                            "month_model": {"backend": backend, "model": "unknown-native", "effort": "native-unknown"}}, game_db)
         for action in ({"action": "open"}, {"action": "say", "words": "宣王承恩"}, {"action": "dismiss"}) if mode == "exit" else ():
             client.post("/actions", json=action).raise_for_status()
@@ -939,11 +913,11 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     assert calls
     # Verify every CLI call carries the expected native model, effort and fresh session flags.
     for args, _ in calls:
-        assert args[0] == ("claude" if backend == "claude-cli" else backend)
+        assert args[0] == backend
         assert args[args.index("--model") + 1] == "unknown-native"
         assert "--session-id" in args
         assert "--resume" not in args
-        flag = {"grok": "--reasoning-effort", "pi": "--thinking", "claude-cli": "--effort"}[backend]
+        flag = {"grok": "--reasoning-effort", "pi": "--thinking"}[backend]
         assert args[args.index(flag) + 1] == "native-unknown"
     failure = state["game"]["failure"]
     assert {"type", "message", "log"} <= failure["payload"].keys()
