@@ -152,6 +152,17 @@ async def pass_month(page: Page, web: Web) -> None:
     await ready(page, in_papers, MONTH_MS)
 
 
+async def force(page: Page) -> None:
+    """The outer court sealed the decree back; the emperor issues it over their heads, as the desk offers."""
+    papers = page.get_by_role("dialog", name="奏疏", exact=True)
+    # By its label alone: another option's note also speaks of 强颁.
+    option = papers.locator(".decision-option").filter(has=page.locator(".decision-option-label", has_text="强颁"))
+    await option.click()
+    await expect(option).to_have_attribute("aria-pressed", "true")
+    await papers.get_by_role("button", name="落朱批", exact=True).click()
+    await unless_failed(page, expect(papers.get_by_text("已批：强颁")).to_be_visible(timeout=REPLY_MS), REPLY_MS)
+
+
 def audit(web: Web) -> Item:
     assert web.game is not None
     return web.game.court.read.read_records("audit")
@@ -164,12 +175,37 @@ def journey(records: Item, person: str) -> tuple[Item, dict[str, Item]]:
     return entity["data"], facts
 
 
-def still_travelling(records: Item, person: str, months: int) -> bool:
+def on_decree(records: Item, facts: dict[str, Item]) -> dict[str, Item]:
+    """The latest fact of each kind on the decree the appointee received."""
+    decree = facts.get("decreed", {}).get("decree_id")
+    return {f["kind"]: f for f in records["facts"] if f["entity_id"] == decree}
+
+
+def verdict(records: Item, facts: dict[str, Item]) -> str | None:
+    return on_decree(records, facts).get("deliberation", {}).get("detail", {}).get("verdict")
+
+
+def forced(records: Item, facts: dict[str, Item]) -> bool:
+    return on_decree(records, facts).get("ruled", {}).get("detail", {}).get("disposition") == "forced"
+
+
+def turned_back(records: Item, person: str) -> bool:
+    """Sealed back by the outer court and not yet ruled on: the emperor's move."""
     facts = journey(records, person)[1]
-    if "arrived" in facts or verdict(records, facts) not in (None, "准"):
+    return verdict(records, facts) == "驳" and "ruled" not in on_decree(records, facts)
+
+
+def still_travelling(records: Item, person: str) -> bool:
+    facts = journey(records, person)[1]
+    if "arrived" in facts:
         return False
+    landed = on_decree(records, facts).get("landed")
+    if landed is None:
+        # Not yet before the outer court, which a few months must settle. A decree turned back and left so never travels.
+        return verdict(records, facts) is None and len(desks(records)) < DEPARTURE_PATIENCE
     if "departed" not in facts:
-        return months < DEPARTURE_PATIENCE
+        # Counted from the month the decree took force, so a forced one waits as long as an approved one.
+        return sum(month > (month_of(landed) or month) for month in desks(records)) < DEPARTURE_PATIENCE
     today = next(e["data"] for e in records["entities"] if e["kind"] == "calendar")
     due = facts["departed"]["arrival_date"]
     # One month past the recorded arrival date is a missed arrival, not a slow road.
@@ -201,9 +237,11 @@ async def play(inputs: Appointment) -> Played:
             await page.goto(url)
             await page.get_by_role("button", name="新开一局", exact=True).click()
             await audience(page, inputs)
-            while still_travelling(audit(web), inputs.person, months):
+            while still_travelling(audit(web), inputs.person):
                 await pass_month(page, web)
                 months += 1
+                if turned_back(audit(web), inputs.person):
+                    await force(page)
             assert web.game is not None
             save = web.game.court.db_path
         except Exception as error:
@@ -223,14 +261,6 @@ def same_region(records: Item, *territories: str) -> bool:
     # A whereabouts is a territory or, one level coarser, the great region itself.
     found = {regions.get(name) or (name if name in regions.values() else None) for name in territories}
     return len(found) == 1 and None not in found
-
-
-def verdict(records: Item, facts: dict[str, Item]) -> str | None:
-    decree = facts.get("decreed", {}).get("decree_id")
-    return next(
-        (f["detail"].get("verdict") for f in records["facts"] if f["kind"] == "deliberation" and f["entity_id"] == decree),
-        None,
-    )
 
 
 def arrival(records: Item, inputs: Appointment, data: Item, facts: dict[str, Item]) -> Results:
@@ -269,8 +299,11 @@ class LedgerShowsArrival(Evaluator[Appointment, Played]):
         }
         ruling = verdict(records, facts)
         if ruling not in (None, "准"):
-            # A rejection by the outer court is legal play, but a trial that never reached arrival is not a pass.
-            return results | {"outer_court": ruling, "arrived": EvaluationReason(False, f"外廷议处「{ruling}」，没有走到到任")}
+            results["outer_court"] = ruling
+            if not forced(records, facts):
+                # A rejection is legal play, but the trial answers it by forcing the decree; left standing, it never arrives.
+                return results | {"arrived": EvaluationReason(False, f"外廷议处「{ruling}」，未见强颁，没有走到到任")}
+            results["emperor_ruled"] = "强颁"
         return results | {
             "seat_held": EvaluationReason(holders == [inputs.person], f"{seat} holders={holders}"),
         } | arrival(records, inputs, data, facts)
@@ -289,7 +322,11 @@ def month_of(fact: Item) -> Month | None:
 def desks(records: Item) -> list[Month]:
     """The months whose desk was laid out: each follows a month the player closed."""
     closed = sorted({month for f in records["facts"] if f["kind"] == "advanced" and (month := month_of(f))})
-    return [(year + month // 12, month % 12 + 1) for year, month in closed]
+    return [following(month) for month in closed]
+
+
+def following(month: Month) -> Month:
+    return (month[0] + month[1] // 12, month[1] % 12 + 1)
 
 
 def laid(records: Item, month: Month, kind: str, section: str | None) -> list[Item]:
@@ -320,19 +357,19 @@ class DeskLaidEachMonth(Evaluator[Appointment, Played]):
 
 @dataclass
 class DecreeTakenUp(Evaluator[Appointment, Played]):
-    """The month after the decree stands, it is worked or recorded as unhandled (P1, ADR 0165)."""
+    """The month after the decree takes force, approved or forced, it is worked or recorded as unhandled (P1, ADR 0165)."""
 
     def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
         records = ctx.output.records
         facts = journey(records, ctx.inputs.person)[1]
-        if not (months := desks(records)) or verdict(records, facts) not in (None, "准"):
-            return {}  # A rejected decree never took effect, so nothing is owed on it.
+        landed = on_decree(records, facts).get("landed")
+        if landed is None or (took_force := month_of(landed)) is None or (owed := following(took_force)) not in desks(records):
+            return {}  # Never in force, or no month passed since: nothing is owed on it yet.
         decree = facts.get("decreed", {}).get("decree_id")
-        # The trial decrees in its first month, so the work is owed on the first desk, not a later one.
+        # Owed on the desk after it took force: not later, and not the report that it was turned back.
         worked = [f["detail"] for f in records["facts"]
-                  if f["kind"] == "worked" and f["entity_id"] == decree and month_of(f) == months[0]]
-        results: Results = {"decree_worked": EvaluationReason(
-            bool(worked), f"{months[0][0]}-{months[0][1]} 有 {len(worked)} 条办事记录")}
+                  if f["kind"] == "worked" and f["entity_id"] == decree and month_of(f) == owed]
+        results: Results = {"decree_worked": EvaluationReason(bool(worked), f"{owed[0]}-{owed[1]} 有 {len(worked)} 条办事记录")}
         if any(detail.get("unhandled") for detail in worked):
             results["decree_unhandled"] = "接不住"
         return results
