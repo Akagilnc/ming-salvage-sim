@@ -150,7 +150,7 @@ npm --prefix web run e2e
 evals/run.sh
 ```
 
-脚本先同步 Python 与前端依赖，再用真模型在浏览器里走完一条线并按账本判分，约十分钟。需要 `uv`、npm、Google Chrome，并已登录 codex CLI。每次运行都会重建开局模板 `~/.ming/opening.sqlite`。每局的存档、模型调用记录、截图和回放保存在 `evals/runs/`（不进仓库）。
+脚本先同步 Python 与前端依赖，再用真模型在浏览器里走完一条线并按账本判分，约十分钟。需要 `uv`、npm、Google Chrome，并已登录 codex CLI。每次运行都会重建开局模板 `~/.ming/opening.sqlite`。每局的账本、模型调用记录和截图保存在 `evals/runs/`（不进仓库）；没有全绿的局另留存档和回放。
 
 ### 读表示范：月历与夜
 
