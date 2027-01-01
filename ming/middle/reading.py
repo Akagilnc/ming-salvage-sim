@@ -216,7 +216,7 @@ class Records:
             "unpaid_last_month_wan": {k: row["unpaid_wan"] for k, row in monthly.items() if row["unpaid_wan"]},
             "last_month_payments_wan": monthly,
             "army_arrears": self._army_arrears(identity),
-            "provincial_fiscal": self._provincial_fiscal(identity),
+            "provincial_fiscal": self.provincial_fiscal(identity),
         }
         if cuts := self._fiscal_cuts(date, identity):
             result["fiscal_cuts"] = cuts
@@ -240,7 +240,7 @@ class Records:
             result["official_salary_arrears"] = {"total_wan": round(remaining, 2), "months": int(row["months"])}
         return result
 
-    def _provincial_fiscal(self, identity: Identity) -> list[Item]:
+    def provincial_fiscal(self, identity: Identity) -> list[Item]:
         rows: list[Item] = []
         for region in self.entities(identity, kind="region"):
             if not settling_province(region):

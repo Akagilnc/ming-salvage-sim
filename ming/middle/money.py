@@ -275,15 +275,15 @@ def is_loan(change: Change) -> bool:
 
 
 def check_money(fact: Fact, change: Change, path: str) -> None:
+    if change.purpose == "官俸" and (change.field != "taels" or not change.counterpart or change.counterpart.entity_type != "region"):
+        fail(path, change.model_dump(), "taels、counterpart 为 region", "补发外官旧俸须指明所属省。")
     if is_loan(change):
         if (fact.entity_type != "account" or change.field not in MONEY_FIELDS or change.counterpart is None
                 or change.counterpart.entity_type != "account"
                 or (change.field == "forgiven_taels" and change.purpose is not None)):
             fail(path, change.model_dump(), "两库间的借还或豁免", "核对账户与 counterpart。")
-        if change.field == "forgiven_taels":
-            return
     if change.field != "taels":
-        if change.counterpart is not None:
+        if change.counterpart is not None and change.field != "forgiven_taels":
             fail(path + ".counterpart", change.counterpart.model_dump(), "省略",
                  "删掉 counterpart。它只属于钱粮往来，重交整份。")
         return
@@ -302,7 +302,7 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
     if kind in {"army", "fiscal"} and change.purpose is None:
         fail(path + ".purpose", None, ["补欠", "当月饷", "犒赏", "专项"],
              "付给军队或财政科目的款补上 purpose，重交整份。")
-    if fact.entity_type == "affair" and kind not in {"army", "fiscal"}:
+    if fact.entity_type == "affair" and kind not in {"army", "fiscal", "region"}:
         change.purpose = None
     if change.value > 0:
         fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
@@ -311,13 +311,17 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
 
 def arrears_taels(row: Item) -> Decimal:
     if "arrears_taels" not in row:
-        row["arrears_taels"] = Decimal(str(max(0, row["data"].get("arrears", 0)))) * WAN
+        data = row["data"]
+        if row["kind"] == "region" and SETTLEMENT not in data.get("fiscal", {}):
+            fail("counterpart", row["key"], "有官俸账的省份", "核对外官所属省。")
+        owed = data["fiscal"][SETTLEMENT]["st"].get("官俸欠", 0) if row["kind"] == "region" else data.get("arrears", 0)
+        row["arrears_taels"] = Decimal(str(max(0, owed))) * WAN
     return row["arrears_taels"]
 
 
-def remaining_arrears(data: Item, taels: float) -> float:
+def remaining_arrears(owed: float, taels: float) -> float:
     # Reserved silver limits subsequent payments, but only delivered silver clears debt.
-    return max(0.0, data.get("arrears", 0) - taels / WAN)
+    return max(0.0, owed - taels / WAN)
 
 
 def against_obligation(sent: Decimal, due: Decimal, rate: Decimal = Decimal(0)) -> tuple[Decimal, Decimal]:
@@ -377,13 +381,15 @@ def money_amounts(
         rate = Decimal(str(central_loss("jingyun", projected)))
     delivered = None
     row = projected.get(recipient) if recipient else None
-    if recipient is not None and row is not None and change.purpose in {"补欠", "当月饷"}:
-        owes = has_obligation(change.purpose, recipient[0], row["data"])
+    if recipient is not None and row is not None and (
+        change.purpose == "官俸" or recipient[0] in {"army", "fiscal"} and change.purpose in {"补欠", "当月饷"}
+    ):
+        owes = change.purpose == "官俸" or has_obligation(change.purpose, recipient[0], row["data"])
         if owes or payer.kind == "affair":
-            limit = "arrears_taels" if change.purpose == "补欠" else "month_remaining"
+            limit = "month_remaining" if change.purpose == "当月饷" else "arrears_taels"
             date = projected["calendar", "world"]["data"]
             prior = current_paid(row["data"], date) if change.purpose == "当月饷" else 0
-            if change.purpose == "补欠":
+            if limit == "arrears_taels":
                 arrears_taels(row)
             elif limit not in row:
                 row[limit] = Decimal(str(max(0, obligation(recipient, projected) - prior))) * WAN if owes else Decimal(0)
@@ -393,8 +399,8 @@ def money_amounts(
             row[limit] -= delivered
             if owes and change.purpose == "当月饷":
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
-            elif owes:
-                receipt["arrears"] = remaining_arrears(row["data"], float(delivered))
+            elif owes and change.purpose == "补欠":
+                receipt["arrears"] = remaining_arrears(row["data"]["arrears"], float(delivered))
     return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
             **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt, amount
 
@@ -429,7 +435,7 @@ def transfer_credit(target: Entity, taels: float) -> Item:
         return credit_store(target, taels)
     if target.kind in ("account", "person"):
         return {"taels": target.data.get("taels", 0) + taels}
-    return {"arrears": remaining_arrears(target.data, taels)}
+    return {"arrears": remaining_arrears(target.data.get("arrears", 0), taels)}
 
 
 def region_transfer(
@@ -500,7 +506,18 @@ def send(target: Entity, receipt: Item, projected: dict[tuple[str, str], Item],
         receipt = {**receipt, "transfer_id": str(cargo.id)}
         if target.kind == "affair":
             index_parcel(cargo.snapshot(), projected.get(("affair", target.key)), projected.get(("region", destination)))
-    record(target, "received", receipt, transfer_credit(target, receipt["actual"]) if changes is None else changes)
+    receive(target, receipt, transfer_credit(target, receipt["actual"]) if changes is None else changes, record)
+
+
+def receive(target: Entity, receipt: Item, changes: Item, record: Callable[..., None]) -> None:
+    if target.kind == "region" and SETTLEMENT in target.data.get("fiscal", {}):
+        fiscal = RegionFiscal.read(target)
+        paid = receipt["actual"] if receipt["purpose"] == "官俸" else 0
+        if paid:
+            fiscal = fiscal.with_store(官俸欠=remaining_arrears(fiscal.st.官俸欠, paid))
+            changes.update(fiscal.changes(target))
+        receipt.update(salary_paid_taels=paid, salary_arrears_after_taels=fiscal.st.官俸欠 * WAN)
+    record(target, "received", receipt, changes)
 
 
 def receipt_detail(flow: Item, detail: Item) -> Item:
@@ -542,7 +559,7 @@ def record_receipts(
     if fact.entity_type == "affair":
         distribute(projected["affair", fact.entity], -debit, recipient, known, record)
     if fact.entity_type == "affair" or is_loan(change):
-        record(recipient, "received", receipt, changes)
+        receive(recipient, receipt, changes, record)
     else:
         send(recipient, receipt, projected, record, changes)
 
