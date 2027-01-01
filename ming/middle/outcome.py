@@ -29,7 +29,7 @@ def landed(ledger: Ledger, identity: Identity, ids: Sequence[str], date: Item) -
 
 
 def net_payment(detail: Item) -> float:
-    return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
+    return detail.get("paid", 0) - detail.get("loss", 0)
 
 
 def changed_figures(detail: Item) -> Item:

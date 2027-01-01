@@ -5,6 +5,8 @@ import json
 from functools import cache
 from pathlib import Path
 
+from ming.middle.opening import CONTENT
+
 # 万两. The replay fixture adds an 800 万 gold mine to the production opening.
 OPENING_TAXES = {"起运": 55.86291410018206, "盐税": 11, "商税": 7 * 75 / 77}
 OPENING_INCOME = sum(OPENING_TAXES.values())
@@ -20,15 +22,10 @@ REPAIRS = 5.8
 ENGINEERING = 5
 OPENING_NET = OPENING_INCOME - ARMY_PAY - 6 - ENGINEERING - REPAIRS
 REPLAY_TREASURY = (320 + OPENING_NET + REPLAY_MINE) * 10_000
-GUOKU_ORDER = [
-    "军饷",
-    "官俸_base",
-    "赈灾_base",
-    "工程_base",
-    "建筑维护_base",
-]
+ROUTINE = ["官俸_base", "赈灾_base", "工程_base", "建筑维护_base"]
+GRANT_ITEMS = [i["key"] for i in json.loads((CONTENT / "fiscal_config.json").read_text())["items"] if "region" in i]
+GUOKU_ORDER = ["军饷", *GRANT_ITEMS, *ROUTINE]
 SHORTAGE_AVAILABLE = OPENING_INCOME + REPLAY_MINE - ARMY_PAY
-SHORTAGE_DUE = 2000 + ENGINEERING + REPAIRS
 
 RECORDED = Path(__file__).parent
 INVALID_RECORDING = json.loads((RECORDED / "night_invalid.json").read_text())
