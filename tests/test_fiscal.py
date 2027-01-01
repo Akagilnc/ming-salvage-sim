@@ -219,15 +219,18 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(balance)
 
 
-def test_fallen_province_loses_its_store(game_db):
+def test_what_falls_to_the_enemy_loses_its_store_and_its_pay(game_db):
     with closing(Court(game_db)) as court:
         pin_store(court, "南直隶 / 南京", 省库库银=5.0)
+        pin(court, "army", 东江镇={"owner_power": "后金"})
         region = court.record(("region", "南直隶 / 南京"), [("changed", {})], {"controlled_by": "后金"})
         court.settle_accounts(calendar := court.read.calendar())
         region, = court.read.entities("audit", kind="region", key=region.key)
         assert region.data["fiscal"]["settle"]["st"]["省库库银"] == 0.0
         loss, = court.read.facts("audit", kind="province_lost", entity_id=region.id)
         assert loss.detail == {"date": calendar.data, "lost": 5.0, "unit": "万两"}
+        army, = court.read.entities("audit", kind="army", key="东江镇")
+        assert not court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
@@ -273,11 +276,11 @@ def test_grants_are_paid_in_listed_order_and_only_paid_silver_reaches_the_provin
 
 
 def test_raising_tax_bases_increases_monthly_treasury_income(player):
-    player.submit_facts([fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10)])
+    player.submit_facts([fact("fiscal", "盐税_base", value=30), fact("fiscal", "商税_base", value=10), fact("fiscal", "盐税_rate", value=80)])
     assert player.press()["failure"] is None
     court = player.client.app.state.web.game.court
     income = court.read.facts("audit", kind="monthly_income", detail={"account": "国库"})
-    for category, expected in (("盐税", 30), ("商税", 10 * 75 / 77)):
+    for category, expected in (("盐税", 30 * .8), ("商税", 10 * 75 / 77)):
         assert sum(f.detail["amount"] for f in income if f.detail["category"] == category) == pytest.approx(expected)
 
 
