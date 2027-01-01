@@ -107,7 +107,7 @@ k=action力度系数(ΣCost仅含action银,Due不入;Cost>0 action其 delta/scal
 > **赈济不入重标 Due 表**:`赈济` 是 `_DUE_KEYS` 第 4 科目,但非史实常设月支——按 action/事件设额经 `p.Due.赈济` 传入、缺省 settle_tick 取 0、且不积欠(`NewDebt_4≡0`,见 §3);故上表 Due 只列史实锚定的常设三项 军饷/官俸/宗禄。
 > **#585 收尾状态**:全 15 布政司首 tick golden 末态已按重标值重算并落 `tests/test_fiscal_substrate_bridge.py::test_all_15_regular_provinces_first_tick_golden`；比较统一用 `math.isclose(..., abs_tol=1e-3)`，显式保留非 0 绝对容差，避免省库库银/欠账近零时退化成纯相对比较。
 
-> **#70/#585 shadow 阶段 riders(grill 定)**:无 hub 时各省 `起运到京` 只算/打印、不汇国库(hub 是单独项,ADR 0019);`拨付gross`(京运补)按史实**静态 seed**(边镇有/内地 0；辽东/皮岛例外为 0——#1889 后无军受领),hub 项以后才让它动态化;全 15 布政司 + 辽东 + 皮岛/东江均在 shadow/cutover tick,tlog 出史实量级(江南盈余 / 边镇陕晋辽赤字死亡螺旋 / 藩王重省宗禄拖累)。边镇「收入<义务→死亡螺旋」是**有意求生压力**(非配平 bug)。
+> **#70/#585 shadow 阶段 riders(grill 定)**:无 hub 时各省 `起运到京` 只算/打印、不汇国库(hub 是单独项,ADR 0019);`拨付gross`(京运补；现为 `content/fiscal_config.json` 中带 `region` 的国库支出科目，见 ADR 0168)按史实**静态 seed**(边镇有/内地 0；辽东/皮岛例外为 0——#1889 后无军受领),hub 项以后才让它动态化;全 15 布政司 + 辽东 + 皮岛/东江均在 shadow/cutover tick,tlog 出史实量级(江南盈余 / 边镇陕晋辽赤字死亡螺旋 / 藩王重省宗禄拖累)。边镇「收入<义务→死亡螺旋」是**有意求生压力**(非配平 bug)。
 
 **port TODO(spike→真引擎时补,非当前 spine 缺陷):**
 - recurring obligation 持久化:k=0(穷省)时军事/俸禄类强制转 Due 成债(停饷即叛),工程营建类挂起进度 0——需 spec 显式锁。
