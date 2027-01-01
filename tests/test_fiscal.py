@@ -45,6 +45,9 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
     assert pay.detail["account"] == "陕西"
     assert pay.detail["limit_reason"] == ("balance" if override else None)
     assert army.data["month_paid"]["amount"] == pytest.approx(available)
+    assert army.data["living"]["军饷"] == pytest.approx({
+        "当前": available, "最低": 2.52, "期望": 5.88, "低于期望": int(bool(override)), "低于最低": 0, "零收": 0,
+    })
     assert army.data["arrears"] == pytest.approx(25 + 5.88 - available)
     assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": (35.9535 - 14.7235) * .82 - 3.45 - 4})
 
@@ -194,7 +197,8 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
     if initial:
         player.submit_facts(initial)
     player.night(decree("准南京奏留起运银。"))
-    steps["work"] = ordered({"facts": [fact("region", key, remittance_retention=new)]}).model()
+    work = ordered({"facts": [fact("region", key, "奉禁减耗，奏留起运", remittance_retention=new, meltage_rate=.1)]})
+    steps["work"] = work.model()
     read = player.client.app.state.web.game.court.read
     balance = 0
     for month, rate in [(10, prior), (11, new)]:
@@ -209,7 +213,21 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         balance += retained - 3.45 - 4
         assert receipt.detail["pool"] == pytest.approx(pool)
         assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
-        assert retention.detail["meltage"] == pytest.approx(35.9535 * .82 * .14)
+        assert retention.detail["meltage"] == pytest.approx(35.9535 * .82 * (.14 if month == 10 else .1))
+        block = work.inputs[-1]["fiscal_pressure"]["living"]
+        south = next(line for line in block if line.startswith(key))
+        assert ("官 81275 40000 81275 0 0 0 0" if month == 10 else "官 69482 40000 81275 0 1 0 0") in south
+        north = next(line for line in block if line.startswith("北直隶"))
+        if month == 10:
+            assert "官 8618 20000 28618 20000 1 1 0" in north
+            assert "蓟镇兵 70232 36000 80600 170368 1 0 0" in north
+            assert any("宗 18828 109900 91072 1 0" in line for line in block)
+        else:
+            assert "蓟镇兵 0 36000 80600 250968 2 1 1" in north
+        visible, = read.entities("open", kind="region", key=key)
+        assert "living" not in visible.data and "meltage_rate" not in visible.data
+        assert "火耗率" not in visible.data["fiscal"]["settle"]["p"]
+        assert "meltage_rate" not in str(read.query("open", "region", key))
         assert "C_地方截留" not in region.data["fiscal"]["settle"]["st"]
         assert retention.detail["retained"] == pytest.approx(retained)
         assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(balance)
@@ -529,6 +547,7 @@ def test_decreed_provincial_grant_changes_only_the_named_quota(player, quota):
     read = player.client.app.state.web.game.court.read
     region, = read.entities("audit", kind="region", key="陕西")
     assert region.data["fiscal"]["settle"]["p"]["拨付gross"] == quota
+    assert "火耗率" not in str(read.query("open", "region", "陕西"))
     assert state["treasury_detail"]["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()) - GRANTS["陕西"] + quota)
 
 
