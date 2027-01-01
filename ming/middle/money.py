@@ -11,9 +11,8 @@ from ming.middle.calendar import CAPITAL_REGION
 from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
-from ming.middle.view import DEBT_PREFIX, EntityView
+from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
-WAN = 10_000
 MING = "大明"
 SETTLEMENT = "settle"
 
@@ -536,7 +535,6 @@ def record_receipts(
         **({"loss": -amount - received} if -amount > received else {}),
         "source": fact.entity,
         "purpose": change.purpose,
-        # The open view follows the last write to each field, including a secret loan receipt.
         **({"changes": changes} if change.purpose == "借支" else {}),
     }, detail)
     if fact.entity_type == "affair":
