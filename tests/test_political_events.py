@@ -39,6 +39,7 @@ def court(player: Player) -> Court:
     return player.client.app.state.web.game.court
 
 
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_every_gate_resolves_on_opening(player, court: Court):
     events = court.read.entities("audit", kind="historical_event")
     # At the last opening date every gate is read, even behind a failing prerequisite.
