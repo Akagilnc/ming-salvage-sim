@@ -248,6 +248,8 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
 
 def standing(identity: Identity) -> ColumnElement[Any]:
     """The data column every reading of an entity as it stands goes by."""
+    if identity == "world":
+        return WORLD_DATA
     return OPEN_DATA if identity == "open" else E.data
 
 
@@ -436,7 +438,9 @@ OF_SECRET = or_(
 )
 # Anything as it stands, less what was last written in secret; an affair's dues go with its grant.
 # Outside paying orders, only balances change on accounts. They accumulate across writers.
-OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FIELD.c.key, null())).where(
+WORLD_DATA = type_coerce(func.json_remove(E.data, "$.soldier_ration_taels", "$.living"), JSON).label("data")
+OPEN_DATA = type_coerce(func.json_patch(func.json_remove(
+    WORLD_DATA, "$.fiscal.settle.p.火耗率", "$.meltage_rate"), select(func.json_group_object(FIELD.c.key, null())).where(
     FIELD.c.key.in_(PAYING_ORDERS) | (E.kind != "account") & written_in_secret(
         case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
     ) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
@@ -646,6 +650,17 @@ def fact_sources(identity: Identity, *, cutoff: int | None) -> Select[Any]:
     return query
 
 
+def fact_body(identity: Identity, query: Select[Any]) -> Select[Any]:
+    """Use the same detail column for the initial read and every continuation page."""
+    if identity != "open":
+        return query
+    detail = type_coerce(func.json_remove(
+        F.detail, "$.meltage", "$.changes.fiscal.settle.p.火耗率",
+        "$.changes.meltage_rate", "$.nominal.meltage_rate", "$.actual.meltage_rate",
+    ), JSON).label("detail")
+    return query.with_only_columns(*(detail if c.key == "detail" else c for c in query.selected_columns))
+
+
 def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = False) -> Select[Any]:
     if isinstance(identity, Officials) and identity.drafting:
         query = query.where(or_(F.kind.not_in(("petition", "choice", "endorsed")), F.date.is_distinct_from(DRAFTING)))
@@ -657,7 +672,7 @@ def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = Fal
             F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), link.label("link"),
         ).order_by(None)
     if identity == "open":
-        return query.add_columns(case((exposure == "balance", PAST_FLOWS)).label("postings"))
+        return fact_body(identity, query).add_columns(case((exposure == "balance", PAST_FLOWS)).label("postings"))
     if isinstance(identity, Officials):
         affair = E.id.table.alias().c
         query = query.add_columns(E.key.label("person"), select(affair.key).where(

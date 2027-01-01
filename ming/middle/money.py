@@ -122,6 +122,10 @@ def paid_in(data: Item, date: Item) -> bool:
     return data.get("month_paid", {}).get("date") == date
 
 
+def net_payment(detail: Item) -> float:
+    return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
+
+
 def current_paid(data: Item, date: Item) -> float:
     return data["month_paid"]["amount"] if paid_in(data, date) else 0
 

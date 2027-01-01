@@ -4,6 +4,7 @@ from collections.abc import Generator, Sequence
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger, facts_in_month
 from ming.middle.dispatch import Translation
+from ming.middle.money import net_payment
 from ming.middle.view import Identity, WAN, project, view_parameters, visible_facts
 
 RECEIPT = ("purpose", "source", "limit_reason", "loss", "salary_paid_taels", "salary_arrears_after_taels")
@@ -26,10 +27,6 @@ def landed(ledger: Ledger, identity: Identity, ids: Sequence[str], date: Item) -
         if (said := figures(row["kind"], row["key"], detail)) is not None:
             yield {"id": detail["item_id"], "kind": row["target"], "key": row["key"], "event": row["kind"],
                    **({"text": detail["text"]} if detail.get("text") else {}), **said}
-
-
-def net_payment(detail: Item) -> float:
-    return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
 
 
 def changed_figures(detail: Item) -> Item:
