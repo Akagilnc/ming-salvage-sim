@@ -267,7 +267,7 @@ class Records:
                 parts.append(" ".join([name, *("?" if v is None else str(round(v * WAN)) for v in amounts),
                                        *("?" if n is None else str(n) for n in runs)]))
         return [f'{date["year"]}-{date["month"]:02} 两（天下事私账，表内数字不写入叙事、见闻或请裁）｜省 库 中饱｜官/宗/军名 当前 最低 期望 累欠 连低于期望月 连低于最低月 连零收月'
-                '（宗省略最低及连低于最低）。当前为当月实领含补欠，官加实收火耗。官最低应俸，期望应俸加旧例火耗。兵最低实兵口粮，兵宗期望应饷应禄。',
+                '（宗省略最低及连低于最低）。当前为当月实领含补欠、犒赏，官加实收火耗。官最低应俸，期望应俸加旧例火耗。兵最低实兵口粮，兵宗期望应饷应禄。',
                 *(" | ".join(parts) for parts in lines.values())]
 
     @staticmethod

@@ -106,9 +106,9 @@ class Accounts:
         self.meltage: dict[str, tuple[float, float]] = {}
         receipts = FACT_ROWS.order_by(None).with_only_columns(
             F.entity_id, func.sum(F.detail["actual"].as_float()).label("paid"),
-        ).where((E.kind == "army") & (F.detail["purpose"].as_string() == "补欠") |
+        ).where((E.kind == "army") & F.detail["purpose"].as_string().in_(("补欠", "犒赏")) |
                 (E.kind == "region") & (F.detail["salary_paid_taels"].as_float() > 0)).group_by(F.entity_id)
-        self.backpay = {r["entity_id"]: r["paid"] / WAN for r in ledger.facts(query=receipts, kind="received", date=self.date)}
+        self.received = {r["entity_id"]: r["paid"] / WAN for r in ledger.facts(query=receipts, kind="received", date=self.date)}
         self.accounts = {e.key: e for e in self.rows if e.kind == "account"}
         self.config = {e.key: e for e in self.rows if e.kind == "fiscal"}
         self.regions_by_key = {e.key: e for e in self.rows if e.kind == "region"}
@@ -150,7 +150,7 @@ class Accounts:
             current = pay["prior_paid"] + net_payment(pay) + sum(
                 net_payment(p) for p in payments if p["category"] == "补发" + category)
             if category != "宗室禄米":
-                current += self.backpay.get(row.id, 0)
+                current += self.received.get(row.id, 0)
             if category == "地方官俸":
                 actual, custom = self.meltage[row.key]
                 minimum = expected
