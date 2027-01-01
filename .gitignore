@@ -67,3 +67,6 @@ web/coverage/
 temp_todo.md
 .aider*
 .gstack/
+
+# Eval trial records (saves, traces, screenshots)
+evals/runs/

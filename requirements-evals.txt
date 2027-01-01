@@ -1,0 +1,4 @@
+# 评测（evals/）专用依赖：本机跑评测时装；CI 只为类型检查装，不跑评测。
+# pydantic-evals 与 pydantic-ai-slim 同版本发布，须与 requirements.txt 一起装，让两者解算到同一版本。
+playwright==1.66.1
+pydantic-evals>=2.82.0

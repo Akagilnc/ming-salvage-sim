@@ -22,7 +22,8 @@ jobs:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements.txt
-      - run: pip install -r requirements.txt
+      # 评测依赖只为 pyright 能查 evals/；评测本身不在 CI 跑。两份一起装，版本一次解算。
+      - run: pip install -r requirements.txt -r requirements-evals.txt
       # P8 五项 + TID251 + PGH004。带码的 noqa 也不能豁免。
       - run: ruff check --ignore-noqa .
       # ruff 没有「豁免配置」开关，per-file-ignores 一出现就失败。
