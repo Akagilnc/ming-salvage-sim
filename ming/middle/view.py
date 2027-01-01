@@ -419,12 +419,12 @@ FROM_SECRET = or_(
 FIELD = func.json_each(E.data).table_valued("key")
 
 
-def written_in_secret(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]], field: Any, *by_then: ColumnElement[bool]) -> ColumnElement[bool]:
-    """What last wrote the field, by then, is not open."""
+def written_in_secret(field: ColumnElement[str]) -> ColumnElement[bool]:
+    """What last wrote the field is not open."""
     secret = select(FROM_SECRET).where(F.position == PAST.position).correlate(PAST.position.table).scalar_subquery()
     return select(secret).select_from(PAST.position.table.join(CHANGED, true())).where(
-        PAST.entity_id == entity.id, CHANGED.c.key == field, *by_then,
-    ).order_by(PAST.position.desc()).limit(1).correlate(entity.id.table, FIELD, F.position.table).scalar_subquery().is_(True)
+        PAST.entity_id == E.id, CHANGED.c.key == field,
+    ).order_by(PAST.position.desc()).limit(1).correlate(E.id.table, FIELD).scalar_subquery().is_(True)
 
 
 # An account's paying orders list everything it pays for, secret cases too; they are bookkeeping, and not open.
@@ -433,17 +433,12 @@ PAYING_ORDERS = ("payment_order", "army_order")
 OF_SECRET = or_(
     FROM_SECRET, E.kind.in_(("night", "calendar")) & TOLD.is_not(True),
     F.kind == "payment_order", *(func.json_type(F.detail, f"$.changes.{order}").is_not(None) for order in PAYING_ORDERS),
-    # Paid, by then, on a secret grant.
-    (F.kind == "monthly_payment") & select(CASE.id).where(
-        CASE.kind == "affair", CASE.key == F.detail["recipient"].as_string(),
-        written_in_secret(CASE, "monthly_funding", PAST.position < F.position),
-    ).correlate(F.position.table).exists(),
 )
 # Anything as it stands, less what was last written in secret; an affair's dues go with its grant.
 # Outside paying orders, only balances change on accounts. They accumulate across writers.
 OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FIELD.c.key, null())).where(
     FIELD.c.key.in_(PAYING_ORDERS) | (E.kind != "account") & written_in_secret(
-        E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
+        case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
     ) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
