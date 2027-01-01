@@ -144,6 +144,14 @@ npm --prefix web run e2e
 
 脚本构建前端，在临时目录开局，用录制回复离线检查御案、奏疏、过月确认和名册。两种桌面尺寸的全页截图保存在 `web/output/e2e/`。
 
+### 评测（真模型）
+
+```bash
+evals/run.sh
+```
+
+脚本先同步 Python 与前端依赖，再用真模型在浏览器里走完一条线并按账本判分，约十分钟。需要 `uv`、npm、Google Chrome，并已登录 codex CLI。每次运行都会重建开局模板 `~/.ming/opening.sqlite`。每局的存档、模型调用记录、截图和回放保存在 `evals/runs/`（不进仓库）。
+
 ### 读表示范：月历与夜
 
 设计真源见 [ADR 0160](docs/adr/0160-read-tables-by-library-projection.md)。照着新增读法时，沿这条链看：
