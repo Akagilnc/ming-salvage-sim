@@ -297,6 +297,10 @@ def main() -> None:
         print(f"{case.name}: {case.output.months} months, kept in {case.output.directory}")
     for failure in report.failures:
         print(f"{failure.name}: {failure.error_message}")
+    # A regression run that is not all green must say so to whatever launched it.
+    red = [case.name for case in report.cases if not all(a.value for a in case.assertions.values())]
+    if red or report.failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
