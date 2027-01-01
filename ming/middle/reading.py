@@ -248,7 +248,7 @@ class Records:
                 continue
             st = RegionFiscal.read(region).st
             amounts = {"store_wan": st.省库库银, "salary_arrears_wan": st.官俸欠, "stipend_arrears_wan": st.宗禄欠,
-                       "meltage_pool_wan": st.C_地方截留, "embezzlement_pool_wan": st.C_中饱}
+                       "embezzled_wan": st.C_中饱}
             if any(v > 0 for v in amounts.values()):
                 rows.append({"region": region.key, **{k: round(v, 2) for k, v in amounts.items()}})
         return sorted(rows, key=lambda row: row["region"])

@@ -209,6 +209,8 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         balance += retained - 3.45 - 4
         assert receipt.detail["pool"] == pytest.approx(pool)
         assert receipt.detail["amount"] == pytest.approx(pool * .95 * .95)
+        assert retention.detail["meltage"] == pytest.approx(35.9535 * .82 * .14)
+        assert "C_地方截留" not in region.data["fiscal"]["settle"]["st"]
         assert retention.detail["retained"] == pytest.approx(retained)
         assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(balance)
 

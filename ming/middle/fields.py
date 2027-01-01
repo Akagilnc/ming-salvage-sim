@@ -148,7 +148,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "controlled_by"): FieldRule("控制本地区的势力账本正名。"),
     ("region", "gentry_resistance"): FieldRule("士绅阻力。", "量表点，原样记新值"),
     ("region", "grain_security"): FieldRule("地区总粮储。", "万石"),
-    ("region", "fund_transfer"): FieldRule("见 RegionTransfer。region 收款入省库，不销欠俸。专款封存由 affair 代管，实发见 affair.taels。"),
+    ("region", "fund_transfer"): FieldRule("调拨、追赃见 RegionTransfer。region 收款入省库，不销欠俸。专款封存由 affair 代管，实发见 affair.taels。"),
     ("region", "hidden_land"): FieldRule("交清丈后尚隐万亩数，引擎同步反向调整 registered_land 守恒，按累计升科增赋。", "万亩", "value", (0, 30000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
     ("region", "id"): FieldRule("地区标识资料，不改实体键。"),
