@@ -1,6 +1,6 @@
 # 省级财政基座 · 草表 v23(spike G1–G22 · 三饷计火耗)
 
-> **范围:spike 草表锚单省(陕西)验证;#70 全省 seed 扩 17 明直辖省、真 cutover 全省一起翻(见 [ADR 0019](adr/0019-fiscal-cutover-all-province-seed-hub-split.md));跨省 hub 独立项(#261);`拨付net/gross` 为 tick 外部入参(测试默认 0)。**
+> **范围:spike 草表锚单省(陕西)验证;#70 全省 seed 扩 17 明直辖省、真 cutover 全省一起翻(见 [ADR 0019](adr/0019-fiscal-cutover-all-province-seed-hub-split.md));跨省 hub 独立项(#261);京运补(含边镇年例)是国库支出科目,由国库月结按序支付,见 [ADR 0168](adr/0168-provincial-fiscal-substrate-and-regime-collapse.md)。**
 > **对账方法学(r13–r15 逐层返工锤定)**:三类断言(现金守恒/债务 per-account/C per-account)的期望值**全用独立 oracle**——只从 tick 输入(`st` 开账快照 + `p` params + `actions`)重算,**绝不读 settlement 的任何中间量**(火耗应派/起运池/实征/k/省内可支)。否则校验项与被校验项同源=tautology,一致 relabel 照样过(opus 逐层逮到三层:per-account 流水→上游 param→力度系数 k)。
 > spike **G1–G22 全 PASS**(5层断言+输入校验面完整[action字段/rate/param量纲/开账stock 负值全 fail-loud];r21 补 param/stock 负值校验,防负Due/负起运/负拨付凭空生钱);自变异实证:中饱→省库、火耗→省库、军饷新债→官俸欠、虚增火耗×2、起运去 clamp、k 砍半、漏三饷火耗、三饷火耗×2、清丈两侧同搬税基(官民田_o 重放咬)、NaN Due 吞池(入口非有限拦) —— **现金/总量守恒全 PASS,但独立 oracle/入口校验当场 FAIL**。残留仅 `o_pool` 读省内可支(C-oracle 兜底,已注释;v23.1 起 `正赋_o` 改用 st+actions 独立重放的 `官民田_o`,堵清丈两侧同搬税基——此前第二处同源残留,ship 对抗评审 Claude+Codex 双源点名)。
 > 评审 r1–r15(panel=codex/agy/opus/sonnet)。决策见 [ADR 0007](adr/0007-province-fiscal-substrate-ai-judged.md)。⚠️=待精验。
@@ -9,20 +9,20 @@
 - **CASH(真金,跨账户守恒,万两)**:`省库库银`(A-stock,跨期)· `C_中饱`（私吞公款，追赃见 [ADR 0168](adr/0168-provincial-fiscal-substrate-and-regime-collapse.md)） · `C_漂没` · `C_eff损耗`。
 - **BOUNDARY(系统边界,记净流,非引擎余额)**:`民间`(征收 source:实征入账，另付的火耗当月在地方耗用)· `受款方`(支付 sink:起运到京 + 实付 + 偿旧欠 流入)。
 - **CLAIM(债权债务,非现金 memo)**:`B.民欠旧赋`(民欠官,债权)· `B.军饷欠/官俸欠/宗禄欠`(官欠受款方,负债)。
-- **Flow(每 tick 清零)**:正赋/三饷/火耗应派 · 实征 · 火耗实收 · 起运池/省内池 · 起运到京 · 拨付net · 清欠/追赃入库 · 省内可支 · 应付/实付 · 新增欠账 · 偿还。
+- **Flow(每 tick 清零)**:正赋/三饷/火耗应派 · 实征 · 火耗实收 · 起运池/省内池 · 起运到京 · 京运补运抵 · 清欠/追赃入库 · 省内可支 · 应付/实付 · 新增欠账 · 偿还。
 - **钱类 CASH/CLAIM stock 只经 `delta`/`transfer_to` 变动,禁 `set`、禁 `scale` modifier。**
 
 ## 0.1 守恒不变式(spike G1–G7 实测残差 0;含 r11 修正)
 **主断言(现金双边平)**:
 ```
 Δ(Σ CASH) == CASH_in − CASH_out
-  CASH_in  = 实征 + 清欠 + 拨付gross        (民间补缴 / 京饷注入)
+  CASH_in  = 实征 + 清欠 + 京运补运抵      (民间补缴 / 京饷注入;运抵 = Σ本省各科目实付×(1−京运损耗))
   CASH_out = 起运到京 + Σ实付(军饷/官俸/宗禄/赈济) + Σ偿旧欠 + Σ(补饷/行政 action 现金支付)
   注:追赃(C_中饱→省库)是 CASH 内部转移,ΣCASH 不变,不计边界流。
-      拨付以 gross 入(net→省库、中饱→C_中饱,均留 ΣCASH 内)。
+      运抵银分两处(净额→省库、中饱→C_中饱,均留 ΣCASH 内);京运损耗不入省。
 ```
 **断言用「独立 oracle」(r13/opus 关键:期望值必须从 tick 输入参数独立重算,不能用落账时同源记的流水——否则校验项与被校验项穿一条裤子=tautology,一致 relabel 照样过)**:
-**C 灰账 per-account · 独立 oracle**:每个 C_ 子账户期望从 params 重算 —`C_中饱应得≡拨付gross×中饱率`、`C_漂没应得≡起运池×漂没率`、`C_eff损耗应得≡Σ(transfer actual×(1−eff))`;断言 `实际落账==应得`。
+**C 灰账 per-account · 独立 oracle**:每个 C_ 子账户期望从 params 重算 —`C_中饱应得≡京运补运抵×中饱率`、`C_漂没应得≡起运池×漂没率`、`C_eff损耗应得≡Σ(transfer actual×(1−eff))`;断言 `实际落账==应得`。
 **债务 per-account · 独立 oracle**:从 Due(param)+claim0+action入参 重跑 waterfall/偿还,固定科目映射(军饷→军饷欠…),断言每科目 `claim==重算值`。
 > **自变异实证(spike)**:中饱→省库、火耗实收→省库、军饷新债→官俸欠 三种**一致 relabel**(落账+记账同步搬),现金/总量守恒全 PASS,但独立 oracle 的 per-account C / 债务 **当场 FAIL**。旧的「同源流水」式(v13)放过这些,独立 oracle 堵住。
 **每笔 `transfer_to` 三方平**:`source减 = target增(actual×eff) + C_eff损耗增(actual×(1−eff))`(`actual=min(amount,source)`;BOUNDARY 账户 民间/京/受款方 **无余额 clamp**)。
@@ -34,7 +34,7 @@
 
 ## 2. 月度结算顺序(省级 ⓪–⑪ + 全局 ⑫,同 v10)
 ⓪ Flow清零→modifier衰减→**收集本tick action→先算 k(`k=min(1,Stock_start/Σ_{cost>0}银Cost)`,Stock_start=上月结转)→再按 k 执行 action**(transfer 此时执行)。**0-cost action 的 amount 不受 k 缩**(spec §6);clamp 到 0 的成本仍占 ΣCost 分母(=预算承诺语义,守恒不破,非 bug)。`省库库银_post=Stock_start−Σ(k·银Cost)`。
-①折月 ②③应征 ④火耗应派→民负担(未实收不积欠)⑤⑥负担率/逋赋率(灾→下限)⑦实征→可支、火耗实收只记当月流量、民欠→B ⑧`起运池=min(实征,定额)`/`省内池=max(0,实征−起运池)` ⑨漂没→C ⑩拨付gross扣/net→可支/中饱→C ⑪付款+偿还+结转(省库库银_new=S,覆盖写)⑫(全局)国库入账。
+①折月 ②③应征 ④火耗应派→民负担(未实收不积欠)⑤⑥负担率/逋赋率(灾→下限)⑦实征→可支、火耗实收只记当月流量、民欠→B ⑧`起运池=min(实征,定额)`/`省内池=max(0,实征−起运池)` ⑨漂没→C ⑩国库按序付京运补,运抵扣中饱/净额→省库/中饱→C ⑪付款+偿还+结转(省库库银_new=S,覆盖写)⑫(全局)国库入账。
 
 ## 3. 付款 waterfall / 4–5. schema / 6. 执行归一化(同 v10)
 1军饷>2官俸>3宗禄>4赈济(Due_4=action amount,NewDebt_4≡0);民欠=清欠/蠲免无官偿还。
@@ -78,7 +78,7 @@ k=action力度系数(ΣCost仅含action银,Due不入;Cost>0 action其 delta/scal
 >
 > **方法(一条:查史料填;折算法只限田亩量、其余 carve-out)**:每省 `settle` = 输入半 + 义务半。
 >  - **田亩量(正赋/官民田/隐田)**:查《会计录》田亩;**官民田用史实田亩、≠ regions.json 的 `guan_min_tian`**(后者是较小游戏字段,与 settle 田亩 ~10× 不同量)。查不到逐省数时**仅对田亩量**用「史料国总 × 该省田亩占比」折算。
->  - **义务半(查史料、不随田亩)**:`军饷 Due`/`拨付gross 京运补` 按 `military_pressure`/边镇 + 京运年例(Src[2]);`宗禄 Due` 按 `wang_tian` + 宗藩禄粮;率(逋赋/火耗/漂没/中饱)按 posture/史料直接定(corruption 作率基),**绝不按田亩占比缩**(会压向 0,引擎只 clamp 不拦)。
+>  - **义务半(查史料、不随田亩)**:`军饷 Due`/京运补各科目月额 按 `military_pressure`/边镇 + 京运年例(Src[2]);`宗禄 Due` 按 `wang_tian` + 宗藩禄粮;率(逋赋/火耗/漂没/中饱)按 posture/史料直接定(corruption 作率基),**绝不按田亩占比缩**(会压向 0,引擎只 clamp 不拦)。
 >  - **不进 settle**:`salt_tax`/`commerce_tax`(settle_tick 不消费;盐/商是独立税源、本 issue out-of-scope)。
 >  - **posture 叠加式**:省份累加每个命中 posture 的结构特征(湖广=江南盈余基+楚藩重宗禄;山西=边镇军饷+晋藩宗禄),非单 posture 覆盖。
 >
@@ -95,7 +95,7 @@ k=action力度系数(ΣCost仅含action银,Due不入;Cost>0 action其 delta/scal
 | `正赋应征` | 60/月(720万/年) | 《万历会计录》卷九陕西布政司田赋:本色实征麦688,647.2416石、米1,044,943.1241石;同卷近例税粮每石折银三钱五分 | **5.0563/月**=((麦+米)×0.35)/12/10000 |
 | `三饷应征`(辽饷) | 10/月 | 陕西一手官民田2,929.20151万亩 × 九厘0.009(开局)→崇祯四年1631 一分二厘0.012,Src[3] | **2.1969011325/月**=开局1627.10 九厘值(1631 升后由事件抬到 4/3 倍,见下注) |
 | `起运定额`(=送京/解边起运上限,**封顶正赋+三饷的合并起运额**;封顶值是本定额、非税基,见 `起运池=min(实征,定额)`) | 40/月 | 《万历会计录》卷九按语「陜西歲額，悉留本省，爲四藩五鎮之費」→正赋起运基线=0;**三饷须全额解京/边**→总 cap 覆盖在征三饷 | **2.1969011325/月**=正赋起运基线0 + 开局辽饷;**须随三饷事件同步上调**(1631→辽饷4/3倍、剿/练再加),否则超额三饷被困省内、违「三饷全解」史实(gemini PR#113) |
-| `拨付gross`(京运补) | 0 | 三边京运年例 ≈50.6万/年(延绥35.7+宁夏3.5+甘肃5.1+固原6.3 列项和;+固原赏银,Src[2]) | **~4/月** |
+| 京运补(`content/fiscal_config.json` 中带 `region` 的国库支出科目) | 0 | 三边京运年例 ≈50.6万/年(延绥35.7+宁夏3.5+甘肃5.1+固原6.3 列项和;+固原赏银,Src[2]) | **~4/月** |
 | `Due.军饷` | 45/月 | 三边军饷(京运+存留+民运),陕西九边重镇 | **~18/月**(~220万/年,占位高 ~2.5×) |
 | `Due.宗禄`(秦藩) | 4/月 | 《万历会计录》卷三十二宗藩禄粮:秦藩、西宁王、庆藩、韩藩、平凉支郡王合计折银,见 `content/regions.json` 陕西 `settle._meta.royal_stipends_source` | **4.07/月** |
 | `Due.官俸` | 8/月 | 文武官俸卷(Src[4]) | **~3/月** |
@@ -107,7 +107,7 @@ k=action力度系数(ΣCost仅含action银,Due不入;Cost>0 action其 delta/scal
 > **赈济不入重标 Due 表**:`赈济` 是 `_DUE_KEYS` 第 4 科目,但非史实常设月支——按 action/事件设额经 `p.Due.赈济` 传入、缺省 settle_tick 取 0、且不积欠(`NewDebt_4≡0`,见 §3);故上表 Due 只列史实锚定的常设三项 军饷/官俸/宗禄。
 > **#585 收尾状态**:全 15 布政司首 tick golden 末态已按重标值重算并落 `tests/test_fiscal_substrate_bridge.py::test_all_15_regular_provinces_first_tick_golden`；比较统一用 `math.isclose(..., abs_tol=1e-3)`，显式保留非 0 绝对容差，避免省库库银/欠账近零时退化成纯相对比较。
 
-> **#70/#585 shadow 阶段 riders(grill 定)**:无 hub 时各省 `起运到京` 只算/打印、不汇国库(hub 是单独项,ADR 0019);`拨付gross`(京运补；现为 `content/fiscal_config.json` 中带 `region` 的国库支出科目，见 ADR 0168)按史实**静态 seed**(边镇有/内地 0；辽东/皮岛例外为 0——#1889 后无军受领),hub 项以后才让它动态化;全 15 布政司 + 辽东 + 皮岛/东江均在 shadow/cutover tick,tlog 出史实量级(江南盈余 / 边镇陕晋辽赤字死亡螺旋 / 藩王重省宗禄拖累)。边镇「收入<义务→死亡螺旋」是**有意求生压力**(非配平 bug)。
+> **#70/#585 shadow 阶段 riders(grill 定)**:无 hub 时各省 `起运到京` 只算/打印、不汇国库(hub 是单独项,ADR 0019);京运补按史实**静态 seed**(边镇有/内地 0；辽东/皮岛例外为 0——#1889 后无军受领),hub 项以后才让它动态化;全 15 布政司 + 辽东 + 皮岛/东江均在 shadow/cutover tick,tlog 出史实量级(江南盈余 / 边镇陕晋辽赤字死亡螺旋 / 藩王重省宗禄拖累)。边镇「收入<义务→死亡螺旋」是**有意求生压力**(非配平 bug)。
 
 **port TODO(spike→真引擎时补,非当前 spine 缺陷):**
 - recurring obligation 持久化:k=0(穷省)时军事/俸禄类强制转 Due 成债(停饷即叛),工程营建类挂起进度 0——需 spec 显式锁。
