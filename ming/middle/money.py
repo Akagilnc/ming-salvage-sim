@@ -604,13 +604,15 @@ class Payment:
     def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> None:
         target = self.target
         detail, received = self.settle(account.key, category, account.data["taels"] / WAN)
+        grant = {"affair_id": str(target.id)} if target.kind == "affair" else {}
+        detail.update(grant)
         record(account, "monthly_payment", detail, {"taels": max(0, account.data["taels"] - detail["paid"] * WAN)})
         record(target, "monthly_payment", detail, received)
-        if target.kind == "affair" and detail["paid"]:
+        if grant and detail["paid"]:
             location = affair_region(target.data.get("region")) or CAPITAL_REGION
             cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
-                                    "purpose": "按月专款", "affair_id": str(target.id)}, location, {})
-            record(cargo, "arrived", {"date": detail["date"], "destination": location, "affair_id": str(target.id)})
+                                    "purpose": "按月专款", **grant}, location, {})
+            record(cargo, "arrived", {"date": detail["date"], "destination": location, **grant})
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:

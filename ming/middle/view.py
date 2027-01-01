@@ -440,12 +440,12 @@ OF_SECRET = or_(
     ).correlate(F.position.table).exists(),
 )
 # Anything as it stands, less what was last written in secret; an affair's dues go with its grant.
-# Balances accumulate across writers. Project them separately from fields with a single last writer.
+# Outside paying orders, only balances change on accounts. They accumulate across writers.
 OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FIELD.c.key, null())).where(
-    FIELD.c.key.in_(PAYING_ORDERS) | written_in_secret(
+    FIELD.c.key.in_(PAYING_ORDERS) | (E.kind != "account") & written_in_secret(
         E, case((FIELD.c.key.in_(("arrears", "month_paid")), "monthly_funding"), else_=FIELD.c.key),
-    ) & ~FIELD.c.key.startswith(DEBT_PREFIX) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
-        ("person", PERSON_IN_SIGHT), ("account", ("taels",)), ("incumbency", APPOINTMENT_ROLES),
+    ) & ~or_(*((E.kind == kind) & FIELD.c.key.in_(fields) for kind, fields in (
+        ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
@@ -454,14 +454,14 @@ HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.posit
 ACTUAL = F.detail["actual"]
 CASH = case((F.kind == "received", ACTUAL.as_float()), else_=func.coalesce(ACTUAL["taels"].as_float(), -F.detail["paid"].as_float() * WAN, 0))
 DEBT = func.coalesce(-F.detail["received"].as_float(), -ACTUAL["forgiven_taels"].as_float(), CASH)
-SECRET_POSTING = (E.kind == "account") & F.kind.in_(("changed", "received", "monthly_payment")) & OF_SECRET
+GRANT_PAYMENT = (E.kind == "account") & (F.kind == "monthly_payment") & F.affair_id.is_not(None)
+SECRET_POSTING = (GRANT_PAYMENT | (E.kind == "account") & F.kind.in_(("changed", "received"))) & OF_SECRET
 POSTINGS = FACT_ROWS.outerjoin(ROLE, ROLE.c.key.startswith(DEBT_PREFIX)).where(SECRET_POSTING).with_only_columns(
     F.entity_id, F.position, func.json_array(HANDLED, ROLE.c.key, CASH, DEBT).label("flow"),
-).order_by(None).cte().prefix_with("MATERIALIZED").c
+).order_by(None).subquery().c
 FLOWS = select(func.json_group_array(func.json(POSTINGS.flow), type_=JSON)).where(POSTINGS.entity_id == E.id).correlate(E.id.table, F.position.table)
 ACCOUNT_FLOWS = case((E.kind == "account", FLOWS.scalar_subquery())).label("postings")
-PAST_FLOWS = case(((E.kind == "account") & func.json_type(F.detail, "$.changes").is_not(None),
-                   FLOWS.where(POSTINGS.position <= F.position).scalar_subquery())).label("postings")
+PAST_FLOWS = FLOWS.where(POSTINGS.position <= F.position).scalar_subquery()
 
 # Only the latest change of each role governs the current seat. Select the
 # positions before checking secrecy: a later public change supersedes a secret one.
@@ -544,8 +544,9 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         return case((F.kind == "refused", None),
                     ((E.kind == "decree") & F.kind.in_(("deliberation", "petition")), "without_options"), else_="full")
     if identity == "open":
-        # A declaration turned down for good is kept for the audit alone (ADR 0165).
-        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None), else_="full")
+        # Only "full" may page the raw detail. Balances need projection before delivery.
+        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None),
+                    ((E.kind == "account") & func.json_type(F.detail, "$.changes").is_not(None), "balance"), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
     denied = literal(True)
@@ -621,6 +622,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     decision = case(
         (F.position.in_(bindparam("hidden_changes", expanding=True)), "hidden"),
         (F.position.in_(bindparam("visible_changes", expanding=True)), "dated"),
+        (GRANT_PAYMENT, case((HANDLED, "full"))),
         (SECRET_POSTING & ~HANDLED, "hidden"),
         (DISCOVERED, select(discovery).where(SECRET_ORIGIN).correlate(E.id.table, F.position.table).scalar_subquery()),
         (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
@@ -660,7 +662,7 @@ def visible_facts(identity: Identity, query: Select[Any], *, indexed: bool = Fal
             F.position, F.entity_id, F.kind, ENTITY_ORDER.label("entity_order"), link.label("link"),
         ).order_by(None)
     if identity == "open":
-        return query.add_columns(PAST_FLOWS)
+        return query.add_columns(case((exposure == "balance", PAST_FLOWS)).label("postings"))
     if isinstance(identity, Officials):
         affair = E.id.table.alias().c
         query = query.add_columns(E.key.label("person"), select(affair.key).where(
