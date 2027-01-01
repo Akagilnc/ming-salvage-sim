@@ -17,7 +17,7 @@ from ming.middle import queries
 from ming.middle.appointments import (
     ALIASES, SEAT_ROWS, catalogue, incumbency_record, named, office_feedback, office_matches, office_pairs, office_resolution,
 )
-from ming.middle.calendar import CAPITAL, DESK_DAY, calendar_row, next_month, previous_month
+from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
 from ming.middle.fiscal import settling_province
@@ -26,7 +26,7 @@ from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
-from ming.middle.record_queries import RecordQuery
+from ming.middle.record_queries import IN_CAPITAL, RecordQuery
 from ming.middle.view import (
     EntityView, FactView, Identity, CATALOGUE_ROWS, ENTITY_SOURCES, MONTH_OPEN_QUERY,
     entities, fact_sources, identity_key, project_facts, standing, visible_appointments,
@@ -150,7 +150,6 @@ class Records:
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        # Night translations precede the advance. Work and initial fund payments land after it.
         movements_date = date | next_month(date)
         movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, movements_date)).with_only_columns(E.key, F.kind, F.detail)
         for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements):
@@ -460,8 +459,7 @@ class Records:
         rows = self._ledger.read(ENTITY_ROWS.with_only_columns(
             E.key, E.id, E.data["waiting_audience"].as_boolean().label("waiting"),
         ).where(
-            E.kind == "person", E.data["location"].as_string() == CAPITAL,
-            func.coalesce(E.data["transit_to"].as_string(), "") == "",
+            E.kind == "person", IN_CAPITAL,
             func.coalesce(E.data["status"].as_string(), "active") == "active",
         ))
         return {r["key"]: (r["id"], bool(r["waiting"])) for r in rows}
@@ -471,15 +469,10 @@ class Records:
 
     def outer_seats(self) -> list[Item]:
         departments = ["内阁", "都察院", *(d + suffix for d in "吏户礼兵刑工" for suffix in ("部", "科"))]
-        offices = self._ledger.read(ENTITY_ROWS.with_only_columns(E.key).where(
-            E.kind == "office", E.data["department"].as_string().in_(departments)))
-        names = [o["key"] for o in offices]
-        seats = [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
-            E.kind == "incumbency", E.data["office"].as_string().in_(names)))]
-        occupied = {s["office"] for s in seats}
-        seats.extend({"office": name, "holders": [], "acting": []} for name in names
-                     if name not in occupied and name.endswith(("尚书", "首辅", "都御史", "都给事中")))
-        return seats
+        offices = ENTITY_ROWS.with_only_columns(E.key).where(
+            E.kind == "office", E.data["department"].as_string().in_(departments))
+        return [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
+            E.kind == "incumbency", E.data["office"].as_string().in_(offices)))]
 
     def events_due(self, date: Item) -> tuple[list[Item], list[EntityView]]:
         return events_due(self._ledger, date, self.entities("world", kind="historical_event"))
@@ -511,15 +504,15 @@ class Records:
     def affair_material(self, affairs: Sequence[EntityView], date: Item) -> dict[UUID, Item]:
         if not affairs:
             return {}
-        rows: dict[tuple[str, str], Item] = {("affair", a.key): {"id": a.id} for a in affairs}
-        affair_funds(self._ledger, {a.key for a in affairs}, rows, [])
+        rows: dict[str, Item] = {str(a.id): {} for a in affairs}
+        affair_funds(self._ledger, rows, {})
         first = select(F.date).where(F.entity_id == E.id).order_by(F.position).limit(1).scalar_subquery()
-        query = select(E.id, E.key, first.label("started")).where(E.id.in_([a.id for a in affairs]))
+        query = select(E.id, first.label("started")).where(E.id.in_([a.id for a in affairs]))
         material: dict[UUID, Item] = {}
         for row in self._ledger.read(query):
             started = {k: row["started"][k] for k in ("year", "month")}
             elapsed = (date["year"] - started["year"]) * 12 + date["month"] - started["month"]
-            material[row["id"]] = {"remaining_taels": float(rows["affair", row["key"]]["funds"]),
+            material[row["id"]] = {"remaining_taels": float(rows[str(row["id"])]["funds"]),
                                    "started": started, "months_open": max(0, elapsed)}
         return material
 
@@ -527,11 +520,8 @@ class Records:
         """Only the original decree owns the handler, including on a continuing secret affair."""
         if not ids:
             return {}
-        first = F.position.table.alias().c
-        source = select(first.detail["origin_ref"].as_string()).where(first.entity_id == E.id).order_by(
-            first.position).limit(1).correlate(E.id.table).scalar_subquery()
         refs = {r["id"]: UUID(r["origin"]) if r["kind"] == "affair" else r["id"] for r in self._ledger.read(
-            ENTITY_ROWS.with_only_columns(E.id, E.kind, source.label("origin")).where(E.id.in_(ids)))
+            ENTITY_ROWS.with_only_columns(E.id, E.kind, queries.first_origin(E).label("origin")).where(E.id.in_(ids)))
                 if r["kind"] == "decree" or r["origin"]}
         orders = {d.id: d for d in self.entities("audit", kind="decree", ids=list(set(refs.values()))) if d.data["secret"]}
         return {item: orders[ref] for item, ref in refs.items() if ref in orders}
@@ -619,9 +609,8 @@ class Records:
 def _in_close(closing: Item, following: Item) -> ColumnElement[bool]:
     """Cash between desks, including cargo dated to its actual arrival day."""
     day = F.date["day"].as_integer()
-    cargo = F.detail["transfer_id"].as_string().is_not(None)
-    work = F.detail["item_id"].as_string().is_not(None) | (F.kind == "monthly_payment")
+    cargo = day.is_not(None) & F.detail["transfer_id"].as_string().is_not(None)
     return or_(
-        facts_in_month(closing) & ((cargo & (day > DESK_DAY)) | (~cargo & ~work)),
-        facts_in_month(following) & ((cargo & (day <= DESK_DAY)) | (~cargo & work)),
+        facts_in_month(closing) & cargo & (day > DESK_DAY),
+        facts_in_month(following) & (~cargo | (day <= DESK_DAY)),
     )

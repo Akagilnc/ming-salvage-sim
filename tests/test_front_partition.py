@@ -16,7 +16,7 @@ __all__ = ["player"]
 def test_partition_fronts_handles_persisted_list(player, field):
     court = player.client.app.state.web.game.court
     areas = ["辽东", "京畿"]
-    player.night(facts=[fact("affair", "跨区军务", create=True, **{field: areas})])
+    player.submit_facts([fact("affair", "跨区军务", create=True, **{field: areas})])
     player.settle()
     affair = next(e for e in court.read.entities("world", kind="affair") if e.key == "跨区军务")
     assert affair.data[field] == areas
@@ -26,13 +26,11 @@ def test_partition_fronts_handles_persisted_list(player, field):
 
 def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
     court = player.client.app.state.web.game.court
-    player.night(
-        decree("甲案"), decree("乙案"), decree("丙案"), decree("丁案"),
-        facts=[
-            fact("affair", "辽东各镇欠饷清查", create=True, theater="辽东"),
-            fact("affair", "太仓借还内帑", create=True),
-        ],
-    )
+    player.submit_facts([
+        fact("affair", "辽东各镇欠饷清查", create=True, theater="辽东"),
+        fact("affair", "太仓借还内帑", create=True),
+    ])
+    player.night(decree("甲案"), decree("乙案"), decree("丙案"), decree("丁案"))
     player.settle()
     affairs = {e.key: e for e in court.read.entities("world", kind="affair")}
     army_order = Task(
@@ -65,10 +63,8 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
 
 def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     court = player.client.app.state.web.game.court
-    player.night(
-        decree("山海关补饷"), decree("山海关换防"),
-        facts=[fact("affair", f"辽东军务{i}", create=True, theater="辽东") for i in range(MAX_FRONT - 1)],
-    )
+    player.submit_facts([fact("affair", f"辽东军务{i}", create=True, theater="辽东") for i in range(MAX_FRONT - 1)])
+    player.night(decree("山海关补饷"), decree("山海关换防"))
     player.settle()
     orders = [
         Task(e, "御批", matter=Matter(id=str(e.id), title=e.key, signers=[], source="title",
@@ -84,10 +80,11 @@ def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
 
 def test_night_orders_follow_armies_and_regions(player):
     court = player.client.app.state.web.game.court
-    player.night(decree("蓟镇换防"), decree("陕西赈灾"), decree("查核库银"), facts=[
+    player.submit_facts([
         fact("affair", "整军", create=True, theater="辽东", text="调蓟镇兵援辽"),
         fact("affair", "赈济", create=True, region="陕西"),
     ])
+    player.night(decree("蓟镇换防"), decree("陕西赈灾"), decree("查核库银"))
     player.settle()
     orders = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
     affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key in {"整军", "赈济"}]
@@ -135,12 +132,19 @@ def test_echo_can_fold_items_across_work_fronts(player, steps):
         return echoed(given, together=True)
 
     steps["work"], steps["world"] = work.model(), replaying(echo)
-    player.night(decree("陕西赈灾"), decree("查核库银"))
+    player.night(decree("陕西赈灾"), decree("查核库银"), decree("辽东暗访", handler="王承恩"))
     desk = player.press()["desk"]
     fronts = [g["items"] for g in work.inputs if g["items"][0]["kind"] != "天下事"]
-    assert len(fronts) == 2
+    assert sorted(item["text"] for front in fronts for item in front) == ["查核库银", "辽东暗访", "陕西赈灾"]
+    assert len(fronts) == 3
+    for g in work.inputs:
+        own, = g["items"]
+        assert g.get("public_decrees", []) == [
+            {"text": text, "verdict": "准"} for text in ("陕西赈灾", "查核库银")
+            if own["kind"] != "天下事" and own["text"] != text
+        ]
     given, = calls
-    assert {item["id"] for item in given["items"]} == {item["id"] for front in fronts for item in front}
+    assert {item["id"] for item in given["items"]} == {item["id"] for front in fronts for item in front if not item["secret"]}
     balances = player.client.app.state.web.game.court.read.treasury(live=True)
     assert given["fiscal_pressure"]["treasury_wan"] == {name: round(amount / 10_000, 1) for name, amount in balances.items()}
     assert desk["filled"] and len(desk["echoes"]) == 1

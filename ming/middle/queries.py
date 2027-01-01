@@ -72,7 +72,13 @@ def interactions(date: Item) -> Select[Any]:
     )
 
 
-FUNDED_AFFAIRS = ENTITY_ROWS.where(
+def first_origin(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) -> ColumnElement[Any]:
+    first = F.position.table.alias().c
+    return select(first.detail["origin_ref"].as_string()).where(first.entity_id == entity.id).order_by(
+        first.position).limit(1).correlate(entity.id.table).scalar_subquery()
+
+
+FUNDED_AFFAIRS = ENTITY_ROWS.add_columns(first_origin(E).label("origin")).where(
     E.kind == "affair", E.data["monthly_funding"]["account"].as_string().is_not(None)
 )
 

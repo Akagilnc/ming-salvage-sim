@@ -13,8 +13,8 @@ from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
-    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, monthly_payment, obligation as obligation,
-    paid_in, payable_army as payable_army, Payment, allocate, active_policy,
+    POOLS, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
+    paid_in, payable_army as payable_army, Payment, hand_over, allocate, active_policy,
 )
 
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -83,9 +83,11 @@ class Accounts:
     def __init__(self, ledger: Ledger, date: Item | None = None) -> None:
         self.ledger = ledger
         self.changed: dict[tuple[str, str], Entity] = {}
+        funded = ledger.entities(query=FUNDED_AFFAIRS)
+        self.origins = {str(row["id"]): row["origin"] for row in funded}
         self.rows = [
             EntityView.model_validate(row)
-            for row in [*ledger.entities(query=FUNDED_AFFAIRS), *ledger.entities(
+            for row in [*funded, *ledger.entities(
                 kind=(
                     "calendar",
                     "account",
@@ -135,14 +137,19 @@ class Accounts:
         rates.update((row["key"], row["rate"]) for row in self.ledger.scan(latest))
         return rates
 
-    def record(self, row: EntityView, kind: str, detail: Item, changes: Item | None = None) -> None:
+    def record(self, row: EntityView | Entity, kind: str, detail: Item, changes: Item | None = None) -> None:
         pair = row.kind, row.key
         if pair not in self.changed:
-            self.changed[pair] = self.ledger.get(row.id)
+            self.changed[pair] = row if isinstance(row, Entity) else self.ledger.get(row.id)
         entity = self.changed[pair]
+        if kind == "arrived":
+            detail["origin_ref"] = self.origins[detail["affair_id"]]
+        detail.setdefault("date", self.date)
         entity.record(kind, "", detail, changes)
         # Later fiscal steps consume this entity's uncommitted state, not the read table.
         row.data = entity.data
+        if kind == "arrived" and (region := self.regions_by_key.get(entity.data["location"])):
+            hand_over(entity, region.data.get("controlled_by"), self.record)
 
     def income(
         self, source: EntityView, account: str, amount: float, category: str
@@ -426,6 +433,4 @@ class Accounts:
             self.record(target, "monthly_payment", detail, received)
 
     def pay(self, target: EntityView, account: EntityView, category: str) -> None:
-        detail, spent, received = monthly_payment(target, account, category, self.existing)
-        self.record(account, "monthly_payment", detail, spent)
-        self.record(target, "monthly_payment", detail, received)
+        Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)

@@ -242,7 +242,7 @@ def initial_seat(key: str, facts: list[Fact]) -> Item:
 
 def check_appointment(
     ledger: Ledger, out: Declaration, i: int,
-    require_reference: Callable[[Ledger, tuple[str, str], str, str, Sequence[Fact]], str],
+    require_reference: Callable[[Ledger, tuple[str, str], str, str], str],
 ) -> None:
     """Staffing and territory follow the declared order and are checked when the facts land."""
     fact = out.facts[i]
@@ -259,7 +259,7 @@ def check_appointment(
         path = f"facts[{i}].changes[{j}].value"
         for k, person in enumerate(change.value):
             change.value[k] = require_reference(ledger, ("person", person), f"{path}[{k}]",
-                                                "在任者用 read_records 查 person 正名，重交整份。", out.facts[:i])
+                                                "在任者用 read_records 查 person 正名，重交整份。")
 
 
 def check_office_rules(ledger: Ledger, fact: Fact, i: int) -> None:

@@ -6,9 +6,9 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
-from tests.desk_models import decree, ordered, works
+from tests.desk_models import decree, ordered, submit, works
 from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
-from tests.test_court import replaying, retried
+from tests.test_court import replaying
 from tests.test_desk import player
 
 __all__ = ["player"]
@@ -31,7 +31,7 @@ def test_affair_status_decides_what_the_emperor_reads(player, game_db, audit):
     months = [[affair("辽东募兵", create=True), affair("陕西专款", status="往事")], [affair("陕西专款", status="在办")]]
     views = [shown()]
     for facts in months:
-        player.night(facts=facts)
+        player.submit_facts(facts)
         assert player.press()["failure"] is None
         views.append(shown())
     assert views == [
@@ -47,7 +47,7 @@ def assert_commissioner(ledgers):
     seats = [{(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"]
               for e in ledger["entities"] if e["kind"] == "incumbency"} for ledger in ledgers]
     assert [[month.get(post) for post in posts] for month in seats] == [
-        [commissioner, ["孙承宗"], ["王在晋"], ["王之臣"], ["阎鸣泰"]] for commissioner in (None, ["孙承宗"], ["王在晋"], [])
+        [commissioner, ["孙承宗"], ["王在晋"], ["王之臣"], ["刘诏"]] for commissioner in (None, ["孙承宗"], ["王在晋"], [])
     ]
 
 
@@ -118,6 +118,9 @@ def summon(player, steps, people):
     assert {f["name"]: f["location"] for f in results["all"]["failures"]} == {name: away for name, away in people.items() if away}
     assert results["present"]["ok"] is True
     assert set(admitted) <= set(player.state["night"]["hall"])
+    steps["NightDeclaration"] = replaying([(RECORDED / "night_empty.txt").read_text()])
+    assert player.act("dismiss") == 204
+    player.settle()
 
 
 MONTH_LANDINGS = {
@@ -151,13 +154,8 @@ def test_corrected_month_declarations_land(player, game_db, steps, audit, case):
     feedback, ledgers = [], []
     for month in json.loads((RECORDED / "month_landings.json").read_text())[case]:
         player.reopen()
-        received = []
-        steps["NightDeclaration"] = replaying([
-            json.dumps({"decrees": [], "facts": month[key]}) for key in ("refused", "landed") if key in month], received)
-        player.act("open")
-        player.act("dismiss")
+        feedback.extend(submit(player.client, *({"facts": month[key]} for key in ("refused", "landed") if key in month)))
         assert player.press()["failure"] is None
-        feedback.extend(retried(received))
         ledgers.append(audit(game_db))
         if "summon" in month:
             summon(player, steps, month["summon"])
@@ -195,10 +193,15 @@ def test_landing_army_pay_survives_previous_month_close(player, steps):
     assert payment.detail["paid"] == payment.detail["unpaid"] == 0
 
 
-def press_and_reconcile(player, account):
+def press_and_reconcile(player, account, resume):
     before = player.state["treasury"][account]
     state = player.press()
-    if state["failure"] is None:
+    if resume:
+        assert state["failure"] is not None and state["date"]["month"] == 11
+        player.reopen()
+        assert player.act("retry") == 204
+    else:
+        assert state["failure"] is None
         detail = state["treasury_detail"][account]
         assert detail["net"] == round((state["treasury"][account] - before) / 10000, 2)
 
@@ -235,13 +238,10 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         # Session nodes run the first month from the opening through HTTP;
         # every branch asserts that same immutable result.
         if index != 0 or not shared:
-            # The money the fund has given out is scene news; whatever is ordered of the fund is done by those who work the decree.
-            given_out = index == 2 and case == "defer"
-            work = ordered({"facts": [] if given_out else declaration["facts"], "proposal": name if case == "resume" else ""})
+            work = ordered({**declaration, "proposal": name if case == "resume" else ""})
             steps["work"] = work.model()
-            player.night(*([decree("专款着照办。")] if declaration["facts"] and not given_out else []),
-                         facts=declaration["facts"] if given_out else ())
-            press_and_reconcile(player, account)
+            player.night(*([decree("专款着照办。")] if declaration["facts"] else []))
+            press_and_reconcile(player, account, case == "resume" and index == 0)
             # A fund just set up, or set up again after it lapsed, is paid at once, and those who write of it are told so; one the month already owed for is not.
             reported = [r for results in work.results for batch in results for result in batch.values() for r in result.get("result", ())]
             payments = [r for r in reported if r["event"] == "monthly_payment" and r["key"] == name]
@@ -249,10 +249,6 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             assert all(r["received"] == r["paid"] and r["limit_reason"] == {"shortage": "balance", "defer": "policy"}.get(case)
                        for r in payments)
             assert [abs(r["paid"]) for r in reported if r["key"] == "内库" and "paid" in r] == ([30] if case == "shortage" and index == 0 else [])
-        if case == "resume" and index == 0:
-            assert player.state["failure"] is not None and player.state["date"]["month"] == 11
-            player.reopen()
-            player.act("retry")
         assert player.settle()["failure"] is None
         ledger = audit(game_db)
         rows = {(e["kind"], e["key"]): e["data"] for e in ledger["entities"]}
@@ -282,25 +278,25 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         original = [*reversed(GUOKU_ORDER), {**recipient, "entity": "先付专款"}] if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
         assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])
         assert account != "内库" or rows[("account", "国库")]["payment_order"] == GUOKU_ORDER
-        declaration = {"facts": [{
-            **recipient, "create": False, "text": "专款给散", "changes": [{
+        declaration = {"facts": []}
+        if index == 1 and case == "defer":
+            player.submit_facts([{**recipient, "create": False, "text": "专款给散", "changes": [{
                 "field": "taels", "value": -600000, "purpose": "补欠",
                 "counterpart": {"entity_type": "army", "entity": "关宁军 / 宁锦防线"},
-            }],
-        }] if index == 1 and case == "defer" else []}
-        if index == 0 and case in {"stop", "reduce", "switch"}:
+            }]}])
+        elif index == 0 and case in {"stop", "reduce", "switch"}:
             account = "内库" if case == "switch" else account
             declaration["facts"].append({
                 "entity_type": "affair", "entity": name, "create": False,
                 "changes": [{"field": "monthly_funding", "value": {**funding, "account": account, "amount": 0 if case == "stop" else 200000 if case == "reduce" else funding["amount"]}}],
                 "text": "改拨",
             })
-        if index == len(expected) - 2 and case in {"stop", "until"}:
+        elif index == len(expected) - 2 and case in {"stop", "until"}:
             declaration["facts"].append({
                 "entity_type": "affair", "entity": name, "create": False,
                 "changes": [{"field": "monthly_funding", "value": {"amount": 500000, "account": account}}], "text": "复拨",
             })
-        if index == 0 and case == "reorder":
+        elif index == 0 and case == "reorder":
             declaration["facts"].append({
                 "entity_type": "account", "entity": account, "create": False,
                 "changes": [{"field": "payment_order", "value": [recipient, *original]}],
@@ -315,7 +311,7 @@ def transfer(source, target, purpose, amount):
 
 
 def test_alias_loans(player):
-    player.night(facts=[transfer(source, "太仓", "借支", 1_000_000) for source in ("内库", "节慎库")])
+    player.submit_facts([transfer(source, "太仓", "借支", 1_000_000) for source in ("内库", "节慎库")])
     player.settle()
     read = player.client.app.state.web.game.court.read
     assert read.arrears_summary(read.calendar().data)["debt_taels"] == {"国库": {"内库": 1_000_000, "节慎库": 600_000}}
@@ -326,7 +322,7 @@ def test_waiver_and_repayment(player):
     before = read.entities("audit", kind="account", key="内库")[0].data["taels"]
     repay = transfer("国库", "内库", "归还", 800_000)
     repay["changes"].append({"field": "forgiven_taels", "value": 100_000, "counterpart": repay["changes"][0]["counterpart"]})
-    player.night(facts=[transfer("内库", "国库", "借支", 600_000), repay])
+    player.submit_facts([transfer("内库", "国库", "借支", 600_000), repay])
     player.settle()
     assert read.entities("audit", kind="account", key="内库")[0].data["taels"] == before - 100_000
     assert read.arrears_summary(read.calendar().data)["debt_taels"] == {}
@@ -335,14 +331,16 @@ def test_waiver_and_repayment(player):
 @pytest.mark.parametrize("secret_first", [True, False])
 def test_loan_visibility_by_creditor(player, steps, secret_first):
     public = transfer("节慎库", "国库", "借支", 20_000)
-    player.night(decree("密借帑银。", handler="王承恩"), facts=[] if secret_first else [public])
+    if not secret_first:
+        player.submit_facts([public])
+    player.night(decree("密借帑银。", handler="王承恩"))
     steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
     assert player.press()["failure"] is None
     read = player.client.app.state.web.game.court.read
     date = read.calendar().data
     if secret_first:
         assert read.arrears_summary(date, "open")["debt_taels"] == {}
-        player.night(facts=[public])
+        player.submit_facts([public])
         player.settle()
     assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 10_000, "节慎库": 20_000}}
     assert read.arrears_summary(date, "open")["debt_taels"] == {"国库": {"节慎库": 20_000}}
@@ -351,18 +349,13 @@ def test_loan_visibility_by_creditor(player, steps, secret_first):
 def test_treasury_loan_survives_closed_affair(player, steps):
     affair = {"entity_type": "affair", "entity": "太仓借支", "text": "银已收讫", "create": True, "changes": []}
 
-    received = []
-    steps["NightDeclaration"] = replaying([
-        json.dumps({"decrees": [], "facts": [affair, dict(transfer("内库", target, "借支", 1_000_000), affair=affair["entity"])]})
+    refusal, = submit(player.client, *(
+        {"facts": [affair, dict(transfer("内库", target, "借支", 1_000_000), affair=affair["entity"])]}
         for target in ("无此库", "太仓")
-    ], received)
-    player.act("open")
-    player.act("dismiss")
-    player.settle()
-    refusal, = retried(received)
+    ))
     assert refusal["field"] == "facts[1].changes[0].counterpart.entity"
     assert refusal["current"] == "无此库"
-    player.night(facts=[dict(affair, create=False, changes=[{"field": "status", "value": "往事"}])])
+    player.submit_facts([dict(affair, create=False, changes=[{"field": "status", "value": "往事"}])])
     assert player.press()["failure"] is None
     player.reopen()
     work = works()
@@ -376,7 +369,7 @@ def test_treasury_loan_survives_closed_affair(player, steps):
     read = player.client.app.state.web.game.court.read
 
     def settle(*facts):
-        player.night(facts=facts)
+        player.submit_facts(facts)
         player.settle()
         return {a.key: a.data for a in read.entities("audit", kind="account")}
 

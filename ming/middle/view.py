@@ -12,7 +12,7 @@ from sqlalchemy.sql.elements import BindParameter, ColumnElement, KeyedColumnEle
 
 from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, FACT_ROWS, ENTITY_ORDER
-from ming.middle.queries import public_decree
+from ming.middle.queries import first_origin, public_decree
 from ming.middle.appointments import APPOINTMENT_ROLES, CATALOGUE_KINDS, held_by
 from ming.middle.night import known_people, read_nights, witnessed_nights
 from ming.middle.travel import travel_days
@@ -373,7 +373,7 @@ DISCOVERED = F.detail["discovered"].as_boolean().is_(True)
 ORIGIN = E.id.table.alias("origin").c
 PAST = F.position.table.alias("past").c
 CASE = E.id.table.alias("case").c
-SOURCE, PAST_SOURCE = (func.replace(fact.detail["origin_ref"].as_string(), "-", "") for fact in (F, PAST))
+SOURCE = func.replace(F.detail["origin_ref"].as_string(), "-", "")
 ROLE, CHANGED = (func.json_each(fact.detail, "$.changes").table_valued("key") for fact in (F, PAST))
 ENDORSED = func.replace(F.detail["decree_id"].as_string(), "-", "")
 SECRET_MATTER = F.detail["secret"].as_boolean().is_(True)
@@ -397,9 +397,9 @@ OPENLY = or_(TOLD, select(ORIGIN.id).where(public_decree(ORIGIN), ORIGIN.id == S
 
 def secret_born(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) -> ColumnElement[bool]:
     """A secret decree, or what one began: the entity's first fact came of it."""
-    first = select(PAST_SOURCE).where(PAST.entity_id == entity.id).order_by(PAST.position).limit(1).correlate(entity.id.table)
+    first = func.replace(first_origin(entity), "-", "")
     return (entity.source == "") & select(ORIGIN.id).where(
-        SECRET_DECREE, ORIGIN.id.in_((entity.id, first.scalar_subquery())),
+        SECRET_DECREE, ORIGIN.id.in_((entity.id, first)),
     ).correlate(entity.id.table).exists()
 
 

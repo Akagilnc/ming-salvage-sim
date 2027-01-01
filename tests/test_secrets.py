@@ -20,14 +20,10 @@ from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
 
-def _declaration_prompt(messages):
-    return json.loads(messages[0].parts[0].content.split("\n", 1)[1])
-
-
 def recorded(file: str, decree: int = 0) -> dict:
     """One decree's part of a recorded month, as that item's own declaration."""
     parts = json.loads((RECORDED / file).read_text())
-    return {name: [{**row, "decree": 0} for row in rows if row.get("decree", 0) == decree] for name, rows in parts.items()}
+    return {name: [{k: v for k, v in row.items() if k != "decree"} for row in rows if row.get("decree", 0) == decree] for name, rows in parts.items()}
 
 
 def record_queries(catalogue):
@@ -35,6 +31,10 @@ def record_queries(catalogue):
     return {
         "empty": {},
         "class": {"kind": "person"},
+        "sichuan": {"kind": "person", "scope": {"region": "四川"}},
+        "provinces": {"kind": "person", "scope": {"level": "各省"}},
+        "abroad": {"kind": "person", "scope": {"level": "外藩外国"}},
+        "named": {"kind": "person", "key": ["秦良玉", "德川家光"]},
         "date": {"date": date},
         "class-date": {"kind": "person", "date": date},
         "dated": {"kind": "person", "key": "王承恩", "date": date},
@@ -106,6 +106,12 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             assert responses["hidden-field"] == responses["foreign-dossier"] == {"status": "invalid_cursor"}
             assert {e["key"] for e in responses["pair"]["entities"]} == {"温体仁", "杨嗣昌"}
             assert {e["kind"] for e in responses["class"]["catalogue"]} == {"person"}
+            capital, provinces, abroad = ({r["key"] for r in responses[k]["catalogue"]} for k in ("class", "provinces", "abroad"))
+            assert "秦士文" in capital and "秦良玉" in provinces and "德川家光" in abroad
+            assert {"秦良玉", "尹同皋"} <= {r["key"] for r in responses["sichuan"]["catalogue"]} <= provinces
+            assert not (capital & provinces or capital & abroad or provinces & abroad)
+            assert capital | provinces | abroad == {p.key for p in court.entities(identity, kind="person")}
+            assert {e["key"] for e in responses["named"]["entities"]} == {"秦良玉", "德川家光"}
             accounts = {e["key"]: e["data"] for e in responses["many"]["entities"] if e["kind"] == "account"}
             assert {row["key"]: row["description"] for row in responses["account"].get("catalogue", [])} == {
                 key: data.get("description", data.get("distinction")) for key, data in accounts.items()
@@ -164,9 +170,7 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
         **RECORDED_REPLIES, "scene": "done",
         # Spec boundary: two public tasks share readers, and a second secret task
         # shares the recorded night's handler.
-        "NightDeclaration": json.dumps({"facts": [
-            {"entity_type": "region", "entity": "陕西", "create": False, "text": "陕旱。", "changes": [], "decree": 0},
-        ], "decrees": [
+        "NightDeclaration": json.dumps({"decrees": [
             *[{"text": origin, "origin": origin, "secret": False, "turn": 1, "people": people}
               for origin, people in (("emperor", ["洪承畴", "王承恩"]), ("minister", ["洪承畴"]))],
             {"text": "", "origin": "emperor", "secret": True, "turn": 1, "people": ["王承恩"], "handler": "王承恩"},
@@ -239,7 +243,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
     witness, outsider = "王体乾", "王承恩"
     text = {"arrival": "抵陕", "change": "所涉人物的变动", "personal": "查明起解" * 2000, "report": "已封贮"}
     facts = [{"entity_type": "affair", "entity": key, "create": True, "changes": [], "text": text["arrival"],
-              **({"decree": 0, "discovered": True} if key == other else {})}
+              **({"discovered": True} if key == other else {})}
              for key in (affair, other, hidden)]
     facts.append({"entity_type": "person", "entity": witness, "create": False, "affair": hidden,
                   "changes": [{"field": "loyalty", "value": 70}], "text": text["change"]})
@@ -248,7 +252,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
                  for person, key in ((witness, affair), (outsider, other), ("徐光启", hidden)))
     # The handler (王承恩) and the subject cannot pool partial access to a discovery.
     facts.append({"entity_type": "person", "entity": witness, "create": False, "changes": [],
-                  "affair": hidden, "audience": "personal", "decree": 0, "discovered": True, "text": "密查"})
+                  "affair": hidden, "audience": "personal", "discovered": True, "text": "密查"})
     steps["work"] = works(({"secret": True, "kind": "夜旨"}, {"facts": facts, "reports": [
         {"entity_type": "affair", "entity": other, "audience": "official", "text": text["report"]},
     ]})).model()

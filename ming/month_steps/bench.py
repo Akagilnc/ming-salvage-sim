@@ -23,7 +23,7 @@ FIGURES = "军心民心这类数值化作人情景象。"
 UNDERWAY = "到 today 为止还没到、没查清、没散完的，写成还在途、在办，照行期说几时能有回音。"
 WORDS = "内廷奏报口吻，直说朝政实情；银两实付实收、官职任免、生死下狱、行程皆以 landed 所载为准，付不足的写实付，未发生的变动不写成已办。"
 DECLARING = "\n".join((
-    f"""声明只用 allowed_fields 里的字段，嵌套对象照 field_schemas。官职 office、属地 territory、账户 account、财政科目 fiscal、历史剧情事件 historical_event 不许新建。人名、官名、事务名用账本正名；同一桩事沿用已有的事务，不另立一桩。任免、人物状态与启程是各自独立的事实。人事任免、拨款、定罪凭旨意。
+    f"""声明只用 allowed_fields 里的字段，嵌套对象照 field_schemas。人名、官名、事务名用账本正名；同一桩事沿用已有的事务，不另立一桩。任免、人物状态与启程是各自独立的事实。人事任免、拨款、定罪凭旨意。
 facts 的 text 写何人何日做了什么；经手人的为难、争执、请求也是事实，挑要紧的记。{FIGURES}
 消息和人走路照行期，用 read_records 查 distance。{UNDERWAY}""",
     APPOINTMENT_RULES, SECRET, HANDLER, ACTING, INTERIM, DISCOVERED, AUDIENCE, DECREE_EVENT, HELD, IMPERIAL_PUSH,
@@ -60,12 +60,7 @@ class Bench(Materials):
             item = Submission.model_validate(raw)
             if (item.ask and not task.secret) or (task.secret and item.proposal):
                 fail("ask", item.ask, "密件只交 ask，公开件只交 proposal", "分开明密重交。")
-            declaration = item.declaration
-            if task.origin or entity.kind == "decree":
-                for part in (*declaration.facts, *declaration.decree_events):
-                    if part.decree is None:
-                        part.decree = 0
-            work, result = self.court.propose(declaration, entity, self.calendar, task.origin)
+            work, result = self.court.propose(item.declaration, entity, self.calendar, task.origin)
         except (ModelRetry, ValidationError) as error:
             return self.refuse(task, raw, error)
         detail: dict[str, Any] = {"secret": task.secret, "ask": item.ask, "proposal": item.proposal}
@@ -100,7 +95,7 @@ class Bench(Materials):
 async def declare(ctx: RunContext[Bench], items: list[Annotated[
     Any, PlainValidator(lambda value: value, json_schema_input_type=Submission),
 ]]) -> dict[str, Any]:
-    """批交本线事项，每项用输入 id，declaration 只属本件，内部 decree 省略。recorded 已入真账，不可重交；可分批交齐。"""
+    """批交本线事项，每项用输入 id，declaration 只属本件。recorded 已入真账，不可重交；可分批交齐。"""
     bench = ctx.deps
     batch: dict[str, list[Any]] = defaultdict(list)
     for raw in items:

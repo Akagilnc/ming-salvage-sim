@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "cd .. && ./start.sh",
-    "build": "tsc -b && vite build"
+    "build": "tsc -b && vite build",
+    "e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@microsoft/fetch-event-source": "^2.0.1",
@@ -19,6 +20,7 @@
     "vite": "^7.2.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3"
   }

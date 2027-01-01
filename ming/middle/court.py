@@ -1,6 +1,5 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -22,7 +21,7 @@ from ming.middle.calendar import CAPITAL, DESK_DAY, journeys_due
 from ming.middle.declaration import Declaration, Unhandled
 from ming.middle.records import TranslationMaterials
 from ming.middle.watch import Watch
-from ming.middle.money import transfer_credit
+from ming.middle.money import arrived, hand_over, transfer_credit
 from ming.middle.outcome import outcome
 from ming.middle.reading import Records
 from ming.middle.opening import opening_template
@@ -41,7 +40,7 @@ class Court:
         self.log = logging.getLogger(f"ming.{db_path.stem}")
         self._log_handler = logging.FileHandler(self.error_path, encoding="utf-8")
         self.log.addHandler(self._log_handler)
-        self.log.setLevel(logging.INFO)
+        self.log.setLevel(logging.WARNING)
         self.log.propagate = False
         self._ledger = Ledger(db_path)
         self.read = Records(self._ledger, retain_opening)
@@ -115,7 +114,11 @@ class Court:
     def settle_journeys(self, date: Item) -> None:
         changed: list[Entity] = []
         recipients: dict[UUID, Entity] = {}
-        for row in self._ledger.read(journeys_due(date).with_only_columns(E.id)):
+        region = E.id.table.alias()
+        due = journeys_due(date).outerjoin(
+            region, (region.c.kind == "region") & (region.c.key == E.data["transit_to"].as_string()),
+        ).with_only_columns(E.id, region.c.data["controlled_by"].as_string().label("controller"))
+        for row in self._ledger.read(due):
             traveller = self._ledger.get(row["id"])
             if traveller.kind == "transfer":
                 cargo = traveller.data
@@ -126,7 +129,9 @@ class Court:
                 arrival = {"date": cargo["arrival_date"], "transfer_id": str(traveller.id)}
                 credit = transfer_credit(recipient, cargo["taels"])
                 recipient.record("received", "", {**cargo["receipt"], **arrival}, credit)
-                traveller.record("arrived", "", arrival, {"transit_to": "", "taels": 0})
+                traveller.record("arrived", "", arrival, arrived(recipient, cargo["transit_to"]))
+                hand_over(traveller, row["controller"], lambda cargo, kind, detail, changes: cargo.record(
+                    kind, "", {**detail, "date": arrival["date"]}, changes))
                 changed.append(traveller)
                 continue
             destination = traveller.data["transit_to"]
@@ -243,7 +248,6 @@ class Court:
         result = await translate(agent, night.model_dump_json(), TranslationMaterials(self, "world", night, self._ledger, watch=watch), model)
         if isinstance(result, Unhandled):
             result = prepare(self._ledger, result, night)
-        self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
         return result
 
     def land(self, result: Translation) -> None:
@@ -262,9 +266,9 @@ class Court:
         self, declaration: Declaration, item: EntityView, calendar: UUID, origin: EntityView | None = None,
     ) -> tuple[Translation, list[Item]]:
         """Check one item's declaration on the ledger as it stands and work out its result; nothing lands."""
-        numbered = [(origin or item).model_dump()] if origin or item.kind == "decree" else []
-        check(self._ledger, declaration, numbered)
-        work = prepare(self._ledger, declaration, calendar, numbered, item.id)
+        decree = origin or (item if item.kind == "decree" else None)
+        check(self._ledger, declaration, decree is not None)
+        work = prepare(self._ledger, declaration, calendar, decree, item.id)
         return work, outcome(work)
 
     def land_item(self, work: Translation, item: EntityView, kind: str, detail: Item) -> None:

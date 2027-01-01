@@ -22,9 +22,6 @@ RIGID_STIPENDS = frozenset(("官俸_base", "宗室禄米_base", "内廷俸_base"
 RIGID_RATES = frozenset(k.removesuffix("_base") + "_rate" for k in RIGID_STIPENDS)
 RIGID_ITEMS = RIGID_STIPENDS | RIGID_RATES
 
-DISTRIBUTION = "事务的银按原案分笔，只有本次实际散到收方手里的银两才算给散；收方可以是军队、财政科目，也可以是地区、属地、阶级等账本已有实体，赈银即散给受赈的那一处或那一阶级。补饷须实散兵丁才抵旧欠。起解在途、抵达验收、事后追验旧凭据只记进展，不把累计数当作本次给散。"
-
-
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
@@ -32,10 +29,10 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "forgiven_taels"): FieldRule("counterpart 豁免本库的欠银数，现银不变。", "两", "delta", numeric=True),
     ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。军饷含京运补（改额用 region.jingyun_grant）。军饷、专款按序，国库相邻常支不足同比折支。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
-    ("affair", "taels"): FieldRule(DISTRIBUTION + "按 facts、changes 顺序给散，后款不垫前支。同份先建案，再由 account.taels 起解，最后原案分笔交负数、counterpart、purpose，按余银封顶，不再扣库。text 写收方与散法，改解直接给新收方，不转另一案。", "两", "delta", numeric=True),
+    ("affair", "taels"): FieldRule("本案给散的负数，counterpart 为实收方（含地区、属地、阶级），军队、财政科目另有 purpose。按声明顺序以已到银包为限。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
     ("affair", "theater"): FieldRule("本事所属战区。跨区一事按因果脉络明示。"),
-    ("affair", "region"): FieldRule("本事主地区正名。无主地区不填。"),
+    ("affair", "region"): FieldRule("本事主地区正名，也是代管银包所在省。"),
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("见 MonthlyFunding，落账当月即付首笔，此后按月；勿重复交 taels。停拨或到期再拨同此，改 amount 调额，零停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),
@@ -100,7 +97,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("person", "reason_code"): FieldRule("人物当前处境原因代码，原样记录。"),
     ("person", "seed_guilt"): FieldRule("开局罪责与把柄资料。"),
     ("person", "source"): FieldRule("人物资料出处。"),
-    ("person", "status"): FieldRule("人物当前状态；active 为活动状态。新写的非 active 状态用中文写处境，如下狱、身故；不等于任职。已有所在地的人，本份声明非 active 时引擎终止行程、清候见；无所在地时只记状态。"),
+    ("person", "status"): FieldRule("人物当前状态；active 为活动状态。新写的非 active 状态用中文写处境，如下狱、身故；不等于任职。本份声明非 active 时引擎终止行程、清候见。"),
     ("person", "status_reason"): FieldRule("人物状态缘由文字。"),
     ("person", "style"): FieldRule("人物行事说话风格。"),
     ("person", "summary"): FieldRule("人物概况。"),
@@ -151,7 +148,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "controlled_by"): FieldRule("控制本地区的势力账本正名。"),
     ("region", "gentry_resistance"): FieldRule("士绅阻力。", "量表点，原样记新值"),
     ("region", "grain_security"): FieldRule("地区总粮储。", "万石"),
-    ("region", "fund_transfer"): FieldRule("见 RegionTransfer，调拨本省省库、火耗或中饱银至省库、国库或军队，按余额封顶。"),
+    ("region", "fund_transfer"): FieldRule("见 RegionTransfer。专款封存由 affair 代管，region 收款入省库库银。"),
     ("region", "hidden_land"): FieldRule("交清丈后尚隐万亩数，引擎同步反向调整 registered_land 守恒，按累计升科增赋。", "万亩", "value", (0, 30000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
     ("region", "id"): FieldRule("地区标识资料，不改实体键。"),

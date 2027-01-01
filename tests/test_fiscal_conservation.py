@@ -11,6 +11,9 @@ from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
 from tests.test_court import fact
+from tests.test_desk import pay, player
+
+__all__ = ["player"]
 
 
 def land(court, *facts):
@@ -180,6 +183,49 @@ def transfer(key, pool, kind, target, amount=999):
     })
 
 
+@pytest.mark.parametrize("falls", [False, True], ids=["held", "captured"])
+def test_huguang_grant_spending_on_arrival(game_db, falls):
+    name = "湖广赈务"
+    remit = pay(10000)["facts"][0]
+    remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
+    spend = pay(6000)["facts"][0] | {"entity_type": "affair", "entity": name}
+    with closing(Court(game_db)) as court:
+        before = court.read.treasury(live=True)
+        opening = fact("affair", name, create=True, region="湖广")
+        if falls:
+            land(court, opening, remit)
+        else:
+            land(court, opening, remit, spend)
+        assert court.read.treasury(live=True) == {**before, "国库": before["国库"] - 10000}
+        (key, cargo), = data(court, "transfer").items()
+        assert (cargo["taels"], cargo["transit_to"]) == (10000, "湖广")
+        if falls:
+            land(court, fact("region", "湖广", controlled_by="后金"))
+        court.settle_journeys(cargo["arrival_date"])
+        if not falls:
+            land(court, spend)
+            arrived = data(court, "transfer")[key]
+            assert (arrived["location"], arrived["taels"]) == ("湖广", 4000)
+            land(court, spend)
+            assert data(court, "transfer")[key]["taels"] == 0
+            assert court.read.treasury(live=True)["内库"] == before["内库"] + 10000
+            return
+
+        land(court, fact("affair", name, monthly_funding={"amount": 5000, "account": "国库"}))
+        calendar = court.read.calendar()
+        court.settle(calendar, next_month(calendar.data))
+        court.settle_accounts(court.read.calendar())
+        parcels = data(court, "transfer").values()
+        assert sorted((t["taels"], t["controlled_by"]) for t in parcels) == [(5000, "后金")] * 2 + [(10000, "后金")]
+        handed = court.read.facts("audit", kind="possession_changed")
+        assert sorted(f.detail["taels"] for f in handed) == [5000, 5000, 10000]
+        assert all(f.detail["date"] for f in handed)
+        spend = pay(20000)["facts"][0] | {"entity_type": "affair", "entity": name}
+        before = court.read.treasury(live=True)
+        land(court, spend)
+        assert court.read.treasury(live=True) == before
+
+
 def test_huguang_remittances_reach_treasury_together(game_db):
     with closing(Court(game_db)) as court:
         court.settle_accounts(court.read.calendar())
@@ -206,7 +252,8 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
     with closing(Court(game_db)) as court:
         court.settle_accounts(court.read.calendar())
         for bad in (transfer("浙江", "省库", "army", "满洲八旗主力"), transfer("浙江", "省库", "account", "内库"), transfer("朝鲜", "火耗", "account", "国库"),
-                    transfer("浙江", "省库", "region", "朝鲜"), transfer("浙江", "省库", "account", "国库", 0)):
+                    transfer("浙江", "省库", "region", "朝鲜"), transfer("浙江", "火耗", "affair", "未立案"),
+                    transfer("浙江", "省库", "account", "国库", 0)):
             with pytest.raises(ModelRetry):
                 land(court, transfer("浙江", "省库", "account", "国库", 1), bad)
         before = cash(court)
@@ -288,7 +335,9 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
         assert provincial["limit_reason"] == (None if army_first else "obligation")
         assert stores(court)["北直隶 / 京师"]["省库库银"] == pytest.approx(10 - local)
         if army == "陕西边军":
-            cargo, = data(court, "transfer").values()
+            parcels = data(court, "transfer").values()
+            assert len(parcels) == 3
+            cargo, = (t for t in parcels if t["transit_to"])
             assert data(court, "army")[army]["arrears"] == pytest.approx(local)
             court.settle_journeys(cargo["arrival_date"])
         assert data(court, "army")[army]["arrears"] == 0
@@ -313,3 +362,48 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
         assert loss.detail["lost"] == silver
         assert loss.detail["C_地方截留"] == 2
         assert loss.detail["C_中饱"] == 3
+
+
+@pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
+def test_sealed_meltage_survives_stipends_and_changes_hands(player, game_db, audit):
+    name = "山西赈济"
+    player.submit_facts([fact("affair", name, create=True, region="山西"),
+                         transfer("山西", "火耗", "affair", name, 1)])
+    assert player.press()["failure"] is None
+    player.reopen()
+    ledger = audit(game_db)
+    ids = {e["key"]: e["id"] for e in ledger["entities"] if e["kind"] in ("region", "affair")}
+    parcel, = [e for e in ledger["entities"] if e["kind"] == "transfer" and e["data"]["target_id"] == ids[name]]
+    assert parcel["data"]["receipt"]["pool"] == "火耗"
+    assert parcel["data"]["location"] == "山西"
+    assert parcel["data"]["taels"] == 10000
+    assert any(f["entity_id"] == ids["山西"] and f["kind"] == "monthly_payment"
+               and f["detail"]["date"]["month"] == 11 and f["detail"]["category"] == "地方官俸" and f["detail"]["paid"] > 0 for f in ledger["facts"])
+    player.submit_facts([fact("region", "山西", controlled_by="后金")])
+    assert player.press()["failure"] is None
+    with closing(Court(game_db)) as court:
+        captured = data(court, "transfer")[parcel["key"]]
+        assert (captured["controlled_by"], captured["taels"]) == ("后金", 10000)
+        change, = court.read.facts("audit", kind="possession_changed")
+        assert str(change.entity_id) == parcel["id"] and change.detail["to"] == "后金"
+        case, = court.read.entities("audit", kind="affair", key=name)
+        assert court.read.affair_material([case], court.read.calendar().data)[case.id]["remaining_taels"] == 0
+
+
+@pytest.mark.parametrize(("grants", "requests", "paid"), [
+    ([100], [0.123456789012345, 100], [0.123456789012345, 99.87654321098765]),
+    ([100], [0.123456789012345, 90, 100], [0.123456789012345, 90, 9.87654321098765]),
+    ([100, 1.2345678901234567], [102], [100, 1.2345678901234567]),
+])
+def test_fractional_distributions(game_db, grants, requests, paid):
+    name = "赈务"
+    deposits = [pay(amount)["facts"][0] for amount in grants]
+    for grant in deposits:
+        grant["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
+    payouts = [pay(amount)["facts"][0] | {"entity_type": "affair", "entity": name} for amount in requests]
+    with closing(Court(game_db)) as court:
+        before = court.read.treasury(live=True)
+        land(court, fact("affair", name, create=True), *deposits, *payouts)
+        assert [t["taels"] for t in data(court, "transfer").values()] == [0] * len(grants)
+        assert court.read.treasury(live=True)["内库"] == before["内库"] + sum(grants)
+        assert sorted(f.detail["actual"] for f in court.read.facts("audit", kind="distributed")) == sorted(paid)

@@ -16,7 +16,7 @@ from ming.middle.appointments import (
 from ming.middle.calendar import CAPITAL, CAPITAL_REGION
 from ming.middle.declaration import FIELD_SCHEMAS, Change, Declaration, Fact
 from ming.middle.fiscal import OUTPUT_METRICS
-from ming.middle.money import MONEY_FIELDS, check_money, is_loan
+from ming.middle.money import MONEY_FIELDS, affair_region, check_money, is_loan
 from ming.middle.fields import FIELDS_BY_KIND, fail as fail, field_values as field_values
 from ming.middle.opening import REFERENCES
 from ming.middle.travel import SPEEDS
@@ -159,12 +159,18 @@ def check_changes(fact: Fact, index: int) -> None:
         check_money(fact, change, path)
 
 
+def reference_kind(entity_type: str, change: Change) -> str | tuple[str, ...] | None:
+    if entity_type == "affair" and change.field == "region" and not affair_region(change.value):
+        return None
+    return REFERENCES.get((entity_type, change.field))
+
+
 def check_reference_value(entity_type: str, change: Change, path: str) -> None:
     value = change.value
     if change.field == "aliases" or (entity_type == "incumbency" and change.field in APPOINTMENT_ROLES):
         if not isinstance(value, list) or not all(isinstance(p, str) for p in cast(list[Any], value)):
             fail(path, change.value, {"type": "array", "items": {"type": "string"}}, f"{change.field} 写完整名称列表，重交整份。")
-    elif not isinstance(value, str) and (kind := REFERENCES.get((entity_type, change.field))):
+    elif not isinstance(value, str) and (kind := reference_kind(entity_type, change)):
         fail(path, value, {"catalogue": kind}, REFERENCE_ACTION)
 
 

@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from pydantic_ai._run_context import get_current_run_context
+from ming.middle.client_request import current_run
 
 SILENCE = 60
 ATTEMPTS = 3
@@ -11,8 +11,8 @@ ATTEMPTS = 3
 
 def touch() -> None:
     """Any raw line or stream event from the model counts as activity."""
-    ctx = get_current_run_context()
-    if ctx and (watch := getattr(ctx.deps, "watch", None)):
+    call = current_run.get(None)
+    if call and call.ctx and (watch := getattr(call.ctx.deps, "watch", None)):
         watch.reschedule()
 
 

@@ -1,7 +1,7 @@
-"""One entity/field declaration for immediate facts and monthly consequences."""
+"""Nightly decrees and monthly declarations."""
 
 from collections.abc import Iterable, Set
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool
 
@@ -42,7 +42,7 @@ class FiscalEnd(StrictModel):
 class RegionTransfer(StrictModel):
     source: Literal["省库", "火耗", "中饱"] = Field(description="出款池：省库/火耗/中饱。")
     amount_wan: float = Field(gt=0, strict=True, allow_inf_nan=False, description="调拨万两，按池余额封顶。")
-    target: EntityRef = Field(description="收方：省 region、国库 account 或 army。")
+    target: EntityRef = Field(description="收方：省库 region、国库 account、明军 army 或代管封银的事务 affair。")
 
 
 class MonthlyFunding(StrictModel):
@@ -109,15 +109,6 @@ class Change(StrictModel):
     )
 
 
-DecreeRef = Annotated[
-    int | None,
-    Field(
-        default=None,
-        description="来源旨意的编号，从 0 起：转译整夜时是它在本份 decrees 里的下标，分线办理一律省略，所属旨意由本件 id 决定。",
-    ),
-]
-
-
 class Fact(StrictModel):
     entity_type: str = Field(description="账本实体类型，如 person、army、affair")
     entity: str = Field(description="实体的账本正名或新实体的名字。新建事务（affair）按整件事取名，换了阶段仍须名实相符；当下进度写在 text 里，不写进正名。")
@@ -129,7 +120,6 @@ class Fact(StrictModel):
     audience: Literal["world", "personal"] = Field(
         default="world", description="实况用 world；只有人物本人获知的事务进展才用 personal，规则见事务见闻。",
     )
-    decree: DecreeRef
     discovered: bool = Field(
         default=False, description="布尔值，含义见 discovered。"
     )
@@ -153,7 +143,6 @@ class Report(EntityRef):
 
 
 class DecreeEvent(StrictModel):
-    decree: DecreeRef
     kind: Literal["handled", "completed"] = Field(
         description="经办或办结，含义见 DecreeEvent。"
     )
@@ -193,5 +182,5 @@ class Decree(StrictModel):
     )
 
 
-class NightDeclaration(Declaration):
+class NightDeclaration(StrictModel):
     decrees: list[Decree]

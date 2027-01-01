@@ -37,6 +37,12 @@ class Task:
                 **({"about": self.matter.about, "matter_id": self.matter.id} if self.matter else {}),
                 **({"source_item": self.matter.item_id, "decree_id": self.matter.decree_id} if self.matter and self.matter.secret else {})}
 
+    def public_order(self) -> dict[str, str]:
+        order = {k: v for k, v in self.outline().items() if k in ("text", "verdict")}
+        if self.matter and self.matter.decree_id == str(self.entity.id):
+            order["ruling"] = next(iter(self.matter.answers.values()))["title"]
+        return order
+
     def material(self) -> dict[str, Any]:
         matter = self.matter
         return {
@@ -50,7 +56,7 @@ class Task:
 
 
 def agenda(court: Court, closing: Desk, done: set[UUID]) -> list[Task]:
-    decrees = [d for d in court.read.month_decrees(closing.date) if d.id not in done]
+    decrees = court.read.month_decrees(closing.date)
     events = court.read.decree_events([d.id for d in decrees], closing.date)
     due: list[tuple[int, Task]] = []
     for decree in decrees:
