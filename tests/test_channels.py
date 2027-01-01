@@ -28,16 +28,14 @@ from openai.types.responses import (
     ResponseOutputText,
     ResponseTextDeltaEvent,
 )
-from pydantic_ai._run_context import get_current_run_context
 from pydantic_ai.messages import ModelResponse, ToolCallPart
-from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.providers.openai_codex import OpenAICodexProvider
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
 from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.month_steps.bench import Bench
+from ming.middle.client_request import current_run
 from ming.web import create_app
 from tests.desk_models import choose_all, matter, echoed
 from tests.recorded import INVALID_NIGHT, INVALID_RECORDING, RECORDED, RECORDED_REPLIES, stream_bytes
@@ -134,12 +132,12 @@ def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
 
 def reply_for(name):
     if name == "world":
-        return echoed(json.loads(get_current_run_context().prompt))
+        return echoed(json.loads(current_run.get().ctx.prompt))
     return REPLIES[name]
 
 
 def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[bytes]:
-    native = {"ok": get_current_run_context().agent.name, "empty": "empty"}.get(mode)
+    native = {"ok": current_run.get().ctx.agent.name, "empty": "empty"}.get(mode)
     if binary in {"grok", "pi"} and native and (stream := recorded_stream(binary, native)):
         return [stream]
     error = "down" if mode == "error" else None
@@ -152,7 +150,7 @@ def host_lines(binary: str, chunks: list[str], *, mode: str = "ok") -> list[byte
             }}
             for chunk in chunks
         ]
-        if chunks and get_current_run_context().agent.name == "rumour":
+        if chunks and current_run.get().ctx.agent.name == "rumour":
             # A completed tool round can stream prose which the final result omits.
             events[:0] = [events[0], {"type": "stream_event", "event": {
                 "type": "message_delta", "delta": {"stop_reason": "tool_use"},
@@ -183,9 +181,9 @@ async def chunks_for(url: str | None) -> list[str]:
                 await client.call_tool("set_hall", {"add": ["王承恩"], "remove": []})
             if "read_records" in names:
                 await client.call_tool("read_records", {})
-            for name, args in tool_calls(get_current_run_context().deps):
+            for name, args in tool_calls(current_run.get().ctx.deps):
                 await client.call_tool(name, args)
-    text = reply_for(get_current_run_context().agent.name)
+    text = reply_for(current_run.get().ctx.agent.name)
     return [text[: len(text) // 2], text[len(text) // 2 :]]
 
 
@@ -195,7 +193,7 @@ def install_process(monkeypatch, *, mode: str = "ok"):
     async def spawn(*args, **kwargs):
         output = asyncio.StreamReader(limit=kwargs.get("limit", 65536))
         proc = SimpleNamespace(stdout=output, returncode=0, wait=AsyncMock(return_value=0), communicate=AsyncMock(return_value=(b"", b"")))
-        agent = get_current_run_context().agent.name
+        agent = current_run.get().ctx.agent.name
         calls.append((args, {**kwargs, "agent": agent}))
         if mode == "missing":
             raise FileNotFoundError(2, "No such file or directory", args[0])
@@ -264,7 +262,7 @@ def codex_response(
             "access_token": jwt({"exp": int(time.time()) + 3600, "account_id": "acct"}),
             "refresh_token": "new-refresh",
         })
-    context = get_current_run_context()
+    context = current_run.get().ctx
     name = context.agent.name
     if requests is not None:
         request.extensions["run"] = (name, context.run_id)
@@ -349,10 +347,8 @@ def tail_broken(handler, drop: str, seen: set[bytes], request: httpx2.Request) -
 
 def install_codex(monkeypatch, handler):
     monkeypatch.setattr(codex_auth, "_PROVIDERS", {})
-    for module, provider in ((invoke, OpenAIProvider), (codex_auth, OpenAICodexProvider)):
-        monkeypatch.setattr(module, provider.__name__, lambda *, factory=provider, **kwargs: factory(
-            **kwargs, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
-        ))
+    for module in (invoke, codex_auth):
+        monkeypatch.setattr(module, "CallClient", partial(module.CallClient, transport=httpx2.MockTransport(handler)))
 
 
 def chat_response(body, reply):
@@ -381,7 +377,7 @@ def open_game(client: TestClient, settings: dict[str, object], game_db: Path) ->
     client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
 
 
-def assert_scene(state: dict[str, object], events: asyncio.Queue) -> None:
+def assert_scene(state: dict[str, object], events: asyncio.Queue, game_db: Path) -> None:
     game = state["game"]
     assert isinstance(game, dict)
     assert game["failure"] is None
@@ -405,6 +401,9 @@ def assert_scene(state: dict[str, object], events: asyncio.Queue) -> None:
         )
         live = text["replace"] if isinstance(text, dict) else live + text
     assert live == night["turns"][-1]["scene"]
+    scene, = (c for c in map(json.loads, game_db.with_suffix(".calls.jsonl").read_text().splitlines()) if c["call"] == "scene")
+    assert "宣王承恩" in scene["input"] and live == scene["output"] and scene["error"] is None
+    assert not game_db.with_suffix(".errors.log").read_text()
 
 
 @pytest.mark.parametrize(
@@ -458,8 +457,9 @@ def test_process_subscription_scene_lands_and_streams(
         assert state["game"]["failure"]["action"] == "say"
         assert state["game"]["failure"]["payload"]["type"] == "ModelAPIError"
         assert Path(state["game"]["failure"]["payload"]["log"]).is_file()
+        assert json.loads(game_db.with_suffix(".calls.jsonl").read_text().splitlines()[-1])["error"]
         return
-    assert_scene(state, events)
+    assert_scene(state, events, game_db)
     translation_args = next(args for args, kwargs in calls if kwargs["agent"] == "NightDeclaration")
     assert "--session-id" in translation_args
     assert "--resume" not in translation_args
@@ -553,7 +553,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert (state["game"]["reported"]["action"], state["game"]["reported"]["payload"]["type"]) == (
             "say", "ModelConnectionError" if drop else "ModelAuthenticationError")
     elif backend == "codex":
-        assert_scene(state, events)
+        assert_scene(state, events, game_db)
         data = json.loads((home / "auth.json").read_text())
         assert data["tokens"]["refresh_token"] == "new-refresh"
         assert data["tokens"]["id_token"] == "kept-id"
@@ -608,6 +608,8 @@ def test_cli_channel_reaches_its_host(
         state = json.loads(capsys.readouterr().out.splitlines()[-1])
     if backend == "api":
         assert json.loads(bodies[0].content)["model"] == "" and bodies[0].url.path.endswith("/responses")
+        failed = json.loads(game_db.with_suffix(".calls.jsonl").read_text())
+        assert failed["input"] == bodies[0].content.decode() and failed["error"]
         assert state["month_error"]["type"] == "ModelRequestRejectedError"
         return
     if "rejected-model" in (month_options or []):
@@ -792,7 +794,7 @@ def test_background_call_keeps_its_model_across_tools_validation_and_retry(game_
 
     async def exchange(request):
         body = json.loads(request.content)
-        name = get_current_run_context().agent.name
+        name = current_run.get().ctx.agent.name
         if name == "NightDeclaration":
             models.append(body["model"])
             assert body["reasoning_effort"] == "low"

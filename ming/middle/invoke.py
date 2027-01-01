@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from functools import partial
 from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -24,7 +25,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
 from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
-from ming.middle.client_request import client_retry
+from ming.middle.client_request import Call, CallClient, client_retry, current_run
 from ming.middle.codex_auth import codex_model
 from ming.middle.records import Materials
 from ming.middle.watch import Watch, touch
@@ -89,15 +90,11 @@ def configured_model(settings: Settings, *, audience: bool = False) -> Model:
                 settings.model,
                 settings=native_settings,
                 provider=OpenAIProvider(
+                    http_client=CallClient(),
                     base_url=settings.base_url, api_key=settings.api_key.strip() or "not-configured"
                 ),
             )
     return model
-
-
-def log_of(deps: Any) -> logging.Logger:
-    court = getattr(deps, "court", None)
-    return court.log if court is not None else logging.getLogger(__name__)
 
 
 async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, events: AgentStream[Any, Any]) -> None:
@@ -114,7 +111,8 @@ async def stream_text(send: Callable[[TextUpdate], None] | None, deps: Any, even
                     and isinstance(cause.__cause__, (NetworkError, TimeoutException, RemoteProtocolError))
                     and events.response.finish_reason in ("stop", "tool_call")):
                 raise
-            log_of(deps).warning("Connection failed after provider success: %s", cause.__cause__)
+            logger = court.log if (court := getattr(deps, "court", None)) else logging.getLogger(__name__)
+            logger.warning("Connection failed after provider success: %s", cause.__cause__)
             return  # The provider had already said the answer succeeded; only the tail of the stream was lost.
         touch()
         if send is None:
@@ -147,7 +145,7 @@ async def invoke(
     *, model: Model, on_delta: Callable[[TextUpdate], None] | None = None,
     done: Callable[[], bool] | None = None, **kwargs: Any,
 ) -> AgentRunResult[T] | None:
-    with ExitStack() as resources:
+    with current_run.set(Call()), ExitStack() as resources:
         if isinstance(model, CliHost):
             session_id = kwargs.get("conversation_id")
             tools = [
@@ -168,6 +166,7 @@ async def invoke(
             deps = kwargs.get("deps")
             watched = isinstance(deps, Materials) and deps.watch is not None
             stream = on_delta is not None or (watched and not isinstance(model, CliHost)) or model.profile.get("openai_responses_requires_streaming", False)
+            resources.push(partial(current_run.get().finish, run))
             async for node in run:
                 if done is not None and Agent.is_model_request_node(node) and done():
                     return None
@@ -182,9 +181,7 @@ async def invoke(
 async def ask[M: Materials, T](agent: Agent[M, T], prompt: str | dict[str, Any], deps: M, model: Model, watch: Watch) -> T:
     """One month call that hands over its answer whole, started again when it goes silent."""
     deps.watch = watch
-    result = await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))
-    log_of(deps).info("model output: %s", result.output)
-    return result.output
+    return (await watch.run(lambda: invoke(agent, prompt, deps=deps, model=model))).output
 
 
 async def gather_or_raise(*awaitables: Awaitable[T]) -> list[T]:

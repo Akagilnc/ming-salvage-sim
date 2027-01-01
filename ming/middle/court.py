@@ -1,6 +1,5 @@
 """The ledger's door: identity reads, event recording, translation and landing."""
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -41,7 +40,7 @@ class Court:
         self.log = logging.getLogger(f"ming.{db_path.stem}")
         self._log_handler = logging.FileHandler(self.error_path, encoding="utf-8")
         self.log.addHandler(self._log_handler)
-        self.log.setLevel(logging.INFO)
+        self.log.setLevel(logging.WARNING)
         self.log.propagate = False
         self._ledger = Ledger(db_path)
         self.read = Records(self._ledger, retain_opening)
@@ -249,7 +248,6 @@ class Court:
         result = await translate(agent, night.model_dump_json(), TranslationMaterials(self, "world", night, self._ledger, watch=watch), model)
         if isinstance(result, Unhandled):
             result = prepare(self._ledger, result, night)
-        self.log.info("translation output: %s", json.dumps(result.snapshot, ensure_ascii=False, separators=(",", ":")))
         return result
 
     def land(self, result: Translation) -> None:
