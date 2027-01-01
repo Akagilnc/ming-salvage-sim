@@ -14,15 +14,15 @@ from tests.recorded import GUANNING as army
 def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
     with closing(Court(game_db)) as court:
         calendar = court.read.calendar()
-        pin(court, "army", **{army: {"arrears": 0}}, 山海关守军={
+        pin(court, "army", **{army: {"arrears": 0}}, 陕西边军={"manpower": 42_000, "salary_rate": 1.4}, 山海关守军={
             "manpower": 28_000, "salary_rate": 1.1, "arrears": 0, "payment_policy": {"defer": 1}})
         court.settle_accounts(calendar)
         pin(court, "army", 京营={"manpower": 85_000, "salary_rate": 1.0, "arrears": 8.49})
         date = next_month(calendar.data)
         audit = court.read.arrears_summary(date, "audit")
         public = court.read.arrears_summary(date, "open")
-    assert audit["unpaid_last_month_wan"]["军饷"] == 3.94
-    assert public["unpaid_last_month_wan"]["军饷"] == 3.08  # What a garrison is refused remains public.
+    assert audit["unpaid_last_month_wan"]["军饷"] == 7.04
+    assert public["unpaid_last_month_wan"]["军饷"] == 6.18  # The 3.08 refused and the 3.10 Shaanxi's own store falls short by remain public.
     assert {"army": army, "arrears_wan": 0.86, "arrears_months": 0.1} in audit["army_arrears"]
     visible = {row["army"]: row["arrears_months"] for row in public["army_arrears"]}
     assert army not in visible
