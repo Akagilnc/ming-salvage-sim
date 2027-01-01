@@ -26,7 +26,7 @@ max-locals = 15
 "re".msg = "禁用正则模块（仓内约束、全局锚定宪法）"
 
 [tool.pyright]
-include = ["ming"]
+include = ["ming", "evals"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 

@@ -1,0 +1,312 @@
+"""Regression eval: an appointment decree played through the browser and graded on the ledger.
+
+The player decrees an appointment, ends the audience, and passes months until the
+appointee arrives. Nothing here judges prose; every check reads the audit ledger.
+
+Run from the repository root (real model calls, about ten minutes):
+
+    .venv/bin/python -m evals.appointment
+
+Before running: install requirements-evals.txt, have Google Chrome and npm installed,
+and be signed in to the codex CLI. The run rebuilds the frontend and the opening
+template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
+model calls (<save>.calls.jsonl, input and output of every call), last screenshot
+and Playwright trace under evals/runs/.
+"""
+
+import asyncio
+import json
+import socket
+import subprocess
+import tempfile
+from collections.abc import AsyncGenerator, Awaitable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import uvicorn
+from playwright.async_api import Locator, Page, async_playwright, expect
+from playwright.async_api import TimeoutError as PlaywrightTimeout
+from pydantic import BaseModel
+from pydantic_evals import Case, Dataset
+from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
+
+from ming.desktop import Server
+from ming.middle.court import Court
+from ming.middle.opening import CONTENT
+from ming.month_steps.desk import Desk
+from ming.month_steps.petitions import build_opening
+from ming.web import Web, create_app
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNS = ROOT / "evals" / "runs"
+# The configuration the owner plays with: audience on low, month on medium.
+SETTINGS = {
+    "backend": "codex", "model": "gpt-6.3-astra", "effort": "low",
+    "month_model": {"backend": "codex", "model": "gpt-6.3-astra", "effort": "medium"},
+}
+REPLY_MS = 300_000
+MONTH_MS = 1_200_000
+# Months to wait for a departure before the run stops and the grader reports it missing.
+DEPARTURE_PATIENCE = 3
+
+Item = dict[str, Any]
+Results = dict[str, EvaluationReason | str]
+
+
+class Appointment(BaseModel):
+    words: str
+    # The composer's two sends: 明发圣旨 decrees outright, 问话 puts the same words to the hall.
+    send: Literal["明发圣旨", "问话"]
+    person: str
+    office: str
+    territory: str
+
+
+class Played(BaseModel):
+    records: Item
+    page_errors: list[str]
+    months: int
+    directory: str
+
+
+class Stalled(RuntimeError):
+    """The page showed a failure instead of becoming ready."""
+
+
+@asynccontextmanager
+async def serving(directory: Path) -> AsyncGenerator[tuple[Web, str]]:
+    (directory / "settings.json").write_text(json.dumps(SETTINGS))
+    app = create_app(directory, static=ROOT / "web" / "dist")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        server = Server(uvicorn.Config(app, log_config=None))
+        server.web = app.state.web
+        running = asyncio.create_task(server.serve(sockets=[listener]))
+        while not server.started:
+            if running.done():
+                running.result()
+            await asyncio.sleep(0.05)
+        try:
+            yield app.state.web, f"http://127.0.0.1:{listener.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            await running
+
+
+async def unless_failed(page: Page, waiting: Awaitable[None], timeout: float) -> None:
+    """Finish the wait, or stop at once when the page reports a failure."""
+    failure = page.get_by_role("alert").first
+    wanted = asyncio.ensure_future(waiting)
+    failed = asyncio.ensure_future(failure.wait_for(timeout=timeout))
+    await asyncio.wait({wanted, failed}, return_when=asyncio.FIRST_COMPLETED)
+    if failed.done() and not failed.cancelled() and failed.exception() is None:
+        wanted.cancel()
+        raise Stalled(await failure.inner_text())
+    try:
+        await wanted
+    finally:
+        failed.cancel()
+
+
+async def ready(page: Page, target: Locator, timeout: float) -> None:
+    await unless_failed(page, expect(target).to_be_enabled(timeout=timeout), timeout)
+
+
+async def audience(page: Page, inputs: Appointment) -> None:
+    await page.get_by_role("button", name="召对：传召臣工面议").click()
+    composer = page.get_by_label("朕谕")
+    await ready(page, composer, REPLY_MS)
+    await composer.fill(inputs.words)
+    await page.get_by_role("button", name=inputs.send, exact=True).click()
+    # The hall may end the night itself; the closed scroll then stands where the composer was.
+    retreat = page.get_by_role("button", name="退朝回殿", exact=True)
+    leave = page.get_by_role("button", name="回案头", exact=True)
+    await ready(page, retreat.or_(leave).first, REPLY_MS)
+    if await retreat.count():
+        await retreat.click()
+    # The closed scroll lingers only when the night closes under the player's eyes.
+    await expect(page.get_by_role("button", name="过月：").first.or_(leave).first).to_be_visible()
+    if await leave.count():
+        await leave.click()
+
+
+async def pass_month(page: Page, web: Web) -> None:
+    """Press 过月 where the player finds it, then wait for the next month's desk."""
+    assert web.game is not None
+    before = web.game.presentation()["date"]
+    year, month = divmod(before["year"] * 12 + before["month"], 12)
+    papers = page.get_by_role("dialog", name="奏疏", exact=True)
+    in_papers = papers.get_by_role("button", name="过月", exact=True)
+    on_desk = page.get_by_role("button", name="过月：").first
+    button = in_papers if await papers.count() else on_desk
+    await ready(page, button, MONTH_MS)
+    await button.click()
+    try:
+        # Unanswered petitions raise a confirmation; an empty desk passes the month directly.
+        await page.get_by_role("button", name="确认过月", exact=True).click(timeout=3_000)
+    except PlaywrightTimeout:
+        pass
+    # The plaque title is the date the player reads; it turns only when the month has.
+    turned = page.locator(f'[title^="{year} 年 {month + 1} 月（"]').first
+    await unless_failed(page, expect(turned).to_be_attached(timeout=MONTH_MS), MONTH_MS)
+    await ready(page, in_papers, MONTH_MS)
+
+
+def audit(web: Web) -> Item:
+    assert web.game is not None
+    return web.game.court.read.read_records("audit")
+
+
+def journey(records: Item, person: str) -> tuple[Item, dict[str, Item]]:
+    """The person's current data and the latest fact of each kind recorded on them."""
+    entity = next(e for e in records["entities"] if e["kind"] == "person" and e["key"] == person)
+    facts = {f["kind"]: f["detail"] for f in records["facts"] if f["entity_id"] == entity["id"]}
+    return entity["data"], facts
+
+
+def still_travelling(records: Item, person: str, months: int) -> bool:
+    facts = journey(records, person)[1]
+    if "arrived" in facts or verdict(records, facts) not in (None, "准"):
+        return False
+    if "departed" not in facts:
+        return months < DEPARTURE_PATIENCE
+    today = next(e["data"] for e in records["entities"] if e["kind"] == "calendar")
+    due = facts["departed"]["arrival_date"]
+    # One month past the recorded arrival date is a missed arrival, not a slow road.
+    return (today["year"], today["month"]) <= (due["year"], due["month"])
+
+
+def reopened(save: Path) -> Item:
+    """P1: the grade reads only what a closed save holds, never the running game's memory."""
+    court = Court(save, retain_opening=Desk.retain_opening)
+    try:
+        return court.read.read_records("audit")
+    finally:
+        court.close()
+
+
+async def play(inputs: Appointment) -> Played:
+    RUNS.mkdir(exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=f"{datetime.now():%Y%m%d-%H%M%S}-", dir=RUNS))
+    errors: list[str] = []
+    async with serving(directory) as (web, url), async_playwright() as playwright:
+        browser = await playwright.chromium.launch(channel="chrome")
+        context = await browser.new_context(viewport={"width": 1366, "height": 880})
+        await context.tracing.start(screenshots=True, snapshots=True)
+        page = await context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        months = 0
+        try:
+            await page.goto(url)
+            await page.get_by_role("button", name="新开一局", exact=True).click()
+            await audience(page, inputs)
+            while still_travelling(audit(web), inputs.person, months):
+                await pass_month(page, web)
+                months += 1
+            assert web.game is not None
+            save = web.game.court.db_path
+        except Exception as error:
+            # A trial that raises never reaches the report, so its directory keeps the reason itself.
+            (directory / "failure.txt").write_text(f"{inputs.send}：{inputs.words}\n{error!r}\n")
+            raise
+        finally:
+            await page.screenshot(path=directory / "last.png")
+            await context.tracing.stop(path=directory / "trace.zip")
+            await browser.close()
+    return Played(records=reopened(save), page_errors=errors, months=months, directory=str(directory))
+
+
+def same_region(records: Item, *territories: str) -> bool:
+    regions = {e["key"]: e["data"].get("region") for e in records["entities"] if e["kind"] == "territory"}
+    # A whereabouts is a territory or, one level coarser, the great region itself.
+    found = {regions.get(name) or (name if name in regions.values() else None) for name in territories}
+    return len(found) == 1 and None not in found
+
+
+def verdict(records: Item, facts: dict[str, Item]) -> str | None:
+    decree = facts.get("decreed", {}).get("decree_id")
+    return next(
+        (f["detail"].get("verdict") for f in records["facts"] if f["kind"] == "deliberation" and f["entity_id"] == decree),
+        None,
+    )
+
+
+def arrival(records: Item, inputs: Appointment, data: Item, facts: dict[str, Item]) -> Results:
+    departed, arrived = facts.get("departed"), facts.get("arrived")
+    if departed is None:
+        return {"departed": EvaluationReason(value=False, reason="no departure recorded")}
+    results: Results = {"departed": EvaluationReason(
+        same_region(records, departed["destination"], inputs.territory),
+        f"{departed['destination']}，{departed['distance']} 里，{departed['travel_speed']}，应到 {departed['arrival_date']}",
+    )}
+    if arrived is None:
+        return results | {"arrived": EvaluationReason(False, f"no arrival recorded; person is {data}")}
+    return results | {"arrived": EvaluationReason(
+        arrived["location"] == departed["destination"] == data.get("location")
+        and arrived["date"] == departed["arrival_date"] and not data.get("transit_to"),
+        f"到 {arrived['location']} 于 {arrived['date']}；现居 {data.get('location')}",
+    )}
+
+
+@dataclass
+class LedgerShowsArrival(Evaluator[Appointment, Played]):
+    """The decree lands, the seat is held, and the appointee departs and arrives."""
+
+    def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
+        records, inputs = ctx.output.records, ctx.inputs
+        data, facts = journey(records, inputs.person)
+        seat = json.dumps([inputs.office, inputs.territory], ensure_ascii=False)
+        holders = next(
+            (e["data"]["holders"] for e in records["entities"] if e["kind"] == "incumbency" and e["key"] == seat), None,
+        )
+        failed = [f["detail"] for f in records["facts"] if f["kind"] == "interaction" and f["detail"]["status"] == "failed"]
+        results: Results = {
+            "decreed": EvaluationReason("decreed" in facts, "decree recorded on the appointee"),
+            "no_failed_action": EvaluationReason(not failed, json.dumps(failed, ensure_ascii=False)[:400] if failed else None),
+            "no_page_error": EvaluationReason(not ctx.output.page_errors, " | ".join(ctx.output.page_errors)[:400] or None),
+        }
+        ruling = verdict(records, facts)
+        if ruling not in (None, "准"):
+            # A rejection by the outer court is legal play, but a trial that never reached arrival is not a pass.
+            return results | {"outer_court": ruling, "arrived": EvaluationReason(False, f"外廷议处「{ruling}」，没有走到到任")}
+        return results | {
+            "seat_held": EvaluationReason(holders == [inputs.person], f"{seat} holders={holders}"),
+        } | arrival(records, inputs, data, facts)
+
+
+dataset = Dataset[Appointment, Played, Any](
+    name="appointment",
+    cases=[
+        Case(name=f"{send}：起复袁崇焕为辽东巡抚", inputs=Appointment(
+            words="起复袁崇焕为辽东巡抚，即刻赴任。", send=send, person="袁崇焕", office="巡抚", territory="辽东",
+        ))
+        for send in ("明发圣旨", "问话")
+    ],
+    evaluators=[LedgerShowsArrival()],
+)
+
+
+def main() -> None:
+    # Frontend and template are built from this checkout, so the run never plays stale ones.
+    subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True)
+    build_opening(CONTENT, None)
+    # P5: trials share nothing but the read-only template, so they run side by side.
+    report = dataset.evaluate_sync(play)
+    rendered = report.render(include_input=False, include_output=False, include_reasons=True, include_durations=True)
+    print(rendered)
+    for case in report.cases:
+        (Path(case.output.directory) / "report.txt").write_text(rendered)
+        print(f"{case.name}: {case.output.months} months, kept in {case.output.directory}")
+    for failure in report.failures:
+        print(f"{failure.name}: {failure.error_message}")
+    # A regression run that is not all green must say so to whatever launched it.
+    red = [c.name for c in report.cases if c.evaluator_failures or not all(a.value for a in c.assertions.values())]
+    if red or report.failures:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
