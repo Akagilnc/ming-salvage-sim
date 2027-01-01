@@ -3,12 +3,9 @@
 The player decrees an appointment, ends the audience, and passes months until the
 appointee arrives. Nothing here judges prose; every check reads the audit ledger.
 
-Run from the repository root (real model calls, about ten minutes):
-
-    .venv/bin/python -m evals.appointment
-
-Before running: install requirements-evals.txt, have Google Chrome and npm installed,
-and be signed in to the codex CLI. The run rebuilds the frontend and the opening
+Run it with evals/run.sh (real model calls, about ten minutes), which first syncs the
+Python and frontend dependencies. Have Google Chrome installed and be signed in to the
+codex CLI. The run rebuilds the frontend and the opening
 template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
 model calls (<save>.calls.jsonl, input and output of every call), last screenshot
 and Playwright trace under evals/runs/.
@@ -195,7 +192,8 @@ async def play(inputs: Appointment) -> Played:
     async with serving(directory) as (web, url), async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel="chrome")
         context = await browser.new_context(viewport={"width": 1366, "height": 880})
-        await context.tracing.start(screenshots=True, snapshots=True)
+        # Snapshots replay every step; a frame per paint would add some 190 MB to each trial.
+        await context.tracing.start(snapshots=True)
         page = await context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         months = 0
