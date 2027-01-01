@@ -1,6 +1,6 @@
 """Payment terms, transfers and provincial fiscal data at the ledger boundary."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -15,6 +15,7 @@ from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
 MING = "大明"
 SETTLEMENT = "settle"
+GRANT = "京运补"
 
 
 class FiscalData(BaseModel):
@@ -31,7 +32,6 @@ class Parameters(FiscalData):
     逋赋率: float = 0
     漂没率: float = 0
     中饱率: float = 0
-    拨付gross: float = 0
 
 
 class Store(FiscalData):
@@ -123,7 +123,7 @@ def paid_in(data: Item, date: Item) -> bool:
 
 
 def net_payment(detail: Item) -> float:
-    return detail.get("net", detail.get("paid", 0) - detail.get("loss", 0))
+    return detail.get("paid", 0) - detail.get("loss", 0)
 
 
 def current_paid(data: Item, date: Item) -> float:
@@ -168,6 +168,17 @@ def _via_jingyun(payer: Entity, recipient_kind: str) -> bool:
     return payer.kind == "account" and payer.key == "国库" and recipient_kind == "army"
 
 
+def grant_delivery(region: Entity | EntityView, paid: float, loss: float) -> tuple[Item, Item]:
+    """What a grant loses on the road and to embezzlement, and the province's store once the rest arrives."""
+    if not remitting_region(region.data):
+        fail("counterpart", region.key, "大明控制的省", "该省已失，银无处交割，删去这笔拨款。")
+    row = RegionFiscal.read(region)
+    shipped = paid * (1 - loss)
+    net = shipped * (1 - min(1.0, max(0.0, region.data.get("embezzlement_rate", row.p.中饱率))))
+    return {"jingyun_loss": paid - shipped, "embezzlement_loss": shipped - net}, row.with_store(
+        省库库银=row.st.省库库银 + net, C_中饱=row.st.C_中饱 + shipped - net).changes(region)
+
+
 def load_payment_context(
     ledger: Ledger, entries: list[tuple[int, bool, Fact]], existing: dict[tuple[str, str], Item],
     known: Callable[[str, str], Entity],
@@ -188,7 +199,7 @@ def load_payment_context(
                     origins.add(CAPITAL_REGION)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
                     expenses.add(recipient.key)
-                if _via_jingyun(entity, recipient.kind):
+                if _via_jingyun(entity, recipient.kind) or "region" in recipient.data and recipient.kind == "fiscal":
                     rates.update(loss_keys("jingyun"))
     origins.update(changed_entities((f for _, _, f in entries), "region", "fund_transfer"))
     load_distances(ledger, origins, existing)
@@ -564,25 +575,11 @@ def record_receipts(
         receive(recipient, receipt, changes, record)
     else:
         send(recipient, receipt, projected, record, changes)
-
-
-def allocate(taels: float, amounts: list[float]) -> Iterator[tuple[float, float]]:
-    """Yield each payment in 万两 and the running treasury balance in 两."""
-    available = max(0.0, taels / WAN)
-    total = sum(amounts)
-    if available >= total:
-        for i, amount in enumerate(amounts):
-            taels = 0.0 if available == total and i == len(amounts) - 1 else max(0.0, taels - amount * WAN)
-            yield amount, taels
-        return
-    ratio = available / total
-    last = max(i for i, amount in enumerate(amounts) if amount > 0)
-    spent = 0.0
-    for i, amount in enumerate(amounts):
-        # The last positive line absorbs rounding, even with deferred lines after it.
-        paid = min(max(0.0, available - spent), amount if i == last else amount * ratio)
-        spent += paid
-        yield paid, 0.0 if i >= last else max(0.0, taels - spent * WAN)
+    if recipient.kind == "fiscal" and "region" in recipient.data:
+        region = known("region", recipient.data["region"])
+        # Silver a decree pays a grant travels the same road as the monthly payment.
+        losses, store = grant_delivery(region, received / WAN, central_loss("jingyun", projected) if fact.entity == "国库" else 0)
+        record(region, "received", {**receipt, **losses, "actual": received - sum(losses.values()) * WAN}, store)
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_mo
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
 from ming.middle.fiscal import settling_province
-from ming.middle.money import WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, net_payment
+from ming.middle.money import GRANT, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, net_payment
 from ming.middle.night import known_people
 from ming.middle.outcome import landed
 from ming.middle.rules import matching_names, matching_offices
@@ -55,7 +55,8 @@ def payment_totals(payments: Iterable[FactView], identity: Identity) -> dict[str
     )
     for payment in payments:
         detail = payment.detail
-        row = totals[detail["category"]]
+        # Each grant is owed to its own garrison.
+        row = totals[detail["recipient"] if detail["category"] == GRANT else detail["category"]]
         row["due_wan"] += detail.get("due", 0)
         # A loss-only payment counts towards public due and paid, but not public arrears.
         loss_only = identity == "open" and detail["unpaid"] <= detail.get("loss", 0) + 1e-6
@@ -203,10 +204,9 @@ class Records:
         sources, _ = self._sources(identity)
         treasury = (E.kind == "account") & (E.key == "国库")
         category = F.detail["category"].as_string()
-        # Count final payments once, excluding transfers to provincial treasuries.
         payments = sources.where(
             F.kind == "monthly_payment", facts_in_month(previous_month(date)),
-            (treasury & (category != "京运补")) | ((E.kind == "region") & (category == "军饷")),
+            treasury | ((E.kind == "region") & (category == "军饷")),
         )
         monthly = payment_totals(project_facts(self._ledger, identity, payments), identity)
         accounts = self.entities(identity, kind="account")

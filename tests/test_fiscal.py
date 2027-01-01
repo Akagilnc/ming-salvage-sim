@@ -17,7 +17,7 @@ from ming.month_steps.agenda import world_front
 from ming.month_steps.bench import Bench
 from ming.web import create_app
 from tests.desk_models import decree, ordered, submit, works
-from tests.recorded import ENGINEERING, REPAIRS, CENTRAL_PAY, GRANTS, OPENING_INCOME, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_TREASURY, REPLAY_TREASURY, GUOKU_ORDER, ARMY_PAY
+from tests.recorded import ENGINEERING, REPAIRS, CENTRAL_PAY, GRANTS, OPENING_INCOME, INNER_INCOME, OPENING_NET, OPENING_TAXES, RECORDED, REPLAY_INNER_TREASURY, REPLAY_TREASURY, ROUTINE, GRANT_ITEMS, ARMY_PAY
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import player
 
@@ -35,13 +35,16 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
         stores = {key: r.data["fiscal"]["settle"]["st"]["省库库银"] for key, r in regions.items()}
         army, = court.read.entities("audit", kind="army", key="陕西边军")
         pay, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
-        grant, = court.read.facts("audit", kind="monthly_payment", entity_id=regions["陕西"].id, detail={"category": "京运补"})
+        grants = court.read.entities("audit", kind="fiscal", key=GRANT_ITEMS)
+        sent = [f.detail for f in court.read.facts(
+            "audit", kind="monthly_payment", entity_id=regions["陕西"].id, detail={"category": "京运补"})]
     net = 4 * .94 * (0 if override else .9)
     available = min(5.88, 5.0563 * .55 + net)
-    assert figures(grant.kind, "陕西", grant.detail)["received"] == pytest.approx(net)
-    assert grant.detail["net"] == pytest.approx(net)
-    assert grant.detail["jingyun_loss"] == pytest.approx(4 * .06)
-    assert grant.detail["embezzlement_loss"] == pytest.approx(4 * .94 - net)
+    assert {g.key: g.data["arrears"] for g in grants} == dict.fromkeys(GRANT_ITEMS, 0)
+    assert [d["recipient"] for d in sent] == [f"{name}年例_base" for name in ("延绥", "宁夏", "甘肃", "固原", "下马关")]
+    assert sum(d["paid"] for d in sent) == 4
+    assert sum(d["jingyun_loss"] for d in sent) == pytest.approx(4 * .06)
+    assert sum(d["embezzlement_loss"] for d in sent) == pytest.approx(4 * .94 - net)
     assert pay.detail["account"] == "陕西"
     assert pay.detail["limit_reason"] == ("balance" if override else None)
     assert army.data["month_paid"]["amount"] == pytest.approx(available)
@@ -251,29 +254,44 @@ def test_fallen_province_loses_its_store(game_db):
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_central_armies_precede_proportional_provincial_grants(game_db):
+def test_grants_are_paid_in_listed_order_and_only_paid_silver_reaches_the_province(game_db):
+    listed = list(dict.fromkeys(["延绥年例_base", "大同年例_base", *GRANT_ITEMS]))
     with closing(Court(game_db)) as court:
+        court.record(("fiscal", "蓟州年例_base"), [("changed", {})], {"payment_policy": {"defer": .3}})
         court.record(("fiscal", "赈灾_base"), [("changed", {})], {"value": 30})
         court.record(("account", "国库"), [("changed", {})],
-                     {"taels": 0, "payment_order": [*GUOKU_ORDER[1:3], "军饷", *GUOKU_ORDER[3:]]})
+                     {"taels": 0, "payment_order": [*ROUTINE[:2], "军饷", *listed, *ROUTINE[2:]]})
         court.settle_accounts(court.read.calendar())
-        payments = court.read.facts("audit", kind="monthly_payment", entity_id=list(court.read.named_entities([("account", "国库")])))
-        grants = [f.detail for f in payments if f.detail["category"] == "京运补"]
-        regions = [r.id for r in court.read.entities("audit", kind="region")]
-        pay = court.read.facts("audit", kind="monthly_payment", entity_id=regions, detail={"category": "军饷"})
+        payments = [f.detail for f in court.read.facts("audit", kind="monthly_payment", entity_id=list(court.read.named_entities([("account", "国库")])))]
+        grants = {d["recipient"]: d for d in payments if d["category"] == "京运补"}
+        items = {e.key: e.data for e in court.read.entities("audit", kind="fiscal", key=GRANT_ITEMS)}
+        regions = {r.id: r for r in court.read.entities("audit", kind="region")}
+        pay = court.read.facts("audit", kind="monthly_payment", entity_id=list(regions), detail={"category": "军饷"})
+        shanxi = next(r for r in regions.values() if r.key == "山西")
+        retained, = court.read.facts("audit", kind="monthly_retention", entity_id=shanxi.id)
+        spent = sum(f.detail["paid"] for f in court.read.facts("audit", kind="monthly_payment", entity_id=shanxi.id, detail={"account": "山西"}))
         assert court.read.treasury(live=True)["国库"] == 0
-        assert {f.detail["category"]: (f.detail["paid"], f.detail["limit_reason"])
-                for f in payments if f.detail["category"] in GUOKU_ORDER[3:]} == {
-            key: (0, "balance") for key in GUOKU_ORDER[3:]
+        assert {d["category"]: (d["paid"], d["limit_reason"]) for d in payments if d["category"] in ROUTINE[2:]} == {
+            key: (0, "balance") for key in ROUTINE[2:]
         }
         unpaid = court.read.arrears_summary(next_month(court.read.calendar().data))["unpaid_last_month_wan"]
-    k = (OPENING_INCOME - 6 - 30 - CENTRAL_PAY) / sum(GRANTS.values())
-    assert 0 < k < 1
-    assert "京运补" not in unpaid
+    # 延绥, 大同, 蓟州 at seven tenths, then 密云, 永平, 昌平, 易州 in full; 宣府 gets what is left.
+    rest = OPENING_INCOME - 6 - 30 - CENTRAL_PAY - (1.875 + 4.75 + 3.75 * .7 + 3.25 + 2.5 + 1.25 + 1.25)
+    assert 0 < rest < 3.125
+    expected = {"延绥年例_base": (1.875, None), "大同年例_base": (4.75, None), "蓟州年例_base": (2.625, "policy"),
+                "密云年例_base": (3.25, None), "永平年例_base": (2.5, None), "昌平年例_base": (1.25, None),
+                "易州年例_base": (1.25, None), "宣府年例_base": (rest, "balance")}
     assert (provincial := sum(f.detail["unpaid"] for f in pay)) > 0
     assert unpaid["军饷"] == round(CENTRAL_PAY * .06 + provincial, 2)
-    assert {g["recipient"]: g["paid"] for g in grants} == pytest.approx({r: due * k for r, due in GRANTS.items()})
-    assert all(g["limit_reason"] == "balance" and g["unpaid"] == pytest.approx(g["due"] * (1 - k)) for g in grants)
+    assert list(grants) == listed
+    for key, item in items.items():
+        paid, reason = expected.get(key, (0, "balance"))
+        assert (grants[key]["paid"], grants[key]["limit_reason"]) == (pytest.approx(paid), reason)
+        assert item["arrears"] == grants[key]["unpaid"] == pytest.approx(item["value"] - paid)
+        assert unpaid.get(key, 0) == round(item["arrears"], 2)
+    store = shanxi.data["fiscal"]["settle"]["st"]
+    assert store["C_中饱"] == pytest.approx((4.75 + rest) * .94 * .08)
+    assert store["省库库银"] + spent == pytest.approx(retained.detail["retained"] + (4.75 + rest) * .94 * .92)
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
@@ -444,9 +462,18 @@ def test_a_transfer_beyond_the_stock_pays_what_there_is(game_db: Path, steps, au
 
 
 
+AFTER_SALARIES = OPENING_INCOME - ARMY_PAY - 3
+
+
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-@pytest.mark.parametrize(("factor", "defer"), [(1, 0), (.5, 0), (1, .5), (1, 1)])
-def test_routine_items_share_cash_after_policy_and_prior_payment(game_db, factor, defer):
+@pytest.mark.parametrize(("factor", "defer", "engineering", "repairs"), [
+    # 工程 takes all that 官俸 leaves, or its set share, and 建筑维护 what is left after it.
+    (1, 0, (AFTER_SALARIES, "balance"), (0, "balance")),
+    (.5, 0, (AFTER_SALARIES, "balance"), (0, "balance")),
+    (1, .7, (13.5, "policy"), (AFTER_SALARIES - 13.5, "balance")),
+    (1, 1, (0, "policy"), (REPAIRS, None)),
+])
+def test_routine_items_are_paid_in_listed_order_up_to_their_share(game_db, factor, defer, engineering, repairs):
     with closing(Court(game_db)) as court:
         date = court.read.calendar().data
         court.record(("account", "国库"), [("changed", {})], {"taels": 0})
@@ -455,35 +482,31 @@ def test_routine_items_share_cash_after_policy_and_prior_payment(game_db, factor
         court.record(("fiscal", "官俸_base"), [("changed", {})], {"month_paid": {"date": date, "amount": 3}})
         court.settle_accounts(court.read.calendar())
         balance = court.read.treasury(live=True)["国库"]
-        items = court.read.entities("audit", kind="fiscal", key=GUOKU_ORDER[1:])
+        items = court.read.entities("audit", kind="fiscal", key=ROUTINE)
         flows = court.read.facts("audit", kind="monthly_payment", entity_id=[item.id for item in items])
-    available = OPENING_INCOME - ARMY_PAY
-    dues = dict(zip(GUOKU_ORDER[1:], [6, 0, 45 * factor, REPAIRS], strict=True))
-    payable = {**dues, "官俸_base": 3, "工程_base": 45 * factor * (1 - defer)}
-    ratio = min(1, available / sum(payable.values()))
-    assert balance == pytest.approx(max(0, available - sum(payable.values())) * 10000)
+    dues = dict(zip(ROUTINE, [6, 0, 45 * factor, REPAIRS], strict=True))
+    expected = dict(zip(ROUTINE, [(3, None), (0, None), engineering, repairs], strict=True))
+    assert balance == pytest.approx((AFTER_SALARIES - engineering[0] - repairs[0]) * 10000)
     assert len(flows) == 4
-    assert sum(f.detail["paid"] for f in flows) == pytest.approx(min(available, sum(payable.values())))
     for item in items:
         detail, = [f.detail for f in flows if f.entity_id == item.id]
-        paid = payable[item.key] * ratio
+        paid, reason = expected[item.key]
         credited = paid + (3 if item.key == "官俸_base" else 0)
         assert detail["paid"] == pytest.approx(paid)
-        reason = "balance" if ratio < 1 and payable[item.key] else "policy" if item.key == "工程_base" and defer else None
         assert detail["limit_reason"] == reason
         assert item.data["month_paid"] == {"date": date, "amount": pytest.approx(credited)}
         assert detail["unpaid"] == item.data["arrears"] == pytest.approx(dues[item.key] - credited)
 
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_affair_splits_routine_groups_and_exhausts_cash_before_the_second(game_db):
+def test_affair_exhausts_cash_before_the_items_listed_after_it(game_db):
     grant = {"entity_type": "affair", "entity": "陕西专款"}
     with closing(Court(game_db)) as court:
         court.record(("affair", "陕西专款"), [("changed", {})],
                      {"monthly_funding": {"amount": 900000, "account": "国库"}})
         court.record(("fiscal", "建筑维护_base"), [("changed", {})], {"payment_policy": {"defer": 1}})
         account = court.record(("account", "国库"), [("changed", {})],
-                               {"taels": 0, "payment_order": [*GUOKU_ORDER[:2], grant, *GUOKU_ORDER[2:]]})
+                               {"taels": 0, "payment_order": ["军饷", *GRANT_ITEMS, ROUTINE[0], grant, *ROUTINE[1:]]})
         court.settle_accounts(court.read.calendar())
         payments = {f.detail["category"]: f.detail for f in court.read.facts(
             "audit", kind="monthly_payment", entity_id=account.id
@@ -492,7 +515,7 @@ def test_affair_splits_routine_groups_and_exhausts_cash_before_the_second(game_d
     assert payments["官俸_base"]["paid"] == 6
     assert payments["陕西专款"]["paid"] == pytest.approx(OPENING_INCOME - ARMY_PAY - 6)
     assert payments["陕西专款"]["limit_reason"] == "balance"
-    for key, reason in zip(GUOKU_ORDER[2:], (None, "balance", "policy"), strict=True):
+    for key, reason in zip(ROUTINE[1:], (None, "balance", "policy"), strict=True):
         assert payments[key]["paid"] == 0
         assert payments[key]["limit_reason"] == reason
 
@@ -509,15 +532,17 @@ def test_provincial_army_shortfall_is_debt_only(game_db):
         assert statement["net"] == round((court.read.treasury(live=True)["国库"] - before) / 10000, 2)
 
 
-@pytest.mark.parametrize("defer,paid", [(0, REPAIRS), (0.5, REPAIRS / 2), (1, 0)])
-def test_defer_office_repairs_only(game_db, defer, paid):
+# Repairs follow the buildings; no other item, grants included, takes a negative quota.
+@pytest.mark.parametrize(("defer", "paid", "item", "quota"), [
+    (0, REPAIRS, "建筑维护_base", 0), (0.5, REPAIRS / 2, "工程_base", -1), (1, 0, "大同年例_base", -1)])
+def test_defer_office_repairs_only(game_db, defer, paid, item, quota):
     with closing(Court(game_db)) as court:
         calendar = court.read.calendar()
         bench = Bench(court, "world", calendar.id, world_front(calendar))
         task = bench.pending[calendar.id]
         config = [{"key": e.key, **e.data} for e in court.read.entities("audit", kind="fiscal")]
         assert "建筑维护_base" in levers(config)
-        row = {"id": str(calendar.id), "declaration": {"facts": [fact("fiscal", "建筑维护_base", value=0)]}}
+        row = {"id": str(calendar.id), "declaration": {"facts": [fact("fiscal", item, value=quota)]}}
         assert bench.propose(task, [row])["refused"]["field"] == "fiscal.value"
         row["declaration"]["facts"] = [fact("fiscal", "建筑维护_base", payment_policy={"defer": defer})]
         assert bench.propose(task, [row])["recorded"]
@@ -543,27 +568,61 @@ def test_decree_loads_maintenance_and_paired_rate_without_explicit_changes(playe
     )} == {"建筑维护_base": REPAIRS, "工程_base": ENGINEERING}
 
 
-@pytest.mark.parametrize("quota", [0, 8])
-def test_decreed_provincial_grant_changes_only_the_named_quota(player, quota):
-    player.submit_facts([fact("region", "陕西", jingyun_grant=quota)])
+@pytest.mark.parametrize(("quota", "sent"), [(0, 0), (8, 30_000)])
+def test_decreed_grant_changes_and_prepays_only_the_named_garrison(player, quota, sent):
+    payment = fact("account", "国库", taels=-sent)
+    payment["changes"][0].update(purpose="当月饷", counterpart={"entity_type": "fiscal", "entity": "大同年例_base"})
+    player.submit_facts([fact("fiscal", "大同年例_base", value=quota), *([payment] if sent else [])])
     state = player.press()
     assert state["failure"] is None
     read = player.client.app.state.web.game.court.read
-    region, = read.entities("audit", kind="region", key="陕西")
-    assert region.data["fiscal"]["settle"]["p"]["拨付gross"] == quota
-    assert "火耗率" not in str(read.query("open", "region", "陕西"))
-    assert state["treasury_detail"]["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()) - GRANTS["陕西"] + quota)
+    assert state["treasury_detail"]["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()) - 4.75 + quota - sent / 10_000)
+    region, = read.entities("audit", kind="region", key="山西")
+    # The prepaid silver reached the same store, through the same losses, as the rest of the month's grants.
+    assert region.data["fiscal"]["settle"]["st"]["C_中饱"] == pytest.approx((10 - 4.75 + quota) * .94 * .08)
+    assert "火耗率" not in str(read.query("open", "region", "山西"))
 
 
-@pytest.mark.parametrize("region,quota", [("陕西", -1), ("朝鲜", 8)])
-def test_invalid_grant_returns_for_correction_without_changing_accounts(game_db, region, quota):
-    with closing(Court(game_db)) as court:
-        calendar = court.read.calendar()
-        bench = Bench(court, "world", calendar.id, world_front(calendar))
-        row = {"id": str(calendar.id), "declaration": {"facts": [
-            fact("region", "陕西", jingyun_grant=6), fact("region", region, jingyun_grant=quota),
-        ]}}
-        result = bench.propose(bench.pending[calendar.id], [row])
-        assert result["refused"]["field"] == "region.jingyun_grant"
-        court.settle_accounts(calendar)
-        assert court.read.treasury_breakdown()["国库"]["expense"]["京运补"] == pytest.approx(sum(GRANTS.values()))
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_grant_arrears_stand_until_a_decree_pays_them(player, steps):
+    def read():
+        return player.client.app.state.web.game.court.read
+
+    def owed():
+        item, = read().entities("audit", kind="fiscal", key="山西三关年例_base")
+        return item.data["arrears"]
+
+    court = player.client.app.state.web.game.court
+    for key, value in (("盐税_base", 0), ("商税_base", 0), ("辽饷_rate", 30)):
+        court.record(("fiscal", key), [("changed", {})], {"value": value})
+    court.record(("account", "国库"), [("changed", {})], {"taels": 0})
+    assert player.press()["failure"] is None
+    assert owed() == 2.125
+    court = player.client.app.state.web.game.court
+    court.record(("account", "国库"), [("changed", {})], {"taels": 3000000})
+    assert player.press()["failure"] is None
+    assert owed() == 2.125  # Silver is back, and no one has ordered the old debt paid.
+    payment = fact("account", "国库", taels=-10000)
+    payment["changes"][0].update(purpose="补欠", counterpart={"entity_type": "fiscal", "entity": "山西三关年例_base"})
+    steps["work"] = ordered({"facts": [payment]}).model()
+    player.night(decree("补发山西三关旧欠一万两。"))
+    assert player.press()["failure"] is None
+    assert owed() == 1.125
+    province, = read().entities("audit", kind="region", key="山西")
+    arrived, = read().facts("audit", kind="received", entity_id=province.id, detail={"purpose": "补欠"})
+    assert arrived.detail["actual"] == pytest.approx(10000 * .94 * .92)
+
+
+@pytest.mark.parametrize("purpose", ["补欠", "当月饷", "专项"])
+def test_no_grant_is_sent_to_a_lost_province(player, purpose):
+    court = player.client.app.state.web.game.court
+    court.record(("fiscal", "大同年例_base"), [("changed", {})], {"arrears": 10})
+    court.record(("region", "山西"), [("changed", {})], {"controlled_by": "后金"})
+    before = court.read.treasury(live=True)["国库"]
+    payment = fact("account", "国库", taels=-10000)
+    payment["changes"][0].update(purpose=purpose, counterpart={"entity_type": "fiscal", "entity": "大同年例_base"})
+    with pytest.raises(AssertionError) as refused:
+        submit(player.client, {"facts": [payment]})
+    assert refused.value.args[0][0]["current"] == "山西"
+    item, = court.read.entities("audit", kind="fiscal", key="大同年例_base")
+    assert (court.read.treasury(live=True)["国库"], item.data["arrears"]) == (before, 10)

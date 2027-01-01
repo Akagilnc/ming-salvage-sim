@@ -27,7 +27,7 @@ RIGID_ITEMS = RIGID_STIPENDS | RIGID_RATES
 FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。", "两", "delta", numeric=True),
     ("account", "forgiven_taels"): FieldRule("counterpart 豁免本库的欠银数，现银不变。", "两", "delta", numeric=True),
-    ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。军饷含京运补（改额用 region.jingyun_grant）。军饷、专款按序，国库相邻常支不足同比折支。新增专款默认追加，同份改序须列入。"),
+    ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。按所列先后逐项付，各付到所定成数（payment_policy），银尽即止，未付记欠。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule("本案给散的负数，按序以已到银包为限。counterpart 为实收方。外官实领旧俸：counterpart 指 region，purpose=官俸；普通地区收款不销欠。军队、财政科目须填 purpose。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),
@@ -41,7 +41,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
-    ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
+    ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。边镇年例、各省京运补各一科目。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_state"): FieldRule("本局终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
@@ -64,7 +64,6 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "condition"): FieldRule("建筑状况；月产乘以此值/100。", "百分数", numeric=True),
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
-    ("region", "jingyun_grant"): FieldRule("奉旨调整本省京运补月额，交扣除沿途损耗前的新定额，零为停拨。", "万两/月", numeric=True),
     ("region", "fiscal_surcharge"): FieldRule("三饷以外的本省加派月额。", "万两/月", numeric=True),
     ("region", "meltage_rate"): FieldRule("地方官吏征收正税时向粮户实际加收的比率，火耗及随征所取纸笔、脚费等均折银计入，变动须写明缘由，耗率不外传。", "比例", bounds=(0, 1), numeric=True),
     ("region", "arrears_rate"): FieldRule("省逋赋率，灾荒兵变抬高，清丈招抚压低。", "比例", "value", (0, 1), True),
@@ -210,6 +209,14 @@ def check_rigid_value(fact: Fact, field: str, value: Any) -> None:
         fail("fiscal.value", value, "刚性俸禄定额和比率不可改", "改用对应 _base 的 payment_policy.defer。")
 
 
+def check_fiscal_value(fact: Fact, value: float) -> None:
+    if fact.entity == "建筑维护_base":
+        fail("fiscal.value", value, "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
+    check_rigid_value(fact, "value", value)
+    if value < 0:
+        fail("fiscal.value", value, "非负数，零为停支或停征", "交调整后的新值，不交增减，重交整份。")
+
+
 def field_values(
     fact: Fact,
     data: dict[str, Any],
@@ -218,10 +225,8 @@ def field_values(
     nominal = {c.field: c.value for c in fact.changes}
     if "terminal_state" in nominal and "terminal_state" in data:
         fail("historical_event.terminal_state", nominal["terminal_state"], data["terminal_state"], "此事已有终态，删去重复的终态声明。")
-    if fact.entity_type == "fiscal" and fact.entity == "建筑维护_base" and "value" in nominal:
-        fail("fiscal.value", nominal["value"], "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
     if "value" in nominal:
-        check_rigid_value(fact, "value", nominal["value"])
+        check_fiscal_value(fact, nominal["value"])
     actual = dict(nominal)
     if amount is not None:
         actual["taels"] = amount
@@ -256,11 +261,3 @@ def region_changes(data: dict[str, Any], actual: dict[str, Any], changes: dict[s
             actual["registered_land"] = changes["registered_land"]
     elif "registered_land" in changes:
         fail("region.registered_land", changes["registered_land"], "田亩守恒，只经 hidden_land 清丈升科变动", "改交清丈后尚隐万亩数 hidden_land。")
-    if "jingyun_grant" in changes:
-        fiscal = data.get("fiscal", {})
-        if "settle" not in fiscal or actual["jingyun_grant"] < 0:
-            fail("region.jingyun_grant", actual["jingyun_grant"], "有省库的地区，月额非负",
-                 "核对省份与京运补月额后重交整份。")
-        settle = fiscal["settle"]
-        params = {**settle["p"], "拨付gross": changes.pop("jingyun_grant")}
-        changes["fiscal"] = {**fiscal, "settle": {**settle, "p": params}}
