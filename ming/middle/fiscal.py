@@ -1,7 +1,6 @@
 """Deterministic monthly obligations and cash flows, in the ledger transaction."""
 
 from collections.abc import Container, Sequence
-from itertools import groupby
 from operator import itemgetter
 from typing import cast
 
@@ -14,7 +13,7 @@ from ming.middle.queries import FUNDED_AFFAIRS
 from ming.middle.fields import FIELDS, RIGID_ITEMS
 from ming.middle.money import (
     GRANT, POOLS, grant_delivery, remitting_region, WAN, SETTLEMENT, RegionFiscal, Parameters, central_loss, obligation as obligation,
-    paid_in, payable_army as payable_army, Payment, hand_over, allocate, active_policy,
+    paid_in, payable_army as payable_army, Payment, hand_over, active_policy,
 )
 
 # Building output goes to an account or a 0-100 world scale; "" yields nothing.
@@ -369,47 +368,34 @@ class Accounts:
         recipients = {(e.kind, e.key): e for e in self.rows}
         for account in self.accounts.values():
             order: list[str | Item] = account.data.get("payment_order", [])
-            # 游戏设定：军饷与专款按序，国库相邻年例、相邻常支各按可付额同比例支给。
-            for routine, items in groupby(order, self.routine_group):
-                if routine and account.key == "国库":
-                    self.pay_routine(account, [self.config[key] for key in items if isinstance(key, str)])
-                    continue
-                for item in items:
-                    if item == "军饷":
-                        for army in central:
-                            self.pay(army, account, "军饷")
-                    elif isinstance(item, str):
-                        self.pay(self.config[item], account, item)
-                    else:
-                        ref = EntityRef.model_validate(item)
-                        target = recipients[ref.entity_type, ref.entity]
-                        # The first month was already paid on landing, either side of the advance.
-                        if not (paid_in(target.data, self.date) or paid_in(target.data, self.calendar.data)):
-                            self.pay(target, account, ref.entity)
+            for item in order:
+                if item == "军饷":
+                    for army in central:
+                        self.pay(army, account, "军饷")
+                elif isinstance(item, str):
+                    self.pay_item(self.config[item], account)
+                else:
+                    ref = EntityRef.model_validate(item)
+                    target = recipients[ref.entity_type, ref.entity]
+                    # The first month was already paid on landing, either side of the advance.
+                    if not (paid_in(target.data, self.date) or paid_in(target.data, self.calendar.data)):
+                        self.pay(target, account, ref.entity)
         # A province pays out of its store only after the month's grants have reached it.
         self.pay_provincial_armies(provincial)
         self.pay_provincial_stipends()
 
-    def routine_group(self, item: str | Item) -> str:
-        if not isinstance(item, str) or item == "军饷":
-            return ""
-        return GRANT if "region" in self.config[item].data else "常支"
-
-    def pay_routine(self, account: EntityView, targets: list[EntityView]) -> None:
-        # A lost province is sent nothing, and nothing falls due to it.
-        targets = [t for t in targets if "region" not in t.data or settling_province(self.regions_by_key[t.data["region"]])]
-        payments = [Payment.prepare(target, account.key, self.existing) for target in targets]
-        shares = allocate(account.data["taels"], [payment.payable for payment in payments])
-        loss = central_loss("jingyun", self.existing)
-        for target, payment, (paid, balance) in zip(targets, payments, shares, strict=True):
-            region = self.regions_by_key.get(target.data.get("region", ""))
-            detail, received = payment.settle(account.key, GRANT if region else target.key, paid)
-            if region:
-                losses, store = grant_delivery(region, detail["paid"], loss)
-                detail |= losses
-                self.record(region, "monthly_payment", detail, store)
-            self.record(account, "monthly_payment", detail, {"taels": balance})
-            self.record(target, "monthly_payment", detail, received)
+    def pay_item(self, item: EntityView, account: EntityView) -> None:
+        region = self.regions_by_key.get(item.data.get("region", ""))
+        if region is None:
+            self.pay(item, account, item.key)
+        elif settling_province(region):  # A lost province is sent nothing, and nothing falls due to it.
+            taels = account.data["taels"]
+            detail, received = Payment.prepare(item, account.key, self.existing).settle(account.key, GRANT, taels / WAN)
+            losses, store = grant_delivery(region, detail["paid"], central_loss("jingyun", self.existing))
+            detail |= losses
+            self.record(region, "monthly_payment", detail, store)
+            self.record(account, "monthly_payment", detail, {"taels": max(0, taels - detail["paid"] * WAN)})
+            self.record(item, "monthly_payment", detail, received)
 
     def pay(self, target: EntityView, account: EntityView, category: str) -> None:
         Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)

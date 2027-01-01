@@ -27,7 +27,7 @@ RIGID_ITEMS = RIGID_STIPENDS | RIGID_RATES
 FIELDS: dict[tuple[str, str], FieldRule] = {
     ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。", "两", "delta", numeric=True),
     ("account", "forgiven_taels"): FieldRule("counterpart 豁免本库的欠银数，现银不变。", "两", "delta", numeric=True),
-    ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。军饷、专款按序，国库相邻年例与京运补、相邻常支各自不足同比折支。新增专款默认追加，同份改序须列入。"),
+    ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。按所列先后逐项付，各付到所定成数（payment_policy），银尽即止，未付记欠。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
     ("affair", "taels"): FieldRule("本案给散的负数，按序以已到银包为限。counterpart 为实收方。外官实领旧俸：counterpart 指 region，purpose=官俸；普通地区收款不销欠。军队、财政科目须填 purpose。", "两", "delta", numeric=True),
     ("affair", "text"): FieldRule("事务来龙去脉的原文。"),

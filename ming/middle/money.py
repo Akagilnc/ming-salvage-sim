@@ -1,6 +1,6 @@
 """Payment terms, transfers and provincial fiscal data at the ledger boundary."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -574,25 +574,6 @@ def record_receipts(
         # Silver a decree pays a grant travels the same road as the monthly payment.
         losses, store = grant_delivery(region, received / WAN, central_loss("jingyun", projected) if fact.entity == "国库" else 0)
         record(region, "received", {**receipt, **losses, "actual": received - sum(losses.values()) * WAN}, store)
-
-
-def allocate(taels: float, amounts: list[float]) -> Iterator[tuple[float, float]]:
-    """Yield each payment in 万两 and the running treasury balance in 两."""
-    available = max(0.0, taels / WAN)
-    total = sum(amounts)
-    if available >= total:
-        for i, amount in enumerate(amounts):
-            taels = 0.0 if available == total and i == len(amounts) - 1 else max(0.0, taels - amount * WAN)
-            yield amount, taels
-        return
-    ratio = available / total
-    last = max(i for i, amount in enumerate(amounts) if amount > 0)
-    spent = 0.0
-    for i, amount in enumerate(amounts):
-        # The last positive line absorbs rounding, even with deferred lines after it.
-        paid = min(max(0.0, available - spent), amount if i == last else amount * ratio)
-        spent += paid
-        yield paid, 0.0 if i >= last else max(0.0, taels - spent * WAN)
 
 
 @dataclass(frozen=True)
