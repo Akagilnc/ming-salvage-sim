@@ -10,7 +10,8 @@ Run from the repository root (real model calls, about ten minutes):
 Before running: install requirements-evals.txt, have Google Chrome and npm installed,
 and be signed in to the codex CLI. The run rebuilds the frontend and the opening
 template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
-model outputs, last screenshot and Playwright trace under evals/runs/.
+model calls (<save>.calls.jsonl, input and output of every call), last screenshot
+and Playwright trace under evals/runs/.
 """
 
 import asyncio
@@ -285,7 +286,7 @@ dataset = Dataset[Appointment, Played, Any](
 
 def main() -> None:
     # Frontend and template are built from this checkout, so the run never plays stale ones.
-    subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True, capture_output=True)
+    subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True)
     build_opening(CONTENT, None)
     # P5: trials share nothing but the read-only template, so they run side by side.
     report = dataset.evaluate_sync(play)
