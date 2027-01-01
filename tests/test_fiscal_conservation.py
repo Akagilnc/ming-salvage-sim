@@ -77,19 +77,15 @@ def other_income(regions, buildings, config):
     return total
 
 
-@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 @pytest.mark.parametrize("arrears", [0, 10])
-def test_opening_cash_and_waterfall_by_province(game_db, arrears):
+def test_month_cash_and_waterfall_by_province(game_db, arrears):
     with closing(Court(game_db)) as court:
         if arrears:
             pin_store(court, "浙江", 官俸欠=arrears, 宗禄欠=arrears)
         regions = data(court, "region")
         seeds = {k: r["fiscal"]["settle"] for k, r in regions.items()
                  if r.get("fiscal", {}).get("settle", {}).get("p", {}).get("正赋应征", 0) > 0}
-        assert len(seeds) == 15
         config = {k: item["value"] for k, item in data(court, "fiscal").items()}
-        assert 40.5 <= config["辽饷_base"] <= 43.5
-        assert sum(s["p"]["三饷应征"] for s in seeds.values()) == pytest.approx(config["辽饷_base"])
         losses = {route: sum(config[f"central_{route}_{part}_loss_rate"] for part in ("human", "sink")) / 100
                   for route in ("jingyun", "taicang")}
         military = Counter()
@@ -122,7 +118,7 @@ def test_opening_cash_and_waterfall_by_province(game_db, arrears):
             assert [r.detail["paid"] for r in repayments] == pytest.approx([arrears, arrears - oracle["浙江"][0]["宗禄欠"]])
         else:
             assert actual["浙江"]["省库库银"] > 0
-        assert all(actual[k]["宗禄欠"] > 0 for k in ("山西", "河南", "陕西"))
+        assert all(actual[k]["宗禄欠"] > 0 for k in ("山西", "陕西"))
         date = court.read.calendar().data
         visible = court.read.arrears_summary(date)["provincial_fiscal"]
         assert [r["region"] for r in visible] == sorted(seeds)
@@ -135,16 +131,16 @@ def test_clearance_is_atomic_and_uses_opening_rate(game_db):
     with closing(Court(game_db)) as court:
         with pytest.raises(ModelRetry):
             land(court, fact("region", key, registered_land=1))
-        for requested, expected in [(30000, 9738), (-2, 0), (1400, 1400)]:
+        for requested, expected in [(30000, 6800), (-2, 0), (1400, 1400)]:
             land(court, fact("region", key, hidden_land=requested))
             region, = court.read.entities("audit", kind="region", key=key)
-            assert region.data["registered_land"] + region.data["hidden_land"] == 9738
+            assert region.data["registered_land"] + region.data["hidden_land"] == 6800
             assert region.data["hidden_land"] == expected
             assert court.read.facts("audit", kind="changed", entity_id=region.id)[-1].detail["actual"]["hidden_land"] == expected
         court.settle_accounts(court.read.calendar())
         income, = court.read.facts("audit", kind="monthly_income", detail={"source": key, "category": "起运"})
-        assessed = (30 + 5.9535) * (1 + 400 / 7938)
-        gross = 14.7235 * (1 + 400 / 7938)
+        assessed = (30 + 5.9535) * (1 + 400 / 5000)
+        gross = 14.7235 * (1 + 400 / 5000)
         retained, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
         assert income.detail["gross"] == pytest.approx(gross)
         assert income.detail["collected"] == pytest.approx(assessed * .82)
@@ -170,7 +166,7 @@ def test_rigid_obligations_survive_deferral(game_db):
         local = stores(court)
         assert local["江西"]["官俸欠"] == 0
         assert local["江西"]["宗禄欠"] == .79
-        assert local["湖广"]["宗禄欠"] == 2.63
+        assert local["湖广"]["宗禄欠"] == .79
         payments = court.read.facts("audit", kind="monthly_payment", detail={"category": "宗室禄米"})
         assert payments and all(p.detail["account"] == p.detail["recipient"] and p.detail["due"] > 0
                                 and p.detail["paid"] == 0 and p.detail["limit_reason"] == "policy" for p in payments)

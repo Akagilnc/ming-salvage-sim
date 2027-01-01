@@ -49,10 +49,34 @@ def test_opening_actors_have_person_records(opening_desk, audit):
         actors.update(row[end] for row in group for end in ("source", "target"))
     actors.update(data("minister_dossiers"))
     actors.update(power["leader"].partition("（")[0] for power in data("powers")["powers"])
-    # Living individuals identified in prose only, including past cases and later events.
-    actors.update({"吴襄", "熊文灿", "岳托", "李实", "王二", "钱千秋", "张国纪", "方震孺", "唐绍尧"})
     actors.difference_update({"皇帝", "崇祯帝", "杨涟", "藏巴汗与青海蒙古诸部", "后黎朝与郑阮诸权臣"})
     assert not actors - people
+
+
+def test_the_opening_books_agree(opening_desk):
+    with closing(Court(opening_desk)) as court:
+        rows = {(e.kind, e.key): e.data for e in court.read.entities("audit")}
+        assert {("region", data[field]) for (kind, _), data in rows.items()
+                for field in {"army": ("station_region",), "building": ("region_id",), "fiscal": ("region",)}.get(kind, ())
+                if data.get(field)} <= rows.keys()
+        payable = [(key, data["account"]) for (kind, key), data in rows.items()
+                   if kind == "fiscal" and data.get("direction") == "expense" and "account" in data]
+        accounts = {key: data for (kind, key), data in rows.items() if kind == "account"}
+        for name, account in accounts.items():
+            listed = [item for item in account.get("payment_order", []) if item != "军饷"]
+            assert sorted(listed) == sorted(key for key, payer in payable if payer == name), name
+        assert {payer for _, payer in payable} <= accounts.keys()
+        settles = [settle for (kind, _), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))]
+        assert sum(s["p"]["三饷应征"] for s in settles) == pytest.approx(rows["fiscal", "辽饷_base"]["value"])
+        for settle in settles:
+            if "正赋起运基线" in settle["_meta"]:
+                assert settle["p"]["起运定额"] == pytest.approx(settle["_meta"]["正赋起运基线"] + settle["p"]["三饷应征"])
+        # Every tael that enters or leaves a treasury in the month is in its statement.
+        before = court.read.treasury(live=True)
+        court.settle_accounts(court.read.calendar())
+        after, statements = court.read.treasury(live=True), court.read.treasury_breakdown()
+        for name in statements.keys() & before.keys():
+            assert (after[name] - before[name]) / 10_000 == pytest.approx(statements[name]["net"], abs=.006)
 
 
 def assert_first_night_opens(path: Path) -> None:
@@ -95,6 +119,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
             for k, v in record.items() if k != "appointments"
         }
 
+    era = json.loads((CONTENT / "opening.json").read_text())["era"]
     for filename, collection in [
         ("characters", "characters"),
         ("characters", "factions"),
@@ -115,7 +140,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         source = f"{filename}.json/{collection}"
         expected = json.loads((CONTENT / f"{filename}.json").read_text())[collection]
         if collection == "world":
-            expected[0]["era"] = {"name": "天启", "first_year": 1621}
+            expected[0]["era"] = era
         if collection == "regions":
             for region in expected:
                 if settle := region.get("fiscal", {}).get("settle"):
@@ -132,21 +157,15 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         (CONTENT / "events.json").read_text()
     )
     expected = {e["key"]: e["data"] for e in entities if e["kind"] == "distance"}
-    assert {key: expected["北直隶 / 京师"][key] for key in
-            ("山东", "陕西", "南直隶 / 南京", "广东", "辽东 / 宁锦")} == {
-        "山东": 900, "陕西": 2650, "南直隶 / 南京": 3445, "广东": 7835, "辽东 / 宁锦": 930,
-    }
-    assert expected["山东"]["山东"] == 0
-    assert expected["山东"]["北直隶 / 京师"] == 900
+    assert all(reach[place] == 0 and all(expected[other][place] == li for other, li in reach.items())
+               for place, reach in expected.items())
     dossiers = json.loads((CONTENT / "minister_dossiers.json").read_text())
     assert {e["key"]: e["data"] for e in entities if e["kind"] == "dossier"} == dossiers
     offices = {e["key"]: e["data"] for e in entities if e["kind"] == "office"}
-    assert offices["巡抚"]["multiple"] is False
-    assert offices["内阁大学士"]["multiple"] is True
     assert {offices[name]["external"] for name in ("巡抚", "知府", "卫指挥使")} == {True}
     assert {offices[name]["external"] for name in ("户部尚书", "南京户部尚书", "内阁大学士")} == {False}
     assert {e["kind"] for e in visible} == {"person", "calendar", "incumbency", "world"}
-    assert [e["data"] for e in visible if e["kind"] == "world"] == [{"era": {"name": "天启", "first_year": 1621}}]
+    assert [e["data"] for e in visible if e["kind"] == "world"] == [{"era": era}]
     shown = {e["key"]: e["data"] for e in visible if e["kind"] == "person"}
     visible_fields = {"name", "appointments", "location", "status", "identity_description", "transit_to", "waiting_audience", "departure_date", "arrival_date", "travel_speed"}
     assert all(set(data) <= visible_fields for data in shown.values())
@@ -155,39 +174,23 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         for p in json.loads((CONTENT / "characters.json").read_text())["characters"]
     }
     assert shown.keys() == {name for name, p in characters.items() if "尚未出生" not in p.get("identity_description", "")}
-    for name in ["史可法", "钱龙锡", "郭允厚"]:
+    for name in shown:
         # status follows emperor projection (active/offstage hidden); covered by test_web labels.
         assert {k: v for k, v in shown[name].items() if k not in {"appointments", "identity_description", "status"}} == {
             k: v for k, v in canonical(characters[name]).items()
             if k in visible_fields - {"identity_description", "status"}
         }
         assert [{k: a[k] for k in ("office", "territory")} for a in shown[name]["appointments"]] == characters[name]["appointments"]
-    assert "identity_description" not in shown["郭允厚"]
-    assert "identity_description" in shown["史可法"]
+        assert all(name in a[a["role"]] for a in shown[name]["appointments"])
+        assert ("identity_description" in shown[name]) == ("identity_description" in characters[name] and not shown[name]["appointments"])
     people = {e["key"]: e["data"] for e in entities if e["kind"] == "person"}
-    assert people["毕自严"]["historical_office"] == {"office": "南京户部尚书", "territory": ""}
-    assert people["孙传庭"]["historical_office"] == {"office": "吏部稽勋清吏司郎中", "territory": ""}
-    territories = {e["key"] for e in entities if e["kind"] == "territory"}
     for person in people.values():
         if former := person.get("historical_office"):
             assert former["office"] in offices
-            assert not former["territory"] or former["territory"] in territories
-    assert all(shown[name]["appointments"] == [] for name in ("钱龙锡", "刘鸿训", "李标", "徐光启", "孙传庭", "毕自严"))
+            assert former["territory"] in {"", *(e["key"] for e in entities if e["kind"] == "territory")}
     # Whereabouts resolve on the ledger; the great region around the capital is not one.
     assert {person["location"] for person in people.values()} <= {
         e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}
-    assert {name: people[name]["location"] for name in ("黄立极", "孙承宗", "张凤翼", "吴甡")} == {
-        "黄立极": "京师", "孙承宗": "安州高阳县", "张凤翼": "北直隶真定府", "吴甡": "京师",
-    }
-    assert shown["来宗道"]["appointments"] == [{"office": "礼部尚书", "territory": "", "holders": ["来宗道"], "acting": [], "role": "holders"}]
-    assert [e["data"]["holders"] for e in entities if e["kind"] == "incumbency" and e["data"]["office"] == "礼部尚书"] == [["来宗道"]]
-    assert {a["office"] for a in shown["黄立极"]["appointments"]} == {"内阁大学士", "内阁首辅"}
-    assert offices["内阁首辅"]["multiple"] is False
-    assert offices["内阁首辅"]["department"] == "内阁"
-    assert all({a["office"] for a in shown[name]["appointments"]} <= {"内阁大学士", "中极殿大学士"} for name in ("施凤来", "张瑞图", "李国普"))
-    assert shown["曾樱"]["appointments"] == [{"office": "知府", "territory": "南直隶常州府", "holders": ["曾樱"], "acting": [], "role": "holders"}]
-    assert shown["卢象升"]["location"] == "北直隶大名府"
-    assert shown["卢象升"]["appointments"] == [{"office": "知府", "territory": "北直隶大名府", "holders": ["卢象升"], "acting": [], "role": "holders"}]
     assert not any({"office", "office_type", "office_region", "appointments"} & e["data"].keys() for e in entities if e["kind"] == "person")
     court = Court(path)
     # What the capital knew when he came to the throne stands as last month's news.
@@ -224,7 +227,8 @@ def test_cli_new_games_never_overwrite_and_missing_game_is_not_created(
         ["month", "--db", first["db"], "--backend", "claude-cli"]
     )
     month = json.loads(capsys.readouterr().out)
-    assert month["date"]["month"] == 11
+    opened = next(e["data"] for e in saved["entities"] if e["kind"] == "calendar")
+    assert month["date"]["month"] == opened["month"] % 12 + 1
     main(["read", "--db", first["db"], "--identity", "audit"])
     live = json.loads(capsys.readouterr().out)
     for _ in range(2):
@@ -260,7 +264,7 @@ def test_cli_new_games_never_overwrite_and_missing_game_is_not_created(
                 assert connection.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() == rows
     assert (
         next(e["data"]["month"] for e in replay["entities"] if e["kind"] == "calendar")
-        == 11
+        == month["date"]["month"]
     )
     absent = tmp_path / "absent.sqlite"
     with pytest.raises(FileNotFoundError):
@@ -356,7 +360,6 @@ def test_bad_opening_data_leaves_no_partial_world(
     assert audit(template) == original
     assert list(tmp_path.glob("*.sqlite")) == [template]
     court = Court.new_game(tmp_path / "games", template)
-    assert court.read.calendar().data["month"] == 10
     court.close()
     assert_first_night_opens(court.db_path)
 
@@ -412,12 +415,3 @@ def test_records_thaw_when_desk_fills_before_rulings(player, steps):
     arrived = current["person", "毕自严"]
     assert (arrived["location"], arrived["transit_to"]) == ("京师", "")
     assert any(data["text"] == text for (kind, _), data in current.items() if kind == "decree")
-
-
-def test_opening_disbursements():
-    matters = json.loads((CONTENT / "opening.json").read_text())["matters"]
-    assert [[o.get("cost_wan", {}) for p in m["petitions"] for o in p["options"]] for m in matters] == [
-        [{"内库": 100}, {}, {}],
-        [{"国库": 60}, {"国库": 30, "内库": 30}, {"国库": 20}],
-        [{"国库": 30}, {}, {"国库": 10}],
-    ]

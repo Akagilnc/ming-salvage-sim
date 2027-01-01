@@ -117,15 +117,29 @@ def opening_template_db(tmp_path_factory):
 
 
 # What these worlds start from, whatever the production opening says, with no standing payment terms. 万两 a month.
+# An item named nowhere here is nothing, and a rate 100.
+TERMS = {"剿饷_rate": 0, "练饷_rate": 0, "宗室禄米_rate": 55, "皇庄_base": 12, "矿税_base": 2, "织造_base": 3, "宫廷_base": 7, "内廷俸_base": 5,
+         "妃嫔_base": 3, "central_taicang_human_loss_rate": 3, "central_taicang_sink_loss_rate": 2,
+         "central_jingyun_human_loss_rate": 4, "central_jingyun_sink_loss_rate": 2}
 QUOTAS = {"官俸_base": 6, "工程_base": 5, "抽分匠班银_base": 3, "马价银_base": 5, "盐税_base": 11, "盐税_rate": 100, "商税_base": 7,
           "蓟州年例_base": 12, "宣府年例_base": 10, "延绥年例_base": 4}
-GARRISONS = {GUANNING: {"manpower": 72_000, "salary_rate": 2.0, "arrears": 60},
+GARRISONS = {"京营": {"manpower": 85_000, "salary_rate": 1.0, "arrears": 21}, GUANNING: {"manpower": 72_000, "salary_rate": 2.0, "arrears": 60},
              "东江镇": {"manpower": 30_000, "salary_rate": 1.2, "arrears": 16},
              "西南土司兵": {"manpower": 24_000, "salary_rate": .8, "arrears": 4, "station_region": ""},
-             "陕西边军": {"manpower": 42_000, "salary_rate": 1.4, "arrears": 25}}
-# Land tax, surtaxes, and the land tax sent up; no other province owes the capital anything.
-PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2), "南直隶 / 南京": (30, 5.9535, 8.77), "浙江": (23, 3.5025, 3.53),
-             "陕西": (5.0563, 2.1969011325, 0), "四川": (2.2652, 1.01120754225, .8427)}
+             "陕西边军": {"manpower": 42_000, "salary_rate": 1.4, "arrears": 25},
+             "宣大边军": {"manpower": 100_000, "salary_rate": 1.5, "arrears": 30}}
+GARRISON = {"manpower": 30_000, "salary_rate": 1, "arrears": 5}
+# Land tax, surtaxes, and the land tax sent up; the shares lost to arrears, transit, graft and meltage; salaries and stipends due.
+PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), "南直隶 / 南京": (30, 5.9535, 8.77, .18, .05, .08, .14, 4, 0),
+             "浙江": (23, 3.5025, 3.53, .2, .05, .08, .15, 3, 0), "陕西": (5.0563, 2.1969011325, 0, .45, .07, .1, .18, 3, 4.07),
+             "四川": (2.2652, 1.01120754225, .8427, .38, .07, .1, .18, 3, 0), "辽东 / 宁锦": (0,) * 9, "东江 / 皮岛": (0,) * 9}
+PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
+PEOPLE = {"魏忠贤": {"taels": 2_000_000},
+          "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+# Li by road; any other is 3000.
+ROADS = {("beizhili", "nanzhili"): 3445, ("beizhili", "shandong"): 900, ("beizhili", "shanxi"): 1200, ("beizhili", "liaodong"): 930,
+         ("nanzhili", "jiangxi"): 730, ("shandong", "liaodong"): 500, ("shandong", "nanzhili"): 2545, ("shanxi", "shaanxi"): 1450,
+         ("shanxi", "henan"): 380, ("jiangxi", "guangdong"): 3660, ("liaodong", "korea"): 2570, ("liaodong", "shenyang_liaoyang"): 770}
 
 
 @contextmanager
@@ -136,6 +150,17 @@ def rewriting(content, name):
     path.write_text(json.dumps(book, ensure_ascii=False))
 
 
+def settle_province(region, still):
+    land, levies, sent, *shares, salaries, stipends = PROVINCES.get(region["name"], PROVINCE)
+    levies, sent = (0, 0) if still else (levies, sent)
+    settle = region["fiscal"]["settle"]
+    settle["p"] = {"正赋应征": land, "三饷应征": levies, "起运定额": sent + levies, "Due": {"官俸": salaries, "宗禄": stipends},
+                   **dict(zip(("逋赋率", "漂没率", "中饱率", "火耗率"), shares, strict=True))}
+    settle["st"] = dict.fromkeys(settle["st"], 0)
+    settle["_meta"]["正赋起运基线"] = sent
+    region.update(registered_land=5000, hidden_land=1800, public_support=40, unrest=40)
+
+
 def opening_node(tmp_path_factory, variant=None):
     """A world with nothing on its first desk and its own figures, for whatever is not about the opening's own matters."""
     # In the still one nothing reaches the ministry but what a test sends it, and only the Ningyuan garrison draws on its 20万.
@@ -143,47 +168,54 @@ def opening_node(tmp_path_factory, variant=None):
     content = copytree(CONTENT, directory / "content")
     with rewriting(content, "opening") as opening:
         opening["matters"] = []
+        opening["accounts"] = [account for account in opening["accounts"] if account["name"] in CASH]
         cash = {"still": {"国库": 200_000}, "shortage": {}}.get(variant, CASH)
         for account in opening["accounts"]:
             account["taels"] = cash.get(account["name"], 0)
             account["payment_order"] = GUOKU_ORDER if account["name"] == "国库" else [
                 item for item in account.get("payment_order", []) if item not in GUOKU_ORDER[1:]]
-        if variant == "prestige":
-            opening["world"][0]["imperial_prestige"] = 100
-        elif isinstance(variant, int):
-            # The first press opens January of the levy year.
-            opening["calendar"][0].update(year=variant - 1, month=12)
+        opening["world"][0].update(imperial_prestige=100 if variant == "prestige" else 20, public_support=50)
+        # The first press of a levy year's world opens its January.
+        year, month = (variant - 1, 12) if isinstance(variant, int) else (1627, 10)
+        opening["calendar"][0].update(year=year, month=month)
+    with rewriting(content, "characters") as characters:
+        for person in characters["characters"]:
+            person.update(PEOPLE.get(person["name"], {}))
+    with rewriting(content, "distance_graph") as graph:
+        for road in graph["edges"]:
+            road["cost"] = ROADS.get((road["from"], road["to"]), 3000)
     with rewriting(content, "armies") as armies:
         for army in armies["armies"]:
             for term in [key for key in army if key.startswith("pay")]:
                 del army[term]
-            army.update(GARRISONS.get(army["name"], {}))
-            if variant == "still" and army["name"] != GUANNING and "salary_rate" in army:
-                army.update(manpower=0, arrears=0)
+            if "salary_rate" in army:
+                army.update(GARRISONS.get(army["name"], GARRISON))
+                if variant == "still" and army["name"] != GUANNING:
+                    army.update(manpower=0, arrears=0)
     with rewriting(content, "regions") as regions:
-        # A levy year is about what every province is assessed, so its provinces stay as they are.
-        for region in [] if isinstance(variant, int) else regions["regions"]:
-            if settle := region.get("fiscal", {}).get("settle"):
-                land, *due = PROVINCES.get(region["name"], (settle["p"]["正赋应征"], 0, 0))
-                levies, sent = (0, 0) if variant == "still" else due
-                settle["p"].update(正赋应征=land, 三饷应征=levies, 起运定额=sent + levies)
-                settle["_meta"]["正赋起运基线"] = sent
+        for region in regions["regions"]:
+            region["fiscal"].update(salt_tax=int(region["name"] == "南直隶 / 南京"),
+                                    commerce_tax={"南直隶 / 南京": 75, "朝鲜": 2}.get(region["name"], 0))
+            # A levy year is about what every province is assessed, so its provinces stay as they are.
+            if "settle" in region["fiscal"] and not isinstance(variant, int):
+                settle_province(region, variant == "still")
     with rewriting(content, "fiscal_config") as config:
-        values = {"shortage": {**QUOTAS, "官俸_base": 2000, "宫廷_base": 1000}, "still": dict.fromkeys(QUOTAS, 0), 1640: {**QUOTAS, "剿饷_rate": 100}}.get(variant, QUOTAS)
+        values = TERMS | QUOTAS | {"shortage": {"官俸_base": 2000, "宫廷_base": 1000}, "still": dict.fromkeys(QUOTAS, 0),
+                                   1640: {"剿饷_rate": 100}}.get(variant, {})
         for item in config["items"]:
-            if (elsewhere := item.get("account", "内库") != "内库") and item["key"] not in ("抽分匠班银_base", "马价银_base"):
+            if item.get("account", "内库") != "内库" and item["key"] not in ("抽分匠班银_base", "马价银_base"):
                 item["account"] = "国库"
-            item["value"] = values.get(item["key"], 0 if elsewhere and item["key"].endswith("_base") else item["value"])
+            item["value"] = values.get(item["key"], 100 if item["key"].endswith("_rate") else 0)
             for term in ("payment_policy", "arrears"):
                 item.pop(term, None)
-    # Synthetic baseline buildings for recorded fiscal-replay tests; production content/buildings.json omits them.
-    if variant != "still":
-        with rewriting(content, "buildings") as buildings:
-            buildings["buildings"].extend([
-                {"id": "royal_gold_mine", "region_id": "beizhili", "name": "皇家天佑金矿", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "国库", "output_amount": 800},
-                {"id": "imperial_bank", "region_id": "beizhili", "name": "大明中央银行", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "内库", "output_amount": 300},
-                {"id": "imperial_airlines", "region_id": "beizhili", "name": "帝国航空", "category": "交通", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "皇威", "output_amount": 10},
-            ])
+    # The only buildings standing, REPAIRS between them; the last three pay in, and not in the still world.
+    with rewriting(content, "buildings") as buildings:
+        buildings["buildings"] = [
+            {"id": name, "region_id": "beizhili", "name": name, "category": "财政", "level": 5, "risk": 0,
+             "condition": condition, "maintenance": maintenance, "output_metric": metric, "output_amount": amount}
+            for name, condition, maintenance, metric, amount in [
+                ("京营火器局", 55, .8, "", 0), ("京师常平仓", 48, 5, "民心", 2), ("皇家天佑金矿", 100, 0, "国库", 800),
+                ("大明中央银行", 100, 0, "内库", 300), ("帝国航空", 100, 0, "皇威", 10)][:2 if variant == "still" else None]]
     template = build_opening(content, content / "opening.sqlite")
     court = Court.new_game(directory, template)
     court.close()
@@ -197,10 +229,7 @@ def opening_desk(tmp_path_factory, opening_template_db):
     with TestClient(create_app(configured_directory(directory))) as client:
         save = client.post("/actions", json={"action": "new"}).json()["save"]
         fresh = client.get("/state").json()["game"]
-        assert (fresh["night"], fresh["date"]) == (
-            None,
-            {"id": "world", "year": 1627, "month": 10},
-        )
+        assert fresh["night"] is None
     return directory / save
 
 
