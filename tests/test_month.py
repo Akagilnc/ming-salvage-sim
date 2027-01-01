@@ -276,8 +276,7 @@ def test_matter_references_retry_unknown_signer(game_db):
         pytest.param(
             None,
             {
-                "recording": (RECORDED / "month_fiscal_reorder.txt").read_text().replace(
-                    '"军饷", ', json.dumps(BORDER_ORDER[:-4], ensure_ascii=False)[1:-1] + ", "),
+                "recording": (RECORDED / "month_fiscal_reorder.txt").read_text(),
                 "payment_order": BORDER_ORDER,
                 "army_order": BORDER_ARMIES,
             },
