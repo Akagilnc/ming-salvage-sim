@@ -275,7 +275,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
         assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]
         assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
         recipient = {"entity_type": "affair", "entity": name}
-        original = [*reversed(GUOKU_ORDER), {**recipient, "entity": "先付专款"}] if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base"]
+        original = [*reversed(GUOKU_ORDER), {**recipient, "entity": "先付专款"}] if case == "shortage" else GUOKU_ORDER if account == "国库" else ["内廷俸_base", "妃嫔_base", "宫廷_base", "军饷"]
         assert rows[("account", account)]["payment_order"] == ([recipient, *original] if case == "reorder" and index else [*original, recipient])
         assert account != "内库" or rows[("account", "国库")]["payment_order"] == GUOKU_ORDER
         declaration = {"facts": []}
