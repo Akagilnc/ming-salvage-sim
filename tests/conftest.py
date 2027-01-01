@@ -28,7 +28,7 @@ from ming.month_steps.petitions import build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, ToolScript, decree, matter, matters, ordered, works, worlds
-from tests.recorded import GUANNING, INVALID_RECORDING, RECORDED, RECORDED_REPLIES
+from tests.recorded import CASH, GUANNING, GUOKU_ORDER, INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
 CALLS = {agent.name: agent for agent in (
@@ -116,12 +116,14 @@ def opening_template_db(tmp_path_factory):
         yield build_opening()
 
 
-# What these worlds start from, whatever the production opening says, with no standing payment terms. 万两 a month; cash in taels.
-CASH = {"国库": 3_200_000, "内库": 4_400_000, "节慎库": 600_000, "常盈库": 1_200_000}
-QUOTAS = {"官俸_base": 6, "工程_base": 5, "抽分匠班银_base": 3, "马价银_base": 5}
+# What these worlds start from, whatever the production opening says, with no standing payment terms. 万两 a month.
+QUOTAS = {"官俸_base": 6, "工程_base": 5, "抽分匠班银_base": 3, "马价银_base": 5, "盐税_base": 11, "盐税_rate": 100, "商税_base": 7,
+          "蓟州年例_base": 12, "宣府年例_base": 10, "延绥年例_base": 4}
 GARRISONS = {GUANNING: {"manpower": 72_000, "salary_rate": 2.0, "arrears": 60},
+             "东江镇": {"manpower": 30_000, "salary_rate": 1.2, "arrears": 16},
+             "西南土司兵": {"manpower": 24_000, "salary_rate": .8, "arrears": 4, "station_region": ""},
              "陕西边军": {"manpower": 42_000, "salary_rate": 1.4, "arrears": 25}}
-# Land tax, surtaxes, and the land tax sent up.
+# Land tax, surtaxes, and the land tax sent up; no other province owes the capital anything.
 PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2), "南直隶 / 南京": (30, 5.9535, 8.77), "浙江": (23, 3.5025, 3.53),
              "陕西": (5.0563, 2.1969011325, 0), "四川": (2.2652, 1.01120754225, .8427)}
 
@@ -134,34 +136,18 @@ def rewriting(content, name):
     path.write_text(json.dumps(book, ensure_ascii=False))
 
 
-def still_treasury(content):
-    """Nothing reaches the ministry but what a test sends it, and only the Ningyuan garrison, paid first, draws on it."""
-    with rewriting(content, "fiscal_config") as config:
-        for item in config["items"]:
-            if item["key"] in ("盐税_base", "商税_base") or item["key"].endswith("_base") and item.get("account", "内库") != "内库":
-                item.update(value=0, arrears=0)
-    with rewriting(content, "regions") as regions:
-        for region in regions["regions"]:
-            region["remittance_retention"] = 1
-    with rewriting(content, "armies") as armies:
-        for army in armies["armies"]:
-            if army["name"] != GUANNING and "salary_rate" in army:
-                army.update(manpower=0, arrears=0)
-    with rewriting(content, "opening") as opening:
-        for account in opening["accounts"]:
-            account["taels"] = 0
-            if "军饷" in account.get("payment_order", ()):
-                account["payment_order"].sort(key=lambda item: item != "军饷")
-
-
 def opening_node(tmp_path_factory, variant=None):
     """A world with nothing on its first desk and its own figures, for whatever is not about the opening's own matters."""
+    # In the still one nothing reaches the ministry but what a test sends it, and only the Ningyuan garrison draws on its 20万.
     directory = tmp_path_factory.mktemp("opening")
     content = copytree(CONTENT, directory / "content")
     with rewriting(content, "opening") as opening:
         opening["matters"] = []
+        cash = {"still": {"国库": 200_000}, "shortage": {}}.get(variant, CASH)
         for account in opening["accounts"]:
-            account["taels"] = CASH.get(account["name"], account["taels"])
+            account["taels"] = cash.get(account["name"], 0)
+            account["payment_order"] = GUOKU_ORDER if account["name"] == "国库" else [
+                item for item in account.get("payment_order", []) if item not in GUOKU_ORDER[1:]]
         if variant == "prestige":
             opening["world"][0]["imperial_prestige"] = 100
         elif isinstance(variant, int):
@@ -172,20 +158,22 @@ def opening_node(tmp_path_factory, variant=None):
             for term in [key for key in army if key.startswith("pay")]:
                 del army[term]
             army.update(GARRISONS.get(army["name"], {}))
+            if variant == "still" and army["name"] != GUANNING and "salary_rate" in army:
+                army.update(manpower=0, arrears=0)
     with rewriting(content, "regions") as regions:
         for region in regions["regions"]:
-            if region["name"] in PROVINCES:
-                land, levies, sent = PROVINCES[region["name"]]
-                settle = region["fiscal"]["settle"]
+            if settle := region.get("fiscal", {}).get("settle"):
+                land, levies, sent = ({} if variant == "still" else PROVINCES).get(region["name"], (settle["p"]["正赋应征"], 0, 0))
                 settle["p"].update(正赋应征=land, 三饷应征=levies, 起运定额=sent + levies)
                 settle["_meta"]["正赋起运基线"] = sent
-    if variant in ("still", "shortage"):
-        still_treasury(content)
     with rewriting(content, "fiscal_config") as config:
-        values = {"shortage": {**QUOTAS, "官俸_base": 2000, "宫廷_base": 1000}, "still": {}, 1640: {**QUOTAS, "剿饷_rate": 100}}.get(variant, QUOTAS)
+        values = {"shortage": {**QUOTAS, "官俸_base": 2000, "宫廷_base": 1000}, "still": dict.fromkeys(QUOTAS, 0), 1640: {**QUOTAS, "剿饷_rate": 100}}.get(variant, QUOTAS)
         for item in config["items"]:
-            item["value"] = values.get(item["key"], item["value"])
-            item.pop("payment_policy", None)
+            if (elsewhere := item.get("account", "内库") != "内库") and item["key"] not in ("抽分匠班银_base", "马价银_base"):
+                item["account"] = "国库"
+            item["value"] = values.get(item["key"], 0 if elsewhere and item["key"].endswith("_base") else item["value"])
+            for term in ("payment_policy", "arrears"):
+                item.pop(term, None)
     # Synthetic baseline buildings for recorded fiscal-replay tests; production content/buildings.json omits them.
     if variant != "still":
         with rewriting(content, "buildings") as buildings:

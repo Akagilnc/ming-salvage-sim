@@ -19,8 +19,8 @@ from ming.middle.client_request import current_run
 from ming.web import create_app
 from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
-from tests.desk_models import monthly_net, recorded_declarations, submit, works
-from tests.recorded import GUANNING, RECORDED, RECORDED_REPLIES
+from tests.desk_models import recorded_declarations, submit, works
+from tests.recorded import CASH, ENGINEERING, GUANNING, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 
 
 GOVERNOR_TERRITORIES = sorted(
@@ -275,7 +275,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         ledger = audit(game_db)
         for name, amount in (("节慎库", 3), ("常盈库", 5)):
             assert [f["detail"]["amount"] for f in ledger["facts"] if f["kind"] == "monthly_income" and f["detail"]["account"] == name] == [amount]
-            assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == pytest.approx({"节慎库": 600000, "常盈库": 1200000}[name] + monthly_net(ledger, name))
+            assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == CASH[name] + amount * 10000
         case = json.loads((RECORDED / "cabinet_wei.json").read_text())["cases"]
         for name, expected in (("chief_swap", ["施凤来"]), ("chief_exit", []), ("chief_join", ["崔呈秀"]), ("chief_invalid", ["崔呈秀"]), ("chief_vacancy", [])):
             feedback = submit(client, case[name], case[name])
@@ -473,7 +473,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert payment["paid"] == payment["due"]
             donations = [f["detail"] for f in ledger["facts"]
                          if f["kind"] == "changed" and "taels" in f["detail"]["actual"]]
-            assert rows["account", "国库"]["data"]["taels"] == pytest.approx(3200000 + 123456 + monthly_net(ledger, "国库"))
+            assert rows["account", "国库"]["data"]["taels"] == pytest.approx(REPLAY_TREASURY + 123456 + (ENGINEERING - 8 * .035) * 10_000)
             assert [(f["nominal"]["taels"], f["actual"]["taels"], f.get("counterpart"))
                     for f in donations] == [(123456, 123456, None)]
             assert not [f for f in ledger["facts"] if f["kind"] == "received"]

@@ -23,19 +23,19 @@ from ming.month_steps.materials import linked_state
 from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
 from tests.desk_models import decree, echoed, matter, ordered, pin, recorded_declarations, request, submit, works, worlds
-from tests.recorded import ENGINEERING, GARRISON_LOSS, GUANNING, RECORDED, RECORDED_REPLIES, REPAIRS, REPLAY_INNER_INCOME, REPLAY_INNER_TREASURY
+from tests.recorded import ENGINEERING, GARRISON_LOSS, GUANNING, RECORDED, RECORDED_REPLIES, REPAIRS, REPLAY_INNER_INCOME, REPLAY_INNER_TREASURY, SHORTAGE_AVAILABLE
 from tests.test_court import fact, reopening, replaying
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
 __all__ = ["player"]
 
 
-
 @pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
 def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     court = player.client.app.state.web.game.court
-    pin(court, "army", **{GUANNING: {"payment_policy": {"defer": 1}}}, 东江镇={"manpower": 30_000, "salary_rate": 1.2, "arrears": 16},
-        山海关守军={"manpower": 28_000, "salary_rate": 1.1, "arrears": 6, "payment_policy": {"defer": 1}})
+    disbanded = {a.key: {"manpower": 0, "arrears": 0} for a in court.read.entities("audit", kind="army") if "salary_rate" in a.data and a.key not in (GUANNING, "东江镇")}
+    pin(court, "army", **disbanded | {GUANNING: {"payment_policy": {"defer": 1}},
+        "山海关守军": {"manpower": 28_000, "salary_rate": 1.1, "arrears": 6, "payment_policy": {"defer": 1}}})
     work, world = works(), worlds()
     steps["work"], steps["world"] = work.model(), world.model()
     assert player.press()["failure"] is None
@@ -50,7 +50,7 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
         **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 17.7},
         "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 3.38, "unpaid_wan": 17.7}},
     }
-    assert unpaid["官俸_base"] == 2000 - (560 - 3.6)
+    assert unpaid["官俸_base"] == round(2000 - (SHORTAGE_AVAILABLE + 14.4 + 1.92), 2)
     assert "宫廷_base" not in unpaid
     armies = pressure["army_arrears"]
     assert armies[0] == {"army": "关宁军 / 宁锦防线", "arrears_wan": 74.4, "arrears_months": 5.2}
@@ -154,8 +154,8 @@ def against_opening(ledger, case):
     """The treasury keeps the orders it opened with, unless the case turns them round."""
     opened = next(e["data"] for e in ledger["entities"] if e["key"] == "国库")
     orders = {key: opened[key][::-1] if "reorder" in case else opened[key] for key in ("payment_order", "army_order")}
-    turned = fact("account", "国库", "改定支付次序与各军次序。", **orders)
-    return {**DEBT, **orders, **({"recording": json.dumps({"facts": [turned]})} if "reorder" in case else {}), **case}
+    turned = {"recording": json.dumps({"facts": [fact("account", "国库", "改定次序。", **orders)]})} if "reorder" in case else {}
+    return DEBT | orders | turned | case
 
 
 def test_matter_references_resolve_visible_seats_and_places_in_order(game_db):
@@ -254,7 +254,7 @@ def test_matter_references_retry_unknown_signer(game_db):
         (
             "shortage",
             {
-                "salary_arrears": (2000 - (560 - 14.4), 2 * (2000 - (560 - 14.4))),
+                "salary_arrears": (2000 - SHORTAGE_AVAILABLE, 2 * (2000 - SHORTAGE_AVAILABLE)),
                 "stipend_paid": (.79, .79),
                 "receipts": [
                     ("补欠", 5000000, 0, "balance"),
@@ -412,7 +412,7 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             expected = [
                 name
                 for category in case["payment_order"]
-                for name in ([army for army in case["army_order"] if army in paid] if category == "军饷" else [category])
+                for name in ([army for army in case["army_order"] if army in (GUANNING, "东江镇", "西南土司兵")] if category == "军饷" else [category])
             ]
             assert paid[-len(expected) :] == expected
             if case.get("building"):

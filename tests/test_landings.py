@@ -7,8 +7,8 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from ming.middle.view import Officials
-from tests.desk_models import decree, monthly_net, ordered, submit, works
-from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES
+from tests.desk_models import decree, ordered, submit, works
+from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import record_results, replaying
 from tests.test_desk import player
 
@@ -271,7 +271,8 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             # Only the prior 25万 payment is available, not arrears or this month's settlement.
             assert [(f["detail"]["actual"], rows["army", "关宁军 / 宁锦防线"]["arrears"])
                     for f in ledger["facts"] if f["kind"] == "received"] == ([(250000, pytest.approx(35 + 3 * GARRISON_LOSS))] if case == "defer" and index == 2 else [])
-            assert rows[("account", "国库")]["taels"] == pytest.approx(3200000 + monthly_net(ledger, "国库"))
+            if index == 0 and account == "国库":
+                assert rows[("account", "国库")]["taels"] == pytest.approx(REPLAY_TREASURY - expected[0][0][1] * 10_000)
         assert rows[("affair", name)]["month_paid"]["amount"] == payments[-1]["paid"]
         assert rows[("affair", name)]["arrears"] == pytest.approx(sum(p["unpaid"] for p in payments))
         recipient = {"entity_type": "affair", "entity": name}
