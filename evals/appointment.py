@@ -6,9 +6,10 @@ appointee arrives. Nothing here judges prose; every check reads the audit ledger
 Run it with evals/run.sh (real model calls, about ten minutes), which first syncs the
 Python and frontend dependencies. Have Google Chrome installed and be signed in to the
 codex CLI. The run rebuilds the frontend and the opening
-template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
-model calls (<save>.calls.jsonl, input and output of every call), last screenshot,
-Playwright trace and each month's town talk, echoes and news (desk.txt) under evals/runs/.
+template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's ledger
+(audit.json), model calls (<save>.calls.jsonl, input and output of every call), last
+screenshot and each month's town talk, echoes and news (desk.txt) under evals/runs/.
+A trial that is not all green also keeps its save and Playwright trace.
 """
 
 import asyncio
@@ -431,13 +432,19 @@ def main() -> None:
     # Which directory holds which case goes into the report itself, so two trials are never told apart by guesswork.
     rendered += "".join(f"{case.name}: {case.output.months} months, kept in {case.output.directory}\n" for case in report.cases)
     print(rendered)
+    red = [c.name for c in report.cases if c.evaluator_failures or not all(a.value for a in c.assertions.values())]
     for case in report.cases:
-        (Path(case.output.directory) / "report.txt").write_text(rendered)
-        (Path(case.output.directory) / "desk.txt").write_text(digest(case.output.records))
+        directory = Path(case.output.directory)
+        (directory / "report.txt").write_text(rendered)
+        (directory / "desk.txt").write_text(digest(case.output.records))
+        (directory / "audit.json").write_text(json.dumps(case.output.records, ensure_ascii=False))
+        # The save and the trace are thirty megabytes a trial and only serve to look into a red one.
+        if case.name not in red:
+            for heavy in (*directory.glob("*.sqlite*"), directory / "trace.zip"):
+                heavy.unlink()
     for failure in report.failures:
         print(f"{failure.name}: {failure.error_message}")
     # A regression run that is not all green must say so to whatever launched it.
-    red = [c.name for c in report.cases if c.evaluator_failures or not all(a.value for a in c.assertions.values())]
     if red or report.failures:
         raise SystemExit(1)
 
