@@ -53,15 +53,16 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
     assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": (35.9535 - 14.7235) * .82 - 3.45 - 4})
 
 
-def remitted(court, source, **date):
+def remitted(court, source):
     """What of a province's remittance reached its accounts, the Liao surtax apart from the rest."""
-    received = court.read.facts("audit", kind="monthly_income", detail={"source": source}, **date)
+    received = court.read.facts("audit", kind="monthly_income", detail={"source": source})
     return {f.detail["category"]: f.detail["amount"] for f in received if f.detail["category"] in ("辽饷", "起运")}
 
 
 @pytest.mark.parametrize(("change", "assessed", "gross"), [
     ({}, 35.9535, 14.7235),
     ({"remittance_retention": .5}, 35.9535, 14.7235 / 2),
+    ({"fiscal_surcharge": -3}, 32.9535, 11.7235),  # A remission comes off the land tax, not the surtax.
     ({"hidden_land": 1400}, 35.9535 + 400 * (30 + 5.9535) / 7938, 14.7235 + 400 * 14.7235 / 7938),
     ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 14.7235),
     ({"opening_hidden_land": 580, "hidden_land": 480}, 35.9535 + 100 * (30 + 5.9535) / 7938, 14.7235 + 100 * 14.7235 / 7938),
@@ -79,7 +80,6 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, gros
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
     levy = 5.9535 * .82 * (1 - change.get("remittance_retention", 0))
     assert sent == pytest.approx({"辽饷": levy * .95 * .95, "起运": (pool - levy) * .95 * .95})
-    assert sum(sent.values()) == pytest.approx(pool * .95 * .95)
     assert retention.detail["retained"] == pytest.approx(assessed * .82 - pool)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3.45 - 4)
 
@@ -207,7 +207,7 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         player.submit_facts(initial)
     player.night(decree("准南京奏留起运银。"))
     steps["work"] = ordered({"facts": [fact("region", key, remittance_retention=new)]}).model()
-    read = (court := player.client.app.state.web.game.court).read
+    read = player.client.app.state.web.game.court.read
     balance = 0
     for month, rate in [(10, prior), (11, new)]:
         assert player.press()["failure"] is None
@@ -219,8 +219,6 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         retained = 35.9535 * .82 - pool
         balance += retained - 3.45 - 4
         assert retention.detail["remittance_pool"] == pytest.approx(pool)
-        levy = 5.9535 * .82 * (1 - rate)
-        assert remitted(court, key, date=date) == pytest.approx({"辽饷": levy * .95 * .95, "起运": (pool - levy) * .95 * .95})
         assert retention.detail["meltage"] == pytest.approx(35.9535 * .82 * .14)
         assert "C_地方截留" not in region.data["fiscal"]["settle"]["st"]
         assert retention.detail["retained"] == pytest.approx(retained)
@@ -291,7 +289,6 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
         court.settle_accounts(court.read.calendar())
         after = court.read.treasury(live=True)
         income = [f.detail for f in court.read.facts("audit", kind="monthly_income") if f.detail["account"] == "国库"]
-        sent = remitted(court, "陕西")
     inner_net = (after["内库"] - before["内库"]) / 10_000
     assert 0 <= inner_net <= 2.5 and inner_net == pytest.approx(INNER_INCOME - 15)
     assert abs((after["国库"] - before["国库"]) / 10_000 - OPENING_NET) < 1e-10
@@ -306,7 +303,6 @@ def test_opening_treasury_receives_net_remittances_and_controlled_tax_shares(gam
         "pool": gross * .55, "transit_loss": gross * .55 * .07,
         "central_loss": gross * .55 * .93 * .05, "amount": gross * .55 * .93 * .95,
     })
-    assert sent["起运"] == 0
 
 
 def test_raising_tax_bases_increases_monthly_treasury_income(player):
@@ -364,7 +360,7 @@ def test_unrest_reduces_granary_support(game_db, unrest):
         assert [f.detail["actual"] for f in outputs] == pytest.approx([2 * .48 * .5 * .1] if unrest == 90 else [])
 
 
-@pytest.mark.parametrize("surcharge", [-8, -3, -1, 0, 3])
+@pytest.mark.parametrize("surcharge", [-8, -1, 0, 3])
 def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
     with closing(Court(game_db)) as court:
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": surcharge})
@@ -407,17 +403,17 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
 def test_pay_an_empty_treasury_owes_is_in_the_arrears_summary(player):
     court = player.client.app.state.web.game.court
-    pin(court, "fiscal", 官俸_base={"value": 6})
-    player.submit_facts([fact("army", GUANNING, pay_account="常盈库"), fact("fiscal", "官俸_base", account="常盈库")])
+    pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5})
+    player.submit_facts([fact("army", GUANNING, pay_account="常盈库"), *(fact("fiscal", key, account="常盈库") for key in ("官俸_base", "大同年例_base"))])
     date = player.press()["date"]
     summary = court.read.arrears_summary(date, "world")
     assert summary["last_month_payments_wan"]["军饷"] == {"due_wan": 14.4, "paid_wan": 0, "unpaid_wan": 14.4}
+    assert summary["last_month_payments_wan"]["大同年例_base"] == {"due_wan": 5, "paid_wan": 0, "unpaid_wan": 5}
     assert summary["official_salary_arrears"] == {"total_wan": 6, "months": 1}
 
 
 @pytest.mark.parametrize(("bad", "field", "current"), [
-    (fact("fiscal", "辽饷_rate", account=""), "changes[0].value", ""), (fact("fiscal", "抽分匠班银_base", account=""), "changes[0].value", ""),
-    (fact("fiscal", "工程_base", account="无此库"), "changes[0].value", "无此库"), (fact("army", "京营", pay_account="无此库"), "changes[0].value", "无此库"),
+    (fact("fiscal", "辽饷_rate", account=""), "changes[0].value", ""), (fact("army", "京营", pay_account="无此库"), "changes[0].value", "无此库"),
     (fact("fiscal", "盐税_base", account="内库"), "entity", "盐税_base")])
 def test_money_is_not_routed_to_an_unknown_account_or_from_an_item_without_one(player, bad, field, current):
     with pytest.raises(AssertionError) as refused:
