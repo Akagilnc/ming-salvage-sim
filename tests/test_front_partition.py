@@ -21,7 +21,7 @@ def test_partition_fronts_handles_persisted_list(player, field):
     affair = next(e for e in court.read.entities("world", kind="affair") if e.key == "跨区军务")
     assert affair.data[field] == areas
     task = Task(affair, "事务")
-    assert partition_fronts(court, [task]) == [{affair.id: task}]
+    assert partition_fronts(court, [task])[0] == [{affair.id: task}]
 
 
 def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
@@ -47,7 +47,7 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
         for i, e in enumerate(court.read.entities("world", kind="person")[:3])
     ]
     tasks = [Task(affairs["辽东各镇欠饷清查"], "事务"), army_order, Task(affairs["太仓借还内帑"], "事务"), loan_order, *other_decrees, *extra]
-    fronts = partition_fronts(court, tasks)
+    fronts, _ = partition_fronts(court, tasks)
     liaodong = next(f for f in fronts if affairs["辽东各镇欠饷清查"].id in f)
     assert army_order.entity.id in liaodong
     loan_front = next(f for f in fronts if affairs["太仓借还内帑"].id in f)
@@ -57,7 +57,7 @@ def test_partition_fronts_keeps_army_theater_and_court_links_together(player):
         Task(t.entity, "御批", matter=Matter(id=str(t.entity.id), title="支银", signers=[], source="title",
                                            secret=False, about=[["account", "国库"]]))
         for t in other_decrees]
-    fronts = partition_fronts(court, [first, *extra, last])
+    fronts, _ = partition_fronts(court, [first, *extra, last])
     assert any(first.entity.id in front and last.entity.id in front for front in fronts)
 
 
@@ -73,7 +73,7 @@ def test_oversized_theater_keeps_orders_for_the_same_army_together(player):
     ]
     affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key.startswith("辽东军务")]
     tasks = [orders[0], *affairs, orders[1]]
-    fronts = partition_fronts(court, tasks)
+    fronts, _ = partition_fronts(court, tasks)
     assert sorted(map(len, fronts)) == [1, MAX_FRONT]
     assert any(orders[0].entity.id in front and orders[1].entity.id in front for front in fronts)
 
@@ -88,7 +88,7 @@ def test_night_orders_follow_armies_and_regions(player):
     player.settle()
     orders = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
     affairs = [Task(e, "事务") for e in court.read.entities("world", kind="affair") if e.key in {"整军", "赈济"}]
-    fronts = partition_fronts(court, orders + affairs)
+    fronts, _ = partition_fronts(court, orders + affairs)
     assert {frozenset(t.outline()["text"] for t in f.values()) for f in fronts} == {
         frozenset(["蓟镇换防", "整军"]), frozenset(["陕西赈灾", "赈济"]), frozenset(["查核库银"]),
     }
@@ -103,7 +103,7 @@ def test_shared_subject_survives_packing_but_month_wide_coordinator_does_not(pla
     )
     player.settle()
     tasks = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
-    fronts = partition_fronts(court, tasks)
+    fronts, _ = partition_fronts(court, tasks)
     assert sorted(map(len, fronts)) == [1, MAX_FRONT]
     assert any({"追缴赃银", "清查庄田"} <= {t.outline()["text"] for t in front.values()} for front in fronts)
 
@@ -117,7 +117,7 @@ def test_person_links_respect_regions_and_do_not_chain_past_capacity(player):
     )
     player.settle()
     tasks = [Task(e, "夜旨") for e in court.read.entities("world", kind="decree")]
-    fronts = partition_fronts(court, tasks)
+    fronts, _ = partition_fronts(court, tasks)
     assert sorted(map(len, fronts)) == [1, 1, MAX_FRONT]
     assert any([t.outline()["text"] for t in front.values()] == ["陕西赈灾"] for front in fronts)
 

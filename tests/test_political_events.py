@@ -97,7 +97,7 @@ def test_world_event_chain(player, commander, first, monkeypatch):
     def defer_affair(court, tasks):
         task, = tasks
         joint[task.entity.id] = task
-        return []
+        return [], []
 
     monkeypatch.setattr("ming.month.partition_fronts", defer_affair)
     monkeypatch.setattr("ming.month.world_front", lambda calendar: world_front(calendar) | joint)

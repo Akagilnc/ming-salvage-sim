@@ -917,11 +917,11 @@ def test_world_activity_runs_after_decree_fronts_land(player, steps, game_db, au
         events_seen.append("rumour")
         return RECORDED_REPLIES["rumour"]
 
-    async def observe(self, front, watch, public=None):
+    async def observe(self, front, *args, **kwargs):
         task = next(iter(front.values()))
         if task.kind == "天下事":
             events_seen.append(("world", stock(audit(game_db))))
-        await run(self, front, watch, public)
+        await run(self, front, *args, **kwargs)
         events_seen.append("world_done" if task.kind == "天下事" else "landed")
 
     monkeypatch.setattr(Works, "run", observe)

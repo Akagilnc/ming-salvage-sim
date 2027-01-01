@@ -179,9 +179,12 @@ def test_rigid_obligations_survive_deferral(game_db):
         province, fund = "北直隶 / 京师", "补外官旧俸"
         assert local[province]["官俸欠"] == 2
         salary = {"field": "taels", "purpose": "官俸", "counterpart": {"entity_type": "region", "entity": province}}
-        release = [dict(salary, value=-1000, purpose="补欠"), dict(salary, value=-5400)]
         land(court, fact("affair", fund, create=True, region=province),
-             transfer(province, "火耗", "affair", fund, .8), fact("affair", fund) | {"changes": release})
+             transfer(province, "火耗", "affair", fund, .6), transfer(province, "火耗", "region", province, .1))
+        opening = cash(court)
+        with pytest.raises(ModelRetry, match="官俸"):
+            land(court, fact("affair", fund) | {"changes": [dict(salary, value=-5400, purpose="补欠")]})
+        land(court, fact("affair", fund) | {"changes": [dict(salary, value=-5400)]})
         assert stores(court)[province]["官俸欠"] == pytest.approx(1.46)
         bad = dict(salary, value=-20000, counterpart={"entity_type": "region", "entity": "朝鲜"})
         with pytest.raises(ModelRetry):
@@ -193,8 +196,12 @@ def test_rigid_obligations_survive_deferral(game_db):
         results = court.read.open_results([calendar.id], calendar.data)[calendar.id]
         assert [(r["purpose"], r["received"], r["salary_paid_taels"], r["salary_arrears_after_taels"])
                 for r in results if r["key"] == province and r["event"] == "received"] == [
-            ("补欠", 1000, 0, 20000), ("官俸", 5400, 5400, 14600), ("官俸", 14600, 14600, 0)]
-        assert stores(court)[province]["官俸欠"] == 0
+            ("专项", 1000, 0, 20000), ("官俸", 5400, 5400, 14600), ("官俸", 14600, 14600, 0)]
+        assert opening - cash(court) == pytest.approx(2)
+        region = data(court, "region")[province]
+        assert "taels" not in region
+        st = region["fiscal"]["settle"]["st"]
+        assert (st["省库库银"], st["官俸欠"]) == (.1, 0)
 
 
 def transfer(key, pool, kind, target, amount=999):
