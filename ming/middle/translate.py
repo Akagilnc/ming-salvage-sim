@@ -170,8 +170,8 @@ def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) ->
     for key, account in expenses.items():
         if account in orders:
             orders[account].append(key)
-    if "国库" in orders:
-        orders["国库"].append("军饷")
+    for order in orders.values():
+        order.append("军饷")
     for key, grant in funding.items():
         if grant["account"] in orders:
             orders[grant["account"]].append(funding_recipient(key))
@@ -184,18 +184,23 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
         ("fiscal", "value"): ("budget_role",),
         ("fiscal", "payment_policy"): ("direction",),
         ("account", "payment_order"): ("direction", "account"),
+        ("fiscal", "account"): ("direction", "account"),
     }
     needed = dict.fromkeys(key for field in columns if field in fields for key in columns[field])
     config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(
         E.key, *(E.data[key].as_string().label(key) for key in needed),
     )) if needed else []
     expenses: dict[str, str] = {r["key"]: r.get("account", "") for r in config if r.get("direction") == "expense"}
+    for i, j, key, change in ((i, j, f.entity, c) for i, f in enumerate(out.facts) for j, c in enumerate(f.changes)
+                              if (f.entity_type, c.field) == ("fiscal", "account") and f.entity in expenses):
+        expenses[key] = change.value = require_reference(ledger, ("account", change.value), f"facts[{i}].changes[{j}].value", REFERENCE_ACTION)
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
+        ("fiscal", "account"): [r["key"] for r in config if r.get("account")],
         ("account", "army_order"): ["国库"],
         ("region", "fiscal_surcharge"): [
             r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(

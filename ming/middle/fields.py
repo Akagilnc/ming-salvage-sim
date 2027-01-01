@@ -36,11 +36,13 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("见 MonthlyFunding，落账当月即付首笔，此后按月；勿重复交 taels。停拨或到期再拨同此，改 amount 调额，零停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),
+    ("army", "pay_account"): FieldRule("军饷出自哪一库，用账本正名；不填由驻地省库发。"),
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
     ("fiscal", "payment_policy"): FieldRule(
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
+    ("fiscal", "account"): FieldRule("科目所属的库，用账本正名：收入科目与三饷的 _rate 是银入何库，支出科目是何库出银（支付次序随之改排）。"),
     ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。边镇年例、各省京运补各一科目。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_state"): FieldRule("本局终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),

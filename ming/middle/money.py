@@ -160,8 +160,13 @@ def obligation(
     return base * policy.factor
 
 
+def ships_silver(payer: Item) -> bool:
+    """The ministry sends pay out by road; the other treasuries hand it over in the capital."""
+    return payer.get("department") == "户部"
+
+
 def _via_jingyun(payer: Entity, recipient_kind: str) -> bool:
-    return payer.kind == "account" and payer.key == "国库" and recipient_kind == "army"
+    return ships_silver(payer.data) and recipient_kind == "army"
 
 
 def grant_delivery(region: Entity | EntityView, paid: float, loss: float) -> tuple[Item, Item]:
@@ -574,7 +579,7 @@ def record_receipts(
     if recipient.kind == "fiscal" and "region" in recipient.data:
         region = known("region", recipient.data["region"])
         # Silver a decree pays a grant travels the same road as the monthly payment.
-        losses, store = grant_delivery(region, received / WAN, central_loss("jingyun", projected) if fact.entity == "国库" else 0)
+        losses, store = grant_delivery(region, received / WAN, central_loss("jingyun", projected) if ships_silver(known(fact.entity_type, fact.entity).data) else 0)
         record(region, "received", {**receipt, **losses, "actual": received - sum(losses.values()) * WAN}, store)
 
 
@@ -594,7 +599,8 @@ class Payment:
         policy = active_policy(target.data, date)
         due = obligation((target.kind, target.key), existing, policy)
         prior = current_paid(target.data, date)
-        loss = central_loss("jingyun", existing) if account == "国库" and target.kind == "army" else 0.0
+        loss = central_loss("jingyun", existing) if target.kind == "army" and ships_silver(
+            existing.get(("account", account), {}).get("data", {})) else 0.0
         return cls(target, date, due, prior, max(0, due - prior), max(0, due * (1 - policy.defer) - prior), loss)
 
     def flow(self, account: str, category: str, available: float) -> tuple[Item, float]:
@@ -615,7 +621,7 @@ class Payment:
         detail, net = self.flow(account, category, available)
         return detail, _payment_credit(self.target.data, self.date, detail["unpaid"], self.prior + net)
 
-    def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> None:
+    def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> Item:
         target = self.target
         detail, received = self.settle(account.key, category, account.data["taels"] / WAN)
         grant = {"affair_id": str(target.id)} if target.kind == "affair" else {}
@@ -627,6 +633,7 @@ class Payment:
             cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
                                     "purpose": "按月专款", **grant}, location, {})
             record(cargo, "arrived", {"date": detail["date"], "destination": location, **grant})
+        return detail
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:

@@ -63,6 +63,8 @@ REFERENCES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("person", "power_id"): "power",
     ("army", "station_region"): "region",
     ("army", "owner_power"): "power",
+    ("army", "pay_account"): "account",
+    ("fiscal", "account"): "account",
     ("building", "region_id"): "region",
     ("class", "region_id"): "region",
     ("region", "controlled_by"): "power",
