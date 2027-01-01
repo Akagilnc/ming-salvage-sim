@@ -33,22 +33,22 @@ __all__ = ["player"]
 @pytest.mark.parametrize("game_db", ["opening_shortage"], indirect=True)
 def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     court = player.client.app.state.web.game.court
-    disbanded = {a.key: {"manpower": 0, "arrears": 0} for a in court.read.entities("audit", kind="army") if "salary_rate" in a.data and a.key not in (GUANNING, "东江镇")}
+    disbanded = {a.key: {"manpower": 0, "arrears": 0} for a in court.read.entities("audit", kind="army") if "salary_rate" in a.data and a.key not in (GUANNING, "东江镇", "陕西边军")}
     pin(court, "army", **disbanded | {GUANNING: {"payment_policy": {"defer": 1}},
-        "山海关守军": {"manpower": 28_000, "salary_rate": 1.1, "arrears": 6, "payment_policy": {"defer": 1}}})
+        "山海关守军": {"manpower": 28_000, "salary_rate": 1.1, "arrears": 6, "payment_policy": {"defer": 1}}, "陕西边军": {"manpower": 63_000}})
     work, world = works(), worlds()
     steps["work"], steps["world"] = work.model(), world.model()
     assert player.press()["failure"] is None
     pressure = world.inputs[0]["fiscal_pressure"]
     assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
     unpaid = pressure["unpaid_last_month_wan"]
-    # World sees deferred pay. Works also sees the 0.216 lost on the road to 东江.
-    assert unpaid["军饷"] == 17.48
+    # World sees deferred pay and the 2.66 Shaanxi's store falls short by. Works also sees the 0.216 lost on the road to 东江.
+    assert unpaid["军饷"] == 20.14
     payments = pressure["last_month_payments_wan"]
-    assert payments["军饷"] == {"due_wan": 21.08, "paid_wan": 3.6, "unpaid_wan": unpaid["军饷"]}
+    assert payments["军饷"] == {"due_wan": 29.9, "paid_wan": 9.76, "unpaid_wan": unpaid["军饷"]}
     assert work.inputs[0]["fiscal_pressure"] == {
-        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 17.7},
-        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 3.38, "unpaid_wan": 17.7}},
+        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 20.35},
+        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 9.55, "unpaid_wan": 20.35}},
     }
     assert unpaid["官俸_base"] == round(2000 - (SHORTAGE_AVAILABLE + 14.4 + 1.92), 2)
     assert "宫廷_base" not in unpaid
