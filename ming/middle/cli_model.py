@@ -1,6 +1,6 @@
 """Subscription hosts that serve game tools and stream text back.
 
-Claude, Grok and Pi each use their own switches. Codex is not a process host.
+Grok and Pi each use their own switches. Claude and Codex go through Pydantic AI.
 No SDK shutdown and no second validation retry. On POSIX, request termination
 of a superseded native call's process group, even if its launcher has exited.
 """
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory, TemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
 from time import time
 from uuid import uuid4
 
@@ -65,8 +65,8 @@ GROK_OFF = (
 )
 
 
-# Native host updates: append text, replace it, or withdraw a provisional suffix.
-HostText = str | TextPart | slice
+# Native host updates: append text or replace it.
+HostText = str | TextPart
 
 
 class SessionNotFound(RuntimeError):
@@ -252,57 +252,6 @@ async def stream_process[T](
         if failure is not None:
             raise ModelAPIError(host.model_name, f"{failure}\n{json.dumps(message, ensure_ascii=False)}")
         return
-
-
-class ClaudeEvents:
-    def __init__(self, session_id: str) -> None:
-        self.session_id = session_id
-        self.result: dict[str, Any] | None = None
-        self.provisional = 0
-
-    def observe(self, message: dict[str, Any]) -> Iterator[HostText]:
-        if message["type"] == "system" and message.get("subtype") == "api_retry":
-            if self.provisional:
-                yield slice(None, -self.provisional)
-                self.provisional = 0
-        elif message["type"] == "stream_event":
-            event = message["event"]
-            # A retry before the next message_start must not withdraw a
-            # successful tool round, even if it also contained text.
-            if event["type"] == "message_start" or (
-                event["type"] == "message_delta" and event["delta"].get("stop_reason") == "tool_use"
-            ):
-                self.provisional = 0
-            elif event["type"] == "content_block_start":
-                block = event["content_block"]
-                if block["type"] == "text" and block["text"]:
-                    self.provisional += len(block["text"])
-                    yield block["text"]
-            elif event["type"] == "content_block_delta":
-                delta = event["delta"]
-                if delta["type"] == "text_delta":
-                    self.provisional += len(delta["text"])
-                    yield delta["text"]
-        elif message["type"] == "result":
-            self.result = message
-            final = message.get("result")
-            if not message.get("is_error") and isinstance(final, str):
-                yield TextPart(final)
-
-    def failure(self, code: int | None, stderr: str) -> str | None:
-        result = self.result
-        if code or result is None or result.get("is_error"):
-            failure = (
-                f"claude CLI exited {code}\n{stderr}\n"
-                f"{json.dumps(result, ensure_ascii=False)}"
-            )
-            if (code == 1 and result is not None
-                    and result.get("subtype") == "error_during_execution"
-                    and result.get("num_turns") == 0
-                    and result.get("errors") == [f"No conversation found with session ID: {self.session_id}"]):
-                raise SessionNotFound(failure)
-            return failure
-        return None
 
 
 class GrokEvents:
@@ -495,57 +444,6 @@ class CliHost(Model):
         yield ""
 
 
-class ClaudeCliModel(CliHost):
-    host = "claude-cli"
-
-    def argv(self, config: dict[str, Any], instructions: str) -> list[list[str]]:
-        argv = [
-            "claude",
-            "-p",
-            *(["--effort", self.effort] if self.effort else []),
-            *(["--model", self.cli_name] if self.cli_name else []),
-            "--tools",
-            "",
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-            json.dumps(config),
-            *(
-                [
-                    "--allowedTools",
-                    *[f"mcp__court__{tool.name}" for tool in self.tools],
-                ]
-                if self.tools
-                else []
-            ),
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--disable-slash-commands",
-        ]
-        return self.commands(argv, instructions)
-
-    async def _stream(
-        self, instructions: str, content: bytes, parameters: ModelRequestParameters,
-    ) -> AsyncGenerator[HostText]:
-        async with court_server(self.tools) as url:
-            config: dict[str, Any] = {"mcpServers": {}}
-            if url is not None:
-                config = {"mcpServers": {"court": {"type": "http", "url": url}}}
-            with host_path(TemporaryDirectory(prefix="ming-claude-")) as directory:
-                async with aclosing(stream_process(
-                    self, self.argv(config, instructions), cwd=directory, prompt=content,
-                    events=partial(ClaudeEvents, self.session_id), env={
-                        **os.environ, "DISABLE_COMPACT": "1", "CLAUDE_CODE_MAX_RETRIES": "2",
-                        "CLAUDE_CODE_OVERLOADED_RETRY_BASE_DELAY_MS": "5000",
-                    },
-                )) as parts:
-                    async for text in parts:
-                        yield text
-
-
 class GrokCliModel(CliHost):
     host = "grok"
 
@@ -598,9 +496,6 @@ class HostStreamedResponse(StreamedResponse):
         async for item in self._iter:
             if not isinstance(item, str):
                 current = self._parts_manager.get_part_by_vendor_id("content")
-                if isinstance(item, slice):
-                    assert isinstance(current, TextPart)
-                    item = TextPart(current.content[item])
                 if item != current:
                     yield self._parts_manager.handle_part(vendor_part_id="content", part=item)
             else:

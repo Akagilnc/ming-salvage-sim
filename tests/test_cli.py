@@ -80,7 +80,8 @@ def state_before_the_month_ends():
     async def lingering(messages, info):
         whole.set()
         await asyncio.to_thread(asked.wait, 10)
-        return script.reply(messages, info)
+        async for part in script.stream(messages, info):
+            yield part
 
     def lines():
         yield '{"action":"month"}\n'
@@ -89,7 +90,7 @@ def state_before_the_month_ends():
         asked.set()
         yield from ('{"action":"drain"}\n', '{"action":"state"}\n')
 
-    return FunctionModel(lingering), SimpleNamespace(readline=partial(next, lines(), ""))
+    return FunctionModel(stream_function=lingering), SimpleNamespace(readline=partial(next, lines(), ""))
 
 
 @pytest.mark.parametrize("game_db", ["approved_night"], indirect=True)

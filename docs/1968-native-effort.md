@@ -4,7 +4,7 @@
 
 | 通道 | 实际传入位置 | 查得的原生词 |
 | --- | --- | --- |
-| claude-cli | `--effort` | low, medium, high, xhigh, max（本机 help） |
+| claude-cli | Pydantic AI `anthropic_effort`（#2238） | low, medium, high, xhigh, max；其他词在发出前即被 Pydantic AI 拒绝（实测报 `ModelRequestRejectedError`） |
 | grok | `--reasoning-effort`（help 列 `--effort` 为别名） | 官方 CLI reference 与 settings reference 均未穷举取值；缺口如实保留，不自行定义 |
 | pi | `--thinking` | off, minimal, low, medium, high, xhigh, max（本机 help） |
 | codex | Pydantic AI `openai_reasoning_effort` → Responses `reasoning.effort` | none, minimal, low, medium, high, xhigh, max（依赖 openai `ReasoningEffort`） |
