@@ -247,6 +247,7 @@ async def play(inputs: Appointment) -> Played:
         except Exception as error:
             # A trial that raises never reaches the report, so its directory keeps the reason itself.
             (directory / "failure.txt").write_text(f"{inputs.send}：{inputs.words}\n{error!r}\n")
+            print(f"{inputs.send}：{inputs.words} failed, kept in {directory}")
             raise
         finally:
             await page.screenshot(path=directory / "last.png")
@@ -427,11 +428,12 @@ def main() -> None:
     # P5: trials share nothing but the read-only template, so they run side by side.
     report = dataset.evaluate_sync(play)
     rendered = report.render(include_input=False, include_output=False, include_reasons=True, include_durations=True)
+    # Which directory holds which case goes into the report itself, so two trials are never told apart by guesswork.
+    rendered += "".join(f"{case.name}: {case.output.months} months, kept in {case.output.directory}\n" for case in report.cases)
     print(rendered)
     for case in report.cases:
         (Path(case.output.directory) / "report.txt").write_text(rendered)
         (Path(case.output.directory) / "desk.txt").write_text(digest(case.output.records))
-        print(f"{case.name}: {case.output.months} months, kept in {case.output.directory}")
     for failure in report.failures:
         print(f"{failure.name}: {failure.error_message}")
     # A regression run that is not all green must say so to whatever launched it.
