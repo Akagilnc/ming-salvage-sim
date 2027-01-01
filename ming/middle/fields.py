@@ -208,6 +208,14 @@ def check_rigid_value(fact: Fact, field: str, value: Any) -> None:
         fail("fiscal.value", value, "刚性俸禄定额和比率不可改", "改用对应 _base 的 payment_policy.defer。")
 
 
+def check_fiscal_value(fact: Fact, value: float) -> None:
+    if fact.entity == "建筑维护_base":
+        fail("fiscal.value", value, "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
+    check_rigid_value(fact, "value", value)
+    if value < 0:
+        fail("fiscal.value", value, "非负数，零为停支或停征", "交调整后的新值，不交增减，重交整份。")
+
+
 def field_values(
     fact: Fact,
     data: dict[str, Any],
@@ -216,10 +224,8 @@ def field_values(
     nominal = {c.field: c.value for c in fact.changes}
     if "terminal_state" in nominal and "terminal_state" in data:
         fail("historical_event.terminal_state", nominal["terminal_state"], data["terminal_state"], "此事已有终态，删去重复的终态声明。")
-    if fact.entity_type == "fiscal" and fact.entity == "建筑维护_base" and "value" in nominal:
-        fail("fiscal.value", nominal["value"], "建筑维护_base 按各建筑维护费汇总", "改用 payment_policy。")
     if "value" in nominal:
-        check_rigid_value(fact, "value", nominal["value"])
+        check_fiscal_value(fact, nominal["value"])
     actual = dict(nominal)
     if amount is not None:
         actual["taels"] = amount

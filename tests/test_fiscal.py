@@ -510,15 +510,17 @@ def test_provincial_army_shortfall_is_debt_only(game_db):
         assert statement["net"] == round((court.read.treasury(live=True)["国库"] - before) / 10000, 2)
 
 
-@pytest.mark.parametrize("defer,paid", [(0, REPAIRS), (0.5, REPAIRS / 2), (1, 0)])
-def test_defer_office_repairs_only(game_db, defer, paid):
+# Repairs follow the buildings; no other item, grants included, takes a negative quota.
+@pytest.mark.parametrize(("defer", "paid", "item", "quota"), [
+    (0, REPAIRS, "建筑维护_base", 0), (0.5, REPAIRS / 2, "工程_base", -1), (1, 0, "大同年例_base", -1)])
+def test_defer_office_repairs_only(game_db, defer, paid, item, quota):
     with closing(Court(game_db)) as court:
         calendar = court.read.calendar()
         bench = Bench(court, "world", calendar.id, world_front(calendar))
         task = bench.pending[calendar.id]
         config = [{"key": e.key, **e.data} for e in court.read.entities("audit", kind="fiscal")]
         assert "建筑维护_base" in levers(config)
-        row = {"id": str(calendar.id), "declaration": {"facts": [fact("fiscal", "建筑维护_base", value=0)]}}
+        row = {"id": str(calendar.id), "declaration": {"facts": [fact("fiscal", item, value=quota)]}}
         assert bench.propose(task, [row])["refused"]["field"] == "fiscal.value"
         row["declaration"]["facts"] = [fact("fiscal", "建筑维护_base", payment_policy={"defer": defer})]
         assert bench.propose(task, [row])["recorded"]
