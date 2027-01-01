@@ -147,8 +147,8 @@ def check(ledger: Ledger, out: Declaration, has_decree: bool) -> None:
                 )
             if key is not None:
                 fact.entity = key
-    check_fiscal(out, ledger)
     check_references(out, ledger)
+    check_fiscal(out, ledger)
     check_rules(out, ledger)
 
 
@@ -191,9 +191,8 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
         E.key, *(E.data[key].as_string().label(key) for key in needed),
     )) if needed else []
     expenses: dict[str, str] = {r["key"]: r.get("account", "") for r in config if r.get("direction") == "expense"}
-    for i, j, key, change in ((i, j, f.entity, c) for i, f in enumerate(out.facts) for j, c in enumerate(f.changes)
-                              if (f.entity_type, c.field) == ("fiscal", "account") and f.entity in expenses):
-        expenses[key] = change.value = require_reference(ledger, ("account", change.value), f"facts[{i}].changes[{j}].value", REFERENCE_ACTION)
+    expenses |= {f.entity: c.value for f in out.facts for c in f.changes
+                 if (f.entity_type, c.field) == ("fiscal", "account") and f.entity in expenses}
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
@@ -223,7 +222,7 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
                     f"facts[{i}].entity",
                     fact.entity,
                     allowed,
-                    "对象改成 expected 里的正名，重交整份。",
+                    "写错名的，对象改成 expected 里的正名；本就不可改的，删去此项。重交整份。",
                 )
             if (fact.entity_type, change.field) == ("historical_event", "terminal_reason"):
                 if not isinstance(change.value, str) or not change.value.strip():
@@ -259,7 +258,7 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
                                                      path + ".target", REFERENCE_ACTION, out.facts)
             elif isinstance(kind, tuple):
                 change.value = require_location(ledger, (kind, change.value), path, out.facts)
-            elif kind and change.value != "":
+            elif kind and (change.value != "" or change.field == "account"):  # A blank names no account to fill or draw on.
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):
         report.entity = require_reference(

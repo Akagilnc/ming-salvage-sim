@@ -202,8 +202,9 @@ class Records:
     def arrears_summary(self, date: Item, identity: Identity = "audit") -> Item:
         """Report treasury debts and visible salary shortfalls net of repayments."""
         sources, _ = self._sources(identity)
-        treasury = (E.kind == "account") & (E.key == "国库")
         category = F.detail["category"].as_string()
+        # Any treasury may be told to pay the armies or the officials.
+        treasury = (E.kind == "account") & ((E.key == "国库") | category.in_(("军饷", "官俸_base")))
         payments = sources.where(
             F.kind == "monthly_payment", facts_in_month(previous_month(date)),
             treasury | ((E.kind == "region") & (category == "军饷")),
