@@ -8,7 +8,7 @@ Python and frontend dependencies. Have Google Chrome installed and be signed in 
 codex CLI. The run rebuilds the frontend and the opening
 template (~/.ming/opening.sqlite) from this checkout, and keeps each trial's save,
 model calls (<save>.calls.jsonl, input and output of every call), last screenshot,
-Playwright trace and each month's desk as the emperor read it (desk.txt) under evals/runs/.
+Playwright trace and each month's town talk, echoes and news (desk.txt) under evals/runs/.
 """
 
 import asyncio
@@ -359,7 +359,7 @@ class TalkOfTheAppointment(Evaluator[Appointment, Played]):
 
 
 def digest(records: Item) -> str:
-    """Each month's desk as the emperor read it, for the eye to check what the counts cannot."""
+    """Each month's town talk, echoes and news in full, for the eye to check what the counts cannot."""
     lines: list[str] = []
     for year, month in desks(records):
         lines.append(f"===== {year} 年 {month} 月 =====")
