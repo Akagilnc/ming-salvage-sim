@@ -556,3 +556,48 @@ def test_decreed_grant_changes_and_prepays_only_the_named_garrison(player, quota
     region, = read.entities("audit", kind="region", key="山西")
     # The prepaid silver reached the same store, through the same losses, as the rest of the month's grants.
     assert region.data["fiscal"]["settle"]["st"]["C_中饱"] == pytest.approx((10 - 4.75 + quota) * .94 * .08)
+
+
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
+def test_grant_arrears_stand_until_a_decree_pays_them(player, steps):
+    def read():
+        return player.client.app.state.web.game.court.read
+
+    def owed():
+        item, = read().entities("audit", kind="fiscal", key="山西三关年例_base")
+        return item.data["arrears"]
+
+    court = player.client.app.state.web.game.court
+    for key, value in (("盐税_base", 0), ("商税_base", 0), ("辽饷_rate", 30)):
+        court.record(("fiscal", key), [("changed", {})], {"value": value})
+    court.record(("account", "国库"), [("changed", {})], {"taels": 0})
+    assert player.press()["failure"] is None
+    assert owed() == 2.125
+    court = player.client.app.state.web.game.court
+    court.record(("account", "国库"), [("changed", {})], {"taels": 3000000})
+    assert player.press()["failure"] is None
+    assert owed() == 2.125  # Silver is back, and no one has ordered the old debt paid.
+    payment = fact("account", "国库", taels=-10000)
+    payment["changes"][0].update(purpose="补欠", counterpart={"entity_type": "fiscal", "entity": "山西三关年例_base"})
+    steps["work"] = ordered({"facts": [payment]}).model()
+    player.night(decree("补发山西三关旧欠一万两。"))
+    assert player.press()["failure"] is None
+    assert owed() == 1.125
+    province, = read().entities("audit", kind="region", key="山西")
+    arrived, = read().facts("audit", kind="received", entity_id=province.id, detail={"purpose": "补欠"})
+    assert arrived.detail["actual"] == pytest.approx(10000 * .94 * .92)
+
+
+@pytest.mark.parametrize("purpose", ["补欠", "当月饷", "专项"])
+def test_no_grant_is_sent_to_a_lost_province(player, purpose):
+    court = player.client.app.state.web.game.court
+    court.record(("fiscal", "大同年例_base"), [("changed", {})], {"arrears": 10})
+    court.record(("region", "山西"), [("changed", {})], {"controlled_by": "后金"})
+    before = court.read.treasury(live=True)["国库"]
+    payment = fact("account", "国库", taels=-10000)
+    payment["changes"][0].update(purpose=purpose, counterpart={"entity_type": "fiscal", "entity": "大同年例_base"})
+    with pytest.raises(AssertionError) as refused:
+        submit(player.client, {"facts": [payment]})
+    assert refused.value.args[0][0]["current"] == "山西"
+    item, = court.read.entities("audit", kind="fiscal", key="大同年例_base")
+    assert (court.read.treasury(live=True)["国库"], item.data["arrears"]) == (before, 10)

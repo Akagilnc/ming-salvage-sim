@@ -166,6 +166,8 @@ def _via_jingyun(payer: Entity, recipient_kind: str) -> bool:
 
 def grant_delivery(region: Entity | EntityView, paid: float, loss: float) -> tuple[Item, Item]:
     """What a grant loses on the road and to embezzlement, and the province's store once the rest arrives."""
+    if not remitting_region(region.data):
+        fail("counterpart", region.key, "大明控制的省", "该省已失，银无处交割，删去这笔拨款。")
     row = RegionFiscal.read(region)
     shipped = paid * (1 - loss)
     net = shipped * (1 - min(1.0, max(0.0, region.data.get("embezzlement_rate", row.p.中饱率))))
