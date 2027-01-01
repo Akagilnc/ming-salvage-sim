@@ -19,7 +19,7 @@ export function SettingsForm({ initial, requiredSettings, onSave }: {
         {slot === 'light' && <p className="menu-hint">用于京中见闻、旨意回音、排案头、天下事等整理环节；不填或没填全时沿用过月模型（推荐同模型 low 档）。</p>}
         <label>后端<select value={channel.backend} onChange={event => update({ backend: event.target.value as Settings['backend'] })}>
           {slot !== 'main' && <option value="">{slot === 'month' ? '沿用主模型' : '沿用过月模型'}</option>}
-          <option value="api">OpenAI 兼容 API</option><option value="claude-cli">Claude 命令行宿主</option><option value="codex">Codex 订阅</option><option value="grok">Grok 订阅</option><option value="pi">Pi 订阅</option>
+          <option value="api">OpenAI 兼容 API</option><option value="claude-cli">Claude 订阅</option><option value="codex">Codex 订阅</option><option value="grok">Grok 订阅</option><option value="pi">Pi 订阅</option>
         </select></label>
         <label>{labels.model}{required.includes('model') && '（必填）'}<input required={slot === 'main' && required.includes('model')} value={channel.model} onChange={event => update({ model: event.target.value })} /></label>
         {channel.backend === 'api' && <>

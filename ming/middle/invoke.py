@@ -7,7 +7,7 @@ from functools import partial
 from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from typing import Any, Literal, TypeVar, cast, overload
 
 from httpx2 import NetworkError, RemoteProtocolError, TimeoutException
@@ -18,14 +18,16 @@ from pydantic import BaseModel, field_validator
 from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
 from pydantic_ai.models import Model
+from pydantic_ai.models.claude_agent import ClaudeAgentModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.toolsets.function import FunctionToolset
+from pydantic_ai.providers.claude_agent import ClaudeAgentProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 
-from ming.middle.cli_model import ClaudeCliModel, CliHost, GrokCliModel, PiCliModel, host_path
-from ming.middle.client_request import Call, CallClient, client_retry, current_run
+from ming.middle.cli_model import CliHost, GrokCliModel, PiCliModel, host_path
+from ming.middle.client_request import Call, CallClient, client_record, client_retry, current_run
 from ming.middle.codex_auth import codex_model
 from ming.middle.records import Materials
 from ming.middle.watch import Watch, touch
@@ -72,18 +74,18 @@ class Configuration(Settings):
 def configured_model(settings: Settings, *, audience: bool = False) -> Model:
     if audience and not settings.effort:
         settings = settings.model_copy(update={"effort": "low"})
-    if settings.backend == "claude-cli":
-        model = ClaudeCliModel(settings.model, effort=settings.effort)
-    elif settings.backend == "grok":
+    if settings.backend == "grok":
         model = GrokCliModel(settings.model, effort=settings.effort)
     elif settings.backend == "pi":
         model = PiCliModel(settings.model, effort=settings.effort)
     else:
-        native_settings = (
-            cast(ModelSettings, {"openai_reasoning_effort": settings.effort})
-            if settings.effort else None
-        )
-        if settings.backend == "codex":
+        effort = "anthropic_effort" if settings.backend == "claude-cli" else "openai_reasoning_effort"
+        native_settings = cast(ModelSettings, {effort: settings.effort}) if settings.effort else None
+        if settings.backend == "claude-cli":
+            # Claude Code tells the model its working directory, so keep the player's own out of the scene.
+            provider = ClaudeAgentProvider(cwd=gettempdir())
+            model = ClaudeAgentModel(settings.model or "default", provider=provider, settings=native_settings)
+        elif settings.backend == "codex":
             model = codex_model(settings.model, settings=native_settings)
         else:
             model = (OpenAIResponsesModel if settings.interface == "responses" else OpenAIChatModel)(
@@ -160,7 +162,7 @@ async def invoke(
             prompt = json.dumps(prompt, ensure_ascii=False)
         kwargs.setdefault("usage_limits", UsageLimits(request_limit=None))
 
-        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry]
+        kwargs["capabilities"] = [*(kwargs.get("capabilities") or ()), client_retry, client_record]
         async with agent.iter(prompt, model=model, **kwargs) as run:
             # A command-line host reports its raw lines itself; a client's activity shows only when streamed.
             deps = kwargs.get("deps")
