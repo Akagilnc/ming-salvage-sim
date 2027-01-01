@@ -19,7 +19,10 @@ from ming.middle.declaration import (
 from ming.middle.night import NightView
 from ming.middle.view import EntityView
 from ming.middle.rules import MEMBER_ACTION, check_journey, fail, field_values, owned, require_reference
-from ming.middle.money import MONEY_FIELDS, region_transfer, load_payment_context, money_amounts, monthly_payment, obligation, paid_in, record_receipts
+from ming.middle.money import (
+    MONEY_FIELDS, Payment, change_possession, hand_over, load_payment_context, money_amounts, obligation, paid_in,
+    record_receipts, region_transfer,
+)
 from ming.middle.appointments import AppointmentLanding, SeatProjection, initial_seat
 from ming.middle.travel import journey_distances, journey_route, move_person
 
@@ -124,6 +127,11 @@ def prepare(
         pair = entity.kind, entity.key
         work.targets[pair] = entity
         existing[pair] = entity.snapshot()
+        if changes and "controlled_by" in changes and entity.kind == "region":
+            change_possession(entity, projected, known, record)
+        if kind == "arrived" and entity.kind == "transfer" and entity.data["taels"]:
+            region = known("region", entity.data["location"])
+            hand_over(entity, region.data.get("controlled_by"), record)
         # Preserve non-payment fields already projected by project_facts.
         if changes and pair in projected:
             for key in changes.keys() & {"taels", "arrears", "fiscal"}:
@@ -143,10 +151,11 @@ def prepare(
                 else {"affair_id": str(known("affair", fact.affair).id)} if fact.affair is not None
                 else {}
             )
+            amounts = money_amounts(fact, entity, projected) if payment else None
             if entity.kind == "region":
-                detail, receipt = field_values(fact, entity.data, None), {}
+                detail = field_values(fact, entity.data, None)
             else:
-                detail, receipt = money_amounts(fact, entity, projected) if payment else (values[i][0], {})
+                detail = amounts[0] if amounts else values[i][0]
             detail.update(association)
             fact_origin = {"discovered": fact.discovered}
             if "fund_transfer" in detail["changes"]:
@@ -161,8 +170,8 @@ def prepare(
                 appointments.apply(entity, fact, i, association, values[i])
             else:
                 record(entity, "changed", detail, detail["changes"])
-            if payment:
-                record_receipts(fact, detail, receipt, known, record)
+            if amounts:
+                record_receipts(fact, amounts, projected, known, record)
         fact_origin = {}
         register_funding(ledger, result.facts, known, record)
         pay_first_month(ledger, result.facts, existing, known, record)
@@ -272,10 +281,9 @@ def pay_first_month(
                 stood and "monthly_funding" in stood["data"] and obligation(pair, {**existing, pair: stood})):
             continue
         account = known("account", affair.data["monthly_funding"]["account"])
-        detail, spent, received = monthly_payment(affair, account, affair.key, existing)
-        if detail["due"]:
-            record(account, "monthly_payment", detail, spent)
-            record(affair, "monthly_payment", detail, received)
+        payment = Payment.prepare(affair, account.key, existing)
+        if payment.due:
+            payment.pay(account, affair.key, record)
 
 
 def landing_facts(facts: list[Fact]) -> Iterator[tuple[int, bool, Fact]]:

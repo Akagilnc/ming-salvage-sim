@@ -510,15 +510,15 @@ class Records:
     def affair_material(self, affairs: Sequence[EntityView], date: Item) -> dict[UUID, Item]:
         if not affairs:
             return {}
-        rows: dict[tuple[str, str], Item] = {("affair", a.key): {"id": a.id} for a in affairs}
-        affair_funds(self._ledger, {a.key for a in affairs}, rows, [])
+        rows: dict[str, Item] = {str(a.id): {} for a in affairs}
+        affair_funds(self._ledger, rows, {})
         first = select(F.date).where(F.entity_id == E.id).order_by(F.position).limit(1).scalar_subquery()
-        query = select(E.id, E.key, first.label("started")).where(E.id.in_([a.id for a in affairs]))
+        query = select(E.id, first.label("started")).where(E.id.in_([a.id for a in affairs]))
         material: dict[UUID, Item] = {}
         for row in self._ledger.read(query):
             started = {k: row["started"][k] for k in ("year", "month")}
             elapsed = (date["year"] - started["year"]) * 12 + date["month"] - started["month"]
-            material[row["id"]] = {"remaining_taels": float(rows["affair", row["key"]]["funds"]),
+            material[row["id"]] = {"remaining_taels": float(rows[str(row["id"])]["funds"]),
                                    "started": started, "months_open": max(0, elapsed)}
         return material
 
@@ -526,11 +526,8 @@ class Records:
         """Only the original decree owns the handler, including on a continuing secret affair."""
         if not ids:
             return {}
-        first = F.position.table.alias().c
-        source = select(first.detail["origin_ref"].as_string()).where(first.entity_id == E.id).order_by(
-            first.position).limit(1).correlate(E.id.table).scalar_subquery()
         refs = {r["id"]: UUID(r["origin"]) if r["kind"] == "affair" else r["id"] for r in self._ledger.read(
-            ENTITY_ROWS.with_only_columns(E.id, E.kind, source.label("origin")).where(E.id.in_(ids)))
+            ENTITY_ROWS.with_only_columns(E.id, E.kind, queries.first_origin(E).label("origin")).where(E.id.in_(ids)))
                 if r["kind"] == "decree" or r["origin"]}
         orders = {d.id: d for d in self.entities("audit", kind="decree", ids=list(set(refs.values()))) if d.data["secret"]}
         return {item: orders[ref] for item, ref in refs.items() if ref in orders}
@@ -618,7 +615,7 @@ class Records:
 def _in_close(closing: Item, following: Item) -> ColumnElement[bool]:
     """Cash between desks, including cargo dated to its actual arrival day."""
     day = F.date["day"].as_integer()
-    cargo = F.detail["transfer_id"].as_string().is_not(None)
+    cargo = day.is_not(None) & F.detail["transfer_id"].as_string().is_not(None)
     return or_(
         facts_in_month(closing) & cargo & (day > DESK_DAY),
         facts_in_month(following) & (~cargo | (day <= DESK_DAY)),

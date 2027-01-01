@@ -5,11 +5,10 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import case, select
 
-from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, FACT_COLUMNS as F, Entity, Item, Ledger
+from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.calendar import CAPITAL_REGION
-from ming.middle.declaration import Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
+from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
 from ming.middle.view import DEBT_PREFIX, EntityView
@@ -174,6 +173,7 @@ def load_payment_context(
     expenses: set[str] = set()
     rates: set[str] = set()
     remittances: set[str] = set()
+    origins: set[str] = set()
     for _, payment, fact in entries:
         entity = known(fact.entity_type, fact.entity)
         if payment:
@@ -182,12 +182,13 @@ def load_payment_context(
             change = fact.changes[0]
             if change.counterpart is not None:
                 recipient = known(change.counterpart.entity_type, change.counterpart.entity)
+                if recipient.kind == "affair" or (fact.affair and change.purpose == "归还"):
+                    origins.add(CAPITAL_REGION)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
                     expenses.add(recipient.key)
                 if _via_jingyun(entity, recipient.kind):
                     rates.update(loss_keys("jingyun"))
-    origins = {fact.entity for _, _, fact in entries if fact.entity_type == "region"
-               and any(c.field == "fund_transfer" for c in fact.changes)}
+    origins.update(changed_entities((f for _, _, f in entries), "region", "fund_transfer"))
     load_distances(ledger, origins, existing)
     rates.update(expense_rate(key) for key in expenses if key != "建筑维护_base")
     rates -= {key for kind, key in existing if kind == "fiscal"}
@@ -197,35 +198,73 @@ def load_payment_context(
     if "建筑维护_base" in expenses:
         for row in ledger.entities(kind="building"):
             existing.setdefault((row["kind"], row["key"]), row)
-    projected = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
-    if remittances:
-        affair_funds(ledger, remittances, projected, entries)
+    projected: dict[tuple[str, str], Item] = {pair: {**row, "data": dict(row["data"])} for pair, row in existing.items()}
+    regions = changed_entities((f for _, _, f in entries), "region", "controlled_by")
+    affair_funds(ledger, {str(projected["affair", k]["id"]): projected["affair", k] for k in remittances},
+                 {k: projected["region", k] for k in regions})
     return projected
 
 
-def affair_funds(
-    ledger: Ledger, remittances: set[str], projected: dict[tuple[str, str], Item], entries: list[tuple[int, bool, Fact]],
-) -> None:
-    """Only the affair side: one-off and monthly receipts less actual distributions, in taels."""
-    for key in remittances:
-        projected["affair", key]["funds"] = Decimal(0)
-    existing = remittances.difference(f.entity for _, _, f in entries if f.create and f.entity_type == "affair")
-    if not existing:
+def affair_funds(ledger: Ledger, rows: dict[str, Item], regions: dict[str, Item]) -> None:
+    """Load arrived parcels once for all disbursing affairs and changing provinces."""
+    if not rows and not regions:
         return
-    prior = {projected["affair", key]["id"]: key for key in existing}
-    amount = case(
-        (F.kind == "received", F.detail["actual"].as_float()),
-        (F.kind == "monthly_payment", F.detail["paid"].as_float()),
-        else_=F.detail["actual"]["taels"].as_float(),
+    for row in rows.values():
+        row.update(funds=Decimal(0), parcels={})
+    for region in regions.values():
+        region["local"] = []
+    held = ENTITY_ROWS.where(
+        E.data["taels"].as_float() > 0, E.data["transit_to"].as_string() == "",
+        E.data["target_id"].as_string().in_(rows) | E.data["location"].as_string().in_(regions),
     )
-    # SQLite SUM switches to binary floats for fractional amounts. Stream only
-    # the involved cash columns, keeping one running decimal balance per affair.
-    for row in ledger.scan(select(F.entity_id, F.kind, amount.label("amount")).where(
-        F.entity_id.in_(prior), F.kind.in_(("received", "monthly_payment", "changed")),
-    )):
-        if row["amount"] is not None:
-            unit = WAN if row["kind"] == "monthly_payment" else 1
-            projected["affair", prior[row["entity_id"]]]["funds"] += Decimal(str(row["amount"])) * unit
+    for cargo in ledger.entities(kind="transfer", query=held):
+        data = cargo["data"]
+        index_parcel(cargo, rows.get(data["target_id"]), regions.get(data["location"]))
+
+
+def index_parcel(cargo: Item, case: Item | None, region: Item | None) -> None:
+    if region is not None and "local" in region:
+        region["local"].append((cargo, case))
+    if case is not None and "funds" in case and remitting_region(cargo["data"]):
+        case["funds"] += Decimal(str(cargo["data"]["taels"]))
+        case["parcels"][cargo["id"]] = cargo
+
+
+def hand_over(cargo: Entity, owner: str | None, record: Callable[[Entity, str, Item, Item], None]) -> bool:
+    data = cargo.data
+    if not owner or not data["taels"] or data["controlled_by"] == owner:
+        return False
+    record(cargo, "possession_changed", {"from": data["controlled_by"], "to": owner, "taels": data["taels"],
+                                          "location": data["location"]}, {"controlled_by": owner})
+    return True
+
+
+def change_possession(region: Entity, projected: dict[tuple[str, str], Item], known: Callable[..., Entity],
+                      record: Callable[..., None]) -> None:
+    owner = region.data["controlled_by"]
+    for row, case in projected["region", region.key]["local"]:
+        cargo = known("transfer", row["key"], row["id"])
+        data = cargo.data
+        if not hand_over(cargo, owner, record):
+            continue
+        if case is not None and "funds" in case and data["controlled_by"] == MING:
+            case["funds"] -= Decimal(str(data["taels"]))
+            del case["parcels"][cargo.id]
+        index_parcel(cargo.snapshot(), case, None)
+
+
+def distribute(row: Item, amount: Decimal, recipient: Entity, known: Callable[..., Entity], record: Callable[..., None]) -> None:
+    while amount > 0:
+        parcel = next(iter(row["parcels"].values()))
+        cargo = known("transfer", parcel["key"], parcel["id"])
+        balance = Decimal(str(cargo.data["taels"]))
+        paid = min(amount, balance)
+        remaining = float(balance - paid)
+        record(cargo, "distributed", {"target_id": str(recipient.id), "actual": float(paid)}, {"taels": remaining})
+        row["funds"] += Decimal(str(remaining)) - balance
+        if paid == balance:
+            del row["parcels"][cargo.id]
+        amount -= paid
 
 
 MONEY_FIELDS = {"taels", "forgiven_taels"}
@@ -294,7 +333,7 @@ def debt_balance(borrower: Entity, creditor: str) -> Decimal:
 
 
 def reduce_debt(
-    fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item], amount: Decimal, reason: str | None,
+    fact: Fact, payer: Entity, amount: Decimal, reason: str | None,
 ) -> Item:
     change = fact.changes[0]
     assert change.counterpart is not None
@@ -312,8 +351,6 @@ def reduce_debt(
             reason = "obligation"
             if fact.affair is None:
                 amount = -spent
-            elif "funds" in (row := projected.get(("affair", fact.affair), {})):
-                row["funds"] += surplus
         detail = field_values(fact, payer.data, float(amount))
         detail["limit_reason"] = reason
         if surplus and fact.affair is not None:
@@ -324,7 +361,7 @@ def reduce_debt(
 
 def money_amounts(
     fact: Fact, payer: Entity, projected: dict[tuple[str, str], Item],
-) -> tuple[Item, Item]:
+) -> tuple[Item, Item, Decimal]:
     """Every payment in decimal taels, capped by the payer's balance and by the named obligation."""
     change = fact.changes[0]
     balance = projected[payer.kind, payer.key]["funds"] if payer.kind == "affair" else Decimal(str(payer.data.get("taels", 0)))
@@ -332,7 +369,7 @@ def money_amounts(
     amount = max(requested, -max(Decimal(0), balance))
     reason = "balance" if amount != requested else None
     if change.field == "forgiven_taels" or change.purpose == "归还":
-        return reduce_debt(fact, payer, projected, amount, reason), {}
+        return reduce_debt(fact, payer, amount, reason), {}, amount
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
     rate = Decimal(0)
@@ -358,12 +395,8 @@ def money_amounts(
                 receipt["month_paid"] = row["data"]["month_paid"] = {"date": date, "amount": prior + float(delivered) / WAN}
             elif owes:
                 receipt["arrears"] = remaining_arrears(row["data"], float(delivered))
-    if payer.kind == "affair":
-        projected[payer.kind, payer.key]["funds"] += amount
-    if row is not None and "funds" in row:
-        row["funds"] -= amount
     return {**field_values(fact, payer.data, float(amount)), "limit_reason": reason,
-            **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt
+            **({"received": float(delivered if delivered is not None else -amount * (1 - rate))} if rate > 0 else {})}, receipt, amount
 
 
 POOLS = {"省库": "省库库银", "火耗": "C_地方截留", "中饱": "C_中饱"}
@@ -374,7 +407,14 @@ def credit_store(target: Entity, taels: float) -> Item:
     return dest.with_store(省库库银=dest.st.省库库银 + taels / WAN).changes(target)
 
 
-def transfer_destination(target: Entity) -> str:
+def affair_region(value: object) -> str:
+    """A cross-region list describes a front, not a single place of delivery."""
+    return value if isinstance(value, str) else ""
+
+
+def transfer_destination(target: Entity, projected: dict[tuple[str, str], Item]) -> str:
+    if target.kind == "affair":
+        return affair_region(projected.get(("affair", target.key), {}).get("data", target.data).get("region"))
     if target.kind == "region":
         return target.key
     if target.kind == "account":
@@ -383,6 +423,8 @@ def transfer_destination(target: Entity) -> str:
 
 
 def transfer_credit(target: Entity, taels: float) -> Item:
+    if target.kind == "affair":
+        return {}
     if target.kind == "region":
         return credit_store(target, taels)
     if target.kind in ("account", "person"):
@@ -401,10 +443,10 @@ def region_transfer(
     fiscal = changes.get("fiscal", payer.data.get("fiscal", {}))
     if SETTLEMENT not in fiscal or not remitting_region({**payer.data, **changes}):
         fail("region.fund_transfer", payer.key, "大明控制且有省库的地区", "核对出款省。")
-    if not ((target.kind == "account" and target.key == "国库")
+    if not (target.kind == "affair" or (target.kind == "account" and target.key == "国库")
             or (target.kind == "region" and remitting_region(target.data) and SETTLEMENT in target.data.get("fiscal", {}))
             or (target.kind == "army" and payable_army(target.data))):
-        fail("region.fund_transfer.target", ref, "国库、大明控制且有省库的地区或可领饷的明军", "核对收方。")
+        fail("region.fund_transfer.target", ref, "代管事务、国库、大明控制且有省库的地区或可领饷的明军", "核对收方。")
     row = RegionFiscal.model_validate(fiscal[SETTLEMENT])
     pool = POOLS[req["source"]]
     balance = Decimal(str(max(0.0, getattr(row.st, pool)))) * WAN
@@ -425,34 +467,54 @@ def region_transfer(
     detail["actual"]["fund_transfer"] = {**req, "amount_wan": float(amount / WAN)}
     changes.update(row.with_store(**{pool: float((balance - amount) / WAN)}).changes(payer))
     record(payer, "changed", detail, changes)
-    flow = {"nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key,
+    flow = {"nominal": req["amount_wan"] * WAN, "actual": float(amount), "source": payer.key, "pool": req["source"],
             "purpose": "补欠" if target.kind == "army" else "专项"}
-    dest_region = transfer_destination(target)
-    if amount > 0 and dest_region and (journey := silver_journey(payer.key, dest_region, projected)) is not None:
-        cargo = Entity("transfer", "", "", {
-            **journey, "taels": float(amount), "target_id": str(target.id),
-            "receipt": receipt_detail(flow, detail),
-        })
-        record(cargo, "departed", {"destination": dest_region, **journey})
-        return
-    record_receipt(target, flow, transfer_credit(target, float(amount)), detail, record)
+    send(target, receipt_detail(flow, detail), projected, record)
+
+
+def parcel(target: Entity | EntityView, receipt: Item, location: str, journey: Item) -> Entity:
+    return Entity("transfer", "", "", {
+        "location": location, "controlled_by": MING, "transit_to": "", **journey,
+        "target_id": str(target.id), "receipt": receipt, "taels": receipt["actual"],
+    })
+
+
+def arrived(target: Entity, destination: str) -> Item:
+    return {"location": destination, "transit_to": "", **({} if target.kind == "affair" else {"taels": 0})}
+
+
+def send(target: Entity, receipt: Item, projected: dict[tuple[str, str], Item],
+         record: Callable[..., None], changes: Item | None = None) -> None:
+    regional = "pool" in receipt
+    origin = receipt["source"] if regional else CAPITAL_REGION
+    destination = transfer_destination(target, projected) or origin
+    if target.kind == "affair":
+        receipt["affair_id"] = str(target.id)
+    if receipt["actual"] > 0:
+        journey = silver_journey(origin, destination, projected) if regional or target.kind == "affair" else None
+        cargo = parcel(target, receipt, origin, journey or {})
+        if journey:
+            record(cargo, "departed", {"destination": destination, **journey})
+            return
+        record(cargo, "arrived", {"destination": destination}, arrived(target, destination))
+        receipt = {**receipt, "transfer_id": str(cargo.id)}
+        if target.kind == "affair":
+            index_parcel(cargo.snapshot(), projected.get(("affair", target.key)), projected.get(("region", destination)))
+    record(target, "received", receipt, transfer_credit(target, receipt["actual"]) if changes is None else changes)
 
 
 def receipt_detail(flow: Item, detail: Item) -> Item:
     return {**flow, "limit_reason": detail["limit_reason"], "affair_id": detail.get("affair_id"), "audience": "world"}
 
 
-def record_receipt(recipient: Entity, flow: Item, changes: Item, detail: Item, record: Callable[..., None]) -> None:
-    record(recipient, "received", receipt_detail(flow, detail), changes)
-
-
 def record_receipts(
     fact: Fact,
-    detail: Item,
-    changes: Item,
-    known: Callable[[str, str], Entity],
+    payment: tuple[Item, Item, Decimal],
+    projected: dict[tuple[str, str], Item],
+    known: Callable[..., Entity],
     record: Callable[..., None],
 ) -> None:
+    detail, changes, debit = payment
     change = fact.changes[0]
     if not change.counterpart or change.field == "forgiven_taels":
         return
@@ -460,15 +522,15 @@ def record_receipts(
     recipient = known(change.counterpart.entity_type, change.counterpart.entity)
     received = detail.get("received", -amount)
     if fact.affair and (surplus := detail.get("surplus")):
-        record_receipt(known("affair", fact.affair), {
+        send(known("affair", fact.affair), receipt_detail({
             "nominal": surplus, "actual": surplus, "source": fact.entity, "purpose": "余银",
-        }, {}, detail, record)
+        }, detail), projected, record)
         amount = -received
     if recipient.kind in ("account", "person"):
         changes.update(transfer_credit(recipient, received))
     if change.purpose == "借支":
         changes[DEBT_PREFIX + fact.entity] = float(debt_balance(recipient, fact.entity) + Decimal(str(received)))
-    record_receipt(recipient, {
+    receipt = receipt_detail({
         "nominal": -change.value,
         "actual": received,
         **({"loss": -amount - received} if -amount > received else {}),
@@ -476,7 +538,13 @@ def record_receipts(
         "purpose": change.purpose,
         # The open view follows the last write to each field, including a secret loan receipt.
         **({"changes": changes} if change.purpose == "借支" else {}),
-    }, changes, detail, record)
+    }, detail)
+    if fact.entity_type == "affair":
+        distribute(projected["affair", fact.entity], -debit, recipient, known, record)
+    if fact.entity_type == "affair" or is_loan(change):
+        record(recipient, "received", receipt, changes)
+    else:
+        send(recipient, receipt, projected, record, changes)
 
 
 def allocate(taels: float, amounts: list[float]) -> Iterator[tuple[float, float]]:
@@ -535,13 +603,16 @@ class Payment:
         detail, net = self.flow(account, category, available)
         return detail, _payment_credit(self.target.data, self.date, detail["unpaid"], self.prior + net)
 
-
-def monthly_payment(
-    target: Entity | EntityView, account: Entity | EntityView, category: str, existing: dict[tuple[str, str], Item],
-) -> tuple[Item, Item, Item]:
-    payment = Payment.prepare(target, account.key, existing)
-    detail, received = payment.settle(account.key, category, account.data["taels"] / WAN)
-    return detail, {"taels": max(0, account.data["taels"] - detail["paid"] * WAN)}, received
+    def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> None:
+        target = self.target
+        detail, received = self.settle(account.key, category, account.data["taels"] / WAN)
+        record(account, "monthly_payment", detail, {"taels": max(0, account.data["taels"] - detail["paid"] * WAN)})
+        record(target, "monthly_payment", detail, received)
+        if target.kind == "affair" and detail["paid"]:
+            location = affair_region(target.data.get("region")) or CAPITAL_REGION
+            cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
+                                    "purpose": "按月专款", "affair_id": str(target.id)}, location, {})
+            record(cargo, "arrived", {"date": detail["date"], "destination": location, "affair_id": str(target.id)})
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:

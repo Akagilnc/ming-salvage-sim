@@ -42,7 +42,7 @@ class FiscalEnd(StrictModel):
 class RegionTransfer(StrictModel):
     source: Literal["省库", "火耗", "中饱"] = Field(description="出款池：省库/火耗/中饱。")
     amount_wan: float = Field(gt=0, strict=True, allow_inf_nan=False, description="调拨万两，按池余额封顶。")
-    target: EntityRef = Field(description="收方：省 region、国库 account 或 army。")
+    target: EntityRef = Field(description="收方：省库 region、国库 account、明军 army 或代管封银的事务 affair。")
 
 
 class MonthlyFunding(StrictModel):
