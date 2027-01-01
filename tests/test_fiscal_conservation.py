@@ -142,13 +142,12 @@ def test_clearance_is_atomic_and_uses_opening_rate(game_db):
             assert region.data["hidden_land"] == expected
             assert court.read.facts("audit", kind="changed", entity_id=region.id)[-1].detail["actual"]["hidden_land"] == expected
         court.settle_accounts(court.read.calendar())
-        income, = court.read.facts("audit", kind="monthly_income", detail={"source": key, "category": "起运"})
         assessed = (30 + 5.9535) * (1 + 400 / 7938)
         gross = 14.7235 * (1 + 400 / 7938)
         retained, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
-        assert income.detail["gross"] == pytest.approx(gross)
-        assert income.detail["collected"] == pytest.approx(assessed * .82)
-        assert income.detail["pool"] + retained.detail["retained"] == pytest.approx(assessed * .82)
+        assert retained.detail["gross"] == pytest.approx(gross)
+        assert retained.detail["collected"] == pytest.approx(assessed * .82)
+        assert retained.detail["remittance_pool"] + retained.detail["retained"] == pytest.approx(assessed * .82)
         assert retained.detail["retained"] == pytest.approx((assessed - gross) * .82)
 
 
