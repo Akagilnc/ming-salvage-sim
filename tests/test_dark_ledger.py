@@ -32,7 +32,7 @@ def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
 
 def test_ghost_soldiers_remain_on_payroll(game_db):
     with closing(Court(game_db)) as court:
-        pin(court, "army", 京营={"manpower": 85_000, "actual_manpower": 35_000, "salary_rate": 1.0})
+        pin(court, "army", 京营={"actual_manpower": 35_000})
         army, = court.read.entities("audit", kind="army", key="京营")
         assert not court.read.entities("emperor", kind="army")
         calendar = court.read.calendar()

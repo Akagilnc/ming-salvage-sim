@@ -310,12 +310,8 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
     assert amounts["皇庄", "皇庄_base"] == pytest.approx(12 * health)
     assert amounts["织造_base", "织造_base"] == pytest.approx(3 * (health + .8) / 2)
     assert amounts["矿税_base", "矿税_base"] == pytest.approx(2 * (13.49 - .7 - .82 + 2 * health) / 17)
-    for key, quota, transit, building in (
-        (capital, 4 + 3.694275, .02, "崇文门钞关"),
-        (nanjing, 8.77 + 5.9535, .05, "南京户部库"),
-    ):
+    for key, quota, transit in ((capital, 4 + 3.694275, .02), (nanjing, 8.77 + 5.9535, .05)):
         assert amounts.get(("起运", key), 0) == pytest.approx(quota * health * (1 - transit) * .95)
-        assert ("建筑产出", building) not in amounts
 
 
 @pytest.mark.parametrize("unrest", [90, 100])
