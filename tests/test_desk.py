@@ -205,16 +205,17 @@ def test_ruling_waits_only_for_its_own_petition(player, steps, other):
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game_db, audit):
-    # The second cannot be done; the third fills more than an answer is ever given.
+    # The second cannot be done, nor any past the third; the third fills more than an answer is ever given.
     long = [{"entity_type": "person", "entity": "郭允厚", "create": False, "text": "再奏。" * 3000, "changes": []}] * 8
     fund = {"entity_type": "affair", "entity": "新饷专款", "create": True, "text": "按月支给。",
             "changes": [{"field": "monthly_funding", "value": {"amount": 1000, "account": "国库"}}]}
     pin(player.client.app.state.web.game.court, "account", 国库={"taels": 3_200_000})
     desk = player.desk
-    ids = [{"matter_id": m["id"]} for m in desk["matters"]]
-    work, answers = works((ids[0], {"facts": [*pay(300000)["facts"], fund]}), (ids[1], {"facts": [{
-        "entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}),
-        (ids[2], {"facts": [*pay(200000)["facts"], *long], "decree_events": [{"kind": "completed", "text": "银已起解。"}]})), []
+    ids = [m["id"] for m in desk["matters"]]
+    undoable = ({"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}, [])
+    plans = dict(zip(ids, [({"facts": [*pay(300000)["facts"], fund]}, [300000]), undoable, (
+        {"facts": [*pay(200000)["facts"], *long], "decree_events": [{"kind": "completed", "text": "银已起解。"}]}, [200000]), *[undoable] * len(ids)]))
+    work, answers = works(*(({"matter_id": key}, declared) for key, (declared, _) in plans.items())), []
     work.rounds = lambda given, once=work.rounds: once(given) * 2
     steps["work"], steps["world"] = work.model(), answering(answers, tools := [])
     assert [{"title": m["title"], "petitions": [
@@ -231,7 +232,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert work.inputs == []
     half = player.desk
     assert (player.reopen()["face"], player.desk) == ("desk", half)
-    assert [m["ruled"] for m in half["matters"]] == [True, False, False]
+    assert [m["ruled"] for m in half["matters"]] == [key == ids[0] for key in ids]
     assert (work.inputs, answers) == ([], [])
     player.answer()
     assert player.settle()["face"] == "desk"
@@ -243,13 +244,13 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     assert all(t == ["read_records"] for t in tools)
     came = {item["id"]: item for given in answers for item in given["items"]}
     rulings = {i["matter_id"]: i["id"] for g in work.inputs for i in g["items"] if "matter_id" in i}
-    first, refused, last = (came[rulings[m["id"]]] for m in desk["matters"])
-    first, refused, last = first["landed"], refused["landed"], last["landed"]
-    assert [(r["paid"], r["received"], r["limit_reason"], r["unit"]) for r in first if r["event"] == "monthly_payment"] == [
+    landed = {key: came[rulings[key]]["landed"] for key in ids}
+    assert [(r["paid"], r["received"], r["limit_reason"], r["unit"]) for r in landed[ids[0]] if r["event"] == "monthly_payment"] == [
         (0.1, 0.1, None, "万两")]
-    assert [[r["received"] for r in rows if r["event"] == "received"] for rows in (first, refused, last)] == [[300000], [], [200000]]
+    sent = {key: taels for key, (_, taels) in plans.items()}
+    assert {key: [r["received"] for r in rows if r["event"] == "received"] for key, rows in landed.items()} == sent
     assert {e["decree_id"] for e in pressed["desk"]["echoes"]} == set(came)
-    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == [300000, 200000]
+    assert [f["detail"]["actual"] for f in kinds(audit(game_db), "received")] == sum(sent.values(), [])
 
 
 @pytest.mark.parametrize("dead", [False, True])
