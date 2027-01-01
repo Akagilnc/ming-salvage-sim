@@ -90,9 +90,6 @@ def move_person(
 ) -> None:
     day = changes.pop("departure_day", None)
     pace = changes.pop("travel_speed", "常速")
-    # A first location is a fact, not a journey from an invented origin.
-    if not person.data.get("location"):
-        return
     changes.pop("location", None)
     if changes.get("status") not in (None, "active"):
         # Leaving active (卒/下狱/罢黜/归场) clears the journey like offstage does.

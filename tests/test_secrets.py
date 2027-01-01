@@ -31,6 +31,10 @@ def record_queries(catalogue):
     return {
         "empty": {},
         "class": {"kind": "person"},
+        "sichuan": {"kind": "person", "scope": {"region": "四川"}},
+        "provinces": {"kind": "person", "scope": {"level": "各省"}},
+        "abroad": {"kind": "person", "scope": {"level": "外藩外国"}},
+        "named": {"kind": "person", "key": ["秦良玉", "德川家光"]},
         "date": {"date": date},
         "class-date": {"kind": "person", "date": date},
         "dated": {"kind": "person", "key": "王承恩", "date": date},
@@ -102,6 +106,12 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             assert responses["hidden-field"] == responses["foreign-dossier"] == {"status": "invalid_cursor"}
             assert {e["key"] for e in responses["pair"]["entities"]} == {"温体仁", "杨嗣昌"}
             assert {e["kind"] for e in responses["class"]["catalogue"]} == {"person"}
+            capital, provinces, abroad = ({r["key"] for r in responses[k]["catalogue"]} for k in ("class", "provinces", "abroad"))
+            assert "秦士文" in capital and "秦良玉" in provinces and "德川家光" in abroad
+            assert {"秦良玉", "尹同皋"} <= {r["key"] for r in responses["sichuan"]["catalogue"]} <= provinces
+            assert not (capital & provinces or capital & abroad or provinces & abroad)
+            assert capital | provinces | abroad == {p.key for p in court.entities(identity, kind="person")}
+            assert {e["key"] for e in responses["named"]["entities"]} == {"秦良玉", "德川家光"}
             accounts = {e["key"]: e["data"] for e in responses["many"]["entities"] if e["kind"] == "account"}
             assert {row["key"]: row["description"] for row in responses["account"].get("catalogue", [])} == {
                 key: data.get("description", data.get("distinction")) for key, data in accounts.items()

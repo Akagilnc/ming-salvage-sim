@@ -24,7 +24,7 @@ from ming.month_steps.matters import NewMatters, references
 from ming.web import create_app
 from tests.desk_models import decree, echoed, matter, ordered, recorded_declarations, request, submit, works, worlds
 from tests.recorded import ENGINEERING, REPAIRS, GRANTS, GARRISON_LOSS, RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY, REPLAY_INNER_INCOME, SHORTAGE_AVAILABLE, SHORTAGE_DUE, GUOKU_ORDER
-from tests.test_court import fact, reopening, replaying, retried
+from tests.test_court import fact, reopening, replaying
 from tests.test_desk import ACCEPTED, REJECTED, answering, pay, player, stock
 
 __all__ = ["player"]
@@ -707,6 +707,20 @@ def test_exhausted_declaration_is_unhandled_not_a_stopped_action(
                 assert failure["expected"] == {"catalogue": "account"}
             elif declared[0] == "multiple":
                 assert failure["expected"] == {"maxItems": 1}
+
+
+def test_person_creation_is_unhandled_and_month_completes(player, audit):
+    name = "爱新觉罗·胤禛"
+    declaration = {"facts": [fact("person", name, "奉召入京。", create=True, name=name, location="京师")]}
+    failure, = submit(player.client, declaration, declaration)
+    assert failure["field"] == "facts[0].create" and failure["expected"]["create"] is False
+    opened = player.press()
+    assert opened["date"]["month"] == 11 and opened["desk"]["filled"] and opened["failure"] is None
+    book = audit(player.save)
+    assert not any(e["kind"] == "person" and e["key"] == name for e in book["entities"])
+    refused, = [f["detail"]["result"] for f in book["facts"] if f["kind"] == "refused"]
+    assert json.loads(refused["model_text"])["declaration"] == declaration
+    assert any(f["kind"] == "unhandled" for f in book["facts"])
 
 
 @pytest.mark.parametrize("decision", ["准", "收回", "留中"])

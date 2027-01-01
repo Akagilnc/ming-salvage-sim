@@ -17,9 +17,16 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel, DeltaToolCall
 from starlette.testclient import TestClient
 
 from ming.web import create_app
+from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from tests.desk_models import recorded_declarations, submit, works
 from tests.recorded import ENGINEERING, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
+
+
+GOVERNOR_TERRITORIES = sorted(
+    seat["territory"] for person in json.loads((CONTENT / "characters.json").read_text())["characters"]
+    for seat in person["appointments"] if seat["office"] == "巡抚"
+)
 
 
 def feedback_payload(text: str):
@@ -494,7 +501,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         elif case in {"unqualified", "capital_territory"}:
             failure = feedback[0]
             assert failure["expected"] == {
-                "unqualified": {"status": "territory_required", "territories": ["北直隶保定六府"], "pairs": []},
+                "unqualified": {"status": "territory_required", "territories": GOVERNOR_TERRITORIES, "pairs": []},
                 "capital_territory": {"status": "office_not_found", "territories": [], "pairs": []},
             }[case]
             assert not any(e["kind"] == "incumbency" and (e["data"]["office"], e["data"]["territory"]) in {("巡抚", ""), ("户部尚书", "陕西")} for e in ledger["entities"])
@@ -637,7 +644,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
             }[name]
             if name in {"巡抚", "新城知县"}:
                 assert set(result["territories"]) == {
-                    "巡抚": {"北直隶保定六府"},
+                    "巡抚": set(GOVERNOR_TERRITORIES),
                     "新城知县": {"保定府新城县", "济南府新城县", "建昌府新城县", "杭州府新城县"},
                 }[name]
             elif name in {"陕西巡府", "不存在的官职"}:

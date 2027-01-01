@@ -12,6 +12,7 @@ from sqlalchemy.sql.selectable import CTE
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, ENTITY_ORDER, FACT_ROWS, Item, Ledger, facts_in_month
 from ming.middle.appointments import ALIASES, catalogue, exact_names, incumbency_record, office_pairs, office_resolution
+from ming.middle.calendar import CAPITAL
 from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
@@ -23,6 +24,9 @@ from ming.middle.view import (
 if TYPE_CHECKING:
     from ming.middle.reading import Records
     from ming.middle.view import Identity
+
+
+IN_CAPITAL = (E.data["location"].as_string() == CAPITAL) & (func.coalesce(E.data["transit_to"].as_string(), "") == "")
 
 
 def resolved_keys(matches: Select[Any]) -> CTE:
@@ -83,8 +87,26 @@ class RecordQuery:
         query = self.visible(kind, facts.cte(), dated=date is not None)
         if kind is None and date is None:
             return query.with_only_columns(E.kind).order_by(None).distinct().order_by(E.kind)
-        for field, value in scope.model_dump(exclude_none=True, include={"department", "region", "level"}).items():
-            query = query.where(E.data[field].as_string() == value)
+        if kind == "person":
+            level = scope.level
+            if level is None and scope.region is None and date is None and self.identity not in ("audit", "emperor"):
+                level = "在京"
+            if level == "在京":
+                query = query.where(IN_CAPITAL)
+            if scope.region is not None or level not in (None, "在京"):
+                place = E.data["location"].as_string()
+                territory = E.id.table.alias().c
+                region = func.coalesce(select(territory.data["region"].as_string()).where(
+                    territory.kind == "territory", territory.key == place).scalar_subquery(), place)
+                if scope.region is not None:
+                    query = query.where(region == scope.region)
+                if level not in (None, "在京"):
+                    foreign = ENTITY_ROWS.with_only_columns(E.key).where(
+                        E.kind == "region", E.data["kind"].as_string().in_(("外域", "草原", "邻国", "藩属")))
+                    query = query.where(~IN_CAPITAL, case((region.in_(foreign), "外藩外国"), else_="各省") == level)
+        else:
+            for field, value in scope.model_dump(exclude_none=True, include={"department", "region", "level"}).items():
+                query = query.where(E.data[field].as_string() == value)
         return query.with_only_columns(E.kind, E.key, case(
             (query.selected_columns.exposure == "full",
              func.coalesce(E.data["description"].as_string(), E.data["distinction"].as_string())),
@@ -327,7 +349,7 @@ class RecordQuery:
         *, scope: RecordScope, cursor: RecordCursor,
     ) -> Item:
         if (scope.department is not None and kind != "office" or
-                (scope.region is not None or scope.level is not None) and kind != "territory"):
+                (scope.region is not None or scope.level is not None) and kind not in ("territory", "person")):
             return {"status": "invalid_scope"}
         target = "incumbency" if key and kind == "office" else kind
         if target is not None:

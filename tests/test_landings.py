@@ -47,7 +47,7 @@ def assert_commissioner(ledgers):
     seats = [{(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"]
               for e in ledger["entities"] if e["kind"] == "incumbency"} for ledger in ledgers]
     assert [[month.get(post) for post in posts] for month in seats] == [
-        [commissioner, ["孙承宗"], ["王在晋"], ["王之臣"], ["阎鸣泰"]] for commissioner in (None, ["孙承宗"], ["王在晋"], [])
+        [commissioner, ["孙承宗"], ["王在晋"], ["王之臣"], ["刘诏"]] for commissioner in (None, ["孙承宗"], ["王在晋"], [])
     ]
 
 

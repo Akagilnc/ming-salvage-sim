@@ -232,7 +232,7 @@ def test_nights_are_persistent_and_translate_only_after_dismissal(
             assert all(e["data"]["endorsements"] == [] for e in orders)
         else:
             held = {(e["data"]["office"], e["data"]["territory"]): e["data"]["holders"] for e in ledger["entities"] if e["kind"] == "incumbency"}
-            assert ("户部右侍郎", "") not in held
+            assert held[("户部右侍郎", "")] == ["张我续"]
             steps["work"] = works(({"kind": "夜旨", "text": orders[0]["data"]["text"]}, {"facts": [
                 fact("incumbency", "户部右侍郎", "杨嗣昌由户部郎中特擢户部右侍郎。", holders=["杨嗣昌"]),
             ]})).model()
