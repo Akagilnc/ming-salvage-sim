@@ -6,6 +6,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
+from ming.middle.view import Officials
 from tests.desk_models import decree, ordered, submit, works
 from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import replaying
@@ -330,9 +331,9 @@ def test_waiver_and_repayment(player):
 
 @pytest.mark.parametrize("secret_first", [True, False])
 def test_loan_visibility_by_creditor(player, steps, secret_first):
-    public = transfer("节慎库", "国库", "借支", 20_000)
+    public = [transfer(source, "国库", "借支", 20_000) for source in ("节慎库", "内库")]
     if not secret_first:
-        player.submit_facts([public])
+        player.submit_facts(public)
     player.night(decree("密借帑银。", handler="王承恩"))
     steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
     assert player.press()["failure"] is None
@@ -340,10 +341,12 @@ def test_loan_visibility_by_creditor(player, steps, secret_first):
     date = read.calendar().data
     if secret_first:
         assert read.arrears_summary(date, "open")["debt_taels"] == {}
-        player.submit_facts([public])
-        player.settle()
-    assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 10_000, "节慎库": 20_000}}
-    assert read.arrears_summary(date, "open")["debt_taels"] == {"国库": {"节慎库": 20_000}}
+    player.submit_facts([*(public if secret_first else []), transfer("国库", "内库", "归还", 5_000)])
+    player.settle()
+    assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 25_000, "节慎库": 20_000}}
+    assert read.query(Officials(people=["王承恩"]), "account", "国库")["entities"][0]["data"]["debt_taels"] == {"内库": 25_000}
+    for reader in ("open", Officials(people=["郭允厚"], exclude_secrets=True)):
+        assert read.arrears_summary(date, reader)["debt_taels"] == {"国库": {"内库": 15_000, "节慎库": 20_000}}
 
 
 def test_treasury_loan_survives_closed_affair(player, steps):
