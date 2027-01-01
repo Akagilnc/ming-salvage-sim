@@ -476,14 +476,19 @@ def test_proposed_levy_changes_only_as_declared(
     work = works(({"kind": "天下事"}, {"facts": [], "proposal": levy}))
     steps["work"] = work.model()
 
+    def settled(entities):
+        return {e["key"]: e["data"]["fiscal"]["settle"] for e in entities
+                if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})}
+
+    opened = settled(audit(player.save)["entities"])
+
     def assess(liao, jiao=0, lian=0):
         assert player.press()["failure"] is None
         entities = audit(player.save)["entities"]
-        rows = [e["data"]["fiscal"]["settle"] for e in entities
-                if e["kind"] == "region" and "settle" in e["data"].get("fiscal", {})]
-        assert rows
-        for row in rows:
-            base = row["_meta"]
+        rows = settled(entities)
+        assert rows and rows.keys() == opened.keys()
+        for key, row in rows.items():
+            base = opened[key]["_meta"]
             expected = (base["辽饷九厘基线"] * liao + base["剿饷基线"] * jiao + base["练饷基线"] * lian) / 100
             assert row["p"]["三饷应征"] == pytest.approx(expected)
             assert row["p"]["起运定额"] == pytest.approx(base.get("正赋起运基线", 0) + expected)

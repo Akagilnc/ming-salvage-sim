@@ -52,23 +52,24 @@ def test_opening_actors_have_person_records(opening_desk, audit):
 def test_the_opening_books_agree(opening_desk):
     with closing(Court(opening_desk)) as court:
         rows = {(e.kind, e.key): e.data for e in court.read.entities("audit")}
-        assert {("region", data[field]) for (kind, _), data in rows.items()
-                for field in {"army": ("station_region",), "building": ("region_id",), "fiscal": ("region",)}.get(kind, ())
-                if data.get(field)} <= rows.keys()
+        named = {"army": {"station_region": "region", "owner_power": "power"}, "building": {"region_id": "region"}, "class": {"region_id": "region"},
+                 "fiscal": {"region": "region", "account": "account"}, "region": {"controlled_by": "power"}, "person": {"power_id": "power"}}
+        assert {(target, data[field]) for (kind, _), data in rows.items()
+                for field, target in named.get(kind, {}).items() if data.get(field)} <= rows.keys()
         payable = [(key, data["account"]) for (kind, key), data in rows.items()
                    if kind == "fiscal" and data.get("direction") == "expense" and "account" in data]
         accounts = {key: data for (kind, key), data in rows.items() if kind == "account"}
         for name, account in accounts.items():
-            listed = [item for item in account.get("payment_order", []) if item != "军饷"]
-            assert sorted(listed) == sorted(key for key, payer in payable if payer == name), name
-        assert {payer for _, payer in payable} <= accounts.keys()
+            assert sorted(account.get("payment_order", [])) == sorted(
+                [*["军饷"] * (name == "国库"), *(key for key, payer in payable if payer == name)]), name
         assert sorted(accounts["国库"]["army_order"]) == sorted(
             key for (kind, key), data in rows.items() if kind == "army" and "salary_rate" in data)
+        assert all(data.get("actual_manpower", 0) <= data["manpower"] for (kind, _), data in rows.items() if kind == "army")
+        assert all(sum(data["fiscal"].get(tax, 0) for (kind, _), data in rows.items() if kind == "region") > 0 for tax in ("salt_tax", "commerce_tax"))
         settles = [settle for (kind, _), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))]
         assert sum(s["p"]["三饷应征"] for s in settles) == pytest.approx(rows["fiscal", "辽饷_base"]["value"])
         for settle in settles:
-            if "正赋起运基线" in settle["_meta"]:
-                assert settle["p"]["起运定额"] == pytest.approx(settle["_meta"]["正赋起运基线"] + settle["p"]["三饷应征"])
+            assert settle["p"]["起运定额"] == pytest.approx(settle["_meta"].get("正赋起运基线", 0) + settle["p"]["三饷应征"])
         # Every tael that enters or leaves a treasury in the month is in its statement.
         before = court.read.treasury(live=True)
         court.settle_accounts(court.read.calendar())
@@ -283,7 +284,8 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
     content = shutil.copytree(CONTENT, tmp_path / "content")
     path = content / "opening.json"
     opening = json.loads(path.read_text())
-    opening["calendar"][0]["year"] = 1628
+    year = opening["calendar"][0]["year"]
+    opening["calendar"][0]["year"] = year + 1
     path.write_text(json.dumps(opening))
     games = tmp_path / "games"
     original = audit(template)
@@ -295,12 +297,12 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
         main(["new", "--directory", str(games)])
         court = Court(Path(json.loads(capsys.readouterr().out)["db"]))
         calendar = court.read.calendar()
-        assert calendar.data["year"] == (1628 if rebuild else 1627)
+        assert calendar.data["year"] == year + rebuild
         assert calendar.id != previous_id
         previous_id = calendar.id
         before_record = audit(template)
-        court.record(calendar.id, [("observation", {"year": 1629})], {"year": 1629})
-        assert court.read.calendar().data["year"] == 1629
+        court.record(calendar.id, [("observation", {"year": year + 2})], {"year": year + 2})
+        assert court.read.calendar().data["year"] == year + 2
         assert audit(template) == before_record
         court.close()
         if not rebuild:
@@ -309,7 +311,7 @@ def test_build_is_explicit_and_new_games_copy_the_last_successful_template(
             other = audit(Path(json.loads(capsys.readouterr().out)["db"]))
             assert next(
                 e["data"]["year"] for e in other["entities"] if e["kind"] == "calendar"
-            ) == 1627
+            ) == year
 
 
 @pytest.mark.usefixtures("steps")
