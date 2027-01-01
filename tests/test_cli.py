@@ -46,7 +46,7 @@ def test_waiting_people_follow_admissions_only_in_the_current_month(player):
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advance(player, game_db, audit):
-    desk = player.desk
+    desk, opened = player.desk, player.state["date"]["month"]
     assert desk["filled"] and not desk["closed"]
     assert player.act("open") == 204
     assert player.state["face"] == "audience"
@@ -66,7 +66,7 @@ def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advanc
     # Reopen both right after confirmation and partway through holding the remaining papers.
     for player.save in (game_db, *snapshots.values()):
         resumed = player.reopen()
-        assert resumed["failure"] is None and resumed["date"]["month"] == 11
+        assert resumed["failure"] is None and resumed["date"]["month"] == opened % 12 + 1
         ledger = audit(player.save, replay=True)
         assert sorted((f["detail"]["petition_id"], f["detail"]["disposition"]) for f in kinds(ledger, "choice")) == sorted(
             (p["id"], None if p["id"] == first else "held") for p in papers)

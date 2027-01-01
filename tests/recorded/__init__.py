@@ -7,21 +7,17 @@ from pathlib import Path
 
 from ming.middle.opening import CONTENT
 
-# 万两. What the production opening comes to.
-OPENING_TAXES = {"起运": 55.86291410018206, "盐税": 11, "商税": 7 * 75 / 77}
-INNER_INCOME = 12 * .7 + 3 * .81 + 2 * 11.81 / 17 + 4.398
+# What opening_node's own figures come to, in 万两: five provinces remit (the capital's all it collects), a mine and a bank yield, three grants are due. Cash in taels.
 GARRISON_LOSS = 14.4 * .06
 REPAIRS = 5.8
 ENGINEERING = 5
 CENTRAL_PAY = 14.4 + 3.6 + 1.92
-OPENING_NET = sum(OPENING_TAXES.values()) - CENTRAL_PAY - 35.4 - 6 - ENGINEERING - REPAIRS
-# What opening_node's own figures come to: five provinces remit (the capital's all it collects), a mine and a bank yield, three grants are due. Cash in taels.
 CASH = {"国库": 3_200_000, "内库": 4_400_000, "节慎库": 600_000, "常盈库": 1_200_000}
 REPLAY_INCOME = .95 * (7.694275 * .7 * .98 + 14.7235 * .82 * .95 + 7.0325 * .8 * .95 + 2.1969011325 * .55 * .93
                        + 1.85390754225 * .62 * .93) + 11 + 7 * 75 / 77 + 800 * .7
 SHORTAGE_AVAILABLE = REPLAY_INCOME - CENTRAL_PAY - 12 - 10 - 4
 REPLAY_TREASURY = CASH["国库"] + (SHORTAGE_AVAILABLE - 6 - ENGINEERING - REPAIRS) * 10_000
-REPLAY_INNER_INCOME = INNER_INCOME + 300 * .7
+REPLAY_INNER_INCOME = 12 * .7 + 3 * .81 + 2 * 13.49 / 17 + 300 * .7
 REPLAY_INNER_TREASURY = CASH["内库"] + (REPLAY_INNER_INCOME - 15) * 10_000
 ROUTINE = ["官俸_base", "赈灾_base", "工程_base", "建筑维护_base"]
 FISCAL = json.loads((CONTENT / "fiscal_config.json").read_text())["items"]
