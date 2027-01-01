@@ -114,7 +114,7 @@ class Records:
         if not live and (opening := self._opening("emperor", snapshot=True)):
             if isinstance(frozen := opening["detail"].get("treasury"), dict):
                 return dict(cast(dict[str, int | float], frozen))
-        return self._balances(self.entities("open", kind="account", key=list(TREASURIES)))
+        return self._balances(self.entities("audit", kind="account", key=list(TREASURIES)))
 
     @staticmethod
     def _balances(accounts: Iterable[EntityView]) -> dict[str, int | float]:

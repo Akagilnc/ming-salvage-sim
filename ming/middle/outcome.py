@@ -4,8 +4,7 @@ from collections.abc import Generator, Sequence
 
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entity, Item, Ledger, facts_in_month
 from ming.middle.dispatch import Translation
-from ming.middle.money import WAN
-from ming.middle.view import Identity, view_parameters, visible_facts
+from ming.middle.view import Identity, WAN, project, view_parameters, visible_facts
 
 RECEIPT = ("purpose", "source", "limit_reason", "loss", "salary_paid_taels", "salary_arrears_after_taels")
 PAYMENT = ("account", "date", "due", "paid", "unpaid", "unit", "limit_reason")
@@ -23,7 +22,7 @@ def landed(ledger: Ledger, identity: Identity, ids: Sequence[str], date: Item) -
     query = FACT_ROWS.where(facts_in_month(date), F.detail["item_id"].as_string().in_(ids)).add_columns(
         E.kind.label("target"), E.key)
     for row in ledger.scan(visible_facts(identity, query), view_parameters(ledger, identity, None, history=query)):
-        detail = row["detail"]
+        detail = project(identity, row).detail
         if (said := figures(row["kind"], row["key"], detail)) is not None:
             yield {"id": detail["item_id"], "kind": row["target"], "key": row["key"], "event": row["kind"],
                    **({"text": detail["text"]} if detail.get("text") else {}), **said}

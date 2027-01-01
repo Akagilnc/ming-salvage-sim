@@ -11,9 +11,8 @@ from ming.middle.calendar import CAPITAL_REGION
 from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
-from ming.middle.view import DEBT_PREFIX, EntityView
+from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
-WAN = 10_000
 MING = "大明"
 SETTLEMENT = "settle"
 
@@ -553,7 +552,6 @@ def record_receipts(
         **({"loss": -amount - received} if -amount > received else {}),
         "source": fact.entity,
         "purpose": change.purpose,
-        # The open view follows the last write to each field, including a secret loan receipt.
         **({"changes": changes} if change.purpose == "借支" else {}),
     }, detail)
     if fact.entity_type == "affair":
@@ -623,13 +621,15 @@ class Payment:
     def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> None:
         target = self.target
         detail, received = self.settle(account.key, category, account.data["taels"] / WAN)
+        grant = {"affair_id": str(target.id)} if target.kind == "affair" else {}
+        detail.update(grant)
         record(account, "monthly_payment", detail, {"taels": max(0, account.data["taels"] - detail["paid"] * WAN)})
         record(target, "monthly_payment", detail, received)
-        if target.kind == "affair" and detail["paid"]:
+        if grant and detail["paid"]:
             location = affair_region(target.data.get("region")) or CAPITAL_REGION
             cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
-                                    "purpose": "按月专款", "affair_id": str(target.id)}, location, {})
-            record(cargo, "arrived", {"date": detail["date"], "destination": location, "affair_id": str(target.id)})
+                                    "purpose": "按月专款", **grant}, location, {})
+            record(cargo, "arrived", {"date": detail["date"], "destination": location, **grant})
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:
