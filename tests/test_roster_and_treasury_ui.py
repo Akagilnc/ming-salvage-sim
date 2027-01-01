@@ -3,7 +3,7 @@ from contextlib import closing
 
 import pytest
 
-from tests.desk_models import decree, matter, matters, works
+from tests.desk_models import decree, matter, matters, pin_store, works
 from tests.test_court import fact, replaying
 from tests.test_fiscal_conservation import transfer
 from tests.test_desk import REJECTED, pay, player
@@ -228,6 +228,7 @@ def test_confiscation_and_remittance_close_together_once(player, steps):
 @pytest.mark.parametrize("province", ["山西", "河南"])
 def test_silver_arriving_between_desks_is_reported_once(player, province):
     # 1200 and 1580 li put arrivals on opposite sides of the calendar boundary.
+    pin_store(player.client.app.state.web.game.court, province, C_中饱=1)
     before = player.press()["treasury"]["国库"]
     player.submit_facts([transfer(province, "中饱", "account", "国库", .1)])
     state = player.press()

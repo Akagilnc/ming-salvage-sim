@@ -122,6 +122,25 @@ def recorded_declarations(case: str) -> list[str]:
     return [p.content for m in replies if isinstance(m, ModelResponse) for p in m.parts if isinstance(p, TextPart)]
 
 
+def pin(court, kind, **figures):
+    """This test's own figures for these entities, in place of the opening's."""
+    for key, changes in figures.items():
+        court.record((kind, key), [("changed", {})], changes)
+
+
+def pin_store(court, province, **balances):
+    region, = court.read.entities("audit", kind="region", key=province)
+    region.data["fiscal"]["settle"]["st"].update(balances)
+    pin(court, "region", **{province: {"fiscal": region.data["fiscal"]}})
+
+
+def monthly_net(ledger: dict, account: str) -> float:
+    """What a treasury's recorded monthly receipts and payments come to, in taels."""
+    key = next(e["id"] for e in ledger["entities"] if (e["kind"], e["key"]) == ("account", account))
+    return 10_000 * sum(f["detail"].get("amount", 0) - f["detail"].get("paid", 0) for f in ledger["facts"]
+                        if f["entity_id"] == key and f["kind"] in {"monthly_income", "monthly_payment"})
+
+
 def submit(client, *replies):
     """Play one monthly world item at the current date, including its recorded retry."""
     court = client.app.state.web.game.court

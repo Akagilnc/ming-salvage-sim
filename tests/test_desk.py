@@ -16,7 +16,7 @@ from ming.middle.petitions import PetitionOption
 from ming.middle.view import Officials
 from ming.middle.watch import touch
 from ming.month_steps.petitions import DELIBERATION_OPTIONS, HELD, RETURNED
-from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, request, returns, submit, works, worlds
+from tests.desk_models import WORLD_PROPOSAL, ToolScript, choose_all, decree, echoed, matter, matters, pin, request, returns, submit, works, worlds
 from tests.recorded import RECORDED, RECORDED_REPLIES, REPLAY_INNER_TREASURY
 from tests.test_court import fact, reopening, replaying
 
@@ -209,6 +209,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     long = [{"entity_type": "person", "entity": "郭允厚", "create": False, "text": "再奏。" * 3000, "changes": []}] * 8
     fund = {"entity_type": "affair", "entity": "新饷专款", "create": True, "text": "按月支给。",
             "changes": [{"field": "monthly_funding", "value": {"amount": 1000, "account": "国库"}}]}
+    pin(player.client.app.state.web.game.court, "account", 国库={"taels": 3_200_000})
     desk = player.desk
     ids = [{"matter_id": m["id"]} for m in desk["matters"]]
     work, answers = works((ids[0], {"facts": [*pay(300000)["facts"], fund]}), (ids[1], {"facts": [{

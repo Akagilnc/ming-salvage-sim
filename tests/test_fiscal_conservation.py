@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.declaration import Declaration
-from tests.recorded import GRANTS
+from tests.desk_models import pin, pin_store
 from tests.test_court import fact
 from tests.test_desk import pay, player
 
@@ -40,8 +40,15 @@ def cash(court):
     )
 
 
-def provincial_oracle(key, seed, military, losses):
-    granted = GRANTS.get(key, 0)
+def grants(court):
+    due = Counter()
+    for item in data(court, "fiscal").values():
+        if "region" in item:
+            due[item["region"]] += item["value"]
+    return due
+
+
+def provincial_oracle(seed, military, granted, losses):
     p, st = seed["p"], seed["st"]
     assessment = p["正赋应征"] + p["三饷应征"]
     receipts = assessment * (1 - p["逋赋率"])
@@ -83,9 +90,7 @@ def other_income(regions, buildings, config):
 def test_opening_cash_and_waterfall_by_province(game_db, arrears):
     with closing(Court(game_db)) as court:
         if arrears:
-            fiscal = data(court, "region")["浙江"]["fiscal"]
-            fiscal["settle"]["st"].update(官俸欠=arrears, 宗禄欠=arrears)
-            court.record(("region", "浙江"), [("changed", {})], {"fiscal": fiscal})
+            pin_store(court, "浙江", 官俸欠=arrears, 宗禄欠=arrears)
         regions = data(court, "region")
         seeds = {k: r["fiscal"]["settle"] for k, r in regions.items()
                  if r.get("fiscal", {}).get("settle", {}).get("p", {}).get("正赋应征", 0) > 0}
@@ -104,8 +109,8 @@ def test_opening_cash_and_waterfall_by_province(game_db, arrears):
         central = sum(amount for key, amount in military.items() if key not in seeds)
         central += sum(b.get("maintenance", 0) for b in buildings)
         central += sum(config[k + "_base"] * config[k + "_rate"] / 100 for k in ("官俸", "工程", "赈灾"))
-        assert central + sum(GRANTS.values()) < court.read.treasury(live=True)["国库"] / 10000
-        oracle = {k: provincial_oracle(k, seed, military[k], losses) for k, seed in seeds.items()}
+        assert central + sum(grants(court).values()) < court.read.treasury(live=True)["国库"] / 10000
+        oracle = {k: provincial_oracle(seed, military[k], grants(court)[k], losses) for k, seed in seeds.items()}
         delta = other_income(regions, buildings, config) - central + sum(flow for _, flow in oracle.values())
         before = cash(court)
         court.settle_accounts(court.read.calendar())
@@ -179,6 +184,7 @@ def test_rigid_obligations_survive_deferral(game_db):
 
         province, fund = "北直隶 / 京师", "补外官旧俸"
         assert local[province]["官俸欠"] == 2
+        pin_store(court, province, C_中饱=1)
         salary = {"field": "taels", "purpose": "官俸", "counterpart": {"entity_type": "region", "entity": province}}
         land(court, fact("affair", fund, create=True, region=province),
              transfer(province, "中饱", "affair", fund, .55), transfer(province, "中饱", "region", province, .1))
@@ -278,6 +284,7 @@ def test_huguang_remittances_reach_treasury_together(game_db):
 
 def test_transfers_share_live_balances_and_survive_reopening(game_db):
     with closing(Court(game_db)) as court:
+        pin(court, "fiscal", 宣府年例_base={"value": 10, "payment_policy": {}}, 大同年例_base={"value": 0}, 山西三关年例_base={"value": 0})
         court.settle_accounts(court.read.calendar())
         with pytest.raises(ModelRetry, match="省库.*中饱"):
             land(court, transfer("浙江", "火耗", "account", "国库", 1))
@@ -316,7 +323,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         receipts = court.read.facts("audit", kind="received")
         assert sorted(f.detail["actual"] / 10000 for f in receipts) == pytest.approx(sorted(expected))
         assert local["山西"]["省库库银"] == pytest.approx(expected[0])
-        arrears = 25
+        arrears = data(court, "army")["陕西边军"]["arrears"]
         # 380 li from Shanxi takes nine days, already received by desk day.
         henan = local["河南"]["省库库银"]
         land(court, transfer("山西", "省库", "region", "河南", 1))
@@ -336,9 +343,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
 @pytest.mark.parametrize("army", ["京营", "陕西边军"])
 def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army):
     with closing(Court(game_db)) as court:
-        fiscal = data(court, "region")["北直隶 / 京师"]["fiscal"]
-        fiscal["settle"]["st"]["省库库银"] = 20
-        court.record(("region", "北直隶 / 京师"), [("changed", {})], {"fiscal": fiscal})
+        pin_store(court, "北直隶 / 京师", 省库库银=20)
         court.record(("account", "国库"), [("changed", {})], {"taels": 0})
         court.record(("army", army), [("changed", {})], {"arrears": 12})
         remit = transfer("北直隶 / 京师", "省库", "account", "国库", 10)
@@ -373,11 +378,9 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
 @pytest.mark.parametrize("silver", [0, 5])
 def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silver):
     with closing(Court(game_db)) as court:
-        region, = court.read.entities("audit", kind="region", key="浙江")
-        fiscal = region.data["fiscal"]
         pools = {"省库库银": silver, "C_中饱": 3}
-        fiscal["settle"]["st"].update(pools)
-        court.record(("region", region.key), [("changed", {})], {"fiscal": fiscal, "controlled_by": "后金"})
+        pin_store(court, "浙江", **pools)
+        region = court.record(("region", "浙江"), [("changed", {})], {"controlled_by": "后金"})
         for bad in (transfer("浙江", "中饱", "account", "国库"), transfer("江西", "省库", "region", "浙江")):
             with pytest.raises(ModelRetry):
                 land(court, bad)
@@ -392,6 +395,7 @@ def test_lost_province_blocks_both_directions_and_loses_all_pools(game_db, silve
 @pytest.mark.parametrize("game_db", ["funded_affair"], indirect=True)
 def test_sealed_silver_survives_stipends_and_changes_hands(player, game_db, audit):
     name = "山西赈济"
+    pin_store(player.client.app.state.web.game.court, "山西", C_中饱=1)
     player.submit_facts([fact("affair", name, create=True, region="山西"),
                          transfer("山西", "中饱", "affair", name, .7)])
     assert player.press()["failure"] is None

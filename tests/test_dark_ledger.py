@@ -1,24 +1,29 @@
 from contextlib import closing
 
+import pytest
+
 from ming.middle.calendar import next_month
 from ming.middle.court import Court
 from ming.middle.fields import FIELDS
 from ming.middle.fiscal import obligation
+from tests.desk_models import pin
+from tests.recorded import GUANNING as army
 
 
+@pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
 def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
     with closing(Court(game_db)) as court:
         calendar = court.read.calendar()
-        army = "关宁军 / 宁锦防线"
-        court.record(("army", army), [("changed", {})], {"arrears": 0})
+        pin(court, "account", 国库={"taels": 200_000})
+        pin(court, "army", **{army: {"arrears": 0}}, 山海关守军={
+            "manpower": 28_000, "salary_rate": 1.1, "arrears": 0, "payment_policy": {"defer": 1}})
         court.settle_accounts(calendar)
-        court.record(("army", "京营"), [("changed", {})], {"arrears": 8.49})
-        court.record(("army", "山海关守军"), [("changed", {})], {"arrears": 3.08})
+        pin(court, "army", 京营={"manpower": 85_000, "salary_rate": 1.0, "arrears": 8.49})
         date = next_month(calendar.data)
         audit = court.read.arrears_summary(date, "audit")
         public = court.read.arrears_summary(date, "open")
-    assert audit["unpaid_last_month_wan"]["军饷"] == 4.55
-    assert public["unpaid_last_month_wan"]["军饷"] == 3.35  # Provincial shortfalls remain public.
+    assert audit["unpaid_last_month_wan"]["军饷"] == 3.94
+    assert public["unpaid_last_month_wan"]["军饷"] == 3.08  # What a garrison is refused remains public.
     assert {"army": army, "arrears_wan": 0.86, "arrears_months": 0.1} in audit["army_arrears"]
     visible = {row["army"]: row["arrears_months"] for row in public["army_arrears"]}
     assert army not in visible
@@ -28,6 +33,7 @@ def test_public_arrears_hide_transit_loss_and_partial_months(game_db):
 
 def test_ghost_soldiers_remain_on_payroll(game_db):
     with closing(Court(game_db)) as court:
+        pin(court, "army", 京营={"manpower": 85_000, "actual_manpower": 35_000, "salary_rate": 1.0})
         army, = court.read.entities("audit", kind="army", key="京营")
         assert not court.read.entities("emperor", kind="army")
         calendar = court.read.calendar()
