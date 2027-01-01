@@ -394,6 +394,8 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     # An expense given no place in its new account's order joins the end of it.
     assert {a.key: a.data["payment_order"] for a in court.read.entities("audit", kind="account")} == orders | {
         "国库": [item for item in orders["国库"] if item not in ("官俸_base", "工程_base")], "内库": first, "节慎库": [*orders["节慎库"], "工程_base"]}
+    charged = {(f.detail["category"], f.detail["account"], f.detail["paid"]) for f in court.read.facts("audit", kind="monthly_payment")}
+    assert {c for c in charged if c[0] in ("官俸_base", "工程_base")} == {("官俸_base", "内库", 6), ("工程_base", "节慎库", 5)}
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "辽饷"})} == {"常盈库"}
     # It loses silver on the road there, and none to the ministry's vault.
     assert remitted(court, "南直隶 / 南京")["辽饷"] == pytest.approx(5.9535 * .82 * .95)
