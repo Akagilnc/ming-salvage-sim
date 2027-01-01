@@ -10,7 +10,7 @@ from string import Template
 import time
 import tomllib
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from pathlib import Path
 from functools import partial
 from shutil import copyfile
@@ -28,7 +28,11 @@ from openai.types.responses import (
     ResponseOutputText,
     ResponseTextDeltaEvent,
 )
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.claude_agent import ClaudeAgentModel
+from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.providers.openai import OpenAIProvider
 from starlette.testclient import TestClient
 
 from ming.__main__ import main
@@ -205,14 +209,16 @@ def install_process(monkeypatch, *, mode: str = "ok"):
 
 def codex_stream(name: str, stream: bool) -> httpx2.Response:
     """A recorded Responses answer; a request that does not stream gets the stream's completed response."""
-    body = recorded_stream("codex", name) or codex_events([ResponseOutputMessage(
-        type="message", id="msg_month", role="assistant", status="completed",
-        content=[ResponseOutputText(type="output_text", text=reply_for(name), annotations=[])],
-    )])
+    body = recorded_stream("codex", name) or codex_events([spoken(reply_for(name))])
     if not stream:
         _, _, completed = body.partition(b"event: response.completed\ndata: ")
         return httpx2.Response(200, json=json.loads(completed.split(b"\n\n")[0])["response"])
     return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+
+
+def spoken(text: str) -> ResponseOutputMessage:
+    return ResponseOutputMessage(type="message", id="msg_month", role="assistant", status="completed",
+                                 content=[ResponseOutputText(type="output_text", text=text, annotations=[])])
 
 
 def codex_events(output: list) -> bytes:
@@ -331,6 +337,14 @@ def install_codex(monkeypatch, handler):
     monkeypatch.setattr(codex_auth, "_PROVIDERS", {})
     for module in (invoke, codex_auth):
         monkeypatch.setattr(module, "CallClient", partial(module.CallClient, transport=httpx2.MockTransport(handler)))
+
+    def request_stream(self, messages, settings, parameters, run_context=None):
+        # Claude Code sends its own HTTP: what the framework hands it is answered by the same recordings.
+        provider = OpenAIProvider(http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)), api_key="recorded")
+        settings = {**settings, "openai_reasoning_effort": settings["anthropic_effort"]}
+        return OpenAIResponsesModel(self.model_name, provider=provider).request_stream(messages, settings, parameters, run_context)
+
+    monkeypatch.setattr(ClaudeAgentModel, "request_stream", request_stream)
 
 
 def chat_response(body, reply):
@@ -472,7 +486,7 @@ def test_process_subscription_scene_lands_and_streams(
 
 # (backend, interface, model, effort, key[, drop]); interface None leaves the setting out.
 @pytest.mark.parametrize("channel", [
-    ("codex", None, CODEX_MODEL, "", "test key"), ("codex", None, CODEX_MODEL, "native-unknown", "test key"),
+    ("claude-cli", None, "", "", ""), ("codex", None, CODEX_MODEL, "", "test key"), ("codex", None, CODEX_MODEL, "native-unknown", "test key"),
     ("api", "chat", CHAT_MODEL, "", "test key"), ("api", "chat", CHAT_MODEL, "native-unknown", "test key"),
     # The official interface is the default; it carries a reasoning model's effort together with tools.
     ("api", None, CODEX_MODEL, "medium", "test key"), ("api", "responses", CODEX_MODEL, "", "test key"),
@@ -499,6 +513,10 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         # The API provider accepts exactly one key.
         if request.url.host == "api.example.test" and request.headers["authorization"] != "Bearer test key":
             return httpx2.Response(401, json={"error": {"message": "Incorrect API key provided."}})
+        if backend == "claude-cli" and len(bodies) == 1:  # Narration beside the tool call is no part of the scene.
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=codex_events([
+                spoken("先宣人。"), ResponseFunctionToolCall(type="function_call", id="fc_hall", call_id="call_hall", name="set_hall",
+                                                   arguments=json.dumps({"add": ["王承恩"], "remove": []}))]))
         return response
 
     install_codex(monkeypatch, partial(tail_broken, provider, drop, set()) if drop else provider)
@@ -517,7 +535,7 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
     assert bool(bodies) != (interface == "chat" and model == CODEX_MODEL)
     for request in bodies:
         body = json.loads(request.content)
-        assert body["model"] == model
+        assert body["model"] == (model or "default")
         assert request.url.path.endswith("/chat/completions" if interface == "chat" else "/responses")
         assert (body.get("reasoning_effort") if interface == "chat"
                 else body.get("reasoning", {}).get("effort")) == (effort or "low")
@@ -531,6 +549,10 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         # The night was dismissed after the failed turn, so the desk reports it (ADR 0158, 2026-12-07).
         assert (state["game"]["reported"]["action"], state["game"]["reported"]["payload"]["type"]) == (
             "say", "ModelConnectionError" if drop else "ModelAuthenticationError")
+    elif backend == "claude-cli":
+        assert_scene(state, events, game_db)
+        data = json.loads(json.loads(game_db.with_suffix(".calls.jsonl").read_text().splitlines()[0])["input"])
+        assert data["parameters"]["function_tools"] and any(part["part_kind"] == "tool-return" for message in data["messages"] for part in message["parts"])
     elif backend == "codex":
         assert_scene(state, events, game_db)
         data = json.loads((home / "auth.json").read_text())
@@ -644,7 +666,7 @@ MONTH_CALLS = FAILED_CALLS + Counter({"rumour": 1, "matters": 1, "petition": 1, 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [
     (("pi", None), "opening_db", MONTH_CALLS + Counter({"scene": 1, "NightDeclaration": 1})),
-    (("codex", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
+    (("codex", None), "opening_db", MONTH_CALLS), (("claude-cli", None), "opening_db", MONTH_CALLS), (("api", None), "opening_db", MONTH_CALLS),
     # Every stream drops after the provider's completed answer: same month, nothing asked again.
     (("codex", "after"), "opening_db", MONTH_CALLS),
     # The stream drops before the provider completed: a connection failure, no half answer, nothing asked again.
@@ -665,7 +687,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             (RECORDED / "night_endorsed.json").read_text()
         )["replies"][0])
     bodies = []
-    if backend in {"api", "codex"}:
+    if backend != "pi":
         home = tmp_path / "codex"
         auth_file(home / "auth.json", expired=False)
         monkeypatch.setenv("CODEX_HOME", str(home))
@@ -698,7 +720,7 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     )
     # A channel saved without an interface gets the official default.
     assert state["settings"]["month_model"] == {"interface": "responses", **settings["month_model"]}
-    assert bool(bodies) == (backend in {"api", "codex"})
+    assert bool(bodies) == (backend != "pi")
     for request in bodies:
         body = json.loads(request.content)
         assert body["model"] == settings["month_model"]["model"]
@@ -729,10 +751,8 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
     {"month_model": {"backend": "api", "model": CHAT_MODEL, "base_url": ""}},
 ])
 def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch, optional):
-    monkeypatch.setenv("HOME", str(game_db.parent))
-    monkeypatch.setenv("USERPROFILE", str(game_db.parent))
     calls = install_process(monkeypatch)
-    settings = {"backend": "grok", "model": "grok-4.7", "effort": "medium", **optional}
+    settings = {"backend": "pi", "model": PI_MODEL, "effort": "medium", **optional}
     (game_db.parent / "settings.json").write_text(json.dumps(settings))
     app = create_app(game_db.parent)
     with TestClient(app) as client:
@@ -744,9 +764,9 @@ def test_optional_channel_falls_back_and_configure_reopens(game_db, monkeypatch,
         assert play_month(client)["game"]["date"]["month"] == 11
         assert calls
         for args, _ in calls:
-            assert args[0] == "grok"
-            assert args[args.index("--model") + 1] == "grok-4.7"
-            assert args[args.index("--reasoning-effort") + 1] == "medium"
+            assert args[0] == "pi"
+            assert args[args.index("--model") + 1] == PI_MODEL
+            assert args[args.index("--thinking") + 1] == "medium"
         if not optional:
             calls.clear()
             settings["month_model"] = {"backend": "pi", "model": PI_MODEL, "effort": "high"}
@@ -931,7 +951,7 @@ def test_process_failure_stops_month(tmp_path: Path, monkeypatch, backend: str, 
     )
 
 
-@pytest.mark.parametrize("problem", ["missing", "rejected"])
+@pytest.mark.parametrize("problem", ["missing", "rejected", "uninstalled"])
 def test_codex_credential_failure_stops_month(tmp_path: Path, monkeypatch, problem: str, game_db: Path) -> None:
     before = stamp(Path.home() / ".codex" / "config.toml")
     home = tmp_path / "codex"
@@ -948,16 +968,17 @@ def test_codex_credential_failure_stops_month(tmp_path: Path, monkeypatch, probl
         return httpx2.Response(401, json={"error": {"message": "expired"}})
 
     install_codex(monkeypatch, handler)
+    absent = ModelHTTPError(500, "default", {"type": "error", "error": {"type": "api_error", "message": "Claude Code not found"}})
+    monkeypatch.setattr(ClaudeAgentModel, "request_stream", Mock(side_effect=absent))
     with TestClient(create_app(game_db.parent)) as client:
-        open_game(client, {"backend": "codex", "model": CODEX_MODEL}, game_db)
+        open_game(client, {"backend": "claude-cli" if problem == "uninstalled" else "codex", "model": CODEX_MODEL}, game_db)
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()
     failure = state["game"]["failure"]
     assert state["game"]["date"]["month"] == 11
     assert failure["status"] == "failed"
-    assert failure["payload"]["type"] == (
-        "UserError" if problem == "missing" else "CredentialsRefreshError"
-    )
+    assert failure["payload"]["type"] == {"missing": "UserError", "rejected": "CredentialsRefreshError"}.get(problem, "ModelHTTPError")
+    assert (failure["payload"]["message"] == "Claude Code not found") == (problem == "uninstalled")
     assert not (home / "config.toml").exists()
     assert stamp(Path.home() / ".codex" / "config.toml") == before
     if problem == "rejected":
