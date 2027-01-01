@@ -307,11 +307,13 @@ class DeskLaidEachMonth(Evaluator[Appointment, Played]):
     """Every month passed lays out town talk, those waiting and the matters to rule."""
 
     def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
-        records = ctx.output.records
-        if not (months := desks(records)):
+        records, passed = ctx.output.records, ctx.output.months
+        if not passed:
             return {}  # No month passed: LedgerShowsArrival already fails that trial.
-        missing = [f"{year}-{month} 缺{name}" for year, month in months
-                   for name, (kind, section) in DESK.items() if not laid(records, (year, month), kind, section)]
+        months = desks(records)
+        missing = [f"过了 {passed} 个月，账本只记 {len(months)} 个月"] if len(months) != passed else []
+        missing += [f"{year}-{month} 缺{name}" for year, month in months
+                    for name, (kind, section) in DESK.items() if not laid(records, (year, month), kind, section)]
         return {"desk_laid": EvaluationReason(not missing, "；".join(missing) or f"{len(months)} 个月都有{'、'.join(DESK)}")}
 
 
@@ -322,11 +324,14 @@ class DecreeTakenUp(Evaluator[Appointment, Played]):
     def evaluate(self, ctx: EvaluatorContext[Appointment, Played]) -> Results:
         records = ctx.output.records
         facts = journey(records, ctx.inputs.person)[1]
-        if not desks(records) or verdict(records, facts) not in (None, "准"):
+        if not (months := desks(records)) or verdict(records, facts) not in (None, "准"):
             return {}  # A rejected decree never took effect, so nothing is owed on it.
         decree = facts.get("decreed", {}).get("decree_id")
-        worked = [f["detail"] for f in records["facts"] if f["kind"] == "worked" and f["entity_id"] == decree]
-        results: Results = {"decree_worked": EvaluationReason(bool(worked), f"{len(worked)} 条办事记录")}
+        # The trial decrees in its first month, so the work is owed on the first desk, not a later one.
+        worked = [f["detail"] for f in records["facts"]
+                  if f["kind"] == "worked" and f["entity_id"] == decree and month_of(f) == months[0]]
+        results: Results = {"decree_worked": EvaluationReason(
+            bool(worked), f"{months[0][0]}-{months[0][1]} 有 {len(worked)} 条办事记录")}
         if any(detail.get("unhandled") for detail in worked):
             results["decree_unhandled"] = "接不住"
         return results
