@@ -249,9 +249,7 @@ def test_grants_are_paid_in_listed_order_and_only_paid_silver_reaches_the_provin
         grants = {d["recipient"]: d for d in payments if d["category"] == "京运补"}
         items = {e.key: e.data for e in court.read.entities("audit", kind="fiscal", key=GRANT_ITEMS)}
         regions = {r.id: r for r in court.read.entities("audit", kind="region")}
-        pay = court.read.facts("audit", kind="monthly_payment", entity_id=list(regions), detail={"category": "军饷"})
         shanxi = next(r for r in regions.values() if r.key == "山西")
-        retained, = court.read.facts("audit", kind="monthly_retention", entity_id=shanxi.id)
         spent = sum(f.detail["paid"] for f in court.read.facts("audit", kind="monthly_payment", entity_id=shanxi.id, detail={"account": "山西"}))
         assert court.read.treasury(live=True)["国库"] == 0
         assert {d["category"]: (d["paid"], d["limit_reason"]) for d in payments if d["category"] in ROUTINE[2:]} == {
@@ -262,8 +260,9 @@ def test_grants_are_paid_in_listed_order_and_only_paid_silver_reaches_the_provin
     expected = {"延绥年例_base": (2, None), "大同年例_base": (5, None), "蓟州年例_base": (2.8, "policy"),
                 "密云年例_base": (1, None), "永平年例_base": (1, None), "昌平年例_base": (1, None),
                 "易州年例_base": (1, None), "宣府年例_base": (.5, "balance")}
-    assert (provincial := sum(f.detail["unpaid"] for f in pay)) > 0
-    assert unpaid["军饷"] == round(14.4 * .06 + provincial, 2)
+    # Shanxi owes 45 and has the 9.6 it collects, all its own, and what reached it of the 5.5.
+    store_in = 12 * .8 + 5.5 * .94 * .92
+    assert unpaid["军饷"] == round(14.4 * .06 + 30 * 1.5 - store_in, 2)
     assert list(grants) == listed
     for key, item in items.items():
         paid, reason = expected.get(key, (0, "balance"))
@@ -272,7 +271,7 @@ def test_grants_are_paid_in_listed_order_and_only_paid_silver_reaches_the_provin
         assert unpaid.get(key, 0) == round(item["arrears"], 2)
     store = shanxi.data["fiscal"]["settle"]["st"]
     assert store["C_中饱"] == pytest.approx(5.5 * .94 * .08)
-    assert store["省库库银"] + spent == pytest.approx(retained.detail["retained"] + 5.5 * .94 * .92)
+    assert store["省库库银"] + spent == pytest.approx(store_in)
 
 
 def test_raising_tax_bases_increases_monthly_treasury_income(player):
