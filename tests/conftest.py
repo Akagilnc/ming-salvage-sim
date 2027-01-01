@@ -161,7 +161,8 @@ def opening_node(tmp_path_factory, variant=None):
             if variant == "still" and army["name"] != GUANNING and "salary_rate" in army:
                 army.update(manpower=0, arrears=0)
     with rewriting(content, "regions") as regions:
-        for region in regions["regions"]:
+        # A levy year is about what every province is assessed, so its provinces stay as they are.
+        for region in [] if isinstance(variant, int) else regions["regions"]:
             if settle := region.get("fiscal", {}).get("settle"):
                 land, *due = PROVINCES.get(region["name"], (settle["p"]["正赋应征"], 0, 0))
                 levies, sent = (0, 0) if variant == "still" else due
