@@ -10,12 +10,14 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
 from pydantic_ai.messages import (
     ModelMessage,
+    ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
     TextPart,
     SystemPromptPart,
     UserPromptPart,
 )
+from pydantic_core import to_jsonable_python
 
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, DECREE, FISCAL_SUBSTRATE, HANDLER, INTERIM, LAND_SURVEY, PEOPLE, SECRET
@@ -143,10 +145,13 @@ class Audience:
         context = payload.get("context", {})
         public_decree = payload.get("public_decree", False)
         assert self._system is not None
+        # Each landed line as it happened: its words and scene, and between them whatever was looked up.
         history: list[ModelMessage] = [self._system]
-        for turn in night.turns:
+        exchanges = self.court.read.facts("audit", entity_id=self.night_id, kind="exchange", date=None)
+        for turn, exchange in zip(night.turns, exchanges, strict=True):
             history.extend([
                 ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words, turn.context_label, turn.context_excerpt, turn.public_decree))]),
+                *ModelMessagesTypeAdapter.validate_python(exchange.detail["messages"]),
                 ModelResponse(parts=[TextPart(turn.scene)]),
             ])
         count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
@@ -162,7 +167,8 @@ class Audience:
             self.court.record(
                 self.night_id,
                 [("turn", {"id": payload["turn_id"], "scene": result.output, "public_decree": public_decree,
-                           **{f"context_{k}": v for k, v in context.items()}})],
+                           **{f"context_{k}": v for k, v in context.items()}}),
+                 ("exchange", {"messages": to_jsonable_python(result.new_messages()[1:-1])})],
                 words=words,
             )
             return result.output
@@ -178,17 +184,20 @@ async def get_hall(ctx: RunContext[Audience]) -> tuple[str, ...]:
 async def set_hall(
     ctx: RunContext[Audience], add: list[str], remove: list[str]
 ) -> dict[str, object]:
-    """有人入殿或退下时先改名单；不在京师的人加不进殿。成功时对本次加入且在殿者附档案。
+    """有人入殿或退下时先改名单；不在京师的人加不进殿。成功时附本次加入且在殿者的档案，以及各库此刻的存银。
 
-    附档与 read_records 同一固定页预算：结果带 ok、kind=person、key=本次加入且在殿者及首屏；超预算时 next 或字段
+    treasuries 按此刻殿上众人所知给：有知情者在殿的给银两数，其余为 null；动账来历用 read_records 查。
+    档案与 read_records 同一固定页预算：结果带 ok、kind=person、key=本次加入且在殿者，及首屏；超预算时 next 或字段
     read 用 read_records 按同一 kind、key 续取。附档成功时不回显殿上名单，要看名单用 get_hall。
     """
     result, changed = ctx.deps.court.set_hall(ctx.deps.night_id, add, remove)
     if changed:
         ctx.deps.on_hall(result.hall)
     if result.ok and (admitted := [name for name in add if name in result.hall]):
-        page = ctx.deps.court.read.query(ctx.deps.identity, "person", admitted)
-        return {"ok": True, "kind": "person", "key": admitted, **page}
+        identity, read = ctx.deps.identity, ctx.deps.court.read
+        # The profile carries the balances the hall now knows (#1965), all of them on this first page.
+        treasuries = {account.key: account.data.get("taels") for account in read.entities(identity, kind="account")}
+        return {"ok": True, "kind": "person", "key": admitted, "treasuries": treasuries, **read.query(identity, "person", admitted)}
     return result.model_dump()
 
 

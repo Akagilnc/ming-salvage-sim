@@ -137,7 +137,10 @@ PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), 
              "四川": (2.2652, 1.01120754225, .8427, .38, .07, .1, .18, 3, 0), "辽东 / 宁锦": (0,) * 9, "东江 / 皮岛": (0,) * 9}
 PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
 PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
-          "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+          "温体仁": {"location": "京师", "faction": "皇党", "appointments": [{"office": "礼部右侍郎", "territory": ""}]},
+          "杨嗣昌": {"location": "京师", "faction": "皇党", "appointments": [{"office": "户部郎中", "territory": ""}], "loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+# Whose each treasury is, and who else knows what it holds.
+BOOKS = {"国库": ("户部", ["阉党"]), "内库": ("內承運庫", ["阉党"]), "节慎库": ("工部", []), "常盈库": ("太仆寺", ["阉党"])}
 GATES = {"person.毛文龙.loyalty": ["<", 65], "power.后金.military_strength": [">=", 1], "fiscal.辽饷_rate.value": ["<=", 100],
          "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
 # A levy is proposed while there is none, and its end while there is one.
@@ -175,6 +178,9 @@ def settle_surroundings(content):
     with rewriting(content, "characters") as characters:
         for person in characters["characters"]:
             person.update(PEOPLE.get(person["name"], {}))
+    with rewriting(content, "official_titles") as titles:
+        for office in titles["offices"]:
+            office["department"] = {"户部郎中": "户部", "礼部右侍郎": "礼部"}.get(office["name"], office["department"])
     with rewriting(content, "events") as events:
         for event in events:
             event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))
@@ -196,6 +202,7 @@ def opening_node(tmp_path_factory, variant=None):
         cash = {"still": {"国库": 200_000}, "shortage": {}}.get(variant, CASH)
         for account in opening["accounts"]:
             account["taels"] = cash.get(account["name"], 0)
+            account["department"], account["known_to"] = BOOKS[account["name"]]
             account["payment_order"] = GUOKU_ORDER if account["name"] == "国库" else [
                 item for item in account.get("payment_order", []) if item not in GUOKU_ORDER[1:]]
         opening["world"][0].update(imperial_prestige=100 if variant == "prestige" else 20, public_support=50)

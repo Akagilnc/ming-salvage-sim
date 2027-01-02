@@ -145,8 +145,10 @@ async def court_server(
 
 
 def prior_turns(messages: list[ModelMessage]) -> str:
+    # Text beside a tool call was withdrawn from the emperor's view: no one said it.
+    spoken = [message for message in messages[:-1] if not (isinstance(message, ModelResponse) and message.tool_calls)]
     lines = [
-        part.content for message in messages[:-1] for part in message.parts
+        part.content for message in spoken for part in message.parts
         if isinstance(part, (UserPromptPart, TextPart)) and isinstance(part.content, str) and part.content.strip()
     ]
     if not lines:

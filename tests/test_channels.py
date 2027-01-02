@@ -540,6 +540,8 @@ def test_codex_scene_lands_and_streams(tmp_path: Path, monkeypatch, game_db: Pat
         assert (body.get("reasoning_effort") if interface == "chat"
                 else body.get("reasoning", {}).get("effort")) == (effort or "low")
         assert bool(body["tools"])
+        # Whatever a later line must carry is in the request itself, never the provider's stored copy.
+        assert backend not in {"api", "codex"} or interface == "chat" or body["store"] is False
     # Nothing is asked again: every agent ran once (each request carries its run).
     runs = {request.extensions["run"] for request in bodies}
     assert len(runs) == len({agent for agent, _ in runs})
