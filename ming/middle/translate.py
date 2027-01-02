@@ -39,7 +39,7 @@ from ming.middle.invoke import invoke
 from ming.middle.fields import FIELDS_BY_KIND, LEVIES, check_rigid_value
 
 CATALOGUES = ("person", "historical_event", "fiscal", "account", "office", "territory", "incumbency")
-APPOINTMENT_RULES = f"""人物来自开局名册。{"、".join(CATALOGUES)} 的声明均为 create=false。新设事务（affair）、新建军队（army）等为 create=true，已有实体为 false。
+APPOINTMENT_RULES = f"""人物来自开局名册。{"、".join(CATALOGUES)} 的声明均为 create=false。新设事务（affair）、新建军队（army）、另立势力（power）等为 create=true，已有实体为 false。
 任免只声明 incumbency：entity 用史书官名（京官如户部右侍郎、南京户部尚书；外官如陕西巡抚、保定府新城县知县）。官职、属地由目录正名或别名精确解析，同名属地须带上级全名。holders、acting 和改制对象（incumbency.multiple 或 office.multiple）按字段表填写。首次任职或单地定额由引擎创建在任记录；人物不存 office、office_region、office_type 等任职字段。
 普通官职改制和任免按 facts 顺序生效，改制本身不罢免、不迁任。{SEAT_TERRITORY}{SEAT_CAPACITY}{SEAT_INTENT}
 升转新实职即离原任；旨里写明兼领、仍管或以原官出任的才保留旧职。没有这类写明时，在同份声明里从原任 holders 去掉此人；旧职本来无在任记录不必声明。新官替换同官同地原任，不动同官别地。任免不改变人物状态、所在、在场或行程。罢去全部官职时，在同份声明中把罢官原因写进此人的 identity_description 作为处境。

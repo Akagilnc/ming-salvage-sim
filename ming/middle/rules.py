@@ -124,7 +124,7 @@ def check_rules(out: Declaration, ledger: Ledger) -> None:
                     fail(f"facts[{i}].changes[{j}].counterpart.entity", recipient.entity, "另一库", "核对借贷双方正名。")
 
 
-REFERENCE_ACTION = "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体。"
+REFERENCE_ACTION = "按 expected 类别用 read_records 查正名或参考候选填写 value，重交整份。确无该实体不得换成另一实体；势力等可新建的，在本份先以 create=true 新建。"
 MEMBER_ACTION = "people 里的名字用 read_records 查 person 正名，重交整份。确无此人不得换成另一人。"
 
 
