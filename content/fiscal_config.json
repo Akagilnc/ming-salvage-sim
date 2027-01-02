@@ -7,7 +7,7 @@
     {"key": "剿饷_rate", "value": 0, "account": "剿饷库", "kind": "rate", "budget_role": "dynamic", "note": "剿饷征收率"},
     {"key": "练饷_rate", "value": 0, "account": "练饷库", "kind": "rate", "budget_role": "dynamic", "note": "练饷征收率"},
     {"key": "盐税_base", "value": 9.1917, "kind": "base", "budget_role": "dynamic", "note": "盐课解太仓的月度定额，岁 110.3 万两，崇祯二年预算，《明史》卷256毕自严传。查私盐可增收"},
-    {"key": "盐税_rate", "value": 63.76, "kind": "rate", "budget_role": "dynamic", "note": "盐税实收率，取天启七年份京边钱粮的收足率：定额 280.5 万两，至崇祯元年九月收 178.9 万两，据彭皓；盐课与田赋同率为游戏设定"},
+    {"key": "盐税_rate", "value": 63.76, "kind": "rate", "budget_role": "dynamic", "note": "盐税实收率，取天启七年份京边钱粮的收足率，由彭皓所录定额 280.5、原欠 172.4、续完 70.8 万两算得；盐课与田赋同率为游戏设定"},
     {"key": "商税_base", "value": 2.2, "kind": "base", "budget_role": "dynamic", "note": "关税岁十六万一千两，合杂税岁十万三千两，月摊 2.2 万两；崇祯二年预算，《明史》卷256毕自严传。赃罚银另列一项"},
     {"key": "商税_rate",     "value": 100, "kind": "rate", "budget_role": "dynamic", "note": "商税实收率"},
     {"key": "皇庄_base",     "value": 12,  "kind": "base", "budget_role": "dynamic", "note": "皇庄地租月度上缴内库"},
