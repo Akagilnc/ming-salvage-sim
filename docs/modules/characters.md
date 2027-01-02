@@ -24,14 +24,10 @@
 `characters` 表 `status` 列，七个取值：
 
 - `active`：在朝，可召见。
-- `offstage`：历史上崇祯元年（1628）尚未登场的名臣（洪承畴、卢象升、杨嗣昌、史可法、孙传庭等）。**不进朝臣名册、不能召见**，等历史登场年月到了再现身。
+- `offstage`：开局不在朝（在籍、未仕）的人物；名册照列，皇帝看不到这个标记，起用与否由皇帝定。
 - `dismissed` / `imprisoned` / `exiled` / `retired` / `dead`：罢官 / 下狱 / 流戍 / 致仕 / 已故，均不能召见。
 
 `set_character_status` 是改状态的唯一入口。
-
-### 历史登场（offstage → active）
-
-`characters.json` 里 `status:"offstage"` 的人物填 `debut_year` / `debut_month`（公历，登场年月）。每月初 `GameDB.apply_historical_debuts` 自动判定：到点的 offstage 人物转 `active`，本回合起进入朝臣名册可召见，并把 `{name, office, faction}` 喂给月末推演 agent（payload `debuts_this_turn`），由邸报简述其授官到任。与 `apply_historical_deaths`（历史卒）对称。`debut_year=0` 视为开局即在场。
 
 ### 吏部铨选任命（皇帝点名补人）
 
