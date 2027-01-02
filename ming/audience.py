@@ -8,14 +8,8 @@ from uuid import UUID, uuid5
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelRequest,
-    ModelResponse,
-    TextPart,
-    SystemPromptPart,
-    UserPromptPart,
-)
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelRequest, SystemPromptPart
+from pydantic_core import to_jsonable_python
 
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, DECREE, FISCAL_SUBSTRATE, HANDLER, INTERIM, LAND_SURVEY, PEOPLE, SECRET
@@ -133,22 +127,20 @@ class Audience:
                 return turn.scene
         if night.closed:
             raise ValueError("night already closed")
-        self._turn = asyncio.create_task(self._generate(night, payload, on_delta))
+        self._turn = asyncio.create_task(self._generate(payload, on_delta))
         return await self._turn
 
     async def _generate(
-        self, night: NightView, payload: dict[str, Any], on_delta: Callable[[TextUpdate], None],
+        self, payload: dict[str, Any], on_delta: Callable[[TextUpdate], None],
     ) -> str:
         words = payload["words"]
         context = payload.get("context", {})
         public_decree = payload.get("public_decree", False)
         assert self._system is not None
+        # Each landed line as it happened, with whatever was looked up for it.
         history: list[ModelMessage] = [self._system]
-        for turn in night.turns:
-            history.extend([
-                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words, turn.context_label, turn.context_excerpt, turn.public_decree))]),
-                ModelResponse(parts=[TextPart(turn.scene)]),
-            ])
+        for line in self.court.read.facts("audit", entity_id=self.night_id, kind="exchange", date=None):
+            history.extend(ModelMessagesTypeAdapter.validate_python(line.detail["messages"]))
         count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
         session = uuid5(self.night_id, f"discard:{count}") if count else self.night_id
         try:
@@ -162,7 +154,8 @@ class Audience:
             self.court.record(
                 self.night_id,
                 [("turn", {"id": payload["turn_id"], "scene": result.output, "public_decree": public_decree,
-                           **{f"context_{k}": v for k, v in context.items()}})],
+                           **{f"context_{k}": v for k, v in context.items()}}),
+                 ("exchange", {"messages": to_jsonable_python(result.new_messages())})],
                 words=words,
             )
             return result.output

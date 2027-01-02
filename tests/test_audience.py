@@ -63,32 +63,56 @@ def assert_set_hall_page(value: dict, court, names: list[str], hall: list[str]) 
         assert {"dossier", "seed_guilt"} <= value["entities"][0]["data"].keys()
 
 
-def test_an_admission_shows_the_balances_the_hall_now_reads(player):
-    def admitting(name: str) -> tuple[dict, dict]:
-        """Each treasury the model was handed, with the balance told if any, and what the ledger holds."""
-        received: list = []
-        player.steps["scene"] = replaying([
-            ModelResponse(parts=[ToolCallPart("set_hall", {"add": [name], "remove": []}, tool_call_id="admit")]), "臣在。",
-        ], received)
-        assert player.act("say", words=f"宣{name}，问库银。") == 204
+def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(player):
+    def line(words: str, *replies) -> list[list]:
+        """Every request the model was sent for one line."""
+        requests, script = [], iter(replies)
+        player.steps["scene"] = replaying(lambda messages: requests.append(list(messages)) or next(script))
+        assert player.act("say", words=words) == 204
         player.settle()
-        _, given = tool_returns(received)["admit"]
-        accounts = player.client.app.state.web.game.court.read.entities("audit", kind="account")
-        return ({e["key"]: e["data"].get("taels") for e in given["entities"] if e["kind"] == "account"},
-                {e.key: e.data["taels"] for e in accounts})
+        return requests
 
+    def hall(call_id: str, **change) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart("set_hall", {"add": [], "remove": []} | change, tool_call_id=call_id)])
+
+    def told(request: list, call_id: str) -> dict:
+        entities = tool_returns(request)[call_id][1]["entities"]
+        return {e["key"]: e["data"].get("taels") for e in entities if e["kind"] == "account"}
+
+    def held() -> dict:
+        accounts = player.client.app.state.web.game.court.read.entities("audit", kind="account")
+        return {e.key: e.data["taels"] for e in accounts}
+
+    def parts(request: list) -> list:
+        return [(p.part_kind, p.args_as_dict() if isinstance(p, ToolCallPart) else p.content) for m in request for p in m.parts]
+
+    ledger = held()
+    names, books = dict.fromkeys(ledger), dict.fromkeys(ledger) | {"国库": ledger["国库"]}
     assert player.act("open") == 204
-    outsider, ledger = admitting("温体仁")
-    assert outsider == dict.fromkeys(ledger)  # Every treasury is known by name alone.
-    revenue, _ = admitting("杨嗣昌")  # A 户部 seat reads the 户部 treasury, and no other.
-    assert revenue == dict.fromkeys(ledger) | {"国库": ledger["国库"]}
+    assert told(line("宣温体仁。", hall("outsider", add=["温体仁"]), "臣在。")[-1], "outsider") == names
+    # A 户部 seat reads the 户部 treasury, and no other.
+    assert told(line("宣杨嗣昌。", hall("revenue", add=["杨嗣昌"]), "臣在。")[-1], "revenue") == books
+    before = line("杨嗣昌退下。", hall("leave", remove=["杨嗣昌"]), "臣告退。")[-1]
+    player.reopen()
+    after, = line("他方才怎么说？", "回万岁。")
+    assert parts(after) == [*parts(before), ("text", "臣告退。"), ("user-prompt", speech("他方才怎么说？"))]
+    assert list(tool_returns(after)) == ["outsider", "revenue", "leave"]
+    assert told(after, "revenue") == books
+    assert "dossier" in tool_returns(after)["revenue"][1]["entities"][0]["data"]
+    # It is the night's own memory: whoever reads the records is not handed it.
+    read = player.client.app.state.web.game.court.read
+    assert read.facts("audit", kind="exchange", date=None)
+    for reader in ("world", "open", "emperor", Officials(people=["王承恩", "杨嗣昌"])):
+        assert not read.facts(reader, kind="exchange", date=None)
 
     assert player.act("dismiss") == 204
     player.press()
     assert player.act("open") == 204
-    later, settled = admitting("杨嗣昌")
+    asked, answered = line("宣杨嗣昌。", hall("later", add=["杨嗣昌"]), "臣在。")
+    assert not tool_returns(asked)
+    settled = held()
     assert settled["国库"] != ledger["国库"]
-    assert later == dict.fromkeys(settled) | {"国库": settled["国库"]}
+    assert told(answered, "later") == names | {"国库": settled["国库"]}
 
 
 def scene_tool_script(case: dict) -> list:
