@@ -4,8 +4,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import case, func, select
-
 from ming.ledger import Entity, Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 from ming.middle.declaration import (
@@ -173,7 +171,7 @@ def prepare(
             if amounts:
                 record_receipts(fact, amounts, projected, known, record)
         fact_origin = {}
-        register_funding(ledger, result.facts, known, record)
+        register_payees(ledger, result.facts, known, record)
         pay_first_month(ledger, result.facts, existing, known, record)
         for event in result.decree_events:
             assert decree is not None
@@ -226,39 +224,22 @@ def funding_recipient(name: str) -> Item:
     return EntityRef(entity_type="affair", entity=name).model_dump()
 
 
-def register_funding(
-    ledger: Ledger,
-    facts: list[Fact],
-    known: Callable[[str, str], Entity],
-    record: Callable[..., None],
+def register_payees(
+    ledger: Ledger, facts: list[Fact], known: Callable[[str, str], Entity], record: Callable[..., None],
 ) -> None:
-    """Keep a funded affair in its source account's order, retaining explicit order."""
-    grants = {name: known("affair", name).data["monthly_funding"]["account"]
-              for name in changed_entities(facts, "affair", "monthly_funding")}
-    if not grants:
-        return
-    orders = func.json_each(E.data["payment_order"]).table_valued("value", "type")
-    order_value = case((orders.c.type == "object", orders.c.value), else_="{}")
-    accounts = set(grants.values())
-    for row in ledger.entities(kind="account", query=ENTITY_ROWS.with_only_columns(E.key).where(
-        select(orders.c.value).where(func.json_extract(order_value, "$.entity_type") == "affair",
-                                    func.json_extract(order_value, "$.entity").in_(grants)).exists(),
-    )):
-        accounts.add(row["key"])
-    for key in sorted(accounts):
-        account = known("account", key)
-        for name, source in grants.items():
+    """Keep a funded affair, or an expense moved to another account, in its account's order, retaining explicit order."""
+    payees: list[tuple[str, str | Item, str]] = [
+        (name, funding_recipient(name), known("affair", name).data["monthly_funding"]["account"])
+        for name in changed_entities(facts, "affair", "monthly_funding")]
+    payees += [(name, name, item["account"]) for name in changed_entities(facts, "fiscal", "account")
+               if (item := known("fiscal", name).data).get("direction") == "expense"]
+    for row in ledger.entities(kind="account") if payees else ():
+        account = known("account", row["key"])
+        for name, payee, source in payees:
             order: list[str | Item] = account.data.get("payment_order", [])
-            position = next((i for i, item in enumerate(order) if isinstance(item, dict)
-                             and item["entity_type"] == "affair" and item["entity"] == name), None)
-            if account.key == source and position is None:
-                updated = [*order, funding_recipient(name)]
-            elif account.key != source and position is not None:
-                updated = order.copy()
-                updated.pop(position)
-            else:
-                continue
-            record(account, "payment_order", {"recipient": name}, {"payment_order": updated})
+            if (payee in order) != (account.key == source):
+                record(account, "payment_order", {"recipient": name}, {
+                    "payment_order": [*order, payee] if account.key == source else [p for p in order if p != payee]})
 
 
 def pay_first_month(

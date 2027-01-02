@@ -493,7 +493,7 @@ def test_a_secret_errand_reports_or_asks(player, steps, game_db, audit, ask):
     def standing(rows):
         return {row["key"]: {f: row["data"][f] for f in ("text", "status", "status_reason", "morale", "payment_order") if f in row["data"]}
                 for row in rows}
-    paid = ["宫廷_base", "内廷俸_base", "妃嫔_base", {"entity_type": "affair", "entity": "暗查魏宅"}]
+    paid = ["宫廷_base", "内廷俸_base", "妃嫔_base", "军饷", {"entity_type": "affair", "entity": "暗查魏宅"}]
     # An errand's finds go on the case it opens and pays for, and on what open decrees deal with too.
     player.submit_facts([fact("affair", "魏宅积欠", "户部追欠。", True, text="户部追欠。", status="在办")])
     player.night(*[decree("着魏忠贤谢恩。", ["魏忠贤"]), decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏")][::-1 if ask else 1],

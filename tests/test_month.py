@@ -371,8 +371,8 @@ def test_month_keeps_debt_separate_from_reduction_and_temporary_deferral(
             )
             assert all(e["data"]["taels"] >= 0 for e in ledger["entities"] if e["kind"] == "account")
             assert rows[("region", "陕西")]["fiscal"]["settle"]["p"]["起运定额"] == pytest.approx(2.1969011325)
-            assert next(f["detail"]["gross"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_income"
-                        and f["detail"]["source"] == "陕西" and f["detail"]["category"] == "起运") == pytest.approx(case["quota"])
+            assert next(f["detail"]["gross"] for f in reversed(ledger["facts"]) if f["kind"] == "monthly_retention"
+                        and f["entity_id"] == next(e["id"] for e in ledger["entities"] if e["key"] == "陕西")) == pytest.approx(case["quota"])
             receipts = [f["detail"] for f in ledger["facts"] if f["kind"] == "received"]
             assert [
                 (r["purpose"], r["nominal"], r["actual"], r["limit_reason"])

@@ -60,8 +60,7 @@ def test_the_opening_books_agree(opening_desk):
                    if kind == "fiscal" and data.get("direction") == "expense" and "account" in data]
         accounts = {key: data for (kind, key), data in rows.items() if kind == "account"}
         for name, account in accounts.items():
-            assert sorted(account.get("payment_order", [])) == sorted(
-                [*["军饷"] * (name == "国库"), *(key for key, payer in payable if payer == name)]), name
+            assert sorted(account["payment_order"]) == sorted(["军饷", *(key for key, payer in payable if payer == name)]), name
         assert sorted(accounts["国库"]["army_order"]) == sorted(
             key for (kind, key), data in rows.items() if kind == "army" and "salary_rate" in data)
         assert all(data.get("actual_manpower", 0) <= data["manpower"] for (kind, _), data in rows.items() if kind == "army")

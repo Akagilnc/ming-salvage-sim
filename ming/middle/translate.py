@@ -49,7 +49,7 @@ _RULE_FIELDS = {
     ("region", "registered_land"), ("region", "fund_transfer"), ("world", "game_over"), ("world", "era"),
     ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
-    ("person", "identity_description"), ("army", "payment_policy"),
+    ("person", "identity_description"), ("army", "pay_account"), ("army", "payment_policy"),
     ("building", "output_metric"), ("office", "multiple"),
 }
 _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
@@ -147,8 +147,8 @@ def check(ledger: Ledger, out: Declaration, has_decree: bool) -> None:
                 )
             if key is not None:
                 fact.entity = key
-    check_fiscal(out, ledger)
     check_references(out, ledger)
+    check_fiscal(out, ledger)
     check_rules(out, ledger)
 
 
@@ -170,8 +170,8 @@ def check_funding(out: Declaration, ledger: Ledger, expenses: dict[str, str]) ->
     for key, account in expenses.items():
         if account in orders:
             orders[account].append(key)
-    if "国库" in orders:
-        orders["国库"].append("军饷")
+    for order in orders.values():
+        order.append("军饷")
     for key, grant in funding.items():
         if grant["account"] in orders:
             orders[grant["account"]].append(funding_recipient(key))
@@ -184,18 +184,22 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
         ("fiscal", "value"): ("budget_role",),
         ("fiscal", "payment_policy"): ("direction",),
         ("account", "payment_order"): ("direction", "account"),
+        ("fiscal", "account"): ("direction", "account"),
     }
     needed = dict.fromkeys(key for field in columns if field in fields for key in columns[field])
     config: Sequence[Item] = ledger.entities(kind="fiscal", query=ENTITY_ROWS.with_only_columns(
         E.key, *(E.data[key].as_string().label(key) for key in needed),
     )) if needed else []
     expenses: dict[str, str] = {r["key"]: r.get("account", "") for r in config if r.get("direction") == "expense"}
+    expenses |= {f.entity: c.value for f in out.facts for c in f.changes
+                 if (f.entity_type, c.field) == ("fiscal", "account") and f.entity in expenses}
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
+        ("fiscal", "account"): [r["key"] for r in config if r.get("account")],
         ("account", "army_order"): ["国库"],
         ("region", "fiscal_surcharge"): [
             r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(
@@ -218,7 +222,7 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
                     f"facts[{i}].entity",
                     fact.entity,
                     allowed,
-                    "对象改成 expected 里的正名，重交整份。",
+                    "写错名的，对象改成 expected 里的正名；本就不可改的，删去此项。重交整份。",
                 )
             if (fact.entity_type, change.field) == ("historical_event", "terminal_reason"):
                 if not isinstance(change.value, str) or not change.value.strip():
@@ -254,7 +258,7 @@ def check_references(out: Declaration, ledger: Ledger) -> None:
                                                      path + ".target", REFERENCE_ACTION, out.facts)
             elif isinstance(kind, tuple):
                 change.value = require_location(ledger, (kind, change.value), path, out.facts)
-            elif kind and change.value != "":
+            elif kind and (change.value != "" or change.field == "account"):  # A blank names no account to fill or draw on.
                 change.value = require_reference(ledger, (kind, change.value), path, REFERENCE_ACTION, out.facts)
     for i, report in enumerate(out.reports):
         report.entity = require_reference(
