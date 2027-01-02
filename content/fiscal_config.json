@@ -54,7 +54,7 @@
     {"key": "官俸_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "官俸发放率"},
     {"key": "工程_base", "value": 2, "kind": "base", "budget_role": "fixed", "account": "节慎库", "direction": "expense", "display": "工部", "note": "工部月度维护支出，出节慎库"},
     {"key": "工程_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "工程维护率"},
-    {"key": "赈灾_base",     "value": 0,   "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "赈灾备用", "note": "开局无固定划扣，奉旨设款"},
+    {"key": "赈灾_base",     "value": 0,   "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "display": "赈灾备用", "note": "向无常设拨款，奉旨设款"},
     {"key": "赈灾_rate",     "value": 100, "kind": "rate", "budget_role": "fixed", "note": "赈灾拨付率"},
 
     {"key": "蓟州年例_base", "value": 3.5573, "kind": "base", "budget_role": "fixed", "account": "国库", "direction": "expense", "region": "北直隶 / 京师", "display": "蓟州年例", "note": "太仓按月发本镇年例，银入 region 一省省库供驻军。欠额内有天启五年以前旧欠 8.2 万两", "arrears": 46.62, "payment_policy": {"defer": 0.63}},

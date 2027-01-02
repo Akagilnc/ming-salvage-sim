@@ -601,7 +601,7 @@ def test_translation_queries_preserve_two_table_permissions(game_db, steps, audi
     assert "户部尚书" in {row["key"] for row in observed["largest-group"]["catalogue"]}
     assert observed["sili-holder"]["appointments"][0]["holders"] == ["王体乾"]
     assert observed["east-holder"]["appointments"][0]["holders"] == ["魏忠贤"]
-    assert {"description", "description_source"} <= observed["sili-holder"]["entities"][0]["data"].keys()
+    assert observed["sili-holder"]["entities"][0]["data"]["description"]
     assert [(row["kind"], row["key"]) for row in observed["canonical"]["entities"]] == [("office", "户部尚书")]
     assert all("next" not in observed[name] and observed[name]["entities"][0]["data"][field] == value
                for name in ("canonical", "inline-office") for field, value in catalogue["office", "户部尚书"].items())

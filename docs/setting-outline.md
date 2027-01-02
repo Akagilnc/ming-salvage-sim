@@ -644,7 +644,7 @@ LLM 负责扮演人物和朝堂情境；隐藏执行评估 Agent 负责判断旨
 
 ### MVP 首批人物
 
-content/characters.json 现配 13 人，每人都带 `birth_year` / `historical_death_year` / `historical_death_month` / `status`。月初 `apply_historical_deaths` 到点自动转 dead，召见时已死/已罢/已狱者会被拦截。
+人物见 content/characters.json；下表为最初设想，历史生卒只作参考，代码不按年份安排去世。
 
 | 姓名 | 派系 | 历史生卒 | 备注 |
 | --- | --- | --- | --- |

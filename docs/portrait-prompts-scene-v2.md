@@ -1684,7 +1684,7 @@ Composition/framing: Use a pose silhouette that cannot collapse into the same de
 场景服饰：草原迁徙汗帐，倒伏无字旗幡、马群、驼队空鞍、火盆、远处车辙与雪尘、印面朝下的汗印；蒙古贵族袍、皮裘、金饰、弯刀，衣袍被西迁风沙打乱。
 专属负面：不要画成后金贝勒、不要满洲甲胄装束，不要出现骑手、牧人、随从、迁徙队列人群、背景人物、人物剪影、第二个人、背景人脸或伸进画面的手。Do not reuse the same actor face, facial structure, beard pattern, body type, pose, or silhouette as other portraits in this batch.
 
-#### 仁祖 `minister_仁祖.png`
+#### 仁祖 `minister_李倧.png`
 
 人物：仁祖，朝鲜国王，反正即位后夹在明、后金之间，经丁卯、丙子两次胡乱，终于三田渡屈膝行礼、转奉后金正朔。
 历史锚点：南汉山城被围、外援断绝后，他在三田渡雪地坛场边半跪向空营方向，尚未抬起身旁的无字封缄降书与印面朝下王印。

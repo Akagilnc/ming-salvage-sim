@@ -126,7 +126,7 @@
     "open_window": true,
     "trigger_gate": {},
     "auto_trigger": true,
-    "effect_on_trigger": {"region_delta": {"shanxi": {"population": -400000, "unrest": 6, "reason": "华北大疫核心事实：山西疫起、人口锐减（-40万，单位人/ADR 0088）、逃户动荡增加"}}}
+    "effect_on_trigger": {"region_delta": {"shanxi": {"population": -400000, "unrest": 6, "reason": "华北大疫核心事实：山西疫起、人口锐减、逃户动荡增加"}}}
   },
   {
     "title": "李自成入河南",
