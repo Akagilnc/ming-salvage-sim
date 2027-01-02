@@ -45,7 +45,7 @@ def test_opening_actors_have_person_records(opening_desk, audit):
         actors.update(row[end] for row in group for end in ("source", "target"))
     actors.update(data("minister_dossiers"))
     actors.update(power["leader"].partition("（")[0] for power in data("powers")["powers"])
-    actors.difference_update({"皇帝", "崇祯帝", "杨涟", "藏巴汗与青海蒙古诸部", "后黎朝与郑阮诸权臣"})
+    actors.difference_update({"皇帝", "杨涟", "藏巴汗与青海蒙古诸部", "后黎朝与郑阮诸权臣"})
     assert not actors - people
 
 

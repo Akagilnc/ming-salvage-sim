@@ -113,7 +113,7 @@
     {"name": "士绅",   "region_id": "guangdong", "population": 70000,    "satisfaction": 52, "leverage": 60, "agenda": "番禺南海士绅，海商家世"},
     {"name": "官僚",   "region_id": "guangdong", "population": 10000,    "satisfaction": 50, "leverage": 50, "agenda": "两广总督兼督澳门、海贸"},
     {"name": "军户",   "region_id": "guangdong", "population": 100000,   "satisfaction": 38, "leverage": 40, "agenda": "沿海卫所与抗夷"},
-    {"name": "商人",   "region_id": "guangdong", "population": 180000,   "satisfaction": 55, "leverage": 78, "agenda": "广州十三行前身、澳门番贸"},
+    {"name": "商人",   "region_id": "guangdong", "population": 180000,   "satisfaction": 55, "leverage": 78, "agenda": "广州牙行、澳门番贸"},
     {"name": "匠户",   "region_id": "guangdong", "population": 80000,    "satisfaction": 48, "leverage": 60, "agenda": "佛山铁、广州炮匠"},
     {"name": "宗藩",   "region_id": "guangdong", "population": 10000,    "satisfaction": 60, "leverage": 25, "agenda": "宗藩极少"},
     {"name": "流民",   "region_id": "guangdong", "population": 0, "satisfaction": 30, "leverage": 5, "agenda": "就食求赈，流徙谋生"},

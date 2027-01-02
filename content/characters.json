@@ -521,7 +521,7 @@
       "name": "西学",
       "satisfaction": 35,
       "leverage": 20,
-      "agenda": "引西法历算、造火器、办水利、修《崇祯历书》"
+      "agenda": "引西法历算、造火器、办水利、修订历法"
     }
   ],
   "characters": [
@@ -586,7 +586,7 @@
       "identity": 45,
       "intrigue": 76,
       "seed_guilt": {
-        "crime": "内阁大学士,为魏生祠书匾书额、党附(无血债)",
+        "crime": "内阁大学士，为魏忠贤生祠书匾书额，依附魏党；无血债",
         "severity": "轻"
       },
       "location": "京师",
@@ -693,7 +693,7 @@
       "identity": 50,
       "intrigue": 75,
       "seed_guilt": {
-        "crime": "内阁首辅,魏当国时首揆、票拟多顺魏意、署颂(身为首辅而附逆,但无直接血债故仍列五等)",
+        "crime": "内阁首辅，魏忠贤当国时票拟多顺其意、署名颂魏；无直接血债",
         "severity": "中"
       },
       "location": "京师",
@@ -799,7 +799,7 @@
       "style": "持位附阉",
       "birth_year": 0,
       "seed_guilt": {
-        "crime": "交结近侍又次等",
+        "crime": "由魏忠贤援引进身，依附内廷",
         "severity": "中"
       },
       "identity": 45,
@@ -870,7 +870,7 @@
       "identity": 80,
       "intrigue": 58,
       "seed_guilt": {
-        "crime": "无(『四正六隅十面网』主抚之争议是数年后事,不预判)",
+        "crime": "无",
         "severity": "无"
       },
       "location": "京师",
@@ -907,7 +907,7 @@
       "identity": 18,
       "intrigue": 66,
       "seed_guilt": {
-        "crime": "无(品性污点:工心计、枚卜案讦钱谦益以自进、柄国专务逢迎不引正人——《明史》列奸臣传,属品性污点非可坐之现行罪)",
+        "crime": "无（品性污点：工心计，善逢迎，排挤同僚）",
         "severity": "无"
       },
       "location": "京师",
@@ -929,7 +929,7 @@
         "钱机山"
       ],
       "personal_skills": [
-        "定逆案",
+        "典章谙熟",
         "枢机谋断",
         "清流人脉"
       ],
@@ -1013,7 +1013,7 @@
       "identity": 58,
       "intrigue": 48,
       "seed_guilt": {
-        "crime": "枚卜之争/钱柄之议中结党营私、植党排异;科场关节(钱千秋舞弊案)之讦——属轻度污点非血债,此刻无重罪可坐",
+        "crime": "浙江乡试钱千秋关节案曾受攻讦，属轻度污点，无重罪可坐",
         "severity": "轻"
       },
       "location": "苏州府常熟县",
@@ -1388,7 +1388,7 @@
       "identity": 16,
       "intrigue": 64,
       "seed_guilt": {
-        "crime": "无(品性污点:投机贪权、与温体仁合谋排钱谦益——《明史》列奸臣传,属品性污点非可坐之现行罪;首辅任内贪纵赐死是后事)",
+        "crime": "无（品性污点：投机贪权，善逢迎）",
         "severity": "无"
       },
       "location": "南京",
@@ -1531,7 +1531,7 @@
       "identity": 70,
       "intrigue": 82,
       "seed_guilt": {
-        "crime": "司礼监掌印,名位在魏之上而实附魏、党附中枢(非血手;定案时因回护天启/张皇后获网开、未与魏同诛,减罪)",
+        "crime": "司礼监掌印，名位在魏忠贤之上而实附之，党附中枢；非血手",
         "severity": "中"
       },
       "location": "京师",
@@ -1602,7 +1602,7 @@
       "identity": 100,
       "intrigue": 96,
       "seed_guilt": {
-        "crime": "乱政矫诏、构陷东林六君子/七君子、专擅东厂缇骑、立生祠秽政(皆史载可坐实,非罗织)",
+        "crime": "乱政矫诏、构陷东林六君子与七君子、专擅东厂缇骑、立生祠秽政，皆可坐实",
         "severity": "重"
       },
       "location": "京师",
@@ -1705,7 +1705,7 @@
       "personal_skills": [
         "缉拿侦缉",
         "忠勇守城",
-        "死节报国"
+        "忠勤报国"
       ],
       "loyalty": 95,
       "ability": 62,
@@ -1753,7 +1753,7 @@
       "identity": 100,
       "intrigue": 92,
       "seed_guilt": {
-        "crime": "奉圣夫人与魏表里乱宫、秽乱宫闱、害皇嗣妃嫔(史载坐实)",
+        "crime": "奉圣夫人，与魏忠贤表里乱宫、秽乱宫闱、害皇嗣妃嫔，皆可坐实",
         "severity": "重"
       },
       "location": "京师",
@@ -1857,7 +1857,7 @@
       "identity": 55,
       "intrigue": 53,
       "seed_guilt": {
-        "crime": "无(大凌河诈降、再叛、终降清皆后事,坚决不预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "location": "辽东锦州",
@@ -2010,7 +2010,7 @@
       "identity": 50,
       "intrigue": 30,
       "seed_guilt": {
-        "crime": "东江镇跋扈、虚报兵额冒饷(争议非定谳;通敌之议后世聚讼,不坐实)——存疑",
+        "crime": "东江镇跋扈、虚报兵额冒饷，争议未定，存疑",
         "severity": "轻"
       },
       "appointments": [
@@ -2079,7 +2079,7 @@
       "identity": 80,
       "intrigue": 72,
       "seed_guilt": {
-        "crime": "无(松锦战败后降清是崇祯十五年后事,铁律不预坐;此刻陕西督粮参政忠勤明臣)",
+        "crime": "无",
         "severity": "无"
       },
       "location": "陕西西安府",
@@ -2146,7 +2146,7 @@
       "status_reason": "延绥兵变弹压不力，革职候勘",
       "reason_code": "获罪削籍",
       "seed_guilt": {
-        "crime": "三边兵变弹压失机，已革职候勘；责任待勘，不预判为可坐重罪",
+        "crime": "三边兵变弹压失机，已革职候勘，责任待勘",
         "severity": "轻"
       },
       "identity": 50,
@@ -2181,7 +2181,7 @@
       "style": "依附盘踞",
       "birth_year": 0,
       "seed_guilt": {
-        "crime": "交结近侍又次等",
+        "crime": "由魏忠贤以同乡关照升迁，党附内廷",
         "severity": "中"
       },
       "identity": 42,
@@ -2376,7 +2376,7 @@
       "style": "沉静内敛",
       "birth_year": 1612,
       "status": "active",
-      "summary": "贵妃，沉静内敛，守分安命，不争宠，深得崇祯敬重。",
+      "summary": "贵妃，沉静内敛，守分安命，不争宠，深得皇上敬重。",
       "power_id": "ming",
       "location": "京师",
       "intrigue": 40,
@@ -2755,13 +2755,13 @@
       "style": "骁勇善变",
       "birth_year": 1612,
       "status": "offstage",
-      "summary": "辽东总兵吴襄之子，将门骁锐，年少未显——边镇前程系于辽事与其向背。",
+      "summary": "辽东总兵吴襄之子，将门骁锐，年少未显。",
       "power_id": "ming",
       "location": "辽东宁远",
       "identity": 45,
       "intrigue": 62,
       "seed_guilt": {
-        "crime": "无(引清入关是十余年后事,坚决不预判)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -2787,13 +2787,13 @@
       "style": "拥兵自重",
       "birth_year": 1599,
       "status": "offstage",
-      "summary": "辽东行伍出身的悍将之才，能战而难驭，秉性中有养寇自重之患。",
+      "summary": "辽东行伍出身的悍将之才，能战而难驭，惯纵部曲。",
       "power_id": "ming",
       "location": "辽东宁远",
       "identity": 50,
       "intrigue": 49,
       "seed_guilt": {
-        "crime": "无(后期拥兵自重、剽掠地方军阀化是后事,存疑不预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -2899,7 +2899,7 @@
       "style": "畏战避战",
       "birth_year": 0,
       "status": "active",
-      "summary": "崇祯倚信的知兵太监，屡监关宁、宣大军，怯战掣肘前线。",
+      "summary": "司礼监太监，通晓边镇军务，遇战先求自保。",
       "power_id": "ming",
       "location": "京师",
       "identity": 40,
@@ -2934,7 +2934,7 @@
       "identity": 82,
       "intrigue": 42,
       "seed_guilt": {
-        "crime": "无(登莱之变孔有德兵变后孙被弃市属政治替罪之后事,非现行罪,铁律不预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [
@@ -2970,7 +2970,7 @@
       "identity": 55,
       "intrigue": 46,
       "seed_guilt": {
-        "crime": "无(后任兵书因泄议和事被诛是后事)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -3032,7 +3032,7 @@
       "identity": 50,
       "intrigue": 34,
       "seed_guilt": {
-        "crime": "无(后督师剿闯朱仙镇溃败是后事,败绩非此刻之罪)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -3064,7 +3064,7 @@
       "identity": 85,
       "intrigue": 52,
       "seed_guilt": {
-        "crime": "贪吝聚敛、广田厚禄而吝啬不恤民(《明史·诸王传》;性质污点,非现行可坐之罪——按ground从轻标)",
+        "crime": "贪吝聚敛，广田厚禄而吝啬不恤民；属品性污点，无现行可坐之罪",
         "severity": "轻"
       },
       "appointments": [],
@@ -3126,7 +3126,7 @@
       "identity": 70,
       "intrigue": 46,
       "seed_guilt": {
-        "crime": "无(后为弘光帝其失政皆十余年后事,铁律不预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -3153,7 +3153,7 @@
       "style": "持正端肃",
       "birth_year": 1606,
       "status": "active",
-      "summary": "天启帝皇后、崇祯皇嫂，持正端肃；翦除魏忠贤之助力，中宫法统所重。",
+      "summary": "天启帝皇后、今上皇嫂，持正端肃，与魏忠贤、客氏素不相能；中宫法统所重。",
       "power_id": "ming",
       "location": "京师",
       "identity": 40,
@@ -3221,7 +3221,7 @@
       "style": "干练任事",
       "birth_year": 1589,
       "status": "active",
-      "summary": "东林系干练之臣，历巡抚、后入阁，长于荒政与兵事。",
+      "summary": "东林系干练之臣，长于荒政与兵事。",
       "power_id": "ming",
       "location": "京师",
       "identity": 70,
@@ -3257,7 +3257,7 @@
       "style": "钻营结党",
       "birth_year": 0,
       "status": "active",
-      "summary": "周延儒党羽，工于铨政钻营、结纳通内。",
+      "summary": "工于铨政钻营，善结纳、通内廷。",
       "power_id": "ming",
       "location": "京师",
       "identity": 35,
@@ -3290,13 +3290,13 @@
       "style": "畏咎自保",
       "birth_year": 0,
       "status": "active",
-      "summary": "崇祯朝兵部之才，能综理部务边镇；遇大敌则畏咎自保。",
+      "summary": "能综理兵部与边镇事务；遇大敌则畏咎自保。",
       "power_id": "ming",
       "location": "北直隶真定府",
       "identity": 48,
       "intrigue": 32,
       "seed_guilt": {
-        "crime": "无(后任兵书畏敌避战、自请视师服毒求免责是后事)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [
@@ -3389,10 +3389,10 @@
       "ability": 66,
       "integrity": 58,
       "courage": 62,
-      "style": "勤事剿寇",
+      "style": "勤事任劳",
       "birth_year": 0,
       "status": "offstage",
-      "summary": "原御史，因论魏忠贤削籍家居；后有剿寇军务经历。",
+      "summary": "原御史，因论魏忠贤削籍家居；熟悉地方与兵事。",
       "power_id": "ming",
       "location": "归德府永城县",
       "identity": 58,
@@ -3458,7 +3458,7 @@
       "style": "守土任事",
       "birth_year": 0,
       "status": "offstage",
-      "summary": "大同巡抚，守土任事的边镇地方之才。",
+      "summary": "守土任事的边镇地方之才。",
       "power_id": "ming",
       "location": "西安府三原县",
       "identity": 62,
@@ -3489,7 +3489,7 @@
       "style": "清正守土",
       "birth_year": 1581,
       "status": "active",
-      "summary": "清正守土之臣，历布政、巡抚，钱谷干练。",
+      "summary": "清正守土之臣，钱谷干练。",
       "power_id": "ming",
       "location": "南直隶常州府",
       "identity": 68,
@@ -3524,7 +3524,7 @@
       "style": "循谨",
       "birth_year": 0,
       "status": "active",
-      "summary": "崇祯朝布政使，预袁崇焕案周边奏议。",
+      "summary": "长于地方综理与奏牍。",
       "power_id": "ming",
       "location": "陕西西安府",
       "identity": 55,
@@ -3598,13 +3598,13 @@
       "style": "逐利善变",
       "birth_year": 1604,
       "status": "active",
-      "summary": "闽海巨商，崇祯初受抚授官，水师纵横、逐利善变；郑成功之父。",
+      "summary": "闽海巨商，水师纵横、逐利善变；郑成功之父。",
       "power_id": "ming",
       "location": "fujian",
       "identity": 70,
       "intrigue": 66,
       "seed_guilt": {
-        "crime": "出身污点:海盗/海商出身,崇祯元年受熊文灿招抚授海防游击——『盗』是事实身份污点,受抚后此刻已为明朝命官,不以现行罪论",
+        "crime": "海商兼海寇出身，聚船劫掠闽粤海面，尚未受抚",
         "severity": "轻"
       },
       "appointments": [],
@@ -3630,7 +3630,7 @@
       "style": "勤干任事",
       "birth_year": 1592,
       "status": "offstage",
-      "summary": "天启元年举人，尚未授南阳知县；有督调联络之潜力。",
+      "summary": "天启元年举人；有督调联络之潜力。",
       "power_id": "ming",
       "location": "贵州黎平府",
       "identity": 68,
@@ -3695,13 +3695,13 @@
       "style": "刚毅果决",
       "birth_year": 1624,
       "status": "offstage",
-      "summary": "郑芝龙之子，年幼颖异——海陆之才在其禀赋，长成或为闽海长城。",
+      "summary": "郑芝龙之子，年幼颖异，有海陆之才的禀赋。",
       "power_id": "ming",
       "location": "福建泉州府",
       "identity": 40,
       "intrigue": 64,
       "seed_guilt": {
-        "crime": "无(此刻仅郑芝龙之子、童子;抗清复台是数十年后事,坚决不预判)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -3726,7 +3726,7 @@
       "style": "骁勇敢战",
       "birth_year": 1620,
       "status": "offstage",
-      "summary": "陕北流民少年，骁勇而有方略——乱世或成一方名将。",
+      "summary": "陕北流民少年，骁勇而有方略。",
       "power_id": "bandits",
       "location": "shaanxi",
       "intrigue": 44,
@@ -3816,7 +3816,7 @@
       "identity": 40,
       "intrigue": 54,
       "seed_guilt": {
-        "crime": "无(此刻东江毛部将之明军武弁未叛;崇祯六年起降清是后事,务必勿预坐叛罪)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [
@@ -3852,7 +3852,7 @@
       "identity": 40,
       "intrigue": 48,
       "seed_guilt": {
-        "crime": "无(此刻东江毛部将之明军武弁未叛;后随孔有德降清是后事,勿预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [
@@ -3888,7 +3888,7 @@
       "identity": 42,
       "intrigue": 51,
       "seed_guilt": {
-        "crime": "无(此刻东江明将未叛;崇祯七年降清是后事,勿预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [
@@ -4012,20 +4012,20 @@
         "福临"
       ],
       "personal_skills": [
-        "冲龄践阼"
+        "尚无"
       ],
       "loyalty": 70,
       "ability": 60,
       "integrity": 55,
       "courage": 55,
-      "style": "冲龄之主",
+      "style": "无",
       "status": "offstage",
-      "summary": "皇太极第九子（崇祯十一年生），后金幼支。",
+      "summary": "皇太极之子，尚未出生。",
       "power_id": "houjin",
       "location": "jianzhou",
       "intrigue": 30,
       "appointments": [],
-      "identity_description": "尚未出生；后续历史人物储备，不在任"
+      "identity_description": "尚未出生"
     },
     {
       "name": "朱由榔",
@@ -4051,7 +4051,7 @@
       "identity": 50,
       "intrigue": 40,
       "seed_guilt": {
-        "crime": "无(此刻约四五岁孩童;后为永历帝南明末事,铁律不预坐)",
+        "crime": "无",
         "severity": "无"
       },
       "appointments": [],
@@ -4078,7 +4078,7 @@
       "style": "敢言持论",
       "birth_year": 0,
       "status": "active",
-      "summary": "华亭人，万历四十四年进士；天启三年授吏科给事中，崇祯即位后起兵科给事中。出处：《万历四十四年丙辰科进士履历》；《明史》卷258《许誉卿传》。",
+      "summary": "华亭人，万历四十四年进士；天启三年授吏科给事中，新君即位后起兵科给事中。",
       "power_id": "ming",
       "location": "京师",
       "intrigue": 22,
@@ -4111,7 +4111,7 @@
       "style": "刚直敢谏",
       "birth_year": 0,
       "status": "offstage",
-      "summary": "澄城人，万历四十七年进士；崇祯元年任户科给事中，上疏论吏治贪墨。出处：《明史》卷258《韩一良传》；《明季北略》卷4。",
+      "summary": "澄城人，万历四十七年进士；留心吏治贪墨，敢于直言。",
       "power_id": "ming",
       "location": "同州澄城县",
       "intrigue": 24,
