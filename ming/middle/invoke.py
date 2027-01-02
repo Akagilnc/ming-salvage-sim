@@ -88,9 +88,11 @@ def configured_model(settings: Settings, *, audience: bool = False) -> Model:
         elif settings.backend == "codex":
             model = codex_model(settings.model, settings=native_settings)
         else:
-            model = (OpenAIResponsesModel if settings.interface == "responses" else OpenAIChatModel)(
+            responses = settings.interface == "responses"
+            model = (OpenAIResponsesModel if responses else OpenAIChatModel)(
                 settings.model,
-                settings=native_settings,
+                # The ledger keeps the history; stored items expire, and a night may be taken up long after.
+                settings=cast(ModelSettings, {**(native_settings or {}), "openai_store": False}) if responses else native_settings,
                 provider=OpenAIProvider(
                     http_client=CallClient(),
                     base_url=settings.base_url, api_key=settings.api_key.strip() or "not-configured"

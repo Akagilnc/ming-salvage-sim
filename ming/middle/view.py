@@ -41,6 +41,8 @@ CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE)
 # An affair link identifies the case, not a witness. Only explicit personal
 # knowledge can add a second lookup target to a visible event.
 PERSONAL = F.detail["audience"].as_string() == "personal"
+# Kept for the audit, and for continuing the night it was said in.
+UNREAD = F.kind.in_(("refused", "exchange"))
 MONTH_OPEN_QUERY = FACT_ROWS.with_only_columns(F.position).where(
     E.kind == "calendar", F.kind == "month_open",
 ).order_by(None).order_by(F.position.desc()).limit(1).correlate(None)
@@ -521,11 +523,11 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
     if identity == "audit":
         return literal("full")
     if identity == "world":
-        return case((F.kind == "refused", None),
+        return case((UNREAD, None),
                     ((E.kind == "decree") & F.kind.in_(("deliberation", "petition")), "without_options"), else_="full")
     if identity == "open":
         # Only "full" may page the raw detail. Balances need projection before delivery.
-        return case((or_(F.kind == "refused", PERSONAL, OF_SECRET), None),
+        return case((or_(UNREAD, PERSONAL, OF_SECRET), None),
                     ((E.kind == "account") & func.json_type(F.detail, "$.changes").is_not(None), "balance"), else_="full")
     known = VISIBLE_DECREES[identity_key(identity)]
     handled = literal(identity == "emperor")
