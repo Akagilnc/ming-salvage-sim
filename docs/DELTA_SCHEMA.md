@@ -165,7 +165,7 @@ canonical 段形＝list，每项落一道加派旨：逐省累积账当回合落
 ### `fiscal_changes` — 改月度收支额度
 | 字段 | 约束 |
 |---|---|
-| `key` | **必须**非空（key 在 `fiscal_config` 表里，如 `liao_xiang_rate`）|
+| `key` | **必须**非空（key 在 `fiscal_config` 表里，如 `辽饷_rate`）|
 | `delta` | int（无损整数串 `"5"` 可）；0/缺省/null = 无操作不记拒；bool/float/坏串 → 整项拒收留痕（v0.8.x PR2-S3）|
 | `reason` | ≤120 字 |
 | `origin_ref` | **必填** `dossier:<id>` / 已授权 `affair:<id>` / `盘面自发`；每次调整独立留存来源历史 |
