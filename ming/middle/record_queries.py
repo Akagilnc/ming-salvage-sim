@@ -18,7 +18,7 @@ from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPag
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
     CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, character_input,
-    emperor_roster_visible, entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
+    entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
 if TYPE_CHECKING:
@@ -59,14 +59,10 @@ class RecordQuery:
                 F.position == opening["position"],
             ).correlate(None)
             snapshot = self.snapshot.selected_columns
-            self.snapshot = self.snapshot.where(emperor_roster_visible(snapshot.kind, snapshot.data))
             self.snapshot_ids = self.snapshot.with_only_columns(snapshot.id).cte("snapshot_ids").prefix_with("MATERIALIZED")
 
     def roster(self, query: Select[Any]) -> Select[Any]:
-        if self.identity != "emperor":
-            return query
-        query = query.where(emperor_roster_visible(E.kind, E.data))
-        if self.snapshot_ids is not None:
+        if self.identity == "emperor" and self.snapshot_ids is not None:
             query = query.where(or_(E.kind != "person", E.id.in_(select(self.snapshot_ids))))
         return query
 
@@ -339,6 +335,15 @@ class RecordQuery:
                             projected["detail"] = page.whole("detail", payload=(projected["detail"], original["detail"], source))
                     yield page.render(record if self.numeric else character_input(record))
 
+    def narrow(self, kind: str | None) -> None:
+        """What this lookup may reach. ADR 0014: a model reads a historical event only while its conditions hold, or once settled."""
+        if kind is not None:
+            self.targets = self.targets.where(E.kind == kind)
+        if kind in (None, "historical_event") and self.identity in ("world", "open"):
+            due = [event["entity"] for event in self.reader.events_due(self.reader.calendar().data)[0]]
+            self.targets = self.targets.where(or_(
+                E.kind != "historical_event", E.data["terminal_state"].as_string().is_not(None), E.key.in_(due)))
+
     def run(
         self, kind: str | None, key: str | list[str] | None, date: Item | None,
         *, scope: RecordScope, cursor: RecordCursor,
@@ -347,8 +352,7 @@ class RecordQuery:
                 (scope.region is not None or scope.level is not None) and kind not in ("territory", "person")):
             return {"status": "invalid_scope"}
         target = "incumbency" if key and kind == "office" else kind
-        if target is not None:
-            self.targets = self.targets.where(E.kind == target)
+        self.narrow(target)
         source: Callable[[RecordCursor], Generator[PageRow]]
         if key and cursor.text is not None and cursor.text.entity is not None:
             entity = cursor.text.entity
