@@ -128,17 +128,16 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
 LOSS = "central_taicang_human_loss_rate"
 
 
-def play_secret_order(player, steps, person):
-    """A month of a secret order that touches an army, a province and a person, and raises a corps of its own."""
-    words = {"暗中换将", "夜掘河堤", "私通消息", "密练新营"}
+def play_secret_order(player, steps):
+    """A month of a secret order that touches an army and a province, and raises a corps of its own."""
+    words = {"暗中换将", "夜掘河堤", "密练新营"}
     player.night(decree("密遣人往关宁、陕西。", handler="王承恩"))
     steps["work"] = works(({"secret": True}, {"facts": [
         fact("army", ARMY, status="暗中换将"), fact("region", "陕西", human_disaster="夜掘河堤"),
-        fact("person", person, personal_skills=["私通消息"]),
         fact("army", "密练新营", create=True, name="密练新营", owner_power="大明", manpower=3000),
     ]})).model()
     assert player.press()["failure"] is None
-    ledger = json.dumps([e.data for kind in ("army", "region", "person")
+    ledger = json.dumps([e.data for kind in ("army", "region")
                          for e in player.client.app.state.web.game.court.read.entities("audit", kind=kind)], ensure_ascii=False)
     assert not [word for word in words if word not in ledger]
     return words
@@ -150,7 +149,7 @@ def play_secret_order(player, steps, person):
 def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     """The ministries of revenue and war each open their own books, a censor neither; nobody reads what no book holds."""
     court = player.client.app.state.web.game.court
-    done_in_secret = play_secret_order(player, steps, other)
+    done_in_secret = play_secret_order(player, steps)
     player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
     player.settle()
     figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "account": ("taels", 7_654_321)}
@@ -161,7 +160,7 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     pin_store(court, "陕西", C_中饱=3.2178)
     pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
     pin(court, "account", 国库={"taels": 7_654_321, "known_to": []})
-    pin(court, "person", **{other: {"taels": 876_543, "ability": 90, "style": "遇事先看风色"}})
+    pin(court, "person", **{other: {"taels": 876_543}})
     sent = []
 
     def look():
@@ -196,10 +195,7 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
             for kind, page in zip(figures, (*after[:2], after[3]), strict=True)}
     assert seen == {kind: figure if kind in books else None for kind, (_, figure) in figures.items()}
-    for page in (colleague, after[4]):
-        known = page["entities"][0]["data"]
-        assert known["faction"] == court.read.entities("audit", kind="person", key=other)[0].data["faction"]
-        assert (known["ability"], known["style"]) == ("足任大事", "遇事先看风色") and "dossier" not in known
+    assert after[4] == colleague and "dossier" not in colleague["entities"][0]["data"]
     assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
     assert [(row["key"], "dossier" in row["data"]) for row in seat["context"]["linked"]["state"]] == [("郭允厚", signer == "郭允厚")]
     assert list(refusal) == ["refused"]

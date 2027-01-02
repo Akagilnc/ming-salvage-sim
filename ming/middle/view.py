@@ -32,10 +32,11 @@ EXPOSED_FIELDS = {
 # An account names its department and a fiscal item the account it runs through; the registers of our own land and
 # troops are kept by the ministries of revenue and of war. An item that runs through no account is on nobody's books.
 MING = "大明"
+MINISTRY = "户部"
 PAYER = E.id.table.alias("payer").c
 KEEPER = case(
     ((E.kind == "army") & (E.data["owner_power"].as_string() == MING), "兵部"),
-    ((E.kind == "region") & (E.data["controlled_by"].as_string() == MING), "户部"),
+    ((E.kind == "region") & (E.data["controlled_by"].as_string() == MING), MINISTRY),
     (E.kind == "fiscal", select(PAYER.data["department"].as_string()).where(
         PAYER.kind == "account", PAYER.key == E.data["account"].as_string()).scalar_subquery()),
     (E.kind == "account", E.data["department"].as_string()),
@@ -48,12 +49,12 @@ HIDDEN_TRUTH = {
         **dict.fromkeys(("hidden_land", "opening_hidden_land", "embezzlement_rate", "transit_loss_rate", "on_restore")),
         "fiscal": {"corruption": None, "settle": {
             "_note": None, "_meta": dict.fromkeys(("notes", "provisional")), "p": dict.fromkeys(("中饱率", "漂没率")),
-            "st": dict.fromkeys(("C_中饱", "C_漂没", "C_eff损耗")),
+            "st": {"C_中饱": None},
         }},
     },
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
-READ_PEOPLE: BindParameter[str] = bindparam("read_people", [], expanding=True)
+READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
 APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=True)
 HELD_BY = held_by(APPOINTED_PEOPLE)
 APPOINTMENT_ACCESS = E.id.not_in(bindparam("hidden_seats", expanding=True))
@@ -237,8 +238,6 @@ PERSON_IN_SIGHT = (
     "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
     "departure_date", "arrival_date", "travel_speed",
 )
-# What the court knows a colleague for. What he owns, owes and has to hide stays with him.
-REPUTE = ("faction", "identity", "style", "personal_skills", "ability", "integrity", "courage", "intrigue")
 
 
 def person_projection(dossier: Item, row: Item, identity: Identity, appointments: Iterable[Item], *, qualitative: bool = True) -> Item:
@@ -251,9 +250,6 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     if isinstance(identity, Officials) and row["key"] in identity.people:
         data.setdefault("seed_guilt", None)
         data["dossier"] = dossier
-        data = character_input(data) if qualitative else data
-    elif isinstance(identity, Officials):
-        data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data
     elif identity not in ("world", "open"):
         data = {k: v for k, v in data.items() if k in PERSON_IN_SIGHT}
@@ -468,10 +464,10 @@ OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FI
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
-# His own record he knows whole; of others, and on the books, only what was not done in secret.
+# On the books, only what was not done in secret.
 OFFICIAL_DATA = type_coerce(case(
     *((E.kind == kind, func.json_patch(OPEN_DATA, json.dumps(hidden))) for kind, hidden in HIDDEN_TRUTH.items()),
-    ((E.kind == "fiscal") | (E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA), else_=E.data,
+    (E.kind == "fiscal", OPEN_DATA), else_=E.data,
 ), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
