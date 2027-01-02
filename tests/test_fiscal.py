@@ -448,16 +448,21 @@ def test_money_is_not_routed_to_an_unknown_account_or_from_an_item_without_one(p
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
-def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db):
+@pytest.mark.parametrize(("home", "outpost"), [
+    ({"station": "京师"}, {"station": "北直隶 / 山海关", "station_region": "北直隶 / 京师"}),
+    ({"station": "京师", "station_region": None}, {"station": "自京师出镇宁远", "station_region": "辽东 / 宁锦"}),
+])
+def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db, home, outpost):
     with closing(Court(game_db)) as court:
         pin(court, "fiscal", central_jingyun_human_loss_rate={"value": 8})
         pin(court, "account", 国库={"payment_order": ["军饷"]})
-        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库"})
+        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库", **home},
+            **{GUANNING: {"pay_account": "国库", **outpost}})
         court.settle_accounts(court.read.calendar())
         capital, army = (court.read.entities("audit", kind="army", key=key)[0] for key in ("京营", GUANNING))
         payment, = court.read.facts("audit", kind="monthly_payment", entity_id=army.id)
         assert court.read.treasury(live=True)["国库"] == pytest.approx(16_000)
-    # The capital's own garrison draws its pay at the vault; nothing of it goes by road.
+    # The garrison in the capital draws its pay at the vault; one elsewhere in the same region is paid by road.
     assert (capital.data["month_paid"]["amount"], capital.data["arrears"]) == (4, 0)
     loss = 14.4 * (.08 + .02)
     result = figures(payment.kind, army.key, payment.detail)

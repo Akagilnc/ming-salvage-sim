@@ -7,7 +7,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.calendar import CAPITAL_REGION
+from ming.middle.calendar import CAPITAL, CAPITAL_REGION
 from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
@@ -173,7 +173,9 @@ def ministry_loss(route: str, account: Item, existing: dict[tuple[str, str], Ite
 
 def _via_jingyun(payer: Item, kind: str, recipient: Item) -> bool:
     """An army's pay from the ministry goes out by road; the garrison of the capital draws it at the vault."""
-    return ships_silver(payer) and kind == "army" and recipient.get("station") != CAPITAL_REGION
+    # The region is the recorded fact; the written station only tells the capital from the rest of its own region.
+    in_capital = (recipient.get("station_region") or CAPITAL_REGION) == CAPITAL_REGION and CAPITAL in str(recipient.get("station"))
+    return ships_silver(payer) and kind == "army" and not in_capital
 
 
 def grant_delivery(region: Entity | EntityView, paid: float, loss: float) -> tuple[Item, Item]:
