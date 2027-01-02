@@ -24,7 +24,7 @@ from ming.middle.scene import HallResult
 from ming.middle.view import Officials
 from ming.month_steps.petitions import DELIBERATION_OPTIONS
 from ming.web import create_app
-from tests.desk_models import decree, request, works
+from tests.desk_models import decree, request, told, works
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, fact, record_results, replaying, retried
 from tests.test_desk import player
@@ -207,7 +207,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     }
     assembled = record_results(queries, {i: o for i, (_, o) in returned.items()}, continuations)[multi_id]
     assert "next" not in assembled and "hall" not in assembled
-    complete = court.read.read_records(Officials(people=multi_hall), "person", names)
+    complete = told(court.read.read_records(Officials(people=multi_hall), "person", names))
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 
@@ -356,7 +356,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     assembled = record_results(queries, {i: p.model_response_object() for i, p in parts.items()}, cont)["twenty"]
     hall = client.get("/state").json()["game"]["night"]["hall"]
     assert first["treasuries"] == balances(court, hall)
-    complete = court.read.read_records(Officials(people=hall), "person", names)
+    complete = told(court.read.read_records(Officials(people=hall), "person", names))
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 

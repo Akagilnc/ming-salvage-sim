@@ -62,7 +62,7 @@ def recent_months(date: dict[str, Any]) -> tuple[dict[str, Any], ...]:
 def errand(court: Court, decree: EntityView, identity: Officials, date: dict[str, Any], item: UUID) -> dict[str, Any]:
     """Only this assignment, its products and the handler's own recent knowledge."""
     inputs = {
-        "decree": decree.model_dump(mode="json"), "item_id": str(item),
+        "decree": decree.told(), "item_id": str(item),
         "facts": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.item_facts(
             identity, item, recent_months(date))],
         "products": [f.model_dump(mode="json", exclude={"emperor_words"}) for f in court.read.facts(
@@ -103,7 +103,7 @@ def encode_inputs(court: Court, inputs: dict[str, Any]) -> str:
 
 
 def prompt(court: Court, identity: Identity, context: Any, *, date: dict[str, Any]) -> dict[str, Any]:
-    speakers = {e.key: e.model_dump(mode="json") for e in court.read.entities(
+    speakers = {e.key: e.told() for e in court.read.entities(
         identity, kind="person", key=identity.people,
     )} if isinstance(identity, Officials) and identity.people else {}
     return character_input({

@@ -10,7 +10,7 @@ from pydantic_ai.models import Model
 
 from ming.middle.appointments import APPOINTMENT_ROLES
 from ming.middle.court import Court
-from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
+from ming.middle.concepts import ACTING, GRANT_COST, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask, gather_or_raise
 from ming.middle.night import NightView
 from ming.middle.records import Materials, read_records
@@ -54,7 +54,7 @@ class Deliberations:
         deps_type=Council,
         tools=[read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, GRANT_COST, INTERIM, VERDICT, IMPERIAL_PUSH)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -88,7 +88,7 @@ class Deliberations:
         decision = backing and backing["decision_key"]
         context: dict[str, Any] = {
             **({"endorsed": backing, "reconsider": task.verdict} if backing else {}),
-            "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": council.prestige,
+            "decree": character_input(decree.told()), "imperial_prestige": council.prestige,
             "bench": council.seats, "origin_turn": turn,
         }
         if linked := council.links.get(decree.id):

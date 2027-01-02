@@ -394,7 +394,7 @@ class Records:
             yield {
                 "status": "occupied" if data["holders"] else "acting" if data["acting"] else "vacant",
                 "appointments": [{**data, "entity_id": str(visible[0]["id"]) if visible else None}],
-                "entities": [e.model_dump(mode="json") for e in (
+                "entities": [e.told() for e in (
                     self.entities(identity, kind="office", key=office) if office_view is None else office_view(office)
                 )], "facts": [],
             }

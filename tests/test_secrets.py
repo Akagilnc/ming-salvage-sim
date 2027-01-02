@@ -15,7 +15,7 @@ from ming.middle.view import Officials, character_input
 from ming.web import create_app
 from tests.test_court import record_results, reopening, replaying
 from tests.conftest import CALLS
-from tests.desk_models import WORLD_PROPOSAL, matter, matters, works, echoed, request
+from tests.desk_models import WORLD_PROPOSAL, matter, matters, works, echoed, request, told
 from tests.recorded import RECORDED, RECORDED_REPLIES
 
 
@@ -151,7 +151,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                     assert "speakers" not in data and data["context"]["bench"]
                     continue
                 # Check speakers against the task identities, not inferred prompt visibility.
-                assert data["speakers"] == [e.model_dump(mode="json") for person in identity.people
+                assert data["speakers"] == [e.model_dump(mode="json", exclude={"source"}) for person in identity.people
                                             for e in court.entities(identity, kind="person", key=person)]
                 assert all({"seed_guilt", "dossier"}.issubset(e["data"]) for e in data["speakers"])
                 assert "factions" not in data["context"]
@@ -451,7 +451,7 @@ def test_secret_orders_keep_their_readers_and_monthly_products(
                 "毕自严": "济南府淄川县", "徐光启": "松江府上海县",
             }
             assert any(f["kind"] == "departed" for f in returned["facts"])
-            assert returned == character_input(client.portal.call(court.read_records, Officials(people=[handler]), "person", ["毕自严", "徐光启"]))
+            assert returned == character_input(told(client.portal.call(court.read_records, Officials(people=[handler]), "person", ["毕自严", "徐光启"])))
         # Repeated months keep recorded knowledge without an exposure accumulator.
         for month in range(2):
             court = client.app.state.web.game.court.read
