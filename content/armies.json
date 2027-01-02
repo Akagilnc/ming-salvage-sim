@@ -235,7 +235,7 @@
       "loyalty": 34,
       "firearm_equipment": 28,
       "cannon_equipment": 0,
-      "status": "饥荒、裁驿之议和欠饷交叠，易与地方民变互相点燃。",
+      "status": "饥荒、裁驿之议和欠饷交叠，军心不稳。",
       "owner_power": "ming",
       "salary_rate": 0.708
     },
@@ -425,14 +425,14 @@
       "owner_power": "korea"
     },
     {
-      "id": "bandit_wangjiayin",
-      "name": "王嘉胤部",
-      "station": "陕西 / 清涧绥德山谷",
+      "id": "bandit_wanger",
+      "name": "王二部",
+      "station": "陕西 / 澄城白水山谷",
       "station_region": "shaanxi",
       "theater": "陕北",
-      "commander": "王嘉胤",
+      "commander": "王二",
       "controller": "自立",
-      "troop_type": "饥民、逃卒、驿卒裹挟",
+      "troop_type": "饥民、逃卒",
       "manpower": 3500,
       "supply": 22,
       "morale": 58,
@@ -443,7 +443,7 @@
       "loyalty": 42,
       "firearm_equipment": 8,
       "cannon_equipment": 0,
-      "status": "小股啸聚初成气候，若陕西赈抚失措，极易滚成大股流寇。",
+      "status": "春间破澄城杀知县，退入山中，缺粮少械，靠劫掠度日。",
       "owner_power": "bandits"
     }
   ]

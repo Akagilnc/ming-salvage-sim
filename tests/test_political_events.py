@@ -147,6 +147,25 @@ def test_an_event_past_its_last_year_no_longer_happens(player, court: Court):
     assert states == {"旧议": None, "常议": None, "迟疫": None, "常疫": "已发"}
 
 
+@pytest.mark.parametrize("ending", ["已发", "避过"])
+def test_a_rising_founds_its_own_force_and_opens_what_follows(player, court: Court, ending):
+    """No force stands before its rising; the declaration that settles the rising founds it, or nothing does."""
+    court.record(("person", "周阿大"), [("created", {})], {"name": "周阿大", "status": "active", "power_id": "大明"})
+    authored(court, "阿大起事", trigger_gate={"person.周阿大.power_id": ["==", "大明"]})
+    authored(court, "阿大出关", trigger_gate={"person.周阿大.power_id": ["!=", "大明"]})
+    rises = ending == "已发"
+    risen = [fact("power", "阿大股", create=True, leader="周阿大", military_strength=12),
+             fact("person", "周阿大", power_id="阿大股")] if rises else []
+    offered, _ = press(player, fact("historical_event", "阿大起事", terminal_state=ending), *risen)
+    assert "阿大起事" in offered and "阿大出关" not in offered
+    forces = [force.data for force in court.read.entities("audit", kind="power", key="阿大股")]
+    assert [(force["leader"], force["military_strength"]) for force in forces] == [("周阿大", 12)] * rises
+    person, = court.read.entities("audit", kind="person", key="周阿大")
+    assert person.data["power_id"] == ("阿大股" if rises else "大明")
+    offered, linked = press(player)
+    assert "阿大起事" not in offered and ("阿大出关" in offered) == ("周阿大" in linked) == rises
+
+
 @pytest.fixture
 def commander(court: Court):
     court.record(court.read.calendar().id, [("changed", {})], {"year": 1629, "month": 10})

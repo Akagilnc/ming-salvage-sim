@@ -175,12 +175,12 @@
       "奥巴": "《清史稿》太宗本纪、藩部传察哈尔与科尔沁；部众驻地按草原大区合记；开局驻地、职衔细节、派系与数值为游戏设定。",
       "张晚": "《仁祖实录》五年；月内交接、未详驻地、派系与数值按游戏设定。",
       "郑忠信": "《仁祖实录》五年；月内交接、未详驻地、派系与数值按游戏设定。",
-      "王左挂": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
-      "王大梁": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
-      "飞山虎": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
-      "大红狼": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
-      "王子顺": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
-      "苗美": "《明史》卷309流贼传；开局取乡里身份，绰号、营伍关系按游戏设定；开局驻地、职衔细节、派系与数值为游戏设定。",
+      "王左挂": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
+      "王大梁": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
+      "飞山虎": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
+      "大红狼": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
+      "王子顺": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
+      "苗美": "《明史》卷309流贼传，崇祯元年以后起事；开局取乡里身份，籍贯细节、绰号、派系与数值为游戏设定。",
       "杨鹤": "《明史》卷260；月内交接、未详驻地、派系与数值按游戏设定。",
       "王洽": "《明史》卷257；月内交接、未详驻地、派系与数值按游戏设定。",
       "孙祖寿": "《明熹宗实录》卷86、《明史》卷76；月内交接、未详驻地、派系与数值按游戏设定。",
@@ -2642,7 +2642,7 @@
     {
       "name": "王嘉胤",
       "taels": 900,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "王嘉胤"
       ],
@@ -2659,7 +2659,7 @@
       "birth_year": 0,
       "status": "active",
       "summary": "陕北府谷人，素有膂力胆识，值连年荒旱困顿乡里。",
-      "power_id": "bandits",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 48,
       "appointments": [],
@@ -2668,7 +2668,7 @@
     {
       "name": "李自成",
       "taels": 500,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "李自成"
       ],
@@ -2684,8 +2684,8 @@
       "style": "坚忍寡言",
       "birth_year": 1606,
       "status": "offstage",
-      "summary": "陕北驿卒，善骑射，靠驿站差事糊口，忧心裁驿失业。",
-      "power_id": "bandit_li_zicheng",
+      "summary": "陕北米脂人，银川驿卒，善骑射，靠驿站差事糊口。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 56,
       "appointments": [],
@@ -2694,7 +2694,7 @@
     {
       "name": "张献忠",
       "taels": 800,
-      "faction": "流寇",
+      "faction": "军队",
       "aliases": [
         "张献忠"
       ],
@@ -2711,7 +2711,7 @@
       "birth_year": 1606,
       "status": "offstage",
       "summary": "延安卫人，在延绥镇当兵，性情刚烈，熟悉边地道路。",
-      "power_id": "bandit_zhang_xianzhong",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 40,
       "appointments": [],
@@ -2784,14 +2784,14 @@
     {
       "name": "高迎祥",
       "taels": 700,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "高迎祥"
       ],
       "personal_skills": [
         "剽悍善斗",
         "骑射娴熟",
-        "乡里呼应"
+        "相马识途"
       ],
       "loyalty": 38,
       "ability": 72,
@@ -2800,8 +2800,8 @@
       "style": "剽悍敢死",
       "birth_year": 1591,
       "status": "offstage",
-      "summary": "陕北边军逃卒，性情剽悍，善聚乡人。",
-      "power_id": "bandits",
+      "summary": "陕北边军逃卒，性情剽悍，往来安塞一带。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 55,
       "appointments": [],
@@ -2810,14 +2810,14 @@
     {
       "name": "罗汝才",
       "taels": 500,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "罗汝才"
       ],
       "personal_skills": [
         "狡黠多谋",
         "善于周旋",
-        "见利合分"
+        "精打细算"
       ],
       "loyalty": 35,
       "ability": 75,
@@ -2826,8 +2826,8 @@
       "style": "狡黠多谋",
       "birth_year": 0,
       "status": "offstage",
-      "summary": "陕北流民，性情狡黠，善与各路人马周旋。",
-      "power_id": "bandits",
+      "summary": "陕北流民，性情狡黠，善与人周旋。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 52,
       "appointments": [],
@@ -3682,7 +3682,7 @@
     {
       "name": "李定国",
       "taels": 500,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "李定国"
       ],
@@ -3699,7 +3699,7 @@
       "birth_year": 1620,
       "status": "offstage",
       "summary": "陕北流民幼童，聪敏胆大。",
-      "power_id": "bandits",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 44,
       "appointments": [],
@@ -3708,7 +3708,7 @@
     {
       "name": "孙可望",
       "taels": 500,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": [
         "孙可望"
       ],
@@ -3725,7 +3725,7 @@
       "birth_year": 0,
       "status": "offstage",
       "summary": "流民少年，机敏好胜。",
-      "power_id": "bandits",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 47,
       "appointments": [],
@@ -6473,9 +6473,9 @@
     {
       "name": "王左挂",
       "taels": 270,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["王左挂", "王左掛"],
-      "personal_skills": ["聚众", "谈判"],
+      "personal_skills": ["调停说合", "膂力过人"],
       "loyalty": 47,
       "ability": 62,
       "integrity": 38,
@@ -6483,19 +6483,19 @@
       "style": "善变",
       "birth_year": 0,
       "status": "active",
-      "summary": "与边地逃卒相识，能说合乡众同进退，亦愿听官府招抚。",
-      "power_id": "bandits",
+      "summary": "宜川人，与边地逃卒相识，乡里有争执常请他说合。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 66,
       "appointments": [],
-      "identity_description": "陕北饥民头领"
+      "identity_description": "宜川乡民"
     },
     {
       "name": "王大梁",
       "taels": 160,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["王大梁"],
-      "personal_skills": ["聚众", "步战"],
+      "personal_skills": ["步行耐劳", "熟悉边路"],
       "loyalty": 49,
       "ability": 57,
       "integrity": 41,
@@ -6503,8 +6503,8 @@
       "style": "强悍",
       "birth_year": 0,
       "status": "active",
-      "summary": "有膂力，常与失粮边卒同行，熟悉河套南缘道路。",
-      "power_id": "bandits",
+      "summary": "有膂力，常与边卒往来，熟悉河套南缘道路。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 43,
       "appointments": [],
@@ -6513,9 +6513,9 @@
     {
       "name": "飞山虎",
       "taels": 95,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["飞山虎"],
-      "personal_skills": ["山战", "探路"],
+      "personal_skills": ["攀山", "探路"],
       "loyalty": 44,
       "ability": 55,
       "integrity": 36,
@@ -6524,7 +6524,7 @@
       "birth_year": 0,
       "status": "active",
       "summary": "以绰号行于乡里，熟悉山寨险径，擅带人绕行。",
-      "power_id": "bandits",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 49,
       "appointments": [],
@@ -6533,9 +6533,9 @@
     {
       "name": "大红狼",
       "taels": 110,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["大红狼"],
-      "personal_skills": ["聚众", "劫粮"],
+      "personal_skills": ["膂力过人", "猎兽"],
       "loyalty": 42,
       "ability": 54,
       "integrity": 31,
@@ -6543,19 +6543,19 @@
       "style": "凶悍",
       "birth_year": 0,
       "status": "active",
-      "summary": "以绰号与乡勇往还，遇饥荒结伴持械自保。",
-      "power_id": "bandits",
+      "summary": "以绰号行于乡里，遇饥荒随乡人四处觅食。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 45,
       "appointments": [],
-      "identity_description": "秦北饥民"
+      "identity_description": "宜川饥民"
     },
     {
       "name": "王子顺",
       "taels": 180,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["王子顺"],
-      "personal_skills": ["聚众", "筹粮"],
+      "personal_skills": ["贩运", "筹粮"],
       "loyalty": 50,
       "ability": 60,
       "integrity": 43,
@@ -6563,8 +6563,8 @@
       "style": "机警",
       "birth_year": 0,
       "status": "active",
-      "summary": "往来陕北村堡，能纠合逃荒乡众，善分粮收人。",
-      "power_id": "bandits",
+      "summary": "往来陕北村堡，帮逃荒乡众觅粮。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 58,
       "appointments": [],
@@ -6573,9 +6573,9 @@
     {
       "name": "苗美",
       "taels": 130,
-      "faction": "流寇",
+      "faction": "中立",
       "aliases": ["苗美"],
-      "personal_skills": ["结寨", "山战"],
+      "personal_skills": ["筑墙", "山行"],
       "loyalty": 49,
       "ability": 58,
       "integrity": 44,
@@ -6583,8 +6583,8 @@
       "style": "坚忍",
       "birth_year": 0,
       "status": "active",
-      "summary": "乡里多失业边兵，能合伙结寨，在山谷中择地自守。",
-      "power_id": "bandits",
+      "summary": "乡里多失业边兵，熟悉山谷村堡。",
+      "power_id": "ming",
       "location": "shaanxi",
       "intrigue": 47,
       "appointments": [],

@@ -904,7 +904,7 @@
       "grain_security": 1010,
       "gentry_resistance": 52,
       "military_pressure": 45,
-      "status": "中原流民通道，水旱、逃户和流寇苗头相互牵连。",
+      "status": "中原流民通道，水旱、逃户相互牵连。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 120,
@@ -963,7 +963,7 @@
       "grain_security": 170,
       "gentry_resistance": 42,
       "military_pressure": 55,
-      "status": "饥荒、逃卒、欠饷与民变苗头并发；岁赋多留本省，供诸藩与边镇。",
+      "status": "饥荒、逃卒、欠饷并发，春间澄城饥民杀了知县；岁赋多留本省，供诸藩与边镇。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,

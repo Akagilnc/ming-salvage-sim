@@ -129,12 +129,38 @@
     "effect_on_trigger": {"region.山西": {"population": ["+", -400000], "unrest": ["+", 6]}}
   },
   {
+    "title": "陕北饥民并起",
+    "summary": "陕西连年大饥，延绥缺饷。府谷王嘉胤、宜川王左挂、飞山虎、大红狼，安塞高迎祥与饥民王大梁等一时并起，各聚部众，分掠鄜州、延安。",
+    "trigger_year": 1628,
+    "trigger_month": 11,
+    "trigger_end_year": 1630,
+    "trigger_gate": {"person.王嘉胤.power_id": ["==", "大明"], "person.王嘉胤.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
+    "related": ["person.王左挂", "person.高迎祥", "person.王大梁"]
+  },
+  {
+    "title": "张献忠起事",
+    "summary": "六月，王嘉胤陷府谷，延绥边兵张献忠据米脂十八寨聚众响应，自成一股。",
+    "trigger_year": 1630,
+    "trigger_month": 6,
+    "trigger_end_year": 1632,
+    "trigger_gate": {"person.张献忠.power_id": ["==", "大明"], "person.张献忠.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
+  },
+  {
+    "title": "李自成起事",
+    "summary": "李自成失了驿站差事，生计断绝，与侄李过投奔舅父高迎祥，自领一队人马。",
+    "trigger_year": 1631,
+    "trigger_month": 1,
+    "trigger_end_year": 1633,
+    "trigger_gate": {"person.李自成.power_id": ["==", "大明"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
+    "related": ["person.高迎祥"]
+  },
+  {
     "title": "李自成入河南",
     "summary": "陕北流寇王嘉胤死后部众散入河南，李自成、张献忠崛起，由商洛山出河南，所过州县望风披靡。",
     "trigger_year": 1634,
     "trigger_month": 1,
     "trigger_end_year": 1636,
-    "trigger_gate": {"person.李自成.power_id": ["==", "李自成股"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70], "power.李自成股.military_strength": [">=", 35]}
+    "trigger_gate": {"person.李自成.power_id": ["!=", "大明"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
   },
   {
     "title": "松锦决战",
@@ -151,8 +177,7 @@
     "trigger_year": 1641,
     "trigger_month": 1,
     "trigger_end_year": 1643,
-    "trigger_gate": {"region.河南.controlled_by": ["==", "大明"], "region.河南.unrest": [">=", 60], "power.李自成股.military_strength": [">=", 45]},
-    "related": ["person.李自成"]
+    "trigger_gate": {"region.河南.controlled_by": ["==", "大明"], "region.河南.unrest": [">=", 60], "person.李自成.power_id": ["!=", "大明"]}
   },
   {
     "title": "开封三围",
@@ -160,8 +185,7 @@
     "trigger_year": 1642,
     "trigger_month": 9,
     "trigger_end_year": 1644,
-    "trigger_gate": {"historical_event.洛阳陷落.terminal_state": ["==", "已发"], "region.河南.controlled_by": ["==", "大明"], "region.河南.military_pressure": [">=", 70], "power.李自成股.military_strength": [">=", 55]},
-    "related": ["person.李自成"]
+    "trigger_gate": {"historical_event.洛阳陷落.terminal_state": ["==", "已发"], "region.河南.controlled_by": ["==", "大明"], "region.河南.military_pressure": [">=", 70], "person.李自成.power_id": ["!=", "大明"]}
   },
   {
     "title": "京师大疫",
@@ -179,8 +203,7 @@
     "trigger_year": 1644,
     "trigger_month": 3,
     "open_window": true,
-    "trigger_gate": {"region.北直隶 / 京师.controlled_by": ["==", "大明"], "region.北直隶 / 京师.military_pressure": [">=", 85], "army.京营.morale": ["<=", 40], "army.京营.loyalty": ["<=", 45], "power.李自成股.military_strength": [">=", 65]},
-    "related": ["person.李自成"]
+    "trigger_gate": {"region.北直隶 / 京师.controlled_by": ["==", "大明"], "region.北直隶 / 京师.military_pressure": [">=", 85], "army.京营.morale": ["<=", 40], "army.京营.loyalty": ["<=", 45], "person.李自成.power_id": ["!=", "大明"]}
   },
   {
     "title": "钱嘉征疏劾魏忠贤十大罪",
