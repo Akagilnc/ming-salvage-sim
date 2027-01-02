@@ -341,9 +341,13 @@ def test_a_secret_case_and_what_it_wrote_of_a_man_stay_with_its_handler(player, 
             fact("person", "崔呈秀", "夜半就逮。", status="下狱")]}),
         ({"secret": False, "kind": "夜旨"}, {"facts": [grant("陕西赈务"), fact("person", "魏忠贤", "面谕勤慎。")]}),
     ).model()
-    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"), decree("发内帑赈陕西。"))
-    assert player.press()["failure"] is None
+    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"), decree("发内帑赈陕西。", ["孙传庭"]))
+    player.settle()
     read = player.client.app.state.web.game.court.read
+    # Before it is promulgated an open decree is known to whom it names; a secret one is not.
+    assert {name: {d.data["text"] for d in read.entities(Officials(people=[name]), kind="decree")} for name in ("孙传庭", "魏忠贤", "毕自严")} == {
+        "孙传庭": {"发内帑赈陕西。"}, "魏忠贤": set(), "毕自严": set()}
+    assert player.press()["failure"] is None
     for reader in ("魏忠贤", "郭允厚", "毕自严", "王承恩", "public", "李若琏", "emperor"):
         identity = reader if reader in ("public", "emperor") else Officials(people=[reader])
         seen = [read.query(identity, kind, key) for kind, key in (("person", "魏忠贤"), ("account", "内库"))]

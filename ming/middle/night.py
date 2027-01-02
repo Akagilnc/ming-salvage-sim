@@ -142,7 +142,7 @@ def witnessed_nights(people: list[str] | BindParameter[str], query: Select[Any])
 
 
 def known_people(people: BindParameter[str]) -> ScalarSelect[Any]:
-    """Which of these people a decree is known to: its handler and the hall at the approval turn, not whom it concerns (#2250)."""
+    """Which of these people a decree is known to: the hall at the approval turn, and whom it names; of a secret one, only its handler (#2250)."""
     data = E.data
     night_id = func.replace(data["night_id"].as_string(), "-", "")
     turn = DECREE_HISTORY.alias().c
@@ -154,6 +154,8 @@ def known_people(people: BindParameter[str]) -> ScalarSelect[Any]:
     ).correlate_except(turns).scalar_subquery()
     attendees = hall_history(night_id, turn_position, DECREE_HISTORY)
     attendees = attendees.with_only_columns(attendees.selected_columns.person).where(attendees.selected_columns.person.in_(people))
-    handler = data["handler"].as_string()
-    readers = select(handler.label("person")).where(handler.in_(people)).correlate(E.id.table).union(attendees).subquery()
+    told = func.json_each(case(
+        (data["secret"].as_boolean(), func.json_array(data["handler"].as_string())), else_=data["people"],
+    )).table_valued("value")
+    readers = select(told.c.value.label("person")).where(told.c.value.in_(people)).correlate_except(told).union(attendees).subquery()
     return select(func.json_group_array(readers.c.person, type_=JSON)).scalar_subquery()
