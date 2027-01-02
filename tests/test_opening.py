@@ -173,7 +173,7 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         p["name"]: p
         for p in json.loads((CONTENT / "characters.json").read_text())["characters"]
     }
-    assert shown.keys() == {name for name, p in characters.items() if "尚未出生" not in p.get("identity_description", "")}
+    assert shown.keys() == characters.keys()
     for name in shown:
         # status follows emperor projection (active/offstage hidden); covered by test_web labels.
         assert {k: v for k, v in shown[name].items() if k not in {"appointments", "identity_description", "status"}} == {
@@ -184,10 +184,6 @@ def test_new_game_imports_complete_world_records_and_separates_identities(
         assert all(name in a[a["role"]] for a in shown[name]["appointments"])
         assert ("identity_description" in shown[name]) == ("identity_description" in characters[name] and not shown[name]["appointments"])
     people = {e["key"]: e["data"] for e in entities if e["kind"] == "person"}
-    for person in people.values():
-        if former := person.get("historical_office"):
-            assert former["office"] in offices
-            assert former["territory"] in {"", *(e["key"] for e in entities if e["kind"] == "territory")}
     # Whereabouts resolve on the ledger; the great region around the capital is not one.
     assert {person["location"] for person in people.values()} <= {
         e["key"] for e in entities if e["kind"] in {"region", "territory"}} - {"北直隶 / 京师"} | {""}

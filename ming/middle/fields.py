@@ -84,7 +84,6 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("person", "birth_year"): FieldRule("出生年份。", "公元年"),
     ("person", "courage"): FieldRule("胆识。", "量表点，原样记新值"),
     ("person", "faction"): FieldRule("所属派系。"),
-    ("person", "historical_office"): FieldRule("史实官职参考文字，不是现任记录。"),
     ("person", "identity"): FieldRule("人物对所属派系的认同度。", "量表点，原样记新值"),
     ("person", "identity_description"): FieldRule("人物处境；罢去全部官职时写罢官原因，在任时显示任职记录而非此文。"),
     ("person", "integrity"): FieldRule("操守。", "量表点，原样记新值"),
