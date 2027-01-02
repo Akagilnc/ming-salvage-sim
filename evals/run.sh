@@ -1,7 +1,7 @@
 #!/bin/sh
-# Run the evals from any checkout with one command: sync what the checkout asks for, then play.
+# Run an eval from any checkout with one command: sync what the checkout asks for, then play.
 #
-#     evals/run.sh
+#     evals/run.sh [appointment|fiscal]
 #
 # Needs uv, npm, Google Chrome and a signed-in codex CLI.
 set -eu
@@ -15,4 +15,4 @@ uv pip install --quiet --python .venv/bin/python -r requirements.txt -r requirem
 # ci, not install: it follows the lockfile and never rewrites it.
 npm --prefix web ci --silent
 
-exec .venv/bin/python -m evals.appointment "$@"
+exec .venv/bin/python -m "evals.${1:-appointment}"
