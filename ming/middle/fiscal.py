@@ -54,7 +54,7 @@ def _land_tax(region: EntityView, p: Parameters, arrears_rate: float) -> tuple[f
     assessed = max(p.三饷应征, base_assessed + surcharge + hidden_revenue)
     gross = max(p.三饷应征, p.起运定额 + surcharge + hidden_revenue * remit_share)
     # A remission comes off the land tax alone: the surtaxes still get what they would have got without it.
-    spared = min(p.三饷应征, (base_assessed + max(0.0, surcharge) + hidden_revenue) * (1 - arrears_rate))
+    spared = min(p.三饷应征, (base_assessed + hidden_revenue) * (1 - arrears_rate))
     return assessed, gross, max(spared, assessed * (1 - arrears_rate))
 
 
