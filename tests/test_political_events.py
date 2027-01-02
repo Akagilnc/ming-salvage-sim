@@ -103,28 +103,31 @@ def test_the_engine_brings_about_its_own_events_once(player, court: Court):
                 tuple(garrison[field] for field in ("manpower", "actual_manpower", "morale")))
 
     court.record(("region", "山西"), [("changed", {})], {"population": 900_000, "unrest": 50})
-    court.record(("army", "京营"), [("changed", {})], {"manpower": 60_000, "actual_manpower": 40_000, "morale": 44})
-    plagues = {"晋疫": {"trigger_gate": {"region.山西.unrest": [">=", 50]}},
+    court.record(("army", "京营"), [("changed", {})], {"manpower": 60_000, "actual_manpower": 40_000, "morale": 6})
+    plagues = {"晋疫": {"trigger_gate": {"region.山西.unrest": [">=", 50]}}, "又疫": {},
                "未成之疫": {"trigger_gate": {"region.山西.unrest": ["<", 50]}},
                "来年之疫": {"trigger_year": NOVEMBER["year"] + 1}}
     for key, terms in plagues.items():
         authored(court, key, auto_trigger=True, effect_on_trigger={
             "region.山西": {"population": ["+", -70_000], "unrest": ["+", 3]},
             "army.京营": {"actual_manpower": ["*", .5], "morale": ["+", -4]}}, **terms)
-    # The dead stay on the pay roster.
-    struck = {"晋疫": "已发", "未成之疫": None, "来年之疫": None}, (830_000, 53), (60_000, 20_000, 40)
+    # Two in one month both strike. The dead stay on the pay roster, and nothing falls below nothing.
+    struck = ({"晋疫": "已发", "又疫": "已发", "未成之疫": None, "来年之疫": None}, (760_000, 56), (60_000, 10_000, 0))
     # The month breaks off between the plague and the world's own call.
     player.steps["work"] = lost_once(works().model())
     assert player.press()["failure"] is not None
     assert books() == struck
     player.reopen()
+    player.client.app.state.web.game.court.record(("army", "蓟镇兵"), [("changed", {"date": NOVEMBER})], {"supply": 33})
     work = works()
     player.steps["work"], player.steps["matters"] = work.model(), matters()
     assert player.act("retry") == 204 and player.settle()["failure"] is None
     given, = work.inputs
     linked = {e["key"]: e for e in given["linked"]["state"]}
     assert linked["晋疫"]["data"]["terminal_state"] == "已发"
-    assert linked["山西"]["data"]["population"] == 830_000
+    assert linked["山西"]["data"]["population"] == 760_000
+    # Of all the month changed, only what was struck.
+    assert {key for key, e in linked.items() if e["kind"] in ("region", "army", "account")} == {"山西", "京营"}
     assert "晋疫" in {told["text"] for told in linked["山西"]["recent"]}
     assert not plagues.keys() & {e["entity"] for e in given.get("due_events", [])}
     assert not plagues.keys() & press(player)[0]

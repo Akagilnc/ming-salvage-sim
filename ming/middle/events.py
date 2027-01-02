@@ -74,7 +74,7 @@ def onset(ledger: Ledger, event: EntityView) -> Declaration:
     for ref, effects in event.data["effect_on_trigger"].items():
         kind, _, key = ref.partition(".")
         data = ledger.entities(kind=kind, key=key)[0]["data"]
-        facts.append((kind, key, {field: round(EFFECT[op](data[field], by)) for field, (op, by) in effects.items()}))
+        facts.append((kind, key, {field: max(0, round(EFFECT[op](data[field], by))) for field, (op, by) in effects.items()}))
     return Declaration.model_validate({"facts": [{
         "entity_type": kind, "entity": key, "create": False, "text": event.data["summary"],
         "changes": [{"field": field, "value": value} for field, value in changes.items()],

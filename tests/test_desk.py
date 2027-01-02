@@ -408,11 +408,16 @@ def test_a_direct_edict_is_attempted_once_whatever_the_court_says(player, steps,
 
 NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}
 MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create": False, "text": "奉旨。"}]}
+WORDED = {"facts": [{"entity_type": "army", "entity": "京营", "create": False, "text": "士气不振。", "changes": [{"field": "morale", "value": "低落"}]}]}
 
 
-@pytest.mark.parametrize("bad", [(NOT_ALLOWED, NOT_ALLOWED), (MALFORMED, MALFORMED), (MALFORMED, NOT_ALLOWED)],
-                         ids=["not allowed", "malformed", "one of each"])
-def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, bad):
+@pytest.mark.parametrize("refusal", [
+    (NOT_ALLOWED, NOT_ALLOWED, "facts[0].create"), (MALFORMED, MALFORMED, "declaration.facts[0].changes"),
+    (MALFORMED, NOT_ALLOWED, "declaration.facts[0].changes"), (WORDED, WORDED, "army.morale"),
+], ids=["not allowed", "malformed", "one of each", "words for a figure"])
+def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, refusal):
+    *bad, field = refusal
+
     def rounds(given):
         items = given["items"]
         return [[("declare", {"items": [{"id": i["id"], "declaration": pay(100) if turn and i["text"] == "着户部拨银。" else declaration}
@@ -433,8 +438,7 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     second = {k: v for r in script.results if len(r) > 1 for k, v in r[1].items()}
     undone = [(first[key], result) for key, result in second.items() if isinstance(result, dict) and result.get("unhandled")]
     assert [["next" in result for result in results] for results in undone] == [[True, False]] * 3
-    assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {
-        "declaration.facts[0].changes" if bad[0] is MALFORMED else "facts[0].create"}
+    assert {refused[0]["field"] if isinstance(refused, list) else refused["field"] for refused in (results[0]["refused"] for results in undone)} == {field}
     assert not [e for e in ledger["entities"] if e["key"] == "三边总制"]
     # What was last handed in, and why it was turned down, stays in the ledger beside the item, for the audit alone.
     kept = {f["entity_id"]: f["detail"]["result"] for f in kinds(ledger, "refused")}
