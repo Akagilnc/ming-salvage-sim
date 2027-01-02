@@ -16,6 +16,7 @@ from ming.middle.petitions import new_matter
 from ming.middle.reading import Records
 from ming.middle.records import Materials, read_records
 from ming.middle.rules import fail
+from ming.middle.translate import answer_format
 from ming.middle.view import FactView
 from ming.middle.watch import Watch
 from ming.month_steps.desk import Desk
@@ -35,12 +36,12 @@ class NewMatters(StrictModel):
 
 class Matters:
     agent = Agent(
-        name="matters", output_type=PromptedOutput(NewMatters), deps_type=Materials, tools=[read_records], retries=1,
-        instructions="""你给皇帝排案头。今天是 today，era 是现行年号。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的大事，按轻重缓急排案，其余常务留待有司。
+        name="matters", output_type=PromptedOutput(NewMatters, template=False), deps_type=Materials, tools=[read_records], retries=1,
+        instructions=["""你给皇帝排案头。今天是 today，era 是现行年号。各线已落账的公开请裁提案见 proposals。案头优先聚焦当前最紧迫的大事，按轻重缓急排案，其余常务留待有司。
 按是否同一取舍合并提案，同一署名人的同一案不得拆成两件，只有须独立裁决的不同请求才分列。title 先点明事由，不冠冗长官衔。同案主张一致的合疏，确有不同处置路线的由各自主张者并呈。
 拟 title 前先核对 linked.state 中的现职 appointments、在途 transit_to 与 status。官缺已授人或受任者正在赴任途中，不得再写成空缺待补。
 standing 是已有封驳与发回改票，保留原件，不再另列。旨意已定的事不再问，也不列要等旨意办出结果才能定的事。
-你只定题目、署名人和牵涉的人与事，各人的话由本人去写。署名的人要与这件事相干、活着、能上疏，人在外地的也可以。名字用账本正名。皇帝在等，材料够就直接交，不必先查。""",
+你只定题目、署名人和牵涉的人与事，各人的话由本人去写。署名的人要与这件事相干、活着、能上疏，人在外地的也可以。名字用账本正名。皇帝在等，材料够就直接交，不必先查。""", answer_format(NewMatters)],
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:

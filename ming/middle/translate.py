@@ -4,6 +4,7 @@ import json
 from collections.abc import Sequence
 from typing import Any, cast
 
+from pydantic import BaseModel
 from sqlalchemy import JSON, func, true, type_coerce
 from pydantic_ai.models import Model
 from pydantic_ai import (
@@ -14,6 +15,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.exceptions import ToolRetryError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, RetryFeedbackPart
+from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Item, Ledger
 from ming.middle.fiscal import levers, payable_army, settling
@@ -65,6 +67,13 @@ def _strip_titles(node: Any) -> Any:
     if isinstance(node, list):
         return [_strip_titles(item) for item in cast(list[Any], node)]
     return node
+
+
+def answer_format(output: type[BaseModel]) -> str:
+    """The library's schema prompt with the Chinese as written. The library's own copy escapes every character and
+    has no setting for it, so agents turn that copy off (`template=False`) and carry this in their instructions."""
+    schema = _strip_titles(output.model_json_schema())
+    return DEFAULT_PROMPTED_OUTPUT_TEMPLATE.format(schema=json.dumps(schema, ensure_ascii=False))
 
 
 def _compact_fields() -> Item:
@@ -277,8 +286,8 @@ def declaration_agent(instructions: str) -> Agent[TranslationMaterials, Translat
         tools=[read_records],
         name=NightDeclaration.__name__,
         deps_type=TranslationMaterials,
-        output_type=PromptedOutput(accept),
-        instructions=instructions,
+        output_type=PromptedOutput(accept, template=False),
+        instructions=[instructions, answer_format(NightDeclaration)],
         retries=1,
     )
 

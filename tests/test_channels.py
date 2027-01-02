@@ -735,6 +735,11 @@ def test_subscription_month_completes(monkeypatch, caplog, channel, game_db: Pat
             assert args[0] == "pi" and args[args.index("--thinking") + 1] == "medium"
         else:
             assert args[0] == backend and args[args.index("--thinking") + 1] == "high"
+    # Whatever the channel, a model is told the shape of its answer, in Chinese rather than escape codes.
+    told = [(request.extensions["run"][0], json.dumps(json.loads(request.content)["input"], ensure_ascii=False)) for request in bodies]
+    told += [(info["agent"], " ".join(args)) for args, info in calls]
+    assert not [agent for agent, text in told if "\\u" in text]
+    assert not [agent for agent, text in told if agent not in {"scene", "work", "rumour", "secret_report"} and "properties" not in text]
     # A completed answer is never asked for again: no request of a run repeats an earlier one.
     assert len({(request.extensions["run"], request.content) for request in bodies}) == len(bodies)
     # Only a drop after completion is logged as one; the player sees neither it nor a retry.

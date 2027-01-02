@@ -14,6 +14,7 @@ from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask, gather_or_raise
 from ming.middle.night import NightView
 from ming.middle.records import Materials, read_records
+from ming.middle.translate import answer_format
 from ming.middle.view import character_input
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import Task
@@ -50,11 +51,11 @@ def origin_turn(night: NightView, turn: int | str | None) -> dict[str, Any]:
 class Deliberations:
     agent = Agent(
         name="deliberation",
-        output_type=PromptedOutput(Deliberation),
+        output_type=PromptedOutput(Deliberation, template=False),
         deps_type=Council,
         tools=[read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions=["你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)), answer_format(Deliberation)],
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
