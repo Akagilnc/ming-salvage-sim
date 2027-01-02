@@ -2,3 +2,4 @@
 # pydantic-evals 与 pydantic-ai-slim 同版本发布，须与 requirements.txt 一起装，让两者解算到同一版本。
 playwright==1.66.1
 pydantic-evals>=2.82.0
+opentelemetry-sdk>=1.46.2

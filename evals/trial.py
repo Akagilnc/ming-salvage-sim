@@ -105,8 +105,8 @@ async def audience(page: Page, *lines: tuple[str, str]) -> None:
     # The hall may end the night itself; the closed scroll then stands where the composer was.
     retreat = page.get_by_role("button", name="退朝回殿", exact=True)
     leave = page.get_by_role("button", name="回案头", exact=True)
-    await ready(page, composer, REPLY_MS)
     for send, words in lines:
+        await ready(page, composer, REPLY_MS)
         await composer.fill(words)
         await page.get_by_role("button", name=send, exact=True).click()
         await ready(page, retreat.or_(leave).first, REPLY_MS)
@@ -116,6 +116,18 @@ async def audience(page: Page, *lines: tuple[str, str]) -> None:
     await expect(page.get_by_role("button", name="过月：").first.or_(leave).first).to_be_visible()
     if await leave.count():
         await leave.click()
+
+
+async def approve(page: Page, option_text: str) -> None:
+    """Rule on the open petition that offers this option."""
+    papers = page.get_by_role("dialog", name="奏疏", exact=True)
+    # By its label alone: another option's note can speak of the same words.
+    option = papers.locator(".decision-option").filter(has=page.locator(".decision-option-label", has_text=option_text))
+    await option.click()
+    await expect(option).to_have_attribute("aria-pressed", "true")
+    await papers.get_by_role("button", name="落朱批", exact=True).click()
+    ruled = papers.get_by_text("已批：").filter(has_text=option_text)
+    await unless_failed(page, expect(ruled).to_be_visible(timeout=REPLY_MS), REPLY_MS)
 
 
 async def pass_month(page: Page, web: Web) -> None:

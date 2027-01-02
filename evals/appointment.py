@@ -10,13 +10,13 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from playwright.async_api import Page, expect
+from playwright.async_api import Page
 from pydantic import BaseModel
 from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
 from evals.trial import (
-    DESK, REPLY_MS, Item, Played, Results, audience, audit, desks, following, laid, month_of, pass_month, played, run, sound, unless_failed,
+    DESK, Item, Played, Results, approve, audience, audit, desks, following, laid, month_of, pass_month, played, run, sound,
 )
 from ming.web import Web
 
@@ -31,17 +31,6 @@ class Appointment(BaseModel):
     person: str
     office: str
     territory: str
-
-
-async def force(page: Page) -> None:
-    """The outer court sealed the decree back; the emperor issues it over their heads, as the desk offers."""
-    papers = page.get_by_role("dialog", name="奏疏", exact=True)
-    # By its label alone: another option's note also speaks of 强颁.
-    option = papers.locator(".decision-option").filter(has=page.locator(".decision-option-label", has_text="强颁"))
-    await option.click()
-    await expect(option).to_have_attribute("aria-pressed", "true")
-    await papers.get_by_role("button", name="落朱批", exact=True).click()
-    await unless_failed(page, expect(papers.get_by_text("已批：强颁")).to_be_visible(timeout=REPLY_MS), REPLY_MS)
 
 
 def journey(records: Item, person: str) -> tuple[Item, dict[str, Item]]:
@@ -96,7 +85,8 @@ async def play(inputs: Appointment) -> Played:
             await pass_month(page, web)
             months += 1
             if turned_back(audit(web), inputs.person):
-                await force(page)
+                # The outer court sealed the decree back; the emperor issues it over their heads, as the desk offers.
+                await approve(page, "强颁")
         return months
 
     return await played(f"{inputs.send}：{inputs.words}", script)
