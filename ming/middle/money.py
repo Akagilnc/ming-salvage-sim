@@ -587,6 +587,9 @@ def record_receipts(
         # Silver a decree pays a grant travels the same road as the monthly payment.
         losses, store = grant_delivery(region, received / WAN, ministry_loss("jingyun", known(fact.entity_type, fact.entity).data, projected))
         record(region, "received", {**receipt, **losses, "actual": received - sum(losses.values()) * WAN}, store)
+    elif recipient.kind == "fiscal" and "to_account" in recipient.data:
+        fund = known("account", recipient.data["to_account"])
+        record(fund, "received", receipt, transfer_credit(fund, received))
 
 
 @dataclass(frozen=True)
@@ -627,7 +630,7 @@ class Payment:
         detail, net = self.flow(account, category, available)
         return detail, _payment_credit(self.target.data, self.date, detail["unpaid"], self.prior + net)
 
-    def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> None:
+    def pay(self, account: Entity | EntityView, category: str, record: Callable[..., None]) -> Item:
         target = self.target
         detail, received = self.settle(account.key, category, account.data["taels"] / WAN)
         grant = {"affair_id": str(target.id)} if target.kind == "affair" else {}
@@ -639,6 +642,7 @@ class Payment:
             cargo = parcel(target, {"actual": detail["paid"] * WAN, "source": detail["account"],
                                     "purpose": "按月专款", **grant}, location, {})
             record(cargo, "arrived", {"date": detail["date"], "destination": location, **grant})
+        return detail
 
 
 def _payment_credit(data: Item, date: Item, unpaid: float, amount: float) -> Item:

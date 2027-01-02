@@ -387,6 +387,35 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
+def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(player):
+    court = player.client.app.state.web.game.court
+    pin(court, "fiscal", 工程_base={"value": 5, "to_account": "常盈库"})
+    pin(court, "account", 国库={"taels": 80_000, "payment_order": ["工程_base"]})
+    pin(court, "army", 东江镇={"manpower": 10_000, "salary_rate": 1.2, "pay_account": "常盈库"})
+
+    def books():
+        stock = {a.key: a.data["taels"] / 10_000 for a in court.read.entities("audit", kind="account")}
+        item, = court.read.entities("audit", kind="fiscal", key="工程_base")
+        return stock["国库"], stock["常盈库"], item.data["arrears"]
+
+    def send(payer, taels, purpose):
+        payment = fact("account", payer, taels=-taels)
+        payment["changes"][0].update(purpose=purpose, counterpart={"entity_type": "fiscal", "entity": "工程_base"})
+        player.submit_facts([payment])
+
+    # It arrives in time for the month's own pay, 1.2 to 东江.
+    assert player.press()["failure"] is None
+    assert books() == pytest.approx((3, 5 - 1.2, 0))
+    # A decree sends part of the next month's ahead; the month then sends what there is, and owes the rest.
+    send("国库", 10_000, "当月饷")
+    assert books() == pytest.approx((2, 4.8, 0))
+    assert player.press()["failure"] is None
+    assert books() == pytest.approx((0, 4.8 + 2 - 1.2, 2))
+    send("内库", 20_000, "补欠")
+    assert books() == pytest.approx((0, 7.6, 0))
+
+
+@pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
 def test_pay_an_empty_treasury_owes_is_in_the_arrears_summary(player):
     court = player.client.app.state.web.game.court
     pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5})

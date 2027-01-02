@@ -398,7 +398,9 @@ class Accounts:
     def pay_item(self, item: EntityView, account: EntityView) -> None:
         region = self.regions_by_key.get(item.data.get("region", ""))
         if region is None:
-            self.pay(item, account, item.key)
+            paid = self.pay(item, account, item.key)["paid"]
+            if "to_account" in item.data:  # What one treasury gives another every month.
+                self.income(item, item.data["to_account"], paid, item.key)
         elif settling_province(region):  # A lost province is sent nothing, and nothing falls due to it.
             taels = account.data["taels"]
             detail, received = Payment.prepare(item, account.key, self.existing).settle(account.key, GRANT, taels / WAN)
@@ -408,5 +410,5 @@ class Accounts:
             self.record(account, "monthly_payment", detail, {"taels": max(0, taels - detail["paid"] * WAN)})
             self.record(item, "monthly_payment", detail, received)
 
-    def pay(self, target: EntityView, account: EntityView, category: str) -> None:
-        Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)
+    def pay(self, target: EntityView, account: EntityView, category: str) -> Item:
+        return Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)
