@@ -129,27 +129,31 @@ DUE, MENDING, LOSS = "官俸_base", "工程_base", "central_taicang_human_loss_r
 
 
 def play_secret_order(player, steps):
-    """A month of a secret order that touches an army, a province and an outlay, and raises a corps of its own."""
-    words = {"暗中换将", "夜掘河堤", "密练新营", "3.1416"}
+    """A month of a secret order that touches an army, a province and an outlay, raises a corps of its own and gives away a seat."""
+    pin(player.client.app.state.web.game.court, "person", 徐光启={"location": "京师", "status": "active"})
+    words = {"暗中换将", "夜掘河堤", "密练新营", "3.1416", "刑部左侍郎"}
     player.night(decree("密遣人往关宁、陕西。", handler="王承恩"))
     steps["work"] = works(({"secret": True}, {"facts": [
         fact("army", ARMY, status="暗中换将"), fact("region", "陕西", human_disaster="夜掘河堤"), fact("fiscal", MENDING, value=3.1416),
         fact("army", "密练新营", create=True, name="密练新营", owner_power="大明", manpower=3000),
+        fact("incumbency", "刑部左侍郎", holders=["徐光启"]),
     ]})).model()
     assert player.press()["failure"] is None
-    ledger = json.dumps([e.data for kind in ("army", "region", "fiscal")
+    ledger = json.dumps([e.data for kind in ("army", "region", "fiscal", "incumbency")
                          for e in player.client.app.state.web.game.court.read.entities("audit", kind=kind)], ensure_ascii=False)
     assert not [word for word in words if word not in ledger]
     return words
 
 
 @pytest.mark.parametrize("signer, other, books", [
-    ("郭允厚", "崔呈秀", ("region", "fiscal", "account")), ("段国璋", "郭允厚", ("region", "fiscal", "account")),
+    ("郭允厚", "崔呈秀", ("region", "army", "fiscal", "account")), ("段国璋", "郭允厚", ("region", "army", "fiscal", "account")),
     ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ("army",)),
     ("张文郁", "郭允厚", ("building",)), ("郭兴言", "郭允厚", ("building",)), ("来宗道", "郭允厚", ()),
 ])
 def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
-    """The ministries of revenue, war and works open their own books, and so does the 科 over each; rites has none of these."""
+    """The ministries of revenue, war and works open their own books, and so does the 科 over each; rites has none of these.
+
+    Of the armies it pays, revenue reads the pay alone. Nobody finds a seat given in secret, on the bench or elsewhere."""
     court = player.client.app.state.web.game.court
     done_in_secret = play_secret_order(player, steps)
     player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
@@ -171,7 +175,7 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     def look():
         return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
             ("region", "陕西"), ("army", ARMY), ("fiscal", DUE), ("building", "崇文门钞关"), ("account", "国库"), ("person", other), ("army", None),
-            ("fiscal", MENDING), ("fiscal", LOSS))]
+            ("fiscal", MENDING), ("fiscal", LOSS), ("army", "关宁军"))]
 
     def review(messages):
         sent[:] = messages
@@ -194,9 +198,13 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
         "actual_manpower", ": 61237", "876543", LOSS, '"risk"', *done_in_secret,
     ) if hidden in material]
     *shut, vault, colleague = returns(sent)[:6]
-    seat, *after, refusal = returns(sent)[9:]
+    seat, *after, refusal = returns(sent)[10:]
     assert [*shut, after[8]] == [{"status": "not_found"}] * 5
     assert ("entities" in after[7]) == ("fiscal" in books)
+    # A name half right finds its proper one in the reader's own books.
+    assert after[9].get("names_and_aliases", {}) == ({"army": {ARMY: []}} if "army" in books else {})
+    assert ("station" in after[1].get("entities", [{"data": {}}])[0]["data"]) == (books == ("army",))
+    assert {*books} <= {row["kind"] for row in seat["catalogue"]["catalogue"]}
     assert (ARMY in {row["key"] for row in after[6].get("catalogue", ())}) == ("army" in books)
     assert vault["entities"][0]["data"] == {"name": "国库"}
     seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
@@ -211,29 +219,36 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
 
 
 def test_hall_reads_the_books_of_the_ministers_standing_in_it(player, steps):
-    """王承恩 alone opens no ministry's books; each minister brings his own in and takes them out with him."""
-    pin(player.client.app.state.web.game.court, "region", 陕西={"registered_land": 4321.25, "hidden_land": 1234.56})
-    pin(player.client.app.state.web.game.court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
-    look = [ToolCallPart("read_records", {"kind": "region", "key": "陕西"}), ToolCallPart("read_records", {"kind": "army", "key": ARMY})]
+    """王承恩 alone opens no books; each man brings in those of the seat he holds or acts in, and takes them out with him."""
+    court, lost, serf = player.client.app.state.web.game.court, "山东", "东江镇"
+    pin(court, "region", 陕西={"registered_land": 4321.25, "hidden_land": 1234.56}, **{lost: {"controlled_by": "后金"}})
+    pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}, serf: {"owner_power": "后金"}})
+    # Commanding in 浙江 and governing one corner of 陕西, he reads neither province's.
+    pin(court, "incumbency", **{json.dumps(seat, ensure_ascii=False): roles for seat, roles in (
+        (["兵部尚书", ""], {"holders": [], "acting": ["崔呈秀"]}), (["总兵官", "浙江"], {"holders": ["崔呈秀"]}), (["巡抚", "延绥"], {"holders": ["崔呈秀"]}))})
+    pin(court, "person", 张延登={"location": "京师"})
+    look = [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
+        ("region", "陕西"), ("region", "浙江"), ("region", lost), ("army", ARMY), ("army", serf))]
     sent = []
-    scene = [look, *(step for add, remove in (("郭允厚", []), ("崔呈秀", ["郭允厚"])) for step in (
+    scene = [look, *(step for add, remove in (("郭允厚", []), ("崔呈秀", ["郭允厚"]), ("张延登", ["崔呈秀"])) for step in (
         [ToolCallPart("set_hall", {"add": [add], "remove": remove})], look))]
 
     def play(messages):
         sent[:] = messages
         played = sum(isinstance(m, ModelResponse) for m in messages)
-        return ModelResponse(parts=scene[played]) if played < len(scene) else "【崔呈秀】臣在。"
+        return ModelResponse(parts=scene[played]) if played < len(scene) else "【张延登】臣在。"
 
     steps["scene"] = replaying(play)
     assert player.act("open") == 204
-    assert player.act("say", words="先宣户部，再宣兵部。") == 204
+    assert player.act("say", words="先宣户部，再宣兵部、浙抚。") == 204
     player.settle()
-    pages = [page for page in returns(sent) if "ok" not in page]
-    seen = [page["entities"][0]["data"] if "entities" in page else page for page in pages]
-    unread = {"status": "not_found"}
-    assert seen[:2] == [unread] * 2 and seen[3:5] == [unread] * 2
-    assert (seen[2]["registered_land"], seen[5]["manpower"]) == (4321.25, 70_123)
-    assert "hidden_land" not in seen[2] and "actual_manpower" not in seen[5]
+    pages = [page["entities"][0]["data"] if "entities" in page else None for page in returns(sent) if "ok" not in page]
+    alone, revenue, war, governor = (pages[i:i + 5] for i in range(0, 20, 5))
+    assert [[page is not None for page in seen] for seen in (alone, revenue, war, governor)] == [
+        [False] * 5, [True, True, False, True, False], [False, False, False, True, False], [False, True, False, False, False]]
+    assert revenue[0]["registered_land"] == 4321.25 and revenue[3]["manpower"] == war[3]["manpower"] == 70_123
+    assert "hidden_land" not in revenue[0] and not {"actual_manpower", "loyalty"} & war[3].keys()
+    assert "station" in war[3] and "station" not in revenue[3]
 
 
 def test_empty_outer_court_leaves_open_order_to_work(player, steps):

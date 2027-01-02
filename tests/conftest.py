@@ -138,6 +138,11 @@ PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), 
 PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
 PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
           "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+# Who sits where the tests look, whoever the opening seats there; the last two offices have room for others.
+COURT = {"郭允厚": [("户部尚书", "")], "崔呈秀": [("兵部尚书", ""), ("左都御史", "")], "来宗道": [("礼部尚书", "")], "张文郁": [("工部右侍郎", "")],
+         "段国璋": [("户科都给事中", "")], "郭兴言": [("工科都给事中", "")], "张延登": [("巡抚", "浙江")], "马如蛟": [("总兵官", "浙江"), ("巡抚", "延绥")], "王体乾": [("司礼监掌印太监", "")],
+         "黄立极": [("内阁首辅", ""), ("内阁大学士", "")], "许誉卿": [("兵科给事中", "")]}
+SHARED_SEATS = ("内阁大学士", "兵科给事中")
 GATES = {"person.毛文龙.loyalty": ["<", 65], "power.后金.military_strength": [">=", 1], "fiscal.辽饷_rate.value": ["<=", 100],
          "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
 # A levy is proposed while there is none, and its end while there is one.
@@ -172,9 +177,13 @@ def settle_province(region, still):
 
 
 def settle_surroundings(content):
+    taken = {seat for seats in COURT.values() for seat in seats if seat[0] not in SHARED_SEATS}
     with rewriting(content, "characters") as characters:
         for person in characters["characters"]:
             person.update(PEOPLE.get(person["name"], {}))
+            kept = [a for a in person.get("appointments", []) if (a["office"], a["territory"]) not in taken]
+            person["appointments"] = [{"office": office, "territory": territory} for office, territory in COURT[person["name"]]
+                                      ] if person["name"] in COURT else kept
     with rewriting(content, "events") as events:
         for event in events:
             event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))
