@@ -51,11 +51,8 @@ BOOKS = ("account", "army", "building", "fiscal", "region")
 HIDDEN_TRUTH = {
     "army": {"actual_manpower": None, "loyalty": None}, "building": {"risk": None},
     "region": {
-        **dict.fromkeys(("hidden_land", "opening_hidden_land", "embezzlement_rate", "transit_loss_rate", "on_restore")),
-        "fiscal": {"corruption": None, "settle": {
-            "_note": None, "_meta": dict.fromkeys(("notes", "provisional")), "p": dict.fromkeys(("中饱率", "漂没率")),
-            "st": {"C_中饱": None},
-        }},
+        **dict.fromkeys(("hidden_land", "opening_hidden_land", "embezzlement_rate", "transit_loss_rate")),
+        "fiscal": {"corruption": None, "settle": {"p": dict.fromkeys(("中饱率", "漂没率")), "st": {"C_中饱": None}}},
     },
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))

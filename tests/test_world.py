@@ -162,7 +162,6 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
                "building": ("maintenance", 2.25), "account": ("taels", 7_654_321)}
     pin(court, "region", 陕西={
         "registered_land": 4321.25, "hidden_land": 1234.56, "embezzlement_rate": 0.2718, "transit_loss_rate": 0.1414,
-        "on_restore": {"fiscal": {"corruption": 30}},
     })
     pin_store(court, "陕西", C_中饱=3.2178)
     pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
