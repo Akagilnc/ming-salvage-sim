@@ -19,9 +19,8 @@ TITLES = "官衔严格依账本 appointments 所列现职，未任命前不得�
 UNHANDLED = "材料里有 unhandled 的，这次经办未成，照实报没有办成。"
 # Profile and bookkeeping fields; a call that needs one reads it via read_records.
 PROFILE = frozenset((
-    "id", "name", "aliases", "birth_year", "historical_death_year", "historical_death_month",
-    "seed_guilt", "style", "summary", "personal_skills", "distinction", "debut_year", "debut_month",
-    "debut_office", "historical_office", "payment_order", "army_order", "month_paid", "known_to",
+    "id", "name", "aliases", "birth_year", "seed_guilt", "style", "summary", "personal_skills", "distinction",
+    "historical_office", "payment_order", "army_order", "month_paid", "known_to",
 ))
 
 def known(court: Court, refs: dict[str, str]) -> None:
