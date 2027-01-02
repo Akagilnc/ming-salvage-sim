@@ -2755,42 +2755,42 @@
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "建极殿大学士",
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "文华殿大学士",
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "武英殿大学士",
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "文渊阁大学士",
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "东阁大学士",
       "department": "内阁",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制。"
+      "description": "按本职分掌顾问政事与章奏票拟，接受所属长官节制；大学士无定员。"
     },
     {
       "name": "宗人令",
@@ -2846,7 +2846,7 @@
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务。"
+      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务；外任督抚亦加此衔。"
     },
     {
       "name": "左副都御史",
@@ -2860,21 +2860,21 @@
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务。"
+      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务；外任督抚亦加此衔。"
     },
     {
       "name": "左佥都御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务。"
+      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务；外任督抚亦加此衔。"
     },
     {
       "name": "右佥都御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务。"
+      "description": "统理监察及所奉差遣中的纠劾百官与巡察地方事务；外任督抚亦加此衔。"
     },
     {
       "name": "都察院经历",
@@ -4809,91 +4809,91 @@
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "太傅",
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "太保",
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "少师",
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "少傅",
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "少保",
       "department": "",
       "multiple": true,
       "aliases": [],
-      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定。"
+      "description": "作为朝廷加衔或特遣职名，职掌依所奉诏命而定；无定员，不专授，不另设衙门。"
     },
     {
       "name": "太子太师",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子太傅",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子太保",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子少师",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子少傅",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子少保",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "太子宾客",
       "department": "东宫",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌储君辅导与东宫事务，接受所属长官节制。"
+      "description": "东宫辅导之衔，无定员，不专授。"
     },
     {
       "name": "南京吏部文选清吏司郎中",
@@ -8004,126 +8004,126 @@
       "department": "",
       "multiple": false,
       "aliases": [],
-      "description": "奉差护卫留都、陵寝或指定重地。"
+      "description": "奉差护卫留都、陵寝或指定重地；天寿山、湖广承天府各一员。"
     },
     {
       "name": "织造提督太监",
       "department": "",
       "multiple": false,
       "aliases": [],
-      "description": "督办南京、苏州、杭州等处御用织造。"
+      "description": "督办南京、苏州、杭州等处御用织造；三处各一员。"
     },
     {
       "name": "镇守太监",
       "department": "",
       "multiple": false,
       "aliases": [],
-      "description": "奉命驻守指定地方，监督有关军政事务。"
+      "description": "奉命驻守指定地方，监督有关军政事务；各省各镇俱设。"
     },
     {
       "name": "市舶提督太监",
       "department": "",
       "multiple": false,
       "aliases": [],
-      "description": "督理市舶事务及海外贡舶接待。"
+      "description": "督理市舶事务及海外贡舶接待；广东、福建、浙江三市舶司各一员。"
     },
     {
       "name": "监督仓场太监",
       "department": "",
       "multiple": false,
       "aliases": [],
-      "description": "监督所派仓场的粮货收贮与支放。"
+      "description": "监督所派仓场的粮货收贮与支放；各仓各场俱设。"
     },
     {
       "name": "尚服",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "司宝",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人。"
     },
     {
       "name": "典宝",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人。"
     },
     {
       "name": "掌宝",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人。"
     },
     {
       "name": "司衣",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "典衣",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "掌衣",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "司饰",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "典饰",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "掌饰",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "司仗",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "典仗",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "掌仗",
       "department": "尚服局",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌宫中服饰供奉，接受所属长官节制。"
+      "description": "按本职分掌宫中服饰供奉，接受所属长官节制；定员二人，六局职掌多已移归宦官。"
     },
     {
       "name": "王府典簿",
@@ -8291,14 +8291,14 @@
       "department": "行太仆寺",
       "multiple": true,
       "aliases": [],
-      "description": "辅佐寺卿处理地方马政事务。"
+      "description": "辅佐寺卿处理地方马政事务；定员一人，陕西、甘肃各增一员。"
     },
     {
       "name": "行太仆寺寺丞",
       "department": "行太仆寺",
       "multiple": true,
       "aliases": [],
-      "description": "协办地方马政事务。"
+      "description": "协办地方马政事务；无定员。"
     },
     {
       "name": "苑马寺卿",
@@ -8571,7 +8571,7 @@
       "department": "河泊所",
       "multiple": true,
       "aliases": [],
-      "description": "按本职分掌渔课征收，接受所属长官节制。"
+      "description": "按本职分掌渔课征收，接受所属长官节制；按课粮多寡设一至三人。"
     },
     {
       "name": "闸官",
