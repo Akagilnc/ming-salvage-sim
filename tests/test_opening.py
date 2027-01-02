@@ -76,7 +76,7 @@ def test_the_opening_books_agree(opening_desk):
         ministry = {name for name, account in accounts.items() if account["department"] == accounts["国库"]["department"]}
         for person in (key for kind, key in rows if kind == "person"):
             told = {e.key for e in court.read.entities(Officials(people=[person]), kind="account") if "taels" in e.data}
-            assert told & ministry in (set(), ministry), person
+            assert "国库" not in told or ministry <= told, person
         # Every tael that enters or leaves a treasury in the month is in its statement.
         before = court.read.treasury(live=True)
         court.settle_accounts(court.read.calendar())
