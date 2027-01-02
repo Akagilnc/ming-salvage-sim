@@ -89,15 +89,17 @@ def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(p
     ledger = held()
     names, books = dict.fromkeys(ledger), dict.fromkeys(ledger) | {"国库": ledger["国库"]}
     assert player.act("open") == 204
-    assert told(line("宣温体仁。", hall("outsider", add=["温体仁"]), "臣在。")[-1], "outsider") == names
+    asked = ModelResponse(parts=[ToolCallPart("read_records", {"kind": "account", "key": list(ledger)}, tool_call_id="asked")])
+    assert told(line("宣温体仁。", asked, hall("outsider", add=["温体仁"]), "臣在。")[-1], "outsider") == names
     # A 户部 seat reads the 户部 treasury, and no other.
     assert told(line("宣杨嗣昌。", hall("revenue", add=["杨嗣昌"]), "臣在。")[-1], "revenue") == books
     before = line("杨嗣昌退下。", hall("leave", remove=["杨嗣昌"]), "臣告退。")[-1]
     player.reopen()
     after, = line("他方才怎么说？", "回万岁。")
     assert parts(after) == [*parts(before), ("text", "臣告退。"), ("user-prompt", speech("他方才怎么说？"))]
-    assert list(tool_returns(after)) == ["outsider", "revenue", "leave"]
-    assert told(after, "revenue") == books
+    assert list(tool_returns(after)) == ["asked", "outsider", "revenue", "leave"]
+    # Each answer stands as it was given, though the hall has changed since.
+    assert told(after, "asked") == names and told(after, "revenue") == books
     assert "dossier" in tool_returns(after)["revenue"][1]["entities"][0]["data"]
     # It is the night's own memory: whoever reads the records is not handed it.
     read = player.client.app.state.web.game.court.read
