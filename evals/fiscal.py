@@ -3,7 +3,8 @@
 The player approves the ministry's loan, asks the minister of revenue how the 辽饷 gap is to be filled, stops
 陕西's 辽饷 for the famine (崇祯六年「免延安、庆阳、平凉新旧辽饷」), and passes one month. Nothing here judges prose
 or knows a figure: every check compares the ledger with itself, with the captured calls, or with the engine's own
-settlement of the same books without the exemption.
+settlement of the same books without the exemption. The rules check judges only the calls that carry those rules by
+design (RULED); it counts the others and never fails them.
 
 Run it with evals/run.sh fiscal (one game of real model calls, about six minutes); evals/trial.py says what a run
 rebuilds and keeps. This eval also keeps rounds.jsonl, every model round and tool call (the calls file holds only
