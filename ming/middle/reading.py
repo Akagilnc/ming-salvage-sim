@@ -117,11 +117,11 @@ class Records:
             return None
         return tuple(entities(self._ledger, "emperor"))
 
-    def treasury(self, *, live: bool = False) -> dict[str, int | float]:
+    def treasury(self, *, live: bool = False, identity: Identity = "audit") -> dict[str, int | float]:
         if not live and (opening := self._opening("emperor", snapshot=True)):
             if isinstance(frozen := opening["detail"].get("treasury"), dict):
                 return dict(cast(dict[str, int | float], frozen))
-        accounts = self.entities("audit", kind="account")
+        accounts = self.entities(identity, kind="account")
         # A treasury with no silver, no levy and no debt either way has nothing to show the emperor yet.
         shown = {row["account"] for row in self._ledger.read(CHARGED)}
         for account in accounts:
@@ -134,7 +134,7 @@ class Records:
         """The ministry's treasuries, however many it keeps, and the palace's; the works' and the stud's are their own."""
         return {a.key: a.data["taels"] for a in accounts if (ships_silver(a.data) or a.key == "内库") and "taels" in a.data}
 
-    def treasury_breakdown(self) -> Item | None:
+    def treasury_breakdown(self, identity: Identity = "audit") -> Item | None:
         """Routine accounts close on date. Decrees in the same balance change land on movements_date."""
         latest = self._ledger.read(select(F.date, F.position).where(F.kind == "month_accounts").order_by(F.position.desc()).limit(2))
         if not latest:
@@ -144,10 +144,10 @@ class Records:
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
         shortfall = F.detail["unpaid"].as_float() - func.coalesce(F.detail["loss"].as_float(), 0.0)
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
-        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in self._balances(self.entities("audit", kind="account"))}
+        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in self._balances(self.entities(identity, kind="account"))}
         accounts = (E.kind == "account") & E.key.in_(result)
         provincial = (E.kind == "region") & (F.kind == "monthly_payment") & (category == "军饷") & (shortfall > 1e-6)
-        flows = FACT_ROWS.order_by(None).where(accounts | provincial).with_only_columns(
+        flows = visible_facts(identity, FACT_ROWS).order_by(None).where(accounts | provincial).with_only_columns(
             E.kind.label("owner"), E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
             func.sum(shortfall).filter(F.kind == "monthly_payment", shortfall > 1e-6).label("unpaid"),
         ).group_by(E.kind, E.key, F.kind, category)
@@ -156,7 +156,7 @@ class Records:
             flows = flows.where(F.position > latest[1]["position"])
         # Provincial pay falls short because the grants did: the provinces owe it, no part of what a treasury owes.
         statement: Item = {"date": date, "movements_date": date | next_month(date), "provincial_army_unpaid": 0.0}
-        for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
+        for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows, parameters=view_parameters(self._ledger, identity)):
             if row["owner"] == "region":
                 statement["provincial_army_unpaid"] += row["unpaid"]
                 continue
@@ -165,8 +165,8 @@ class Records:
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, statement["movements_date"])).with_only_columns(E.key, F.kind, F.detail)
-        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements):
+        movements = visible_facts(identity, FACT_ROWS).order_by(None).where(accounts, _in_close(date, statement["movements_date"])).with_only_columns(E.key, F.kind, F.detail)
+        for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements, parameters=view_parameters(self._ledger, identity)):
             if row["kind"] == "monthly_payment":
                 delta = -row["detail"]["paid"]
             else:
