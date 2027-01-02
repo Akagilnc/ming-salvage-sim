@@ -486,6 +486,19 @@ def test_a_treasury_with_no_silver_levy_or_debt_is_off_the_desk_until_it_has_one
     assert player.client.get("/state").json()["game"]["treasury"].keys() == {"国库", "内库", "常盈库"}
 
 
+@pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
+def test_an_empty_treasury_owing_an_army_no_one_else_pays_is_on_the_desk(player):
+    court = player.client.app.state.web.game.court
+    pin(court, "account", 国库={"taels": 0, "payment_order": ["军饷"]})
+    pin(court, "fiscal", **{item.key: {"value": 0, "arrears": 0} for item in court.read.entities("audit", kind="fiscal")
+                            if item.data.get("account") == "国库"})
+    pin(court, "army", **{army.key: {"pay_account": ""} for army in court.read.entities("audit", kind="army")})
+    pin(court, "army", 西南土司兵={"station_region": ""})
+    state = player.press()
+    assert state["treasury_detail"]["国库"]["unpaid"]["军饷"] > 0
+    assert state["treasury"]["国库"] == 0
+
+
 @pytest.mark.parametrize(("bad", "field", "current"), [
     (fact("fiscal", "辽饷_rate", account=""), "changes[0].value", ""), (fact("army", "京营", pay_account="无此库"), "changes[0].value", "无此库"),
     (fact("fiscal", "盐税_base", account="内库"), "entity", "盐税_base")])
