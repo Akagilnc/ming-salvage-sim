@@ -496,15 +496,14 @@ def test_money_is_not_routed_to_an_unknown_account_or_from_an_item_without_one(p
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
-@pytest.mark.parametrize(("home", "outpost"), [
-    ({"station": "京师"}, {"station": "北直隶 / 山海关", "station_region": "北直隶 / 京师"}),
-    ({"station": "京师", "station_region": None}, {"station": "自京师出镇宁远", "station_region": "辽东 / 宁锦"}),
-])
-def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db, home, outpost):
+@pytest.mark.parametrize("outpost", [
+    {"station": "北直隶 / 山海关", "station_region": "北直隶 / 京师"}, {"station": "自京师出镇宁远", "station_region": "辽东 / 宁锦"},
+    {"station": "自京师出镇宁远", "station_region": None}])  # A region not recorded is not taken for the capital's.
+def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db, outpost):
     with closing(Court(game_db)) as court:
         pin(court, "fiscal", central_jingyun_human_loss_rate={"value": 8})
         pin(court, "account", 国库={"payment_order": ["军饷"]})
-        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库", **home},
+        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库", "station": "京师"},
             **{GUANNING: {"pay_account": "国库", **outpost}})
         court.settle_accounts(court.read.calendar())
         capital, army = (court.read.entities("audit", kind="army", key=key)[0] for key in ("京营", GUANNING))
