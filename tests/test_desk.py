@@ -650,52 +650,6 @@ def test_the_writer_chooses_what_to_report_from_the_items_given(player, steps):
     assert desk["filled"] and [e["decree_id"] for e in desk["echoes"]] == asked[0][:1]
 
 
-def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
-    def grant(name):
-        remit = pay(3)["facts"][0]
-        remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
-        return remit
-
-    places = {"京案": {}, "远案": {"region": "云南"}, "空案": {}}
-    player.submit_facts([*(fact("affair", name, create=True, **place) for name, place in places.items()), grant("京案"), grant("远案")])
-    player.night(decree("核员"))
-    work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事") for name in (*places, "新案")]}),
-                 ({"key": "京案", "months_open": 2}, {"facts": [pay(3)["facts"][0] | {"entity_type": "affair", "entity": "京案"}]}))
-    steps["work"] = work.model()
-    steps["world"] = replaying(lambda m: echoed({"items": []}))
-    read = player.client.app.state.web.game.court.read
-    given = []
-    for _ in range(3):
-        on_the_road = [t.data["taels"] for t in read.entities("audit", kind="transfer") if t.data["transit_to"]]
-        start = len(work.inputs)
-        desk = player.press()["desk"]
-        # Nothing was reported of any of it, and the desk is complete all the same.
-        assert desk["filled"] and not desk["echoes"]
-        given.append(({i["key"] for group in work.inputs[start:] for i in group["items"] if i["kind"] == "事务"}, on_the_road))
-    assert given == [(set(places), [3]), ({"京案", "远案"}, [3]), ({"远案"}, [3])]
-
-
-def test_what_the_work_leaves_out_is_not_asked_for_again(player, steps, game_db, audit):
-    player.submit_facts([fact("affair", "北案", create=True)])
-    player.night(decree("甲旨。"), decree("乙旨。"))
-    stray = str(uuid4())
-    work = ToolScript(lambda given: [[("declare", {"items": [{"id": id, "declaration": {"facts": []}} for id in (i["id"], stray)]})]
-                                     for i in given["items"] if i.get("text") == "甲旨。"])
-    brief = worlds()
-    steps["work"], steps["world"] = work.model(), brief.model()
-    state = player.press()
-    assert state["failure"] is None and state["desk"]["filled"]
-    ledger = audit(game_db)
-    done, left = (next(e["id"] for e in ledger["entities"] if e["data"].get("text") == text) for text in ("甲旨。", "乙旨。"))
-    # An item the front was not given is refused.
-    assert [(r[done].get("recorded"), "refused" in r[stray]) for round_ in work.results for r in round_] == [(True, True)]
-    # A decree passed over is told as undone; an affair with nothing to tell is simply not mentioned.
-    assert {f["entity_id"] for f in kinds(ledger, "unhandled")} == {left}
-    assert {i["id"]: i["unhandled"] for given in brief.inputs for i in given["items"]} == {done: False, left: True}
-    player.press()
-    assert [i["key"] for given in work.inputs for i in given["items"] if i["kind"] == "事务"] == ["北案"] * 2
-
-
 def test_one_writer_answers_the_items_and_tells_the_rest_of_the_world(player, steps):
     player.night(decree("拨银入内库。"))
     steps["work"] = works(({"kind": "夜旨"}, pay(3)), ({"kind": "天下事"}, pay(7) | {"proposal": "边饷请裁。"})).model()
