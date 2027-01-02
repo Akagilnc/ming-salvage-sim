@@ -116,7 +116,7 @@
     "trigger_year": 1639,
     "trigger_month": 5,
     "trigger_end_year": 1641,
-    "trigger_gate": {"historical_event.张献忠起事.terminal_state": ["==", "已发"], "person.张献忠.power_id": ["==", "大明"], "person.张献忠.loyalty": ["<=", 50], "person.张献忠.location": ["==", "湖广"], "region.湖广.unrest": [">=", 45]}
+    "trigger_gate": {"historical_event.张献忠起事.terminal_state": ["==", "已发"], "person.张献忠.power_id": ["==", "大明"], "person.张献忠.status": ["==", "active"], "person.张献忠.loyalty": ["<=", 50], "person.张献忠.location": ["==", "湖广"], "region.湖广.unrest": [">=", 45]}
   },
   {
     "title": "华北大疫起",
@@ -134,7 +134,7 @@
     "trigger_year": 1628,
     "trigger_month": 11,
     "trigger_end_year": 1630,
-    "trigger_gate": {"person.王嘉胤.power_id": ["==", "大明"], "person.王嘉胤.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
+    "trigger_gate": {"person.王嘉胤.power_id": ["==", "大明"], "person.王嘉胤.status": ["==", "active"], "person.王嘉胤.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
     "related": ["person.王左挂", "person.飞山虎", "person.大红狼", "person.高迎祥", "person.王大梁"]
   },
   {
@@ -143,7 +143,7 @@
     "trigger_year": 1630,
     "trigger_month": 6,
     "trigger_end_year": 1632,
-    "trigger_gate": {"person.张献忠.power_id": ["==", "大明"], "person.张献忠.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
+    "trigger_gate": {"person.张献忠.power_id": ["==", "大明"], "person.张献忠.status": ["==", "active"], "person.张献忠.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
   },
   {
     "title": "李自成起事",
@@ -151,7 +151,7 @@
     "trigger_year": 1631,
     "trigger_month": 1,
     "trigger_end_year": 1633,
-    "trigger_gate": {"person.李自成.power_id": ["==", "大明"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
+    "trigger_gate": {"person.李自成.power_id": ["==", "大明"], "person.李自成.status": ["==", "active"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
     "related": ["person.高迎祥"]
   },
   {
@@ -160,7 +160,7 @@
     "trigger_year": 1634,
     "trigger_month": 1,
     "trigger_end_year": 1636,
-    "trigger_gate": {"person.李自成.power_id": ["!=", "大明"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
+    "trigger_gate": {"person.李自成.power_id": ["!=", "大明"], "person.李自成.status": ["==", "active"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]}
   },
   {
     "title": "松锦决战",
@@ -177,7 +177,7 @@
     "trigger_year": 1641,
     "trigger_month": 1,
     "trigger_end_year": 1643,
-    "trigger_gate": {"region.河南.controlled_by": ["==", "大明"], "region.河南.unrest": [">=", 60], "person.李自成.power_id": ["!=", "大明"]}
+    "trigger_gate": {"region.河南.controlled_by": ["==", "大明"], "region.河南.unrest": [">=", 60], "person.李自成.power_id": ["!=", "大明"], "person.李自成.status": ["==", "active"]}
   },
   {
     "title": "开封三围",
@@ -185,7 +185,7 @@
     "trigger_year": 1642,
     "trigger_month": 9,
     "trigger_end_year": 1644,
-    "trigger_gate": {"historical_event.洛阳陷落.terminal_state": ["==", "已发"], "region.河南.controlled_by": ["==", "大明"], "region.河南.military_pressure": [">=", 70], "person.李自成.power_id": ["!=", "大明"]}
+    "trigger_gate": {"historical_event.洛阳陷落.terminal_state": ["==", "已发"], "region.河南.controlled_by": ["==", "大明"], "region.河南.military_pressure": [">=", 70], "person.李自成.power_id": ["!=", "大明"], "person.李自成.status": ["==", "active"]}
   },
   {
     "title": "京师大疫",
@@ -203,7 +203,7 @@
     "trigger_year": 1644,
     "trigger_month": 3,
     "open_window": true,
-    "trigger_gate": {"region.北直隶 / 京师.controlled_by": ["==", "大明"], "region.北直隶 / 京师.military_pressure": [">=", 85], "army.京营.morale": ["<=", 40], "army.京营.loyalty": ["<=", 45], "person.李自成.power_id": ["!=", "大明"]}
+    "trigger_gate": {"region.北直隶 / 京师.controlled_by": ["==", "大明"], "region.北直隶 / 京师.military_pressure": [">=", 85], "army.京营.morale": ["<=", 40], "army.京营.loyalty": ["<=", 45], "person.李自成.power_id": ["!=", "大明"], "person.李自成.status": ["==", "active"]}
   },
   {
     "title": "钱嘉征疏劾魏忠贤十大罪",
