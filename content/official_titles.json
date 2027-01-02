@@ -2025,7 +2025,7 @@
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "都察院司务",
@@ -3687,7 +3687,7 @@
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "南京通政使",
@@ -5805,182 +5805,182 @@
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京浙江道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "江西道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京江西道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "湖广道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京湖广道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "陕西道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京陕西道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "广东道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京广东道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "山东道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京山东道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "福建道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京福建道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "河南道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京河南道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "山西道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京山西道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "四川道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京四川道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "广西道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京广西道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "贵州道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京贵州道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "云南道监察御史",
       "department": "都察院",
       "multiple": true,
       "aliases": [],
-      "description": "巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "纠劾百官，巡察地方。"
     },
     {
       "name": "南京云南道监察御史",
       "department": "南京都察院",
       "multiple": true,
       "aliases": [],
-      "description": "在留都巡察、纠核纠劾百官与巡察地方事务。"
+      "description": "在留都纠劾百官，巡察地方。"
     },
     {
       "name": "提督",
