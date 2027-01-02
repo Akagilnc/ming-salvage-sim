@@ -223,7 +223,7 @@ def opening_node(tmp_path_factory, variant=None):
             if item.get("account", "内库") != "内库" and item["key"] not in ("抽分匠班银_base", "马价银_base"):
                 item["account"] = "国库"
             item["value"] = values.get(item["key"], 100 if item["key"].endswith("_rate") else 0)
-            for term in ("payment_policy", "arrears"):
+            for term in ("payment_policy", "arrears", "to_account"):
                 item.pop(term, None)
     # The only buildings standing, REPAIRS between them; the last three pay in, and not in the still world.
     with rewriting(content, "buildings") as buildings:

@@ -52,7 +52,7 @@ def test_opening_actors_have_person_records(opening_desk, audit):
 def test_the_opening_books_agree(opening_desk):
     with closing(Court(opening_desk)) as court:
         rows = {(e.kind, e.key): e.data for e in court.read.entities("audit")}
-        named = {"army": {"station_region": "region", "owner_power": "power"}, "building": {"region_id": "region"}, "class": {"region_id": "region"},
+        named = {"army": {"station_region": "region", "owner_power": "power", "pay_account": "account"}, "building": {"region_id": "region"}, "class": {"region_id": "region"},
                  "fiscal": {"region": "region", "account": "account", "to_account": "account"}, "region": {"controlled_by": "power"}, "person": {"power_id": "power"}}
         assert {(target, data[field]) for (kind, _), data in rows.items()
                 for field, target in named.get(kind, {}).items() if data.get(field)} <= rows.keys()
