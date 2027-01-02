@@ -4,7 +4,7 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
 
 **2026-12-31 补记（[#2206 F-6](https://github.com/Akagilnc/ming-salvage-sim/issues/2206)）**　每旨一次合议，准则生效，驳则原旨未生效。封还疏可在固定选项前列改拟，皇帝选定即按普通批红另立生效的御批。办事材料只带所选方案。
 
-**2027-01-02 补记（[#2246](https://github.com/Akagilnc/ming-salvage-sim/issues/2246)）**　低语单独一次调用，不再是 `WorldBrief` 的一栏。王承恩「账上的，明面上的知道正常」，藏着的不该知道：材料按他本人身份读，另加皇帝案头的各库存银与月结（密旨动支不列）。`WorldBrief` 仍按 `open` 读真账。
+**2027-01-02 补记（[#2246](https://github.com/Akagilnc/ming-salvage-sim/issues/2246)）**　低语单独一次调用，不再是 `WorldBrief` 的一栏。王承恩「账上的，明面上的知道正常」，藏着的不该知道：材料按他本人身份读，另加皇帝案头所见的各库存银与月结原样（密旨动支照列，owner：「恩。我也覺得不抹」），以及各镇年例欠发与各军积欠。`WorldBrief` 仍按 `open` 读真账。
 
 背景与问题：
 - 旧流程（五个月实测 `2026-12-22/wait-claude/`，Claude Opus 5.6）：按下过月到邸报出完中位 458 秒（349–575 秒）；1627-12 首字 130 秒、出完 518 秒。
@@ -135,7 +135,7 @@ Status: proposed（2026-12-27 经 owner 明确覆盖 `3a460b51` 中断行为；�
    | 战线推演（2b、2c）（2026-12-31，#2206） | `world` | 本线办事单与事务材料见第二节，另给本线实体、到达、近三月事实。天下事另见 2c | `read_records`、`declare` | 逐件改交见 2b，各线并行 |
    | 公开待裁汇总 | `open` | 真账上的各线公开提案依据、必列来源清单（严禁含密 `ask`） | `read_records` | 沉默 60s×3；1 次逻辑调用／月，随公开提案数增长 |
    | `WorldBrief` | `open` | 全部公开已办旨意／事务及各件 `landed`、相关公开实体（近三月）、件外奏报与实变、`on_desk` 公开题、`arrivals`、`in_capital`、`fiscal_pressure` | `read_records` | 沉默 60s×3；1 次逻辑调用／月，随公开已办件数增长 |
-   | `Whisper`（2027-01-02，#2246） | `Officials(["王承恩"])` | `on_desk` 公开题，本人可见的已到奏疏、回音、天下事与见闻，各库存银与上月月结，近月低语 | `read_records` | 沉默 60s×3；1 次轻量调用／月；没写成不留待补，当月无低语 |
+   | `Whisper`（2027-01-02，#2246） | `Officials(["王承恩"])` | `on_desk` 公开题，本人可见的已到奏疏、回音、天下事与见闻，皇帝案头的各库存银与上月月结，上月各镇年例欠发、各军积欠（军饷总数只在月结里给，两数相减会露出途中损耗），近月低语 | `read_records` | 沉默 60s×3；1 次轻量调用／月；调用失败不重试、不拦过月，当月无低语，账本记一条「接不住」（[ADR 0165](0165-unhandled-definition.md)，owner「可以」）；案头到齐后、低语写成前程序中断的，重开不补问，当月无低语，也没有这条记录，下月照常 |
    | `Secrets` | `Officials([handler])` | 单件密旨／密事、本件结果与承办人可见材料（近三月） | `read_records` | 沉默 60s×3；逐件并行，按无 `ask` 未报密件数 |
    | `Voices` | `Officials([signer], exclude_secrets=not matter.secret)` | 单件题目、public_decrees（或本人密旨）、改票原文、本案先递上的各疏 | `read_records` | 沉默 60s×3；各件并行，同件逐署名人依次 |
 
