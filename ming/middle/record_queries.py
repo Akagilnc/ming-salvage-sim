@@ -17,7 +17,7 @@ from ming.middle.night import TURN_ROWS, turn_view
 from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPage, record_page
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
-    CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input,
+    CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, character_input,
     emperor_roster_visible, entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
@@ -193,14 +193,9 @@ class RecordQuery:
         yield from self.ledger.scan(select(union_all(select(positions.subquery()), miss).subquery()), parameters)
 
     def visible_names(self, kind: str | None, targets: Select[Any], page: TextPage) -> tuple[Item, ...]:
-        """Names need seat and decree permissions, but never account balances."""
-        parameters = view_parameters(self.ledger, self.identity, kind)
-        if kind in (None, "decree") and parameters["identity"] in ("open", "public", "official"):
-            seats = targets.where(E.kind == "incumbency").with_only_columns(E.id).order_by(None)
-            appointment_access(
-                self.ledger, parameters, [E.id.in_(seats)] if kind is None else [],
-                targets, self.facts.where(F.entity_id.in_(seats)) if kind is None else None,
-            )
+        """Names go by the same permissions as the records themselves."""
+        history = self.history(kind, targets, linked=False) if kind is None else None
+        parameters = view_parameters(self.ledger, self.identity, kind, targets=targets, history=history)
         parameters["read_kind"] = kind or "office"
         exposed = ENTITY_EXPOSURE[identity_key(self.identity)].is_not(None)
         names = self.roster(targets).with_only_columns(E.id, exposed.label("visible")).order_by(None).cte("names").prefix_with("MATERIALIZED").c
