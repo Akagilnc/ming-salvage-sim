@@ -6,7 +6,7 @@ owner：「一个字段填不对，没有报错，没有重试修改，全部炸
 
 **办事时漏了一道旨**（2026-12-31，#2206）：改掉一概「重试用尽才是接不住」的限定。办事单见 [ADR 0167 第二节](0167-month-from-the-emperors-desk.md#二当月的旨与跨月的事2026-12-312206)。办事模型正常收尾却一字未提某道旨，引擎在本组收尾时给该旨记一条「接不住」，不追问、不重做。否则这道旨就无声丢了，违背 [P1](../../CLAUDE.md#探针设计铁律)。此例只及旨意，事务见 [ADR 0167](0167-month-from-the-emperors-desk.md)。依据见 [#2206 更正](https://github.com/Akagilnc/ming-salvage-sim/issues/2206#issuecomment-8256057297)。
 
-**低语没写成**（2027-01-02，[#2246](https://github.com/Akagilnc/ming-salvage-sim/issues/2246)）：低语那次调用失败也记「接不住」，不重试、不拦过月，是「调用失败不收成接不住」的唯一例外，见 [ADR 0167](0167-month-from-the-emperors-desk.md)。
+**低语没写成**（2027-01-02，[#2246](https://github.com/Akagilnc/ming-salvage-sim/issues/2246)）：低语那次调用最终仍失败的，也记「接不住」，不再另问、不拦过月，是「调用失败不收成接不住」的唯一例外。月内每次调用共有的重起照旧：60 秒没有动静重起，共三次；格式不合，退回改一次。见 [ADR 0167](0167-month-from-the-emperors-desk.md)。
 
 已交声明的差错及调用失败仍按 #1943 条款 2 处理，对 ADR 0155、0158 的替代见 #1943 法源。
 

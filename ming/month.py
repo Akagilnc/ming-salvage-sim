@@ -1,5 +1,6 @@
 """One real ledger from the press until the desk is filled (ADR 0167)."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
@@ -26,8 +27,8 @@ from ming.month_steps.world import World
 
 
 class Month:
-    def __init__(self, court: Court, shown: Callable[..., None]) -> None:
-        self.court, self.shown = court, shown
+    def __init__(self, court: Court, shown: Callable[..., None], track: Callable[[asyncio.Task[Any]], None]) -> None:
+        self.court, self.shown, self.track = court, shown, track
         self.model: Model
         self.light_model: Model | None = None
         model = lambda: self.model
@@ -160,11 +161,10 @@ class Month:
 
         async def brief() -> None:
             await self.world.run(desk, prior, shown, self.watch("echo"))
-            # He has read the month's news by then; the petitions are still being written beside him.
-            jobs = [self.whisper.run(desk, shown, self.watch("whisper"))]
+            # He has read the month's news by then. Nobody waits for him: a word that comes late joins whatever desk is up.
+            self.track(asyncio.create_task(self.whisper.run(desk, self.shown, self.watch("whisper"))))
             if headlines:
-                jobs.append(self.tell(date, []))
-            await gather_or_raise(*jobs)
+                await self.tell(date, [])
 
         await gather_or_raise(self.voices.run(desk, shown, self.watch), brief(),
                               self.secrets.run(desk, shown, self.watch))

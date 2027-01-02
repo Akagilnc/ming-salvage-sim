@@ -98,7 +98,7 @@ class Game:
         self.emit: Callable[[dict[str, Any]], None] | None = None
         self.live: dict[str, str] = {}
         self.audience = Audience(court, self.start_background, partial(self.notify, "hall"))
-        self.month = Month(court, self.show_desk)
+        self.month = Month(court, self.show_desk, self.track)
         self.audience.watch = self.month.watch("echo:night", armed=False)
         self.configure(model, month_model=month_model, light_model=light_model)
         self.active: asyncio.Task[Any] | None = None
