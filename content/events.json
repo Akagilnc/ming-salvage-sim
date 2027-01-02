@@ -4,7 +4,7 @@
     "summary": "正月朔，礼部请行新春朝贺，颁改元之诏。循前议用崇祯，或奉御定别号，诏中所宣新政亦候圣裁。",
     "trigger_year": 1628,
     "trigger_month": 1,
-    "open_window": true,
+    "trigger_end_year": 1628,
     "trigger_gate": {},
     "related": ["person.王承恩"]
   },
@@ -13,7 +13,7 @@
     "summary": "袁崇焕赴双岛阅兵，列十二罪斩东江总兵毛文龙于帐前。皮岛失主，孔有德、耿仲明、尚可喜等旧部骇散，东江一镇人心浮动。",
     "trigger_year": 1629,
     "trigger_month": 6,
-    "open_window": true,
+    "trigger_end_year": 1631,
     "trigger_gate": {"person.毛文龙.loyalty": ["<", 65], "person.毛文龙.location": ["==", "东江 / 皮岛"], "person.袁崇焕.has_office": ["==", true]},
     "related": ["army.东江镇", "army.关宁军 / 宁锦防线"]
   },
@@ -22,7 +22,7 @@
     "summary": "皇太极避开宁锦防线，假道蒙古，督八旗大军趋喜峰口、龙井关一带叩边。蓟镇首当其冲，京师告警，关宁援军入卫。",
     "trigger_year": 1629,
     "trigger_month": 11,
-    "open_window": true,
+    "trigger_end_year": 1631,
     "trigger_gate": {},
     "related": ["army.蓟镇兵", "army.宣大边军", "army.关宁军 / 宁锦防线", "army.京营", "army.满洲八旗主力", "region.北直隶 / 京师", "power.后金", "person.袁崇焕"]
   },
@@ -31,7 +31,7 @@
     "summary": "因擅杀毛文龙、议和疑云、京师告急时迟疑不前，袁崇焕被下诏狱，关宁军骇然。",
     "trigger_year": 1629,
     "trigger_month": 12,
-    "open_window": true,
+    "trigger_end_year": 1632,
     "trigger_gate": {"person.袁崇焕.has_office": ["==", true], "historical_event.己巳之变：皇太极绕道入喜峰口.terminal_state": ["==", "已发"], "historical_event.袁崇焕斩毛文龙.terminal_state": ["==", "已发"]},
     "related": ["army.关宁军 / 宁锦防线", "person.毛文龙"]
   },
@@ -48,7 +48,7 @@
     "summary": "登州孔有德、耿仲明部因毛文龙旧部欠饷与一只鸡纠纷哗变，吴桥起兵，劫掠山东，登莱水师与火器尽落叛军。",
     "trigger_year": 1631,
     "trigger_month": 8,
-    "open_window": true,
+    "trigger_end_year": 1633,
     "trigger_gate": {"person.孔有德.power_id": ["==", "大明"], "person.孔有德.location": ["==", "东江 / 皮岛"], "person.毛文龙.status": ["!=", "active"], "army.东江镇.loyalty": ["<=", 42], "army.登莱兵与水师.arrears": [">=", 6]}
   },
   {
@@ -56,7 +56,7 @@
     "summary": "祖大寿筑大凌河城未成，皇太极围之四月，城中食尽人相食，祖大寿伪降。",
     "trigger_year": 1631,
     "trigger_month": 8,
-    "open_window": true,
+    "trigger_end_year": 1633,
     "trigger_gate": {"region.辽东 / 宁锦.controlled_by": ["==", "大明"], "army.关宁军 / 宁锦防线.supply": ["<=", 45], "army.关宁军 / 宁锦防线.arrears": [">=", 40], "power.后金.military_strength": [">=", 70]},
     "related": ["person.祖大寿"]
   },
@@ -65,7 +65,7 @@
     "summary": "察哈尔林丹汗为皇太极所迫，弃归化城西走青海，蒙古右翼诸部尽附后金。蓟、宣、大三镇北面屏障一空，后金可由蒙地随意绕道入塞。",
     "trigger_year": 1632,
     "trigger_month": 4,
-    "open_window": true,
+    "trigger_end_year": 1634,
     "trigger_gate": {"region.察哈尔 / 漠南草原.controlled_by": ["==", "蒙古"], "army.察哈尔诸部骑兵.loyalty": ["<=", 45], "power.蒙古.military_strength": ["<=", 55], "power.后金.military_strength": [">=", 70]}
   },
   {
@@ -82,7 +82,7 @@
     "summary": "多尔衮、岳托率清军大举入塞，破墙子岭、青山口，纵兵畿南山东，连下州县数十。史实中卢象升以兵部尚书督师御之，与高起潜不合、援绝粮尽，战死巨鹿贾庄。",
     "trigger_year": 1638,
     "trigger_month": 9,
-    "open_window": true,
+    "trigger_end_year": 1640,
     "trigger_gate": {"army.蓟镇兵.arrears": [">=", 10], "army.宣大边军.morale": ["<=", 55], "power.蒙古.military_strength": ["<=", 55], "power.后金.military_strength": [">=", 75]},
     "related": ["person.卢象升"]
   },
@@ -115,25 +115,25 @@
     "summary": "张献忠去年于谷城受熊文灿招抚，假抚自为，囤粮聚众，五月与罗汝才合举反旗，破房县杀知县，由是抚局尽溃，杨嗣昌「十面张网」之策崩。",
     "trigger_year": 1639,
     "trigger_month": 5,
-    "open_window": true,
+    "trigger_end_year": 1641,
     "trigger_gate": {"person.张献忠.power_id": ["==", "大明"], "person.张献忠.loyalty": ["<=", 50], "person.张献忠.location": ["==", "湖广"], "region.湖广.unrest": [">=", 45]}
   },
   {
     "title": "华北大疫起",
-    "summary": "山西潞安、太原一带疫气流行，染者吐血暴亡，州县十室九空，逃户与疫情互相催逼。医者称此疫凶于寻常瘟疾。",
+    "summary": "山西泽州、辽州、垣曲、沁源一带疫气大作，阖门染殁者众，逃户与疫情互相催逼。医者称此疫凶于寻常瘟疾。疫死之口已从现数除去。",
     "trigger_year": 1633,
     "trigger_month": 7,
-    "open_window": true,
+    "trigger_end_year": 1635,
     "trigger_gate": {},
     "auto_trigger": true,
-    "effect_on_trigger": {"region_delta": {"shanxi": {"population": -400000, "unrest": 6, "reason": "华北大疫核心事实：山西疫起、人口锐减、逃户动荡增加"}}}
+    "effect_on_trigger": {"region.山西": {"population": ["+", -400000], "unrest": ["+", 6]}}
   },
   {
     "title": "李自成入河南",
     "summary": "陕北流寇王嘉胤死后部众散入河南，李自成、张献忠崛起，由商洛山出河南，所过州县望风披靡。",
     "trigger_year": 1634,
     "trigger_month": 1,
-    "open_window": true,
+    "trigger_end_year": 1636,
     "trigger_gate": {"person.李自成.power_id": ["==", "李自成股"], "person.李自成.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70], "power.李自成股.military_strength": [">=", 35]}
   },
   {
@@ -141,7 +141,7 @@
     "summary": "明廷发十三万援锦州，皇太极挖壕围困，史实中洪承畴督师粮道被断、全军崩溃而被俘。",
     "trigger_year": 1641,
     "trigger_month": 8,
-    "open_window": true,
+    "trigger_end_year": 1643,
     "trigger_gate": {"region.辽东 / 宁锦.controlled_by": ["==", "大明"], "army.关宁军 / 宁锦防线.supply": ["<=", 45], "army.关宁军 / 宁锦防线.morale": ["<=", 55], "power.后金.military_strength": [">=", 70]},
     "related": ["person.洪承畴"]
   },
@@ -150,7 +150,7 @@
     "summary": "李自成围洛阳，福王朱常洵不肯散财犒军，城破后被烹，福王府金银粮帛尽散于流民。",
     "trigger_year": 1641,
     "trigger_month": 1,
-    "open_window": true,
+    "trigger_end_year": 1643,
     "trigger_gate": {"region.河南.controlled_by": ["==", "大明"], "region.河南.unrest": [">=", 60], "power.李自成股.military_strength": [">=", 45]},
     "related": ["person.李自成"]
   },
@@ -159,19 +159,19 @@
     "summary": "李自成三度围开封，决黄河灌之，开封陷，明朝在河南统治名存实亡。",
     "trigger_year": 1642,
     "trigger_month": 9,
-    "open_window": true,
+    "trigger_end_year": 1644,
     "trigger_gate": {"historical_event.洛阳陷落.terminal_state": ["==", "已发"], "region.河南.controlled_by": ["==", "大明"], "region.河南.military_pressure": [">=", 70], "power.李自成股.military_strength": [">=", 55]},
     "related": ["person.李自成"]
   },
   {
     "title": "京师大疫",
-    "summary": "鼠疫入京，疫死载道，棺木售罄，京营士卒亦多染病，能擐甲登陴者不及额数三成。守城之力大损。",
+    "summary": "鼠疫入京，疫死载道，棺木售罄，京营士卒疫死过半，册上之名未除。守城之力大损。",
     "trigger_year": 1643,
     "trigger_month": 3,
-    "open_window": true,
+    "trigger_end_year": 1644,
     "trigger_gate": {},
     "auto_trigger": true,
-    "effect_on_trigger": {"army_delta": {"jingying": {"manpower": -51000, "morale": -16, "reason": "京师大疫核心事实：京营疫死减员、守城士气骤挫"}}}
+    "effect_on_trigger": {"army.京营": {"actual_manpower": ["*", 0.4], "morale": ["+", -16]}}
   },
   {
     "title": "李自成攻北京",
@@ -187,7 +187,7 @@
     "summary": "杨维垣先劾崔呈秀试探圣意，贡生钱嘉征旋即直疏魏忠贤十大罪，朝野静候新君决断。",
     "trigger_year": 1627,
     "trigger_month": 11,
-    "open_window": true,
+    "trigger_end_year": 1629,
     "trigger_gate": {"person.魏忠贤.status": ["==", "active"], "person.魏忠贤.has_office": ["==", true]},
     "related": ["person.杨维垣", "person.钱嘉征"]
   },
@@ -196,7 +196,7 @@
     "summary": "魏党仍掌司礼监东厂与五虎五彪要职，暗中把持会推、阻挠户部查盐课与清欠，或察觉圣意动摇时急谋隐匿账册、转移家产。",
     "trigger_year": 1627,
     "trigger_month": 12,
-    "open_window": true,
+    "trigger_end_year": 1629,
     "trigger_gate": {"person.魏忠贤.status": ["==", "active"], "person.魏忠贤.has_office": ["==", true]},
     "related": ["person.崔呈秀"]
   },
@@ -205,7 +205,7 @@
     "summary": "魏忠贤失势后，清查魏党及五虎五彪家产（总计约百余万至二百五十万两，受隐匿转移与田产变现影响分二至四个月核验入库）；韩爌、孙承宗、钱龙锡等东林旧臣请起复，朝堂围绕「钦定逆案」株连宽严再起博弈。",
     "trigger_year": 1628,
     "trigger_month": 1,
-    "open_window": true,
+    "trigger_end_year": 1630,
     "trigger_gate": {"person.魏忠贤.has_office": ["==", false]},
     "related": ["person.韩爌", "person.孙承宗", "person.钱龙锡"]
   },
@@ -214,7 +214,7 @@
     "summary": "朝廷大幅削减宗室禄米，诸藩宗室联名以祖制抗疏，礼部与勋戚附议施压。",
     "trigger_year": 1628,
     "trigger_month": 1,
-    "open_window": true,
+    "trigger_end_year": 1644,
     "trigger_gate": {"fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
   }
 ]
