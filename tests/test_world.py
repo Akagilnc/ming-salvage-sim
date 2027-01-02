@@ -196,19 +196,18 @@ def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
         await wait.wait()
         return json.dumps({"whisper": line})
 
-    async def world(messages):
-        # The first month's word lands in the middle of the second month's close.
-        if asked:
-            closing_again.set()
-            while not game.court.read.facts("audit", kind="desk", date=first["date"], detail={"section": "whisper"}):
-                await asyncio.sleep(0)
-        return echoed(request(messages))
+    async def work(messages):
+        # The first month's word lands while the second month's orders are being carried out.
+        closing_again.set()
+        while not game.court.read.facts("audit", kind="desk", date=first["date"], detail={"section": "whisper"}):
+            await asyncio.sleep(0)
+        return done.reply(messages, None)
 
     async def month_done():
         while game.busy():
             await asyncio.sleep(0)
 
-    steps["whisper"], steps["world"] = replaying(murmur), replaying(world)
+    steps["whisper"] = replaying(murmur)
     try:
         assert player.act("month") == 204
         player.client.portal.call(month_done)
@@ -219,8 +218,9 @@ def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
         with closing(sqlite3.connect(game_db)) as source, closing(sqlite3.connect(cut)) as target:
             source.backup(target)
         # An audience and the next month open all the same; the late word keeps its own month, off the new desk.
-        player.night()
+        player.night(decree("着延绥点卯。"))
         player.answer()
+        done, steps["work"] = works(({"kind": "夜旨"}, {"facts": [fact("army", "陕西边军", "点卯已毕。", morale=49)]})), replaying(work)
         player.client.app.state.web.listeners.add(shown := asyncio.Queue())
         assert player.act("month") == 204
         player.client.portal.call(month_done)
@@ -230,7 +230,8 @@ def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
     second = player.settle()
     assert (second["failure"], second["desk"]["whisper"], len(asked)) == (None, "皇爷，第2句。", 2)
     frames = [shown.get_nowait() for _ in range(shown.qsize())]
-    assert {f["data"]["date"]["month"] for f in frames if f["event"] == "desk"} == {second["date"]["month"]}
+    assert {json.dumps(f["data"]["date"]) for f in frames if f["event"] == "desk"} == {json.dumps(second["date"])}
+    assert [f.detail["text"] for f in game.court.read.facts("audit", kind="changed", date=second["date"]) if f.detail["text"]] == ["点卯已毕。"]
     assert {f["detail"]["line"]: f["detail"]["date"] for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "whisper"} == {
         "皇爷，第1句。": first["date"], "皇爷，第2句。": second["date"]}
     assert player.act("load", save=cut.name) == 200
