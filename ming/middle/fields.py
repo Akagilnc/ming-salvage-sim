@@ -173,9 +173,9 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("territory", "region"): FieldRule("所属账本地区。"),
     ("relationship", "context"): FieldRule("关系事件前情。"),
     ("relationship", "event_kind"): FieldRule("关系事件类别。"),
-    ("relationship", "evidence"): FieldRule("关系事件史料依据。"),
+    ("relationship", "evidence"): FieldRule("此事是否为查案可用的实据把柄，交 true 或 false。"),
     ("relationship", "origin"): FieldRule("关系事件来源标识。"),
-    ("relationship", "period"): FieldRule("关系事件时期文字。"),
+    ("relationship", "period"): FieldRule("关系事件月份，交 1 至 12。"),
     ("relationship", "source"): FieldRule("关系发起方。"),
     ("relationship", "target"): FieldRule("关系所向方。"),
     ("relationship", "year"): FieldRule("关系事件年份。", "公元年"),
@@ -225,7 +225,7 @@ def field_values(
     for field, value in actual.items():
         rule = FIELDS[fact.entity_type, field]
         if isinstance(data.get(field), (int, float)) and not isinstance(value, (int, float)):
-            fail(f"{fact.entity_type}.{field}", value, "数字", "此项账上记的是数，改交数字，文字写进 text，重交整份。")
+            fail(f"{fact.entity_type}.{field}", value, "数字；是非栏为 true 或 false", "照 expected 改交，文字写进 text，重交整份。")
         if rule.bounds is not None:
             value = min(rule.bounds[1], max(rule.bounds[0], value))
         actual[field] = value
