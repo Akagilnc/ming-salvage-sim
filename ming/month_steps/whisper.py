@@ -44,7 +44,8 @@ class Whisper:
             "treasury": read.treasury(live=True), "books": read.treasury_breakdown(),
             # The books already give the armies' pay; set beside this row, they would tell what the road lost.
             "short_last_month": {k: v for k, v in pressure["last_month_payments_wan"].items() if k != "军饷"},
-            **{k: pressure[k] for k in ("army_arrears", "debt_taels", "official_salary_arrears", "fiscal_cuts") if k in pressure},
+            "debt_taels": {a.key: debt for a in read.entities(identity, kind="account") if (debt := a.data.get("debt_taels"))},
+            **{k: pressure[k] for k in ("army_arrears", "official_salary_arrears", "fiscal_cuts") if k in pressure},
             "previous_whispers": [f.detail["line"] for month in recent_months(previous_month(desk.date))
                                   for f in read.facts("audit", kind="desk", date=month, detail={"section": "whisper"})],
         }, date=desk.date), "today": desk_day(desk.date)}

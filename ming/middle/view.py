@@ -36,7 +36,7 @@ HELD_BY = held_by(APPOINTED_PEOPLE)
 APPOINTMENT_ACCESS = E.id.not_in(bindparam("hidden_seats", expanding=True))
 EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
-# The emperor's attendant reads the treasury page over his shoulder, what secret errands drew included (#2246).
+# The emperor's attendant reads the treasury page over his shoulder, what secret errands drew included, though not in a paper for all to read (#2246).
 AT_PAGE = literal(INITIAL_HALL[0]).in_(READ_PEOPLE) & or_(E.data["department"].as_string() == "户部", E.key == "内库")
 # Explicit reference-table reads are public, including their aliases and descriptions.
 REFERENCE = E.kind.in_(CATALOGUE_KINDS)
@@ -465,7 +465,7 @@ DEBT = func.coalesce(-F.detail["received"].as_float(), -ACTUAL["forgiven_taels"]
 GRANT_PAYMENT = (E.kind == "account") & (F.kind == "monthly_payment") & F.affair_id.is_not(None)
 SECRET_POSTING = (GRANT_PAYMENT | (E.kind == "account") & F.kind.in_(("changed", "received"))) & OF_SECRET
 POSTINGS = FACT_ROWS.outerjoin(ROLE, ROLE.c.key.startswith(DEBT_PREFIX)).where(SECRET_POSTING).with_only_columns(
-    F.entity_id, F.position, func.json_array(HANDLED | AT_PAGE, ROLE.c.key, CASH, DEBT).label("flow"),
+    F.entity_id, F.position, func.json_array(HANDLED | (AT_PAGE & ~EXCLUDE_SECRETS), ROLE.c.key, CASH, DEBT).label("flow"),
 ).order_by(None).subquery().c
 FLOWS = select(func.json_group_array(func.json(POSTINGS.flow), type_=JSON)).where(POSTINGS.entity_id == E.id).correlate(E.id.table, F.position.table)
 ACCOUNT_FLOWS = case((E.kind == "account", FLOWS.scalar_subquery())).label("postings")

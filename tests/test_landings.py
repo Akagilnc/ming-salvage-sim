@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 
 from ming.middle.fields import FIELDS_BY_KIND
 from ming.middle.view import Officials
-from tests.desk_models import decree, ordered, submit, works
+from tests.desk_models import decree, ordered, request, submit, works
 from tests.recorded import ENGINEERING, GARRISON_LOSS, GUOKU_ORDER, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 from tests.test_court import record_results, replaying
 from tests.test_desk import player
@@ -346,12 +346,20 @@ def test_loan_visibility_by_creditor(player, steps, secret_first):
     player.settle()
     assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 25_000, "节慎库": 20_000}}
     assert read.query(Officials(people=["李若琏"]), "account", "国库")["entities"][0]["data"]["debt_taels"] == {"内库": 25_000}
+    # 王承恩 sees the treasury page whole, and no secret loan goes into a paper he signs for all to read.
+    for secrets, owed in ((False, 25_000), (True, 15_000)):
+        treasury, = read.query(Officials(people=["王承恩"], exclude_secrets=secrets), "account", "国库")["entities"]
+        assert treasury["data"]["debt_taels"] == {"内库": owed, "节慎库": 20_000}
     for reader in ("open", Officials(people=["郭允厚"], exclude_secrets=True)):
         assert read.arrears_summary(date, reader)["debt_taels"] == {"国库": {"内库": 15_000, "节慎库": 20_000}}
     calls, continuations = [], {}
     ask = ToolCallPart("read_records", {"kind": "account", "key": "国库"}, tool_call_id="loan")
     steps["world"] = replaying([ModelResponse(parts=[ask]), RECORDED_REPLIES["world"]], calls, continuations=continuations)
+    whispered: list[dict] = []
+    steps["whisper"] = replaying(lambda m: whispered.append(request(m)["context"]["debt_taels"]) or RECORDED_REPLIES["whisper"])
     assert player.press()["failure"] is None
+    player.settle()
+    assert whispered == [{"国库": {"内库": 25_000, "节慎库": 20_000}}]
     queries = {p.tool_call_id: p.args_as_dict() for m in calls for p in m.parts if isinstance(p, ToolCallPart)}
     returns = {p.tool_call_id: p.model_response_object() for m in calls for p in m.parts if isinstance(p, ToolReturnPart)}
     facts = record_results(queries, returns, continuations)["loan"]["facts"]

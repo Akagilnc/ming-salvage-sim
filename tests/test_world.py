@@ -78,7 +78,7 @@ def test_whisper_goes_by_the_books_and_stays_between_the_two(player, steps):
     pin_store(court, "陕西", C_中饱=731.17)
     pin(court, "region", 陕西={"hidden_land": 1877.3})
     pin(court, "army", 陕西边军={"actual_manpower": 31_719, "arrears": 60})
-    pin(court, "fiscal", 延绥年例_base={"payment_policy": {"defer": 0.5}})
+    pin(court, "fiscal", 延绥年例_base={"payment_policy": {"defer": 0.5}}, 官俸_base={"payment_policy": {"defer": 0.5}})
     world, heard, line = worlds(("延绥点卯缺员。", {})), [], "皇爷，可问郭允厚，边军实领了多少。"
     steps["work"] = works(({"kind": "夜旨"}, {"facts": [
         fact("region", "陕西", "驿路报通。", unrest=41), fact("army", "陕西边军", "点卯已毕。", morale=49)]})).model()
@@ -104,9 +104,10 @@ def test_whisper_goes_by_the_books_and_stays_between_the_two(player, steps):
     assert not [name for name, figure in hidden.items() if name in told or str(figure) in told] and "中饱" not in told
     # He reads the emperor's treasury page, the month's news and what the whole court knows of a man.
     assert (given["context"]["books"], given["context"]["treasury"]) == (opened["treasury_detail"], opened["treasury"])
-    # And what each garrison was short and each army is owed, as the ministry has it.
+    # And what each garrison was short, what each army and the officials are owed and what was cut, as the ministry has it.
     short = {k: row for k, row in pressure["last_month_payments_wan"].items() if k != "军饷"}
     assert (given["context"]["short_last_month"], given["context"]["army_arrears"]) == (short, pressure["army_arrears"])
+    assert all(pressure[k] and given["context"][k] == pressure[k] for k in ("official_salary_arrears", "fiscal_cuts"))
     assert "延绥年例_base" in short and "陕西边军" in {row["army"] for row in pressure["army_arrears"]}
     assert "延绥点卯缺员。" in given["context"]["papers"]
     assert [r.get("status") for r in looked] == ["not_found", "not_found", None]
@@ -186,19 +187,28 @@ def test_a_month_taken_up_again_does_not_ask_for_the_whisper_twice(player, steps
 
 
 def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
-    game, release, asked = player.client.app.state.web.game, asyncio.Event(), []
+    game, asked = player.client.app.state.web.game, []
+    closing_again, released = asyncio.Event(), asyncio.Event()
 
     async def murmur(messages):
         asked.append(request(messages)["today"])
-        line = f"皇爷，第{len(asked)}句。"
-        await release.wait()
+        line, wait = f"皇爷，第{len(asked)}句。", (closing_again, released)[len(asked) - 1]
+        await wait.wait()
         return json.dumps({"whisper": line})
+
+    async def world(messages):
+        # The first month's word lands in the middle of the second month's close.
+        if asked:
+            closing_again.set()
+            while not game.court.read.facts("audit", kind="desk", date=first["date"], detail={"section": "whisper"}):
+                await asyncio.sleep(0)
+        return echoed(request(messages))
 
     async def month_done():
         while game.busy():
             await asyncio.sleep(0)
 
-    steps["whisper"] = replaying(murmur)
+    steps["whisper"], steps["world"] = replaying(murmur), replaying(world)
     try:
         assert player.act("month") == 204
         player.client.portal.call(month_done)
@@ -211,15 +221,16 @@ def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
         # An audience and the next month open all the same; the late word keeps its own month, off the new desk.
         player.night()
         player.answer()
+        player.client.app.state.web.listeners.add(shown := asyncio.Queue())
         assert player.act("month") == 204
         player.client.portal.call(month_done)
-        player.client.app.state.web.listeners.add(shown := asyncio.Queue())
     finally:
-        player.client.portal.call(release.set)
+        for late in (closing_again, released):
+            player.client.portal.call(late.set)
     second = player.settle()
     assert (second["failure"], second["desk"]["whisper"], len(asked)) == (None, "皇爷，第2句。", 2)
     frames = [shown.get_nowait() for _ in range(shown.qsize())]
-    assert [f["data"]["date"] for f in frames if f["event"] == "desk"] == [second["date"]] * 2
+    assert {f["data"]["date"]["month"] for f in frames if f["event"] == "desk"} == {second["date"]["month"]}
     assert {f["detail"]["line"]: f["detail"]["date"] for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "whisper"} == {
         "皇爷，第1句。": first["date"], "皇爷，第2句。": second["date"]}
     assert player.act("load", save=cut.name) == 200
