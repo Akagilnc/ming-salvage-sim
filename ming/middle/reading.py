@@ -20,7 +20,7 @@ from ming.middle.appointments import (
 from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
-from ming.middle.fiscal import settling_province
+from ming.middle.fiscal import paying_account, settling_province
 from ming.middle.money import GRANT, MINISTRY, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, ships_silver
 from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
@@ -37,12 +37,11 @@ from ming.middle.view import (
 PALACE = ("内廷俸_base", "妃嫔_base", "宫廷_base")
 RECURRING = ("官俸_base", *PALACE, "建筑维护_base", "工程_base", "赈灾_base")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
-# An item that comes to something or is owed for, an affair paid for by the month, and an army told where its pay is drawn.
+# An item that comes to something or is owed for, and an affair paid for by the month.
 FUNDING = E.data["monthly_funding"]
-CHARGED = select(func.coalesce(
-    E.data["account"].as_string(), E.data["pay_account"].as_string(), FUNDING["account"].as_string()).label("account")).where(
-    E.kind.in_(("fiscal", "army", "affair")), or_(
-        E.kind == "army", E.data["value"].as_float() > 0, FUNDING["amount"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
+CHARGED = select(func.coalesce(E.data["account"].as_string(), FUNDING["account"].as_string()).label("account")).where(
+    E.kind.in_(("fiscal", "affair")), or_(
+        E.data["value"].as_float() > 0, FUNDING["amount"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
 RECENT_KINDS = {
     "changed": "实况", "received": "收款", "reported": "奏报", "handled": "经办",
     "completed": "办结", "arrived": "抵任", "departed": "启程",
@@ -124,6 +123,8 @@ class Records:
         accounts = self.entities(identity, kind="account")
         # A treasury with no silver, no levy and no debt either way has nothing to show the emperor yet.
         shown = {row["account"] for row in self._ledger.read(CHARGED)}
+        regions = {region.key: region for region in self.entities("audit", kind="region")}
+        shown |= {paying_account(army, regions) for army in self.entities("audit", kind="army") if payable_army(army.data)}
         for account in accounts:
             if debts := account.data.get("debt_taels"):
                 shown |= {account.key, *debts}

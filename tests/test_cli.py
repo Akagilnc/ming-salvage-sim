@@ -44,8 +44,9 @@ def test_waiting_people_follow_admissions_only_in_the_current_month(player):
     assert player.state["waiting_people"] == ["郭允厚"]
 
 
-@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
-def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advance(player, game_db, audit):
+def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advance(player, steps, game_db, audit):
+    steps["matters"] = matters(matter("延安赈银", ["毕自严"]), matter("延安军粮", ["黄立极"]), matter("关宁欠饷", ["郭允厚"]))
+    player.press()
     desk, opened = player.desk, player.state["date"]["month"]
     assert desk["filled"] and not desk["closed"]
     assert player.act("open") == 204
@@ -53,12 +54,11 @@ def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advanc
     assert player.act("dismiss") == 204
     assert player.settle()["desk"] == desk
     papers = player.state["petitions"]
-    first = papers[0]["id"]
+    first, *others = (paper["id"] for paper in papers)
+    assert len(others) == 2
     assert player.act("choose", petition=first, option=0) == 204
     player.reopen()
-    # Nothing is left to hold, and no save falls between, where the opening has but one petition.
-    stages = ("accepted", "product") if len(papers) > 1 else ("accepted",)
-    snapshots = {stage: game_db.with_name(f"{stage}.sqlite") for stage in stages}
+    snapshots = {stage: game_db.with_name(f"{stage}.sqlite") for stage in ("accepted", "product")}
     capture = partial(committed, game_db, "choice", "month", snapshots)
     event.listen(Session, "after_commit", capture)
     try:
@@ -71,7 +71,7 @@ def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advanc
         assert resumed["failure"] is None and resumed["date"]["month"] == opened % 12 + 1
         ledger = audit(player.save, replay=True)
         assert sorted((f["detail"]["petition_id"], f["detail"]["disposition"]) for f in kinds(ledger, "choice")) == sorted(
-            (p["id"], None if p["id"] == first else "held") for p in papers)
+            [(first, None), *((paper, "held") for paper in others)])
         assert len(kinds(ledger, "ruled")) == len({p["matter_id"] for p in papers})
 
 

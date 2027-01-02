@@ -170,7 +170,7 @@ def ministry_loss(route: str, account: Item, existing: dict[tuple[str, str], Ite
 def _via_jingyun(payer: Item, kind: str, recipient: Item) -> bool:
     """An army's pay from the ministry goes out by road; the garrison of the capital draws it at the vault."""
     # The region is the recorded fact; the written station only tells the capital from the rest of its own region.
-    in_capital = (recipient.get("station_region") or CAPITAL_REGION) == CAPITAL_REGION and CAPITAL in str(recipient.get("station"))
+    in_capital = recipient.get("station_region") == CAPITAL_REGION and CAPITAL in str(recipient.get("station"))
     return ships_silver(payer) and kind == "army" and not in_capital
 
 

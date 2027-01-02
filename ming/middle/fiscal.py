@@ -1,6 +1,7 @@
 """Deterministic monthly obligations and cash flows, in the ledger transaction."""
 
-from collections.abc import Container, Sequence
+from collections import defaultdict
+from collections.abc import Container, Mapping, Sequence
 from operator import itemgetter
 from typing import cast
 
@@ -35,6 +36,13 @@ def settling_province(region: EntityView) -> bool:
 
 def _has_provincial_store(region: EntityView) -> bool:
     return settling_province(region) and RegionFiscal.read(region).p.正赋应征 > 0
+
+
+def paying_account(army: EntityView, regions: Mapping[str, EntityView]) -> str:
+    """The treasury an army's pay falls to, or none where its province's own store pays."""
+    region = regions.get(army.data.get("station_region", ""))
+    provincial = region is not None and _has_provincial_store(region)
+    return army.data.get("pay_account") or ("" if provincial else "国库")
 
 
 def _arrears_rate(region: EntityView, p: Parameters) -> float:
@@ -326,10 +334,6 @@ class Accounts:
                 }
                 self.record(world, "monthly_output", detail, {field: actual})
 
-    def paid_by_province(self, army: EntityView) -> bool:
-        region = self.regions_by_key.get(army.data.get("station_region", ""))
-        return not army.data.get("pay_account") and region is not None and _has_provincial_store(region)
-
     def pay_provincial_stipends(self) -> None:
         defer = active_policy(self.config["宗室禄米_base"].data, self.date).defer
         stipends = (("官俸", "地方官俸", 0.0), ("宗禄", "宗室禄米", defer))
@@ -372,19 +376,19 @@ class Accounts:
 
     def expenses(self) -> None:
         armies = {e.key: e for e in self.rows if e.kind == "army" and payable_army(e.data)}
-        provincial: list[EntityView] = []
-        central: list[EntityView] = []
+        payers: dict[str, list[EntityView]] = defaultdict(list)
         for key in dict.fromkeys([*self.accounts["国库"].data["army_order"], *armies]):
             if key in armies:
-                (provincial if self.paid_by_province(armies[key]) else central).append(armies[key])
+                payers[paying_account(armies[key], self.regions_by_key)].append(armies[key])
         recipients = {(e.kind, e.key): e for e in self.rows}
-        for account in self.accounts.values():
+        # A treasury that another sends to pays last, with what was sent in hand.
+        sent_to = {item.data["to_account"] for item in self.config.values() if "to_account" in item.data}
+        for account in sorted(self.accounts.values(), key=lambda account: account.key in sent_to):
             order: list[str | Item] = account.data.get("payment_order", [])
             for item in order:
                 if item == "军饷":
-                    for army in central:
-                        if (army.data.get("pay_account") or "国库") == account.key:
-                            self.pay(army, account, "军饷")
+                    for army in payers[account.key]:
+                        self.pay(army, account, "军饷")
                 elif isinstance(item, str):
                     self.pay_item(self.config[item], account)
                 else:
@@ -394,7 +398,7 @@ class Accounts:
                     if not (paid_in(target.data, self.date) or paid_in(target.data, self.calendar.data)):
                         self.pay(target, account, ref.entity)
         # A province pays out of its store only after the month's grants have reached it.
-        self.pay_provincial_armies(provincial)
+        self.pay_provincial_armies(payers[""])
         self.pay_provincial_stipends()
 
     def pay_item(self, item: EntityView, account: EntityView) -> None:

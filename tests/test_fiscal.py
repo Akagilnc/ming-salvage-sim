@@ -420,19 +420,21 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
-def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(player):
+@pytest.mark.parametrize(("payer", "recipient"), [("国库", "常盈库"), ("常盈库", "节慎库")])  # Either may be the older in the ledger.
+def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(player, payer, recipient):
     court = player.client.app.state.web.game.court
-    pin(court, "fiscal", 工程_base={"value": 5, "to_account": "常盈库"})
-    pin(court, "account", 国库={"taels": 80_000, "payment_order": ["工程_base"]})
-    pin(court, "army", 东江镇={"manpower": 10_000, "salary_rate": 1.2, "pay_account": "常盈库"})
+    pin(court, "fiscal", 工程_base={"value": 5, "to_account": recipient}, 抽分匠班银_base={"value": 0}, 马价银_base={"value": 0})
+    player.submit_facts([fact("fiscal", "工程_base", account=payer)])
+    pin(court, "account", **{payer: {"taels": 80_000, "payment_order": ["工程_base"]}, recipient: {"taels": 0, "payment_order": ["军饷"]}})
+    pin(court, "army", 东江镇={"manpower": 10_000, "salary_rate": 1.2, "pay_account": recipient})
 
     def books():
         stock = {a.key: a.data["taels"] / 10_000 for a in court.read.entities("audit", kind="account")}
         item, = court.read.entities("audit", kind="fiscal", key="工程_base")
-        return stock["国库"], stock["常盈库"], item.data["arrears"]
+        return stock[payer], stock[recipient], item.data["arrears"]
 
-    def send(payer, taels, purpose):
-        payment = fact("account", payer, taels=-taels)
+    def send(sender, taels, purpose):
+        payment = fact("account", sender, taels=-taels)
         payment["changes"][0].update(purpose=purpose, counterpart={"entity_type": "fiscal", "entity": "工程_base"})
         player.submit_facts([payment])
 
@@ -440,7 +442,7 @@ def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(pl
     assert player.press()["failure"] is None
     assert books() == pytest.approx((3, 5 - 1.2, 0))
     # A decree sends part of the next month's ahead; the month then sends what there is, and owes the rest.
-    send("国库", 10_000, "当月饷")
+    send(payer, 10_000, "当月饷")
     assert books() == pytest.approx((2, 4.8, 0))
     assert player.press()["failure"] is None
     assert books() == pytest.approx((0, 4.8 + 2 - 1.2, 2))
@@ -484,6 +486,19 @@ def test_a_treasury_with_no_silver_levy_or_debt_is_off_the_desk_until_it_has_one
     assert player.client.get("/state").json()["game"]["treasury"].keys() == {"国库", "内库", "常盈库"}
 
 
+@pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
+def test_an_empty_treasury_owing_an_army_no_one_else_pays_is_on_the_desk(player):
+    court = player.client.app.state.web.game.court
+    pin(court, "account", 国库={"taels": 0, "payment_order": ["军饷"]})
+    pin(court, "fiscal", **{item.key: {"value": 0, "arrears": 0} for item in court.read.entities("audit", kind="fiscal")
+                            if item.data.get("account") == "国库"})
+    pin(court, "army", **{army.key: {"pay_account": ""} for army in court.read.entities("audit", kind="army")})
+    pin(court, "army", 西南土司兵={"station_region": ""})
+    state = player.press()
+    assert state["treasury_detail"]["国库"]["unpaid"]["军饷"] > 0
+    assert state["treasury"]["国库"] == 0
+
+
 @pytest.mark.parametrize(("bad", "field", "current"), [
     (fact("fiscal", "辽饷_rate", account=""), "changes[0].value", ""), (fact("army", "京营", pay_account="无此库"), "changes[0].value", "无此库"),
     (fact("fiscal", "盐税_base", account="内库"), "entity", "盐税_base")])
@@ -494,15 +509,14 @@ def test_money_is_not_routed_to_an_unknown_account_or_from_an_item_without_one(p
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
-@pytest.mark.parametrize(("home", "outpost"), [
-    ({"station": "京师"}, {"station": "北直隶 / 山海关", "station_region": "北直隶 / 京师"}),
-    ({"station": "京师", "station_region": None}, {"station": "自京师出镇宁远", "station_region": "辽东 / 宁锦"}),
-])
-def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db, home, outpost):
+@pytest.mark.parametrize("outpost", [
+    {"station": "北直隶 / 山海关", "station_region": "北直隶 / 京师"}, {"station": "自京师出镇宁远", "station_region": "辽东 / 宁锦"},
+    {"station": "自京师出镇宁远", "station_region": None}])  # A region not recorded is not taken for the capital's.
+def test_jingyun_loss_reduces_army_receipt_without_reducing_treasury_spending(game_db, outpost):
     with closing(Court(game_db)) as court:
         pin(court, "fiscal", central_jingyun_human_loss_rate={"value": 8})
         pin(court, "account", 国库={"payment_order": ["军饷"]})
-        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库", **home},
+        pin(court, "army", 京营={"manpower": 40_000, "salary_rate": 1, "pay_account": "国库", "station": "京师"},
             **{GUANNING: {"pay_account": "国库", **outpost}})
         court.settle_accounts(court.read.calendar())
         capital, army = (court.read.entities("audit", kind="army", key=key)[0] for key in ("京营", GUANNING))

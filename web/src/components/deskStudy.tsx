@@ -91,7 +91,8 @@ function TreasuryPlaque(props: {
   const { label, className, summary } = treasuryDisplay(account, amount, committed);
   const title = `${label}账面存银：${terms[account] ?? ''}`;
   const id = ledgerId(account);
-  const ledger = detail?.[account];
+  const entry = detail?.[account];
+  const ledger = typeof entry === 'object' && 'net' in entry ? entry : undefined;
   const owed = Object.values(ledger?.unpaid ?? {}).reduce((sum, wan) => sum + wan, 0);
   const groups = ledger ? [ledgerGroup('收入', ledger.income), ledgerGroup('支出', ledger.expense)] : [];
   if (ledger?.unpaid && Object.keys(ledger.unpaid).length) groups.push(ledgerGroup('本月欠发', ledger.unpaid));

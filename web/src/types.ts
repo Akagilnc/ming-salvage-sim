@@ -44,12 +44,19 @@ export interface Desk {
 }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null; light_model?: Settings | null }
-export type TreasuryDetail = { provincial_army_unpaid: number } & Record<string, {
+interface Statement {
   income: Record<string, number>;
   expense: Record<string, number>;
   unpaid?: Record<string, number>;
   net: number;
-}>;
+}
+export interface TreasuryDetail {
+  date: Desk['date'];
+  movements_date: Desk['date'];
+  provincial_army_unpaid: number;
+  // Each treasury by its own name.
+  [account: string]: Statement | Desk['date'] | number;
+}
 // first_year is the Gregorian year of its 元年.
 export interface Era { name: string; first_year: number }
 export interface Snapshot {
