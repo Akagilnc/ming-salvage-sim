@@ -224,6 +224,8 @@ def field_values(
         actual["taels"] = amount
     for field, value in actual.items():
         rule = FIELDS[fact.entity_type, field]
+        if isinstance(data.get(field), (int, float)) and not isinstance(value, (int, float)):
+            fail(f"{fact.entity_type}.{field}", value, "数字", "此项账上记的是数，改交数字，文字写进 text，重交整份。")
         if rule.bounds is not None:
             value = min(rule.bounds[1], max(rule.bounds[0], value))
         actual[field] = value
