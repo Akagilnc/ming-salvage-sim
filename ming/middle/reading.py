@@ -37,9 +37,12 @@ from ming.middle.view import (
 PALACE = ("内廷俸_base", "妃嫔_base", "宫廷_base")
 RECURRING = ("官俸_base", *PALACE, "建筑维护_base", "工程_base", "赈灾_base")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
-# An item that comes to something or is owed for, and an army told where its pay is drawn, each name their treasury.
-CHARGED = select(func.coalesce(E.data["account"].as_string(), E.data["pay_account"].as_string()).label("account")).where(
-    E.kind.in_(("fiscal", "army")), or_(E.kind == "army", E.data["value"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
+# An item that comes to something or is owed for, an affair paid for by the month, and an army told where its pay is drawn.
+FUNDING = E.data["monthly_funding"]
+CHARGED = select(func.coalesce(
+    E.data["account"].as_string(), E.data["pay_account"].as_string(), FUNDING["account"].as_string()).label("account")).where(
+    E.kind.in_(("fiscal", "army", "affair")), or_(
+        E.kind == "army", E.data["value"].as_float() > 0, FUNDING["amount"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
 RECENT_KINDS = {
     "changed": "实况", "received": "收款", "reported": "奏报", "handled": "经办",
     "completed": "办结", "arrived": "抵任", "departed": "启程",

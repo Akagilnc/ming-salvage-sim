@@ -472,7 +472,8 @@ def test_what_a_second_empty_treasury_of_the_ministry_owes_is_in_the_arrears_and
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
 @pytest.mark.parametrize(("kind", "key", "change"), [
     ("account", "常盈库", {"taels": 1}), ("fiscal", "马价银_base", {"value": 3}), ("fiscal", "马价银_base", {"arrears": 2}),
-    ("army", GUANNING, {"pay_account": "常盈库"}), ("account", "国库", {"debt_taels:常盈库": 5}), ("account", "常盈库", {"debt_taels:国库": 5})])
+    ("army", GUANNING, {"pay_account": "常盈库"}), ("account", "国库", {"debt_taels:常盈库": 5}), ("account", "常盈库", {"debt_taels:国库": 5}),
+    ("affair", "蓟镇买马", {"monthly_funding": {"amount": 2, "account": "常盈库"}})])
 def test_a_treasury_with_no_silver_levy_or_debt_is_off_the_desk_until_it_has_one(player, kind, key, change):
     court = player.client.app.state.web.game.court
     pin(court, "account", 常盈库={"department": "户部", "taels": 0})
