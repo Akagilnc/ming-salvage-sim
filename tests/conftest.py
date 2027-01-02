@@ -176,6 +176,9 @@ def settle_surroundings(content):
     with rewriting(content, "characters") as characters:
         for person in characters["characters"]:
             person.update(PEOPLE.get(person["name"], {}))
+    with rewriting(content, "official_titles") as titles:
+        for office in titles["offices"]:
+            office["department"] = {"户部郎中": "户部", "礼部右侍郎": "礼部"}.get(office["name"], office["department"])
     with rewriting(content, "events") as events:
         for event in events:
             event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))

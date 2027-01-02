@@ -354,6 +354,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     }
     assembled = record_results(queries, {i: p.model_response_object() for i, p in parts.items()}, cont)["twenty"]
     hall = client.get("/state").json()["game"]["night"]["hall"]
+    assert first["treasuries"] == balances(court, hall)
     complete = court.read.read_records(Officials(people=hall), "person", names)
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
