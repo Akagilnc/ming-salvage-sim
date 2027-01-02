@@ -35,7 +35,6 @@
 | `guan_min_tian` | 万亩 | 官民田 |
 | `wang_tian` | 万亩 | 藩王庄田，免税；没收后转皇庄 |
 | `huang_tian` | 万亩 | 皇庄田亩记录（月收预算以 fiscal_config 皇庄基准为准） |
-| `liao_xiang` | 万两/月 | 辽饷月摊派额（settle / 叙事用） |
 | `salt_tax` | 万两/月 | 盐税月基数，hub 旁路汇总 |
 | `commerce_tax` | 万两/月 | 商税月基数，hub 旁路汇总 |
 | `corruption` | 0-100 | 腐败度；region_delta 可写，材料可读；**不**自动映射进 settle tick |
