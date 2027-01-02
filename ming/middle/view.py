@@ -220,7 +220,7 @@ PERSON_IN_SIGHT = (
     "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
     "departure_date", "arrival_date", "travel_speed",
 )
-# What the whole court knows a man for (#2246). His wealth, his guilt and his own dossier stay with him.
+# What the whole court knows a man for (#2246). His guilt and his own dossier stay with him; his wealth is the world's to know.
 REPUTE = (
     "faction", "identity", "power_id", "rank", "status_reason", "style", "personal_skills",
     "loyalty", "ability", "integrity", "courage", "intrigue",
@@ -232,13 +232,12 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     data = dict(row["data"])
     if identity == "audit":
         return data
-    wealth = None if identity == "world" else data.pop("taels", None)
+    if identity != "world":
+        data.pop("taels", None)
     if isinstance(identity, Officials):
         if row["key"] in identity.people:
             data.setdefault("seed_guilt", None)
             data["dossier"] = dossier
-            if wealth is not None:
-                data["taels_wan"] = round(wealth / WAN, 1)
         else:
             data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data

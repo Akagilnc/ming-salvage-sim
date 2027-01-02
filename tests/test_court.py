@@ -245,13 +245,14 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         assert {e["key"]: e["data"] for e in after["entities"] if e["kind"] == "person"} == {k: e["data"] for k, e in before.items()}
         client.post("/actions", json={"action": "load", "save": game_db.name}).raise_for_status()
         assert audit(game_db) == after
+        described = next(name for name, e in before.items() if e["data"].get("summary") and name != "毕自严")
         returned = {e["key"]: e["data"] for e in client.portal.call(
-            client.app.state.web.game.court.read.read_records, Officials(people=["毕自严"]), None, ["国库", "郭允厚", "毕自严"],
+            client.app.state.web.game.court.read.read_records, Officials(people=["毕自严"]), None, ["国库", "郭允厚", "毕自严", described],
         )["entities"]}
         assert returned["国库"]["taels"] == CASH["国库"]
-        # A man knows roughly what he owns; of another he cannot tell.
-        assert returned["毕自严"]["taels_wan"] == round(before["毕自严"]["data"]["taels"] / 10_000, 1) and "taels" not in returned["毕自严"]
-        assert not {"dossier", "seed_guilt", "taels", "taels_wan"}.intersection(returned["郭允厚"])
+        # What a man owns no minister can tell, himself included.
+        assert not {"taels", "taels_wan"}.intersection({**returned["毕自严"], **returned["郭允厚"]})
+        assert not {"dossier", "seed_guilt", "summary", "birth_year"}.intersection({**returned["郭允厚"], **returned[described]})
         client.post("/actions", json={"action": "month"}).raise_for_status()
         state = client.get("/state").json()["game"]
         assert (state["failure"], state["date"]["month"]) == (None, 11)

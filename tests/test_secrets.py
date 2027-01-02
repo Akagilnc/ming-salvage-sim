@@ -280,6 +280,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
                     ModelResponse(parts=[
                         ToolCallPart("read_records", {"kind": "affair", "key": [affair, other]}, tool_call_id="both"),
                         ToolCallPart("read_records", queries["secret"], tool_call_id="joint"),
+                        ToolCallPart("read_records", queries["people"], tool_call_id="present"),
                     ]),
                 ])
             messages[step] = []
@@ -294,6 +295,7 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         client.portal.call(client.app.state.web.game.drain)
         assert client.get("/state").json()["game"]["failure"] is None
     for step, history in messages.items():
+        assert "taels_wan" not in str(history)  # What a man owns is in nobody's papers, his own and the hall's included.
         returned = {p.tool_call_id: p for m in history for p in m.parts if isinstance(p, ToolReturnPart)}
         assert all(len(p.model_response_str().encode()) <= 20_000 for p in returned.values())
         result = record_results(
