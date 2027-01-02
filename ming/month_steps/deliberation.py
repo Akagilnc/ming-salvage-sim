@@ -88,7 +88,7 @@ class Deliberations:
         decision = backing and backing["decision_key"]
         context: dict[str, Any] = {
             **({"endorsed": backing, "reconsider": task.verdict} if backing else {}),
-            "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": council.prestige,
+            "decree": character_input(decree.told()), "imperial_prestige": council.prestige,
             "bench": council.seats, "origin_turn": turn,
         }
         if linked := council.links.get(decree.id):

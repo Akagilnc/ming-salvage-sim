@@ -101,6 +101,10 @@ class EntityView(BaseModel):
     source: str
     data: dict[str, Any]
 
+    def told(self) -> Item:
+        """As a model reads it; which data file it was imported from is the ledger's own business."""
+        return self.model_dump(mode="json", exclude={"source"})
+
 
 class FactView(BaseModel):
     entity_id: UUID
