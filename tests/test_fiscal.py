@@ -67,6 +67,7 @@ def remitted(court, source):
     ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 8.77),
     ({"opening_hidden_land": 580, "hidden_land": 480}, 35.9535 + 100 * (30 + 5.9535) / 5000, 8.77 + 100 * 14.7235 / 5000),
     ({"fiscal_surcharge": 3}, 38.9535, 11.77),
+    ({"辽饷九厘基线": 2}, 32, 8.77),
 ])
 def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, land):
     key = "南直隶 / 南京"
@@ -78,7 +79,7 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, land
         sent = remitted(court, key)
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
     # The surtax is filled in whole; only the land tax bears the arrears. The province keeps back a share of both.
-    levy, land = (quota * (1 - change.get("remittance_retention", 0)) for quota in (5.9535, land * .82))
+    levy, land = (quota * (1 - change.get("remittance_retention", 0)) for quota in (change.get("辽饷九厘基线", 5.9535), land * .82))
     assert sent == pytest.approx({"辽饷": levy * .95 * .95, "起运": land * .95 * .95})
     assert retention.detail["retained"] == pytest.approx(assessed * .82 - levy - land)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3 - 4)
@@ -95,16 +96,16 @@ def test_one_province_is_spared_one_surtax_until_a_later_decree_restores_it(play
         return {key: {f.detail["category"]: f.detail["amount"] for f in court.read.facts("audit", kind="monthly_income", detail={"source": key})
                       if f.detail["date"]["month"] == now} for key in (spared, other)}
 
-    levied = month(fact("fiscal", "剿饷_rate", value=100))
-    # Each surtax comes to its own account whole but for the road: the province's quota of the two is 5.9535 and half that.
-    assert {k: levied[spared][k] for k in ("辽饷", "剿饷")} == pytest.approx({"辽饷": 5.9535 * .95 * .95, "剿饷": 5.9535 / 2 * .95 * .95})
+    levied = month(fact("fiscal", "剿饷_rate", value=50))
+    # Each surtax comes to its own account whole but for the road: the province's quota of the two is 5.9535 and, at half rate, a quarter.
+    assert {k: levied[spared][k] for k in ("辽饷", "剿饷")} == pytest.approx({"辽饷": 5.9535 * .95 * .95, "剿饷": 5.9535 / 4 * .95 * .95})
     exempt = {spared: {k: v for k, v in levied[spared].items() if k != "辽饷"}, other: levied[other]}
     for decrees in ([fact("region", spared, 辽饷九厘基线=0)], []):  # The month of the decree, then one with no word of it.
         assert month(*decrees) == {key: pytest.approx(income) for key, income in exempt.items()}
     # A remission besides comes off its land tax alone.
     exempt[spared]["起运"] = (8.77 - 3) * .82 * .95 * .95
     assert month(fact("region", spared, fiscal_surcharge=-3)) == {key: pytest.approx(income) for key, income in exempt.items()}
-    assert month(fact("region", spared, 辽饷九厘基线=5.9535, fiscal_surcharge=0)) == {key: pytest.approx(income) for key, income in levied.items()}
+    assert month(fact("region", spared, 辽饷九厘基线=5.9535, 剿饷基线=5.9535 / 2, fiscal_surcharge=0)) == {key: pytest.approx(income) for key, income in levied.items()}
 
 
 @pytest.mark.parametrize(("bad", "field"), [

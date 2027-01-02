@@ -1,8 +1,8 @@
 {
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
-    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），_meta 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。",
-    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, liao_xiang=辽饷月摊万两, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100"
+    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），_meta 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。",
+    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100"
   },
   "settle_meta_defaults": {
     "ming_province": {
@@ -59,7 +59,6 @@
       "fiscal": {
         "huang_tian": 184,
         "wang_tian": 20,
-        "liao_xiang": 12,
         "salt_tax": 5,
         "commerce_tax": 8,
         "corruption": 62,
@@ -101,8 +100,6 @@
           "st": {
             "省库库银": 8,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -116,10 +113,8 @@
             "漂没率": 0.02,
             "中饱率": 0.06,
             "Due": {
-              "军饷": 24,
               "官俸": 2,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -145,7 +140,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
-        "liao_xiang": 18,
         "salt_tax": 20,
         "commerce_tax": 15,
         "corruption": 44,
@@ -197,8 +191,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -212,10 +204,8 @@
             "漂没率": 0.05,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 0,
               "官俸": 4,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -241,7 +231,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 30,
-        "liao_xiang": 10,
         "salt_tax": 8,
         "commerce_tax": 5,
         "corruption": 52,
@@ -291,8 +280,6 @@
           "st": {
             "省库库银": 6,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -306,10 +293,8 @@
             "漂没率": 0.04,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 10,
               "官俸": 4,
-              "宗禄": 1.19,
-              "赈济": 0
+              "宗禄": 1.19
             }
           }
         }
@@ -335,12 +320,11 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 60,
-        "liao_xiang": 8,
         "salt_tax": 3,
         "commerce_tax": 4,
         "corruption": 58,
         "settle": {
-          "_note": "#580 省级 settle_tick 基座（山西）。田赋按《万历会计录》卷七/万明侯官响论文表 3 锚定；边镇军饷 + 晋/代藩宗禄仍按 posture 叠加；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+          "_note": "#580 省级 settle_tick 基座（山西）。田赋按《万历会计录》卷七/万明侯官响论文表 3 锚定；晋/代藩宗禄仍按 posture 叠加；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
           "_meta_defaults": "ming_province",
           "_meta": {
             "provisional": [
@@ -367,7 +351,6 @@
               "官民田推导": "表1万历六年山西征收米麦2314802石、亩均6.29升；按1石=100升反推官民田约3680.13万亩。"
             },
             "notes": {
-              "军饷": "宣大边镇军饷按 military_pressure=65 与九边京运年例量级 seed",
               "宗禄": "晋藩/代藩宗禄按 wang_tian=60 与宗藩禄粮量级 seed",
               "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；保留粟米/起运米原始石数供后续本色轴复用。",
               "田亩口径": "registered_land 按表1反推，单位万亩。"
@@ -403,8 +386,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -418,10 +399,8 @@
             "漂没率": 0.04,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 24,
               "官俸": 4,
-              "宗禄": 10.99,
-              "赈济": 0
+              "宗禄": 10.99
             }
           }
         }
@@ -447,7 +426,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 120,
-        "liao_xiang": 10,
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 55,
@@ -515,8 +493,6 @@
           "st": {
             "省库库银": 2,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 8
@@ -530,10 +506,8 @@
             "漂没率": 0.04,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 8,
               "官俸": 4,
-              "宗禄": 9.15,
-              "赈济": 0
+              "宗禄": 9.15
             }
           }
         }
@@ -559,7 +533,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
-        "liao_xiang": 6,
         "salt_tax": 0,
         "commerce_tax": 2,
         "corruption": 72,
@@ -578,7 +551,6 @@
               "正赋起运基线": "#579 同卷按语称“陜西歲額，悉留本省，爲四藩五鎮之費”，按源拆分为0；本局另派京边旧饷，见 meta.note。",
               "起运定额": "#579 总起运 cap = 正赋起运基线 + 在征辽饷2.1969011325，防开局辽饷被 cap 留在省内池。"
             },
-            "辽饷九厘基线": 2.1969011325,
             "正赋起运基线": 0.1753,
             "primary_sources": {
               "万历会计录卷九陕西布政司田赋": {
@@ -640,8 +612,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -655,10 +625,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 18,
               "官俸": 3,
-              "宗禄": 4.07,
-              "赈济": 0
+              "宗禄": 4.07
             }
           }
         }
@@ -684,7 +652,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 15,
-        "liao_xiang": 12,
         "salt_tax": 15,
         "commerce_tax": 8,
         "corruption": 38,
@@ -736,8 +703,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -751,10 +716,8 @@
             "漂没率": 0.05,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 0,
               "官俸": 3,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -780,7 +743,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 40,
-        "liao_xiang": 10,
         "salt_tax": 5,
         "commerce_tax": 5,
         "corruption": 48,
@@ -838,8 +800,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -853,10 +813,8 @@
             "漂没率": 0.05,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 0,
               "官俸": 3,
-              "宗禄": 0.79,
-              "赈济": 0
+              "宗禄": 0.79
             }
           }
         }
@@ -882,7 +840,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 95,
-        "liao_xiang": 5.5,
         "salt_tax": 0,
         "commerce_tax": 4,
         "corruption": 50,
@@ -975,8 +932,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -990,10 +945,8 @@
             "漂没率": 0.05,
             "中饱率": 0.08,
             "Due": {
-              "军饷": 0,
               "官俸": 3,
-              "宗禄": 2.63,
-              "赈济": 0
+              "宗禄": 2.63
             }
           }
         }
@@ -1019,7 +972,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 45,
-        "liao_xiang": 6,
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 60,
@@ -1052,7 +1004,7 @@
               "commerce_tax"
             ],
             "notes": {
-              "量级": "西南土司牵制，田赋低于江南腹地；义务半按低军饷、轻宗禄 seed"
+              "量级": "西南土司牵制，田赋低于江南腹地；义务半按轻宗禄 seed"
             },
             "royal_stipends_source": {
               "source": "《万历会计录》卷三十二「宗藩禄粮」",
@@ -1080,8 +1032,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1095,10 +1045,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 5,
               "官俸": 1.2,
-              "宗禄": 0.8,
-              "赈济": 0
+              "宗禄": 0.8
             }
           }
         }
@@ -1124,7 +1072,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 10,
-        "liao_xiang": 8,
         "salt_tax": 8,
         "commerce_tax": 6,
         "corruption": 45,
@@ -1175,8 +1122,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1190,10 +1135,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 4,
               "官俸": 1.2,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1219,7 +1162,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 15,
-        "liao_xiang": 6,
         "salt_tax": 10,
         "commerce_tax": 8,
         "corruption": 55,
@@ -1270,8 +1212,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1285,10 +1225,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 3.6,
               "官俸": 1.1,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1314,7 +1252,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 8,
-        "liao_xiang": 3,
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 65,
@@ -1347,7 +1284,7 @@
               "commerce_tax"
             ],
             "notes": {
-              "量级": "土司微税，中央汲取能力低；军饷与宗禄均轻"
+              "量级": "土司微税，中央汲取能力低；宗禄轻"
             },
             "royal_stipends_source": {
               "source": "《万历会计录》卷三十二「宗藩禄粮」",
@@ -1370,8 +1307,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1385,10 +1320,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 2.2,
               "官俸": 0.5,
-              "宗禄": 0.72,
-              "赈济": 0
+              "宗禄": 0.72
             }
           }
         }
@@ -1414,7 +1347,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 5,
-        "liao_xiang": 2,
         "salt_tax": 0,
         "commerce_tax": 2,
         "corruption": 68,
@@ -1465,8 +1397,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1480,10 +1410,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 1.8,
               "官俸": 0.5,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1509,7 +1437,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 3,
-        "liao_xiang": 1,
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 70,
@@ -1560,8 +1487,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1575,10 +1500,8 @@
             "漂没率": 0.07,
             "中饱率": 0.1,
             "Due": {
-              "军饷": 1.6,
               "官俸": 0.4,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1604,7 +1527,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 50,
@@ -1627,7 +1549,6 @@
               "粮料原额石": 279212
             },
             "notes": {
-              "军饷": "#1889：卷十七军镇预算口径不再整笔记成不属任何军的省级欠饷；关宁军按 army pay-source 0:100 全额走中央份额（ADR 0023 D2/D6）。",
               "起运定额": "战区无省级实征，固定为 0"
             },
             "royal_stipends_source": {
@@ -1646,8 +1567,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1661,10 +1580,8 @@
             "漂没率": 0.0,
             "中饱率": 0.0,
             "Due": {
-              "军饷": 0,
               "官俸": 0,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1690,7 +1607,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 62,
@@ -1707,7 +1623,6 @@
             "source_status": "no_wanli_accounting_record",
             "notes": {
               "史料覆盖": "皮岛/东江晚于万历九年《万历会计录》成书，天然无对应源。",
-              "军饷": "#1889：原按皮岛孤悬战区量级 seed 的省级军饷是不属任何军的第二本账，已删；东江镇按 army pay-source 0:100 全额走中央份额（ADR 0023 D2/D6）。",
               "起运定额": "海岛无省级实征，固定为 0"
             },
             "royal_stipends_source": {
@@ -1734,8 +1649,6 @@
           "st": {
             "省库库银": 0,
             "C_中饱": 0,
-            "C_漂没": 0,
-            "C_eff损耗": 0,
             "民欠旧赋": 0,
             "官俸欠": 0,
             "宗禄欠": 0
@@ -1749,10 +1662,8 @@
             "漂没率": 0.0,
             "中饱率": 0.0,
             "Due": {
-              "军饷": 0,
               "官俸": 0,
-              "宗禄": 0,
-              "赈济": 0
+              "宗禄": 0
             }
           }
         }
@@ -1778,7 +1689,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 35
@@ -1802,7 +1712,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 0,
           "corruption": 35
@@ -1828,7 +1737,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 42
@@ -1852,7 +1760,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 6,
           "salt_tax": 0,
           "commerce_tax": 4,
           "corruption": 40
@@ -1878,7 +1785,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 38
@@ -1902,7 +1808,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 3,
           "corruption": 30
@@ -1928,7 +1833,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 45
@@ -1952,7 +1856,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 2,
           "corruption": 50
@@ -1978,7 +1881,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 35
@@ -2002,7 +1904,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 0,
           "salt_tax": 0,
           "commerce_tax": 0,
           "corruption": 30
@@ -2028,7 +1929,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 25
@@ -2054,7 +1954,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 20
@@ -2080,7 +1979,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 22
@@ -2106,7 +2004,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 25
@@ -2132,7 +2029,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 18
@@ -2158,7 +2054,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 30
@@ -2184,7 +2079,6 @@
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 0,
-        "liao_xiang": 0,
         "salt_tax": 0,
         "commerce_tax": 0,
         "corruption": 0
@@ -2208,7 +2102,6 @@
         "fiscal": {
           "huang_tian": 0,
           "wang_tian": 0,
-          "liao_xiang": 0,
           "salt_tax": 2,
           "commerce_tax": 4,
           "corruption": 30
