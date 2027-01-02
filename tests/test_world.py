@@ -167,7 +167,7 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     def look():
         return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
             ("region", "陕西"), ("army", ARMY), ("fiscal", DUE), ("account", "国库"), ("person", other), ("army", None),
-            ("fiscal", [MENDING, LOSS]))]
+            ("fiscal", MENDING), ("fiscal", LOSS))]
 
     def review(messages):
         sent[:] = messages
@@ -190,8 +190,9 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
         "actual_manpower", ": 61237", "876543", LOSS, *done_in_secret,
     ) if hidden in material]
     *shut, vault, colleague = returns(sent)[:5]
-    seat, *after, refusal = returns(sent)[7:]
-    assert shut == [{"status": "not_found"}] * 3
+    seat, *after, refusal = returns(sent)[8:]
+    assert [*shut, after[7]] == [{"status": "not_found"}] * 4
+    assert ("entities" in after[6]) == ("fiscal" in books)
     assert (ARMY in {row["key"] for row in after[5].get("catalogue", ())}) == ("army" in books)
     assert vault["entities"][0]["data"] == {"name": "国库"}
     seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
