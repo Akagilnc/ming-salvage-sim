@@ -165,7 +165,7 @@ def settle_province(region, still):
     settle["p"] = {"正赋应征": land, "三饷应征": levies, "起运定额": sent + levies, "Due": {"官俸": salaries, "宗禄": stipends},
                    **dict(zip(("逋赋率", "漂没率", "中饱率", "火耗率"), shares, strict=True))}
     settle["st"] = dict.fromkeys(settle["st"], 0)
-    settle["_meta"].update(正赋起运基线=sent, 剿饷基线=levies / 2)
+    settle["_meta"].update(正赋起运基线=sent, 剿饷基线=levies / 2, 练饷基线=levies / 4)
     region.update(registered_land=5000, hidden_land=1800, public_support=40, unrest=40)
 
 

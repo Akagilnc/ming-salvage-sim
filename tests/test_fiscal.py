@@ -54,9 +54,9 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
 
 
 def remitted(court, source):
-    """What of a province's remittance reached its accounts, the Liao surtax apart from the rest."""
+    """What of a province's remittance reached its accounts, each surtax apart from the rest."""
     received = court.read.facts("audit", kind="monthly_income", detail={"source": source})
-    return {f.detail["category"]: f.detail["amount"] for f in received if f.detail["category"] in ("辽饷", "起运")}
+    return {f.detail["category"]: f.detail["amount"] for f in received if f.detail["category"] in ("辽饷", "剿饷", "练饷", "起运")}
 
 
 @pytest.mark.parametrize(("change", "assessed", "gross"), [
@@ -361,7 +361,7 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     orders = {a.key: a.data["payment_order"] for a in court.read.entities("audit", kind="account")}
     first = ["官俸_base", *orders["内库"]]
     player.submit_facts([
-        fact("fiscal", "辽饷_rate", account="太仆寺常盈库"), fact("fiscal", "剿饷_rate", value=100, account="节慎库"), fact("fiscal", "官俸_base", account="内承运库"), fact("fiscal", "工程_base", account="节慎库"),
+        fact("fiscal", "辽饷_rate", account="太仆寺常盈库"), fact("fiscal", "剿饷_rate", value=100, account="节慎库"), fact("fiscal", "练饷_rate", value=100), fact("fiscal", "官俸_base", account="内承运库"), fact("fiscal", "工程_base", account="节慎库"),
         fact("army", "陕西边军", pay_account="内承运库"), fact("army", GUANNING, pay_account="内库"), fact("account", "内库", payment_order=first)])
     assert player.press()["failure"] is None
     # An expense given no place in its new account's order joins the end of it.
@@ -371,8 +371,11 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     assert {c for c in charged if c[0] in ("官俸_base", "工程_base")} == {("官俸_base", "内库", 6), ("工程_base", "节慎库", 5)}
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "辽饷"})} == {"常盈库"}
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "剿饷"})} == {"节慎库"}
-    # It loses silver on the road there, and none to the ministry's vault.
-    assert remitted(court, "南直隶 / 南京")["辽饷"] == pytest.approx(5.9535 * .82 * .95)
+    # Silver is lost on the road there, and only the ministry's own vault loses any more.
+    sent = remitted(court, "南直隶 / 南京")
+    assert sent["辽饷"] == pytest.approx(5.9535 * .82 * .95)
+    assert sent["剿饷"] == pytest.approx(5.9535 / 2 * .82 * .95)
+    assert sent["练饷"] == pytest.approx(5.9535 / 4 * .82 * .95 * .95)
     # The palace treasury hands over the whole month's pay; nothing is lost on a ministry road.
     assert paid_by("陕西边军") == ("内库", pytest.approx(5.88), 0) and paid_by(GUANNING) == ("内库", 14.4, 0)
     # A blank gives each back to whoever paid it before.

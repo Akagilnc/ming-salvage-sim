@@ -56,7 +56,9 @@ def test_pending_petitions_allow_audience_and_only_unanswered_are_held_on_advanc
     first = papers[0]["id"]
     assert player.act("choose", petition=first, option=0) == 204
     player.reopen()
-    snapshots = {stage: game_db.with_name(f"{stage}.sqlite") for stage in ("accepted", "product")}
+    # Nothing is left to hold, and no save falls between, where the opening has but one petition.
+    stages = ("accepted", "product") if len(papers) > 1 else ("accepted",)
+    snapshots = {stage: game_db.with_name(f"{stage}.sqlite") for stage in stages}
     capture = partial(committed, game_db, "choice", "month", snapshots)
     event.listen(Session, "after_commit", capture)
     try:

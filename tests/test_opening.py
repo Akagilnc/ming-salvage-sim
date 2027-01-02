@@ -63,9 +63,9 @@ def test_the_opening_books_agree(opening_desk):
             assert sorted(account["payment_order"]) == sorted(["军饷", *(key for key, payer in payable if payer == name)]), name
         assert sorted(accounts["国库"]["army_order"]) == sorted(
             key for (kind, key), data in rows.items() if kind == "army" and "salary_rate" in data)
-        assert all(data.get("actual_manpower", 0) <= data["manpower"] for (kind, _), data in rows.items() if kind == "army")
-        assert all(sum(data["fiscal"].get(tax, 0) for (kind, _), data in rows.items() if kind == "region") > 0
-                   for tax, base in (("salt_tax", "盐税_base"), ("commerce_tax", "商税_base")) if rows["fiscal", base]["value"])
+        assert [key for (kind, key), data in rows.items() if kind == "army" and data.get("actual_manpower", 0) > data["manpower"]] == []
+        assert [base for tax, base in (("salt_tax", "盐税_base"), ("commerce_tax", "商税_base")) if rows["fiscal", base]["value"]
+                and sum(data["fiscal"].get(tax, 0) for (kind, _), data in rows.items() if kind == "region") <= 0] == []
         settles = [settle for (kind, _), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))]
         assert sum(s["p"]["三饷应征"] for s in settles) == pytest.approx(rows["fiscal", "辽饷_base"]["value"])
         for settle in settles:

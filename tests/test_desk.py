@@ -212,7 +212,7 @@ def test_the_opening_desk_is_ruled_and_worked_like_any_other(player, steps, game
     pin(player.client.app.state.web.game.court, "account", 国库={"taels": 3_200_000})
     desk = player.desk
     ids = [m["id"] for m in desk["matters"]]
-    undoable = ({"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}, [])
+    undoable = (NOT_ALLOWED, [])
     plans = dict(zip(ids, [({"facts": [*pay(300000)["facts"], fund]}, [300000]), undoable, (
         {"facts": [*pay(200000)["facts"], *long], "decree_events": [{"kind": "completed", "text": "银已起解。"}]}, [200000]), *[undoable] * len(ids)]))
     work, answers = works(*(({"matter_id": key}, declared) for key, (declared, _) in plans.items())), []
