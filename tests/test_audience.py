@@ -27,13 +27,15 @@ from ming.web import create_app
 from tests.desk_models import decree, request, works
 from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, fact, record_results, replaying, retried
+from tests.test_desk import player
 from tests.test_web import state_updates
 
-ATTACH_META = frozenset({"ok", "kind", "key"})
+__all__ = ["player"]
+ATTACH_META = frozenset({"ok", "key"})
 
 
 def attached_records(value: dict) -> dict:
-    """Person page on set_hall attach success (no hall wrapper)."""
+    """Profiles and treasuries on set_hall attach success (no hall wrapper)."""
     return {key: value[key] for key in value if key not in ATTACH_META and key not in HallResult.model_fields}
 
 
@@ -46,14 +48,47 @@ def tool_returns(received: list) -> dict:
     }
 
 
+def treasuries(court) -> list[str]:
+    return [account.key for account in court.read.entities("audit", kind="account")]
+
+
 def assert_set_hall_page(value: dict, court, names: list[str], hall: list[str]) -> None:
     assert value["ok"] is True
     assert "hall" not in value
-    assert (value["kind"], value["key"]) == ("person", names)
-    expected = court.read.query(Officials(people=hall), "person", names)
-    assert attached_records(value) == expected
+    accounts = treasuries(court)
+    assert value["key"] == names + accounts
+    people, books = (court.read.query(Officials(people=hall), kind, keys) for kind, keys in (("person", names), ("account", accounts)))
+    assert attached_records(value) == {field: people[field] + books[field] for field in people}
     if value.get("entities"):
         assert {"dossier", "seed_guilt"} <= value["entities"][0]["data"].keys()
+
+
+def test_an_admission_shows_the_balances_the_hall_now_reads(player):
+    def admitting(name: str) -> tuple[dict, dict]:
+        """Each treasury the model was handed, with the balance told if any, and what the ledger holds."""
+        received: list = []
+        player.steps["scene"] = replaying([
+            ModelResponse(parts=[ToolCallPart("set_hall", {"add": [name], "remove": []}, tool_call_id="admit")]), "臣在。",
+        ], received)
+        assert player.act("say", words=f"宣{name}，问库银。") == 204
+        player.settle()
+        _, given = tool_returns(received)["admit"]
+        accounts = player.client.app.state.web.game.court.read.entities("audit", kind="account")
+        return ({e["key"]: e["data"].get("taels") for e in given["entities"] if e["kind"] == "account"},
+                {e.key: e.data["taels"] for e in accounts})
+
+    assert player.act("open") == 204
+    outsider, ledger = admitting("温体仁")
+    assert outsider == dict.fromkeys(ledger)  # Every treasury is known by name alone.
+    revenue, _ = admitting("杨嗣昌")  # A 户部 seat reads the 户部 treasury, and no other.
+    assert revenue == dict.fromkeys(ledger) | {"国库": ledger["国库"]}
+
+    assert player.act("dismiss") == 204
+    player.press()
+    assert player.act("open") == 204
+    later, settled = admitting("杨嗣昌")
+    assert settled["国库"] != ledger["国库"]
+    assert later == dict.fromkeys(settled) | {"国库": settled["国库"]}
 
 
 def scene_tool_script(case: dict) -> list:
@@ -122,7 +157,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     first_page = returned[multi_id][1]
     multi_hall = ["王承恩", *names]
     assert first_page["ok"] is True and "hall" not in first_page
-    assert (first_page["kind"], first_page["key"]) == ("person", names)
+    assert first_page["key"] == names + treasuries(court)
     assert "next" in first_page
     parts = {
         part.tool_call_id: part
@@ -139,7 +174,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     }
     assembled = record_results(queries, {i: o for i, (_, o) in returned.items()}, continuations)[multi_id]
     assert "next" not in assembled and "hall" not in assembled
-    complete = court.read.read_records(Officials(people=multi_hall), "person", names)
+    complete = court.read.read_records(Officials(people=multi_hall), key=first_page["key"])
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 
@@ -278,7 +313,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     }
     first = parts["twenty"].model_response_object()
     assert first["ok"] is True and "hall" not in first
-    assert (first["kind"], first["key"]) == ("person", names)
+    assert first["key"] == names + treasuries(court)
     assert "next" in first
     assert all(len(part.model_response_str().encode("utf-8")) <= 20_000 for part in parts.values())
     queries = {
@@ -287,7 +322,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     }
     assembled = record_results(queries, {i: p.model_response_object() for i, p in parts.items()}, cont)["twenty"]
     hall = client.get("/state").json()["game"]["night"]["hall"]
-    complete = court.read.read_records(Officials(people=hall), "person", names)
+    complete = court.read.read_records(Officials(people=hall), key=first["key"])
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 

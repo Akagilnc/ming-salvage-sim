@@ -69,13 +69,11 @@ def replaying(
             queries = {p.tool_call_id: p.args_as_dict() for m in _messages for p in m.parts if isinstance(p, ToolCallPart)}
 
             def record_query(part: ToolReturnPart) -> dict | None:
-                """Continuation args: read_records keeps its call; set_hall carries kind/key."""
+                """Continuation args: read_records keeps its call; set_hall carries key."""
                 if part.tool_name == "read_records":
                     return queries[part.tool_call_id]
                 result = part.model_response_object()
-                if "kind" in result and "key" in result:
-                    return {"kind": result["kind"], "key": result["key"]}
-                return None
+                return {"key": result["key"]} if "key" in result else None
 
             pending = [p for p in _messages[-1].parts if isinstance(p, ToolReturnPart)
                        and "next" in p.model_response_object() and record_query(p) is not None]

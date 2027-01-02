@@ -178,17 +178,20 @@ async def get_hall(ctx: RunContext[Audience]) -> tuple[str, ...]:
 async def set_hall(
     ctx: RunContext[Audience], add: list[str], remove: list[str]
 ) -> dict[str, object]:
-    """有人入殿或退下时先改名单；不在京师的人加不进殿。成功时对本次加入且在殿者附档案。
+    """有人入殿或退下时先改名单；不在京师的人加不进殿。成功时附本次加入且在殿者的档案，以及各账户此刻的账。
 
-    附档与 read_records 同一固定页预算：结果带 ok、kind=person、key=本次加入且在殿者及首屏；超预算时 next 或字段
-    read 用 read_records 按同一 kind、key 续取。附档成功时不回显殿上名单，要看名单用 get_hall。
+    账户按此刻殿上众人所知给：知情者在殿的给实况，其余只有名称。
+    附档与 read_records 同一固定页预算：结果带 ok、key=本次加入且在殿者与各账户名，及首屏；超预算时 next 或字段
+    read 用 read_records 按同一 key、不填 kind 续取。附档成功时不回显殿上名单，要看名单用 get_hall。
     """
     result, changed = ctx.deps.court.set_hall(ctx.deps.night_id, add, remove)
     if changed:
         ctx.deps.on_hall(result.hall)
     if result.ok and (admitted := [name for name in add if name in result.hall]):
-        page = ctx.deps.court.read.query(ctx.deps.identity, "person", admitted)
-        return {"ok": True, "kind": "person", "key": admitted, **page}
+        identity, read = ctx.deps.identity, ctx.deps.court.read
+        # The profile carries the treasuries as the hall now reads them (#1965).
+        names = admitted + [account.key for account in read.entities(identity, kind="account")]
+        return {"ok": True, "key": names, **read.query(identity, key=names)}
     return result.model_dump()
 
 
