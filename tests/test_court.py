@@ -249,7 +249,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
             client.app.state.web.game.court.read.read_records, Officials(people=["毕自严"]), None, ["国库", "郭允厚"],
         )
         assert next(e["data"]["taels"] for e in returned["entities"] if e["key"] == "国库") == CASH["国库"]
-        assert not {"dossier", "seed_guilt", "loyalty"}.intersection(
+        assert not {"dossier", "seed_guilt", "taels"}.intersection(
             next(e["data"] for e in returned["entities"] if e["key"] == "郭允厚")
         )
         client.post("/actions", json={"action": "month"}).raise_for_status()

@@ -16,7 +16,7 @@ from ming.web import create_app
 from tests.test_court import record_results, reopening, replaying
 from tests.conftest import CALLS
 from tests.desk_models import WORLD_PROPOSAL, matter, matters, works, echoed, request
-from tests.recorded import RECORDED, RECORDED_REPLIES
+from tests.recorded import CASH, RECORDED, RECORDED_REPLIES
 
 
 
@@ -92,7 +92,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                identity in ("world", "open")
+                identity in ("world", "open") or "王承恩" in getattr(identity, "people", ())
             )
         if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}
@@ -118,7 +118,9 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
             }
             assert responses["date"] == responses["date-original"] == responses["date-reordered"]
             if name == "scene":
-                assert accounts == {key: {"name": key} for key in ("国库", "内库", "节慎库", "常盈库")}
+                # 王承恩 reads the balances the emperor's page shows, and of the other treasuries the name.
+                assert accounts == {key: {"name": key} | ({"taels": CASH[key]} if key in ("国库", "内库") else {})
+                                    for key in ("国库", "内库", "节慎库", "常盈库")}
             elif name == "rumour":
                 assert responses["account"] == {"status": "not_found"}
                 assert accounts == {}

@@ -334,7 +334,7 @@ def test_loan_visibility_by_creditor(player, steps, secret_first):
     public = [transfer(source, "国库", "借支", 20_000) for source in ("节慎库", "内库")]
     if not secret_first:
         player.submit_facts(public)
-    player.night(decree("密借帑银。", handler="王承恩"))
+    player.night(decree("密借帑银。", handler="李若琏"))
     steps["work"] = works(({"secret": True}, {"facts": [transfer("内库", "国库", "借支", 10_000)]})).model()
     assert player.press()["failure"] is None
     read = player.client.app.state.web.game.court.read
@@ -345,7 +345,7 @@ def test_loan_visibility_by_creditor(player, steps, secret_first):
     player.submit_facts([*(public if secret_first else []), dict(transfer("国库", "内库", "归还", 5_000), text=receipt)])
     player.settle()
     assert read.arrears_summary(date)["debt_taels"] == {"国库": {"内库": 25_000, "节慎库": 20_000}}
-    assert read.query(Officials(people=["王承恩"]), "account", "国库")["entities"][0]["data"]["debt_taels"] == {"内库": 25_000}
+    assert read.query(Officials(people=["李若琏"]), "account", "国库")["entities"][0]["data"]["debt_taels"] == {"内库": 25_000}
     for reader in ("open", Officials(people=["郭允厚"], exclude_secrets=True)):
         assert read.arrears_summary(date, reader)["debt_taels"] == {"国库": {"内库": 15_000, "节慎库": 20_000}}
     calls, continuations = [], {}

@@ -14,7 +14,7 @@ from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, ENTITY_ROWS, FACT_ROWS, ENTITY_ORDER
 from ming.middle.queries import first_origin, public_decree
 from ming.middle.appointments import APPOINTMENT_ROLES, CATALOGUE_KINDS, held_by
-from ming.middle.night import known_people, read_nights, witnessed_nights
+from ming.middle.night import INITIAL_HALL, known_people, read_nights, witnessed_nights
 from ming.middle.travel import travel_days
 
 if TYPE_CHECKING:
@@ -27,14 +27,17 @@ EXPOSED_FIELDS = {
     "decree": {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"},
     "affair": {"status"},
     "world": {"era"},
+    "treasury": {"name", "taels", "debt_taels"},
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
-READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
+READ_PEOPLE: BindParameter[str] = bindparam("read_people", [], expanding=True)
 APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=True)
 HELD_BY = held_by(APPOINTED_PEOPLE)
 APPOINTMENT_ACCESS = E.id.not_in(bindparam("hidden_seats", expanding=True))
 EXCLUDE_SECRETS: BindParameter[bool] = bindparam("exclude_secrets", False)
 READ_KIND: BindParameter[str] = bindparam("read_kind")
+# The emperor's attendant reads the treasury page over his shoulder, what secret errands drew included (#2246).
+AT_PAGE = literal(INITIAL_HALL[0]).in_(READ_PEOPLE) & or_(E.data["department"].as_string() == "户部", E.key == "内库")
 # Explicit reference-table reads are public, including their aliases and descriptions.
 REFERENCE = E.kind.in_(CATALOGUE_KINDS)
 CATALOGUE_ROWS = ENTITY_ROWS.where(REFERENCE)
@@ -217,6 +220,11 @@ PERSON_IN_SIGHT = (
     "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
     "departure_date", "arrival_date", "travel_speed",
 )
+# What the whole court knows a man for (#2246). His wealth, his guilt and his own dossier stay with him.
+REPUTE = (
+    "faction", "identity", "power_id", "rank", "status_reason", "style", "personal_skills",
+    "loyalty", "ability", "integrity", "courage", "intrigue",
+)
 
 
 def person_projection(dossier: Item, row: Item, identity: Identity, appointments: Iterable[Item], *, qualitative: bool = True) -> Item:
@@ -226,9 +234,12 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
         return data
     if identity != "world":
         data.pop("taels", None)
-    if isinstance(identity, Officials) and row["key"] in identity.people:
-        data.setdefault("seed_guilt", None)
-        data["dossier"] = dossier
+    if isinstance(identity, Officials):
+        if row["key"] in identity.people:
+            data.setdefault("seed_guilt", None)
+            data["dossier"] = dossier
+        else:
+            data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data
     elif identity not in ("world", "open"):
         data = {k: v for k, v in data.items() if k in PERSON_IN_SIGHT}
@@ -248,7 +259,7 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
 
 def standing(identity: Identity) -> ColumnElement[Any]:
     """The data column every reading of an entity as it stands goes by."""
-    return OPEN_DATA if identity == "open" else E.data
+    return OPEN_DATA if identity == "open" else OFFICIAL_DATA if isinstance(identity, Officials) else E.data
 
 
 WAN = 10_000
@@ -368,7 +379,7 @@ def entities(
                 elif row["exposure"] in EXPOSED_FIELDS:
                     row["data"] = {
                         k: EMPEROR_ORIGIN.get(cast(str, v), v) if identity == "emperor" and k == "origin" else v
-                        for k, v in row["data"].items() if k in EXPOSED_FIELDS[row["exposure"]]
+                        for k, v in row["data"].items() if k.partition(":")[0] in EXPOSED_FIELDS[row["exposure"]]
                     }
             row["data"] = display_units(row, identity)
             yield EntityView.model_validate(prepare.entity(row, original) if prepare is not None else row)
@@ -443,6 +454,8 @@ OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FI
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
+# His own record he knows whole; of another man, only what was not written in secret.
+OFFICIAL_DATA = type_coerce(case(((E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA), else_=E.data), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.position.table).exists()
@@ -452,7 +465,7 @@ DEBT = func.coalesce(-F.detail["received"].as_float(), -ACTUAL["forgiven_taels"]
 GRANT_PAYMENT = (E.kind == "account") & (F.kind == "monthly_payment") & F.affair_id.is_not(None)
 SECRET_POSTING = (GRANT_PAYMENT | (E.kind == "account") & F.kind.in_(("changed", "received"))) & OF_SECRET
 POSTINGS = FACT_ROWS.outerjoin(ROLE, ROLE.c.key.startswith(DEBT_PREFIX)).where(SECRET_POSTING).with_only_columns(
-    F.entity_id, F.position, func.json_array(HANDLED, ROLE.c.key, CASH, DEBT).label("flow"),
+    F.entity_id, F.position, func.json_array(HANDLED | AT_PAGE, ROLE.c.key, CASH, DEBT).label("flow"),
 ).order_by(None).subquery().c
 FLOWS = select(func.json_group_array(func.json(POSTINGS.flow), type_=JSON)).where(POSTINGS.entity_id == E.id).correlate(E.id.table, F.position.table)
 ACCOUNT_FLOWS = case((E.kind == "account", FLOWS.scalar_subquery())).label("postings")
@@ -523,7 +536,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
     rules.insert(0, ((E.kind == "incumbency") & APPOINTMENT_ACCESS, "full"))
     if isinstance(identity, Officials):
         rules.append((WITNESSED_NIGHT, "night"))
-        rules.append((E.kind == "account", "account_name"))
+        rules.extend((((E.kind == "account") & AT_PAGE, "treasury"), (E.kind == "account", "account_name")))
         rules.append((E.kind == "faction", "faction"))
     if identity == "emperor":
         rules.append((E.kind == "night", "night"))
