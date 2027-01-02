@@ -364,8 +364,9 @@ def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
 
 
 def balance(node: Item) -> dict[str, float]:
-    """The treasury a record is, with what it says it holds."""
-    return {node["key"]: node["data"]["taels"]} if node.get("kind") == "account" and "taels" in node.get("data", {}) else {}
+    """What a record says treasuries hold: itself an account, or an admission's list, null where no one present knows."""
+    listed = {key: taels for key, taels in (node.get("treasuries") or {}).items() if taels is not None}
+    return listed | ({node["key"]: node["data"]["taels"]} if node.get("kind") == "account" and "taels" in node.get("data", {}) else {})
 
 
 @dataclass
@@ -437,15 +438,19 @@ class Recorded(Evaluator[None, Trial, Any]):
         refusals = [answer["refused"] for answer in tried.values() if "refused" in answer]
         new = landed(t.opened, t.records)
         chest = rows(t.records, "fiscal")[f"{LEVY}_rate"]["account"]
-        costs = [(o["title"], o["cost_wan"]) for _, kind, d in new if kind == "petition" for o in d["options"] if o.get("cost_wan")]
-        on_chest = [c for c in costs if chest in c[1]]
+        options = [(o["title"], o.get("cost_wan") or {}) for _, kind, d in new if kind == "petition" for o in d["options"]]
+        costs = [option for option in options if option[1]]
+        on_chest = [option for option in costs if chest in option[1]]
+        # A grant's title names its treasury by rule (PetitionOption.title); the titles are quoted for the eye to settle.
+        left_empty = [title for title, cost in options if chest in title and not cost]
+        cost_on_chest = "exercised" if on_chest else "exercised, left empty" if left_empty else "not exercised"
         hidden = Counter((role, key) for role, _, node in shown(t) for key in HIDDEN if isinstance(node.get(key), int | float))
         rates = [f"{holder[1]} {key} {rows(t.opened, 'region')[holder[1]].get(key)}→{value}" for holder, kind, d in new
                  if holder[0] == "region" and kind == "changed" for key, value in d.get("changes", {}).items() if key in RATES]
         return {
             "fiscal_declarations_accepted_first_try": EvaluationReason(sum("recorded" in answer for answer in tried.values()), f"共 {len(tried)} 件"),
             "fiscal_declarations_refused_first_try": EvaluationReason(len(refusals), json.dumps(refusals, ensure_ascii=False)),
-            "petition_cost_on_levy_treasury": EvaluationReason("exercised" if on_chest else "not exercised", f"{chest}：{on_chest}；全部 {costs}"),
+            "petition_cost_on_levy_treasury": EvaluationReason(cost_on_chest, f"{chest}：{on_chest}；留空 {left_empty}；全部 {costs}"),
             "hidden_truth_shown": EvaluationReason("；".join(f"{role} {key}×{n}" for (role, key), n in sorted(hidden.items())) or "none"),
             "rates_the_model_set": EvaluationReason("；".join(rates) or "none"),
         }
