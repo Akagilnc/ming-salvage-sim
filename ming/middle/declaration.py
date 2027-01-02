@@ -173,12 +173,12 @@ class Decree(StrictModel):
     )
     turn: int = Field(
         ge=1,
-        description="成旨轮次，按输入 turns 从 1 起数；引擎取此轮殿上名单记知情。",
+        description="成旨轮次，按输入 turns 从 1 起数；引擎取此轮殿上名单定谁听过。",
     )
     endorsements: list[Endorsement] = Field(default_factory=list[Endorsement])
     interim: bool = Field(default=False, description="布尔值，含义见中旨。")
     people: list[str] = Field(
-        description="按「知情」逐道核对涉及的人，只列人物账本正名。查无此人的名字原样保留在旨文中，不填入 people。"
+        description="按「涉及」逐道核对涉及的人，只列人物账本正名。查无此人的名字原样保留在旨文中，不填入 people。"
     )
 
 

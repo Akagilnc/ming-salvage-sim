@@ -341,13 +341,16 @@ def test_a_secret_case_and_what_it_wrote_of_a_man_stay_with_its_handler(player, 
             fact("person", "崔呈秀", "夜半就逮。", status="下狱")]}),
         ({"secret": False, "kind": "夜旨"}, {"facts": [grant("陕西赈务"), fact("person", "魏忠贤", "面谕勤慎。")]}),
     ).model()
-    player.night(decree("暗查魏忠贤产业。", handler="李若琏"), decree("发内帑赈陕西。"))
+    player.night(decree("暗查魏忠贤产业。", ["魏忠贤"], handler="李若琏"), decree("发内帑赈陕西。"))
     assert player.press()["failure"] is None
     read = player.client.app.state.web.game.court.read
     for reader in ("魏忠贤", "郭允厚", "毕自严", "王承恩", "public", "李若琏", "emperor"):
         identity = reader if reader in ("public", "emperor") else Officials(people=[reader])
         seen = [read.query(identity, kind, key) for kind, key in (("person", "魏忠贤"), ("account", "内库"))]
         told = json.dumps([*seen, *(f.model_dump(mode="json") for f in read.facts(identity))], ensure_ascii=False)
+        # Whoever heard the order given knows of it; the man it is about does not.
+        ordered = {d.data["text"] for d in read.entities(identity, kind="decree")}
+        assert ("暗查魏忠贤产业。" in ordered) == ("暗查魏忠贤产业。" in told) == (reader in ("李若琏", "王承恩", "emperor")), reader
         assert ("书札九封" in told) == (reader in ("李若琏", "emperor")), reader
         assert "暗查魏宅" not in told or reader in ("李若琏", "emperor"), reader
         # What was done openly, and a man put in gaol, anyone may know; whoever keeps the purse still reads what it pays.

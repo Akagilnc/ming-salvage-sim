@@ -22,7 +22,6 @@ from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
 from ming.middle.fiscal import paying_account, settling_province
 from ming.middle.money import GRANT, MINISTRY, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, ships_silver
-from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
 from ming.middle.record_pages import RecordCursor, RecordScope
@@ -616,10 +615,6 @@ class Records:
         return {row["id"]: (row["kind"], row["key"]) for row in self._ledger.read(
             ENTITY_ROWS.with_only_columns(E.id, E.kind, E.key).where(tuple_(E.kind, E.key).in_(wanted)),
         )} if wanted else {}
-
-    def known_people(self, ids: list[UUID]) -> dict[UUID, list[str]]:
-        query = select(E.id, known_people().label("people")).where(E.id.in_(ids))
-        return {row["id"]: sorted(row["people"]) for row in self._ledger.read(query)} if ids else {}
 
 
 def _in_close(closing: Item, following: Item) -> ColumnElement[bool]:
