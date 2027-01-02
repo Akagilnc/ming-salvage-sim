@@ -36,7 +36,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("见 MonthlyFunding，落账当月即付首笔，此后按月；勿重复交 taels。停拨或到期再拨同此，改 amount 调额，零停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),
-    ("army", "pay_account"): FieldRule("军饷出自哪一库，用账本正名；写空串即复原：由驻地省库发，驻地无省库的由国库发。"),
+    ("army", "pay_account"): FieldRule("军饷出自哪一库，用账本正名；写空串则由驻地省库发，驻地无省库的由国库发。"),
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
     ("fiscal", "payment_policy"): FieldRule(
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
