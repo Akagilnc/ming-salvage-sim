@@ -63,7 +63,7 @@ def test_emperor_roster(game_db):
         })])
         # Someone who turns up after the month opened is not on the emperor's roster yet.
         court.record(("person", "新到之人"), [("created", {})], {"name": "新到之人", "status": "active"})
-        assert court.read.entities("audit", kind="person", key="新到之人")
+        assert [p.key for p in court.read.entities("audit", kind="person", key="新到之人")] == ["新到之人"]
         shown = {p.key: p.data for p in court.read.entities("emperor", kind="person")}
         assert shown["郭允厚"]["appointments"]
         page = court.read.query("emperor", "person")
