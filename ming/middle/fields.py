@@ -25,7 +25,7 @@ RIGID_ITEMS = RIGID_STIPENDS | RIGID_RATES
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
 FIELDS: dict[tuple[str, str], FieldRule] = {
-    ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为抄没、捐输等无出处进项。", "两", "delta", numeric=True),
+    ("account", "taels"): FieldRule("负数为向 counterpart 实拨的款，余额封顶；正数为账外进项（变价、退银、旧课、合捐、抄没账外人的家产），照实收写，来处写进 text。账本有其人的走 person.taels，追缴侵吞的饷走 RegionTransfer 中饱。", "两", "delta", numeric=True),
     ("account", "forgiven_taels"): FieldRule("counterpart 豁免本库的欠银数，现银不变。", "两", "delta", numeric=True),
     ("account", "payment_order"): FieldRule("完整列一次各项：军饷和财政项用原名，专款用 EntityRef（affair，正名），同名分列。按所列先后逐项付，各付到所定成数（payment_policy），银尽即止，未付记欠。新增专款默认追加，同份改序须列入。"),
     ("account", "army_order"): FieldRule("交完整可付军队正名列表，每军一次；军饷按第一军起先付，余额不足后军记欠。"),
@@ -42,8 +42,8 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
-    ("fiscal", "account"): FieldRule("科目所属的库，用账本正名：收入科目与三饷的 _rate 是银入何库，支出科目是何库出银（支付次序随之改排）。盐税、商税等账本未列 account 的不可改。"),
-    ("fiscal", "value"): FieldRule("账本所列财政科目调整后的数值。边镇年例、各省京运补各一科目。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
+    ("fiscal", "account"): FieldRule("科目所属的库，用账本正名：收入科目与三饷的 _rate 是银入何库，支出科目是何库出银（支付次序随之改排）。盐税、商税等未列 account 的不可改。"),
+    ("fiscal", "value"): FieldRule("科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_state"): FieldRule("本局终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
     ("incumbency", "holders"): FieldRule("正任变更后的完整人名名单；一员最多一人，免全体写空名单。任免规则见 APPOINTMENT_RULES。"),
@@ -58,7 +58,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "public_support"): FieldRule("省份民心。", "量表点", "value", (0, 100), True),
     ("power", "satisfaction"): FieldRule("势力满意度。", "量表点", "value", (0, 100), True),
     ("army", "manpower"): FieldRule("在册额兵数（月饷按此核算）。", "人", numeric=True),
-    ("army", "actual_manpower"): FieldRule("实有可战兵数（不含空额）；军饷按 manpower 额兵发，战力按实兵判；清核空额核减 manpower 可省月饷。", "人", numeric=True),
+    ("army", "actual_manpower"): FieldRule("实在兵丁人数，老弱在内，不含空额；军饷按 manpower 额兵发，战力按实兵判；清核空额核减 manpower 可省月饷。", "人", numeric=True),
     ("army", "salary_rate"): FieldRule("每兵月饷。明军月应付万两=manpower×饷率÷10000，再应用付款政策。", "两/人/月", numeric=True),
     ("army", "firearm_equipment"): FieldRule("火器饱和度，鸟铳、三眼铳、佛郎机归此轴。", "量表点", bounds=(0, 100), numeric=True),
     ("army", "cannon_equipment"): FieldRule("随军红夷级重炮，不含城防炮。", "门", bounds=(0, 12), numeric=True),

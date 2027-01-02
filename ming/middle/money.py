@@ -328,7 +328,7 @@ def check_money(fact: Fact, change: Change, path: str) -> None:
         change.purpose = None
     if change.value > 0:
         fail(path + ".value", change.value, "付方负数增减，加 counterpart 收方",
-             "有往来方的款改写到付方去；无出处收入用正数且省略 counterpart。重交整份。")
+             "有往来方的款改写到付方去；账外进项用正数且省略 counterpart。重交整份。")
 
 
 def arrears_taels(row: Item) -> Decimal:

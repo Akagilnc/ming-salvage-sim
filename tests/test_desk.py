@@ -350,7 +350,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
 def test_redraft_is_a_new_ruling_and_only_the_chosen_version_reaches_work(player, steps, audit):
     drafts = [
         PetitionOption(title="户部核清库银再议", note="先呈四柱清册。").model_dump(),
-        PetitionOption(title="国库拨银二万两入内库", note="分两次起解。", cost_wan={"国库": 2}).model_dump(),
+        PetitionOption(title="国库、新饷库各拨银一万两入内库", note="分两次起解。", cost_wan={"国库": 1, "新饷库": 1}).model_dump(),
     ]
     steps["deliberation"] = replaying([json.dumps({**json.loads(REJECTED), "options": drafts})])
     work = works()
