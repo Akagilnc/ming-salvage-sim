@@ -1,41 +1,672 @@
 {
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
-    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），_meta 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。",
-    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100"
-  },
-  "settle_meta_defaults": {
-    "ming_province": {
-      "provisional": [
-        "宗禄",
-        "起运定额",
-        "官民田",
-        "隐田"
-      ],
-      "levies": {
-        "seeded": [
-          "辽饷"
+    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄旧册数在各省 fiscal 内，此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明，on_restore 为收复后各地的设计稿，代码未读。",
+    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100, 万历初旧册藩府岁禄=《万历会计录》所载各藩府一年禄额，不是省库每月实支",
+    "settle_defaults": {
+      "ming_province": {
+        "provisional": [
+          "宗禄",
+          "起运定额",
+          "官民田",
+          "隐田"
         ],
-        "not_seeded": [
-          "剿饷",
-          "练饷"
-        ]
+        "levies": {
+          "seeded": [
+            "辽饷"
+          ],
+          "not_seeded": [
+            "剿饷",
+            "练饷"
+          ]
+        },
+        "notes": {
+          "起运定额": "#259 后由饷率通道动态接管、此值届时失效"
+        }
       },
-      "notes": {
-        "起运定额": "#259 后由饷率通道动态接管、此值届时失效"
+      "no_province_pay_source": {
+        "provisional": [
+          "起运定额"
+        ],
+        "levies": {
+          "seeded": [],
+          "not_seeded": [
+            "辽饷",
+            "剿饷",
+            "练饷"
+          ]
+        }
       }
     },
-    "no_province_pay_source": {
-      "provisional": [
-        "起运定额"
-      ],
-      "levies": {
-        "seeded": [],
-        "not_seeded": [
-          "辽饷",
-          "剿饷",
-          "练饷"
-        ]
+    "royal_stipends_source": {
+      "source": "《万历会计录》卷三十二「宗藩禄粮」",
+      "conversion": {
+        "method": "annual_shi（各省 fiscal.万历初旧册藩府岁禄_石）* 0.5 liang_per_shi / 10000 / 12；江西岁用银（fiscal.万历初旧册藩府岁禄_两）/ 10000 / 12",
+        "liang_per_shi": 0.5,
+        "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
+      }
+    },
+    "settle_notes": {
+      "北直隶 / 京师": {
+        "note": "#269 省级 settle_tick 基座（北直隶 / 京师，#70 全 17 省 seed 之一）。京师皇庄租入内库，独立于起运国库；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "huang_tian": {
+          "account": "内库",
+          "monthly_rent": 20,
+          "excluded_from": [
+            "正赋应征",
+            "起运到京"
+          ],
+          "note": "皇庄租入内库专路，不混入省级起运国库口径；面积按《万历会计录》卷十五下慈宁/慈庆/乾清宫子粒官地合计约 184 万亩，预算收入仍读 fiscal_config.皇庄_base。"
+        },
+        "notes": {
+          "漕粮": "京师为漕粮终点与军需节点；本 slice 先以 shadow tlog 显示，不驱动国库。",
+          "一手核": "《万历会计录》卷十五上/下。见额官民田约 492568 顷，折 4925.7 万亩；正赋保留本色原始数：夏税麦约 178643 石、秋粮米约 419986 石，按官方折色量级折为 4.0 万两/月；起运定额按卷内起运/存留拆分折银估为 5.2 万两/月；辽饷按官民田九厘折 4925.7×0.009/12≈3.7 万两/月。",
+          "扫描图核验": "卷十五上/下 OCR 含异体与疑似误字，官民田、夏税麦、秋粮米、皇庄子粒官地等关键数字已回识典扫描图核验后转录。"
+        },
+        "royal_stipends": "卷三十二未列北直隶藩府岁用宗禄。"
+      },
+      "南直隶 / 南京": {
+        "note": "#581 江南财赋核心一手核（南直隶）；田亩/正赋/正赋起运锚定《万历会计录》卷十六，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "postures": [
+          "江南财赋核心"
+        ],
+        "source": {
+          "title": "《万历会计录》",
+          "chapter": "卷十六 南直隶田赋",
+          "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif6qi3a4g9",
+          "scan_checked": true,
+          "checked_fields": [
+            "官民田",
+            "正赋应征",
+            "起运定额"
+          ],
+          "conversion": {
+            "grain_silver_liang_per_stone": 0.25,
+            "effective_silver_liang_per_stone": 0.598816,
+            "note": "官民田、正赋本色石数、正赋起运本色石数已按卷十六核验；正赋应征用南直隶实际折色负担的有效银率折为万两/月，起运定额=正赋起运基线+开局辽饷九厘。"
+          },
+          "raw": {
+            "官民田_顷": 793846.71,
+            "正赋本色_石": 6011862.1734,
+            "正赋起运本色_石": 4208303.5214
+          }
+        },
+        "royal_stipends": "卷三十二未列南直隶藩府岁用宗禄。"
+      },
+      "山东": {
+        "note": "#269 省级 settle_tick 基座（山东，#70 全 17 省 seed 之一）。山东为漕运、登莱与辽东支援节点；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+        "defaults": "ming_province",
+        "provisional": [
+          "起运定额",
+          "官民田",
+          "正赋应征",
+          "隐田"
+        ],
+        "notes": {
+          "漕粮": "漕运节点；本 slice 先以 shadow tlog 显示，不驱动国库。",
+          "山东卷六缺口": "目录列卷六《山东布政司田赋》，但识典 catalog 章节列表从卷五跳到卷七；本 slice 不伪造一手数，山东官民田/正赋应征/起运定额继续 provisional。三饷仅按当前 provisional 官民田 4900 万亩的辽饷九厘口径折 4900×0.009/12≈3.7 万两/月，不标作卷六一手核。"
+        }
+      },
+      "山西": {
+        "note": "#580 省级 settle_tick 基座（山西）。田赋按《万历会计录》卷七/万明侯官响论文表 3 锚定；晋/代藩宗禄仍按 posture 叠加；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "postures": [
+          "边镇军饷",
+          "晋藩宗禄"
+        ],
+        "primary_source": {
+          "work": "《万历会计录》卷七「山西布政司田赋」",
+          "cross_check": "万明、侯官响《财政视角下的明代田赋折银征收》表3",
+          "fields_refined": [
+            "官民田",
+            "起运定额",
+            "正赋应征"
+          ],
+          "田赋折银两_年": 2118341.95,
+          "起运折银两_年": 828835.62,
+          "存留折银两_年": 1289506.33,
+          "粟米原额石": 1722851.38,
+          "起运米石": 640350,
+          "官民田推导": "表1万历六年山西征收米麦2314802石、亩均6.29升；按1石=100升反推官民田约3680.13万亩。"
+        },
+        "notes": {
+          "宗禄": "晋藩/代藩宗禄按 wang_tian=60 与宗藩禄粮量级 seed",
+          "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；源额征 2314802 石，起运米 640350 石。",
+          "田亩口径": "registered_land 按表1反推，单位万亩。"
+        }
+      },
+      "河南": {
+        "note": "#269 省级 settle_tick 基座（河南，#70 全 17 省 seed 之一）。周王、唐王等藩府使宗禄 Due 重，按 wang_tian 口径在 shadow seed 中显式标注；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "wang_tian": {
+          "basis": "wang_tian",
+          "houses": [
+            "周王",
+            "唐王",
+            "赵王",
+            "郑王",
+            "崇王"
+          ],
+          "note": "周、唐、赵、郑、崇等河南藩府庄田与宗禄压力共振，河南宗禄 Due 重。"
+        },
+        "notes": {
+          "一手核": "《万历会计录》卷八。见额官民田约 741579 顷，折 7415.8 万亩；正赋保留本色原始数：夏税小麦约 619054 石、实征秋粮米约 1763437 石，按官方折色量级折为 15.9 万两/月；起运定额按源内起运/存留拆分（实起运麦约 341722 石，起运米约 1174321 石）折为 10.1 万两/月；辽饷按官民田九厘折 7415.8×0.009/12≈5.56 万两/月。",
+          "扫描图核验": "卷八 OCR 含异体与疑似误字，官民田、夏税小麦、实征秋粮米、实起运麦米等关键数字已回识典扫描图核验后转录。"
+        }
+      },
+      "陕西": {
+        "note": "#66 省级 settle_tick 基座（陕西，#70 全 17 省 seed 之一）。#266 已重标到史实量级 shadow seed；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "notes": {
+          "田亩口径": "#579 据《万历会计录》卷九陕西布政司田赋万历六年见额：田土官民共292,920.151顷，折2,929.20151万亩。",
+          "隐田": "#579 结构性无一手源，沿用 #266 placeholder 比率 1600/3050 乘以一手官民田推算，故仍 provisional。",
+          "正赋应征": "#579 本色实征麦688,647.2416石、米1,044,943.1241石；同卷近例税粮每石折银三钱五分，折(麦+米)*0.35/12/10000=5.0563万两/月；另加四镇民运，岁90.3万两，合12.5813万两/月。",
+          "辽饷九厘基线": "#579 开局三饷仅辽饷九厘：官民田2,929.20151万亩 * 0.009两/亩/年 / 12 = 2.1969011325万两/月。",
+          "正赋起运基线": "#579 同卷按语称“陜西歲額，悉留本省，爲四藩五鎮之費”，按源拆分为0；本局另派京边旧饷，见 meta.note。",
+          "起运定额": "#579 总起运 cap = 正赋起运基线 + 在征辽饷2.1969011325，防开局辽饷被 cap 留在省内池。"
+        },
+        "primary_sources": {
+          "万历会计录卷九陕西布政司田赋": {
+            "ocr_locator_url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5x5xle7m",
+            "scan_url": "https://commons.wikimedia.org/wiki/File:NLC892-412000000385-35974_%E8%90%AC%E6%9B%86%E6%9C%83%E8%A8%88%E9%8C%84_%E7%AC%AC10%E5%86%8A.pdf",
+            "registered_land_raw": "田土官民共貳拾玖萬貳千玖百貳拾頃拾伍畝壹分零",
+            "registered_land_derivation": "292,920.151顷 * 100亩/顷 / 10,000 = 2,929.20151万亩",
+            "regular_tax_raw": {
+              "實徵麥石": 688647.2416,
+              "實徵米石": 1044943.1241,
+              "折銀率兩每石": 0.35,
+              "折銀率依据": "同卷沿革事例：税糧每石折銀叁錢伍分。"
+            },
+            "regular_tax_derivation": "(688,647.2416 + 1,044,943.1241) * 0.35 / 12 / 10,000 = 5.0563052333万两/月",
+            "liao_levy_derivation": "官民田2,929.20151万亩 * 九厘0.009两/亩/年 / 12 = 2.1969011325万两/月。",
+            "remittance_raw": "陜西歲額，悉留本省，爲四藩五鎮之費",
+            "remittance_derivation": "源内正赋起运/存留拆分为全额存留，正赋起运基线=0；总起运定额另加在征辽饷。",
+            "ocr_check": "田土、实征麦米、悉留本省等可疑 OCR 位已回 Commons/NLC 影印扫描图核对。"
+          }
+        }
+      },
+      "浙江": {
+        "note": "#581 江南财赋核心一手核（浙江）；田亩/正赋/正赋起运锚定《万历会计录》卷二，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "postures": [
+          "江南财赋核心"
+        ],
+        "source": {
+          "title": "《万历会计录》",
+          "chapter": "卷二 浙江布政司田赋",
+          "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif59pgr6zf",
+          "scan_checked": true,
+          "checked_fields": [
+            "官民田",
+            "正赋应征",
+            "起运定额"
+          ],
+          "conversion": {
+            "grain_silver_liang_per_stone": 0.25,
+            "effective_silver_liang_per_stone": 1.094098,
+            "note": "起运京库按卷二明载京库麦、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
+          },
+          "raw": {
+            "官民田_顷": 466969.8,
+            "正赋本色_石": 2522626.7288,
+            "正赋起运本色_石": 1695738.4281
+          }
+        },
+        "royal_stipends": "卷三十二未列浙江藩府岁用宗禄。"
+      },
+      "江西": {
+        "note": "#581 江南财赋核心一手核（江西）；田亩/正赋/正赋起运锚定《万历会计录》卷三，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "postures": [
+          "江南财赋核心"
+        ],
+        "source": {
+          "title": "《万历会计录》",
+          "chapter": "卷三 江西布政司田赋",
+          "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5d0rs183",
+          "scan_checked": true,
+          "checked_fields": [
+            "官民田",
+            "正赋应征",
+            "起运定额"
+          ],
+          "conversion": {
+            "grain_silver_liang_per_stone": 0.25,
+            "effective_silver_liang_per_stone": 1.012134,
+            "note": "起运京库按卷三明载京库麦米、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
+          },
+          "raw": {
+            "官民田_顷": 401151.2711,
+            "正赋本色_石": 2608352.3826,
+            "正赋起运本色_石": 2254000.0
+          }
+        },
+        "royal_stipends": "原文以岁用银列出，不折为石。"
+      },
+      "湖广": {
+        "note": "#581 江南财赋核心一手核（湖广）；田亩/正赋/正赋起运锚定《万历会计录》卷四。辽饷另按河南、南直隶同量级估作年银66万两（游戏设定），不以全册田土直乘九厘；起运为正赋起运加辽饷。1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "postures": [
+          "江南财赋核心",
+          "楚藩重宗禄"
+        ],
+        "source": {
+          "title": "《万历会计录》",
+          "chapter": "卷四 湖广布政司田赋",
+          "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5hyjz21m",
+          "scan_checked": true,
+          "checked_fields": [
+            "官民田",
+            "正赋应征",
+            "起运定额"
+          ],
+          "conversion": {
+            "grain_silver_liang_per_stone": 0.25,
+            "effective_silver_liang_per_stone": 1.904086,
+            "note": "起运京库按卷四京库米每石折银二钱五分；正赋应征用湖广实际折色负担的有效银率折为万两/月。湖广田土总项为二百二十一万余顷，已按扫描图核对避免 OCR 漏位。"
+          },
+          "raw": {
+            "官民田_顷": 2216199.401,
+            "正赋本色_石": 2142761.2673,
+            "正赋起运本色_石": 914400.0
+          }
+        }
+      },
+      "四川": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（四川）。1627.10 开局三饷仅辽饷九厘；盐/商税源不进 settle。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷十「四川布政司田赋」",
+          "taxable_land_qing": 134827.6723,
+          "assessed_grain_shi": 1028545.133,
+          "transport_grain_shi": 404497.2409,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷十田赋本色/折色合项口径；按官方折色负担反推有效银率。",
+            "assessed_silver_liang_per_stone": 0.26428009,
+            "transport_silver_liang_per_stone": 0.249999233,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "西南土司牵制，田赋低于江南腹地；义务半按轻宗禄 seed"
+        }
+      },
+      "福建": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（福建）。盐/海商税源是旁路税，不进 settle。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷五「福建布政司田赋」",
+          "taxable_land_qing": 134225.067,
+          "assessed_grain_shi": 883121.6379,
+          "transport_grain_shi": 314000.0,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷五田赋本色/折色合项口径；按官方折色负担反推有效银率。",
+            "assessed_silver_liang_per_stone": 0.280486843,
+            "transport_silver_liang_per_stone": 0.285133758,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "沿海中等田赋；盐商与海贸只影响 corruption/posture，不入 settle"
+        },
+        "royal_stipends": "卷三十二未列福建藩府岁用宗禄。"
+      },
+      "广东": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（广东）。盐/商税不进 substrate，只作独立税源。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷十一「广东布政司田赋」",
+          "taxable_land_qing": 256865.1366,
+          "assessed_grain_shi": 999747.6116,
+          "transport_grain_shi": 400000.0,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷十一田赋本色/折色合项口径；按官方折色负担反推有效银率。",
+            "assessed_silver_liang_per_stone": 0.268543777,
+            "transport_silver_liang_per_stone": 0.24999,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "沿海中等田赋；澳门/海贸/商税不计入 settle_tick"
+        },
+        "royal_stipends": "卷三十二未列广东藩府岁用宗禄。"
+      },
+      "广西": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（广西）。土司微税，田赋/辽饷轻量。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷十二「广西布政司田赋」",
+          "taxable_land_qing": 94020.748,
+          "assessed_grain_shi": 373088.3344,
+          "transport_grain_shi": 0.0,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷十二田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
+            "assessed_silver_liang_per_stone": 0.253805845,
+            "transport_silver_liang_per_stone": 0.0,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "土司微税，中央汲取能力低；宗禄轻"
+        }
+      },
+      "云南": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（云南）。边地土司微税，矿税/商税不进 settle。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷十三「云南布政司田赋」",
+          "taxable_land_qing": 17993.588,
+          "assessed_grain_shi": 142690.2976,
+          "transport_grain_shi": 0.0,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷十三田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
+            "assessed_silver_liang_per_stone": 0.253135641,
+            "transport_silver_liang_per_stone": 0.0,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "边地土司微税；矿税扰民只作为 posture，不入田赋 substrate"
+        },
+        "royal_stipends": "卷三十二未列云南藩府岁用宗禄。"
+      },
+      "贵州": {
+        "note": "#70 切片5：华南/西南平省 shadow settle_tick seed（贵州）。山地军屯衰败，微税。",
+        "defaults": "ming_province",
+        "provisional": [
+          "隐田"
+        ],
+        "source_grain": {
+          "source": "《万历会计录》卷十四「贵州布政司田赋」",
+          "taxable_land_qing": 5166.663,
+          "assessed_grain_shi": 50808.5896,
+          "transport_grain_shi": 0.0,
+          "scan_checked": true,
+          "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
+          "conversion": {
+            "official_anchor": "卷十四田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
+            "assessed_silver_liang_per_stone": 0.250115189,
+            "transport_silver_liang_per_stone": 0.0,
+            "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
+            "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
+            "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
+          }
+        },
+        "excluded_from_settle": [
+          "salt_tax",
+          "commerce_tax"
+        ],
+        "notes": {
+          "量级": "山地微税，军屯衰败导致逋赋率高；常设宗禄极轻"
+        },
+        "royal_stipends": "卷三十二未列贵州藩府岁用宗禄。"
+      },
+      "辽东 / 宁锦": {
+        "note": "#580 省级 settle_tick 基座（辽东/宁锦）。#1889：无可征税基、无起运；关宁军饷源 0:100 走中央份额，不再有省级军饷漏斗与无军受领京运补。",
+        "defaults": "no_province_pay_source",
+        "provisional": [
+          "起运定额"
+        ],
+        "postures": [
+          "边镇军饷"
+        ],
+        "primary_source": {
+          "work": "《万历会计录》卷十七「辽东镇饷额」",
+          "cross_check": "赖建诚《边镇粮饷》表3-1.2",
+          "fields_refined": [],
+          "现额银两_年": 711391,
+          "京运年例银两_年": 409984,
+          "粮料原额石": 279212
+        },
+        "notes": {
+          "起运定额": "战区无省级实征，固定为 0"
+        },
+        "royal_stipends": "辽东/宁锦无宗藩禄粮；军饷按 ADR 0023 归关宁军中央份额。"
+      },
+      "东江 / 皮岛": {
+        "note": "#580 省级 settle_tick 基座（东江/皮岛）。晚于《万历会计录》成书年代，天然无对应源；#1889：实征/起运均为 0，东江镇饷源 0:100 走中央份额，不再有省级军饷漏斗与无军受领京运补。",
+        "defaults": "no_province_pay_source",
+        "provisional": [
+          "起运定额"
+        ],
+        "postures": [
+          "边镇军饷"
+        ],
+        "source_status": "no_wanli_accounting_record",
+        "notes": {
+          "史料覆盖": "皮岛/东江晚于万历九年《万历会计录》成书，天然无对应源。",
+          "起运定额": "海岛无省级实征，固定为 0"
+        },
+        "levies": {
+          "seeded": [],
+          "not_seeded": [
+            "辽饷",
+            "剿饷",
+            "练饷"
+          ]
+        },
+        "royal_stipends": "东江/皮岛晚于《万历会计录》成书，无宗藩禄粮。"
+      }
+    },
+    "on_restore": {
+      "建州 / 赫图阿拉": {
+        "name": "建州 / 赫图阿拉",
+        "kind": "外域",
+        "population": 900000,
+        "public_support": 45,
+        "unrest": 45,
+        "natural_disaster": "山林寒瘠",
+        "human_disaster": "女真余部未平、屯田未复",
+        "registered_land": 30,
+        "hidden_land": 25,
+        "tax_per_turn": 0,
+        "grain_security": 80,
+        "gentry_resistance": 18,
+        "military_pressure": 60,
+        "status": "复设建州卫，羁縻女真余部，明军驻守新堡，屯田未复、辽饷负担更重。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 0,
+          "corruption": 35
+        }
+      },
+      "沈阳 / 辽阳": {
+        "name": "沈阳 / 辽阳",
+        "kind": "边镇",
+        "population": 1600000,
+        "public_support": 52,
+        "unrest": 38,
+        "natural_disaster": "兵燹后田土待复",
+        "human_disaster": "辽民流亡复业、屯田与辽饷并重",
+        "registered_land": 180,
+        "hidden_land": 30,
+        "tax_per_turn": 6,
+        "grain_security": 240,
+        "gentry_resistance": 30,
+        "military_pressure": 55,
+        "status": "复设辽东都司，招抚辽人流民复业，屯田渐起，兵燹疮痍未平，辽饷压力仍重。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 4,
+          "corruption": 40
+        }
+      },
+      "察哈尔 / 漠南草原": {
+        "name": "察哈尔 / 漠南草原",
+        "kind": "草原",
+        "population": 950000,
+        "public_support": 52,
+        "unrest": 38,
+        "natural_disaster": "草场寒旱",
+        "human_disaster": "诸部内附、岁赐市赏银压国库",
+        "registered_land": 0,
+        "hidden_land": 0,
+        "tax_per_turn": 0,
+        "grain_security": 80,
+        "gentry_resistance": 12,
+        "military_pressure": 50,
+        "status": "察哈尔诸部内附，照俺答故事开互市、岁赐市赏银，羁縻不直辖。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 3,
+          "corruption": 30
+        }
+      },
+      "朝鲜": {
+        "name": "朝鲜",
+        "kind": "外域",
+        "population": 5000000,
+        "public_support": 38,
+        "unrest": 55,
+        "natural_disaster": "兵燹后民力未复",
+        "human_disaster": "李朝旧臣未平、改郡县抵抗",
+        "registered_land": 80,
+        "hidden_land": 200,
+        "tax_per_turn": 2,
+        "grain_security": 500,
+        "gentry_resistance": 70,
+        "military_pressure": 55,
+        "status": "废李氏，比照辽东设朝鲜都司或承宣司，编户征贡，李朝旧臣未平、士族抗征。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 2,
+          "corruption": 50
+        }
+      },
+      "奴儿干 / 黑龙江诸部": {
+        "name": "奴儿干 / 黑龙江诸部",
+        "kind": "外域",
+        "population": 450000,
+        "public_support": 42,
+        "unrest": 50,
+        "natural_disaster": "极寒山林",
+        "human_disaster": "女真索伦诸部羁縻不稳",
+        "registered_land": 5,
+        "hidden_land": 0,
+        "tax_per_turn": 0,
+        "grain_security": 40,
+        "gentry_resistance": 5,
+        "military_pressure": 45,
+        "status": "复奴儿干都司羁縻旧制，女真索伦诸部纳贡通互市。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 0,
+          "corruption": 30
+        }
+      },
+      "台湾": {
+        "name": "台湾",
+        "kind": "外域",
+        "population": 300000,
+        "public_support": 45,
+        "unrest": 40,
+        "natural_disaster": "瘴疠台风",
+        "human_disaster": "驱红毛新平、汉人海商杂处",
+        "registered_land": 35,
+        "hidden_land": 20,
+        "tax_per_turn": 2,
+        "grain_security": 60,
+        "gentry_resistance": 15,
+        "military_pressure": 45,
+        "status": "驱红毛、纳郑氏，设澎湖巡检司、台员道，初编户齐民，南洋互市归大明。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 2,
+          "commerce_tax": 4,
+          "corruption": 30
+        }
       }
     }
   },
@@ -63,37 +694,8 @@
         "commerce_tax": 8,
         "corruption": 62,
         "settle": {
-          "_note": "#269 省级 settle_tick 基座（北直隶 / 京师，#70 全 17 省 seed 之一）。京师皇庄租入内库，独立于起运国库；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.7118,
-            "huang_tian": {
-              "account": "内库",
-              "monthly_rent": 20,
-              "excluded_from": [
-                "正赋应征",
-                "起运到京"
-              ],
-              "note": "皇庄租入内库专路，不混入省级起运国库口径；面积按《万历会计录》卷十五下慈宁/慈庆/乾清宫子粒官地合计约 184 万亩，预算收入仍读 fiscal_config.皇庄_base。"
-            },
-            "notes": {
-              "漕粮": "京师为漕粮终点与军需节点；本 slice 先以 shadow tlog 显示，不驱动国库。",
-              "一手核": "《万历会计录》卷十五上/下。见额官民田约 492568 顷，折 4925.7 万亩；正赋保留本色原始数：夏税麦约 178643 石、秋粮米约 419986 石，按官方折色量级折为 4.0 万两/月；起运定额按卷内起运/存留拆分折银估为 5.2 万两/月；辽饷按官民田九厘折 4925.7×0.009/12≈3.7 万两/月。",
-              "扫描图核验": "卷十五上/下 OCR 含异体与疑似误字，官民田、夏税麦、秋粮米、皇庄子粒官地等关键数字已回识典扫描图核验后转录。"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列北直隶藩府岁用宗禄。"
-            },
             "剿饷基线": 1.664156,
             "练饷基线": 4.338694
           },
@@ -144,47 +746,8 @@
         "commerce_tax": 15,
         "corruption": 44,
         "settle": {
-          "_note": "#581 江南财赋核心一手核（南直隶）；田亩/正赋/正赋起运锚定《万历会计录》卷十六，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "postures": [
-              "江南财赋核心"
-            ],
             "正赋起运基线": 2.679,
-            "source": {
-              "title": "《万历会计录》",
-              "chapter": "卷十六 南直隶田赋",
-              "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif6qi3a4g9",
-              "scan_checked": true,
-              "checked_fields": [
-                "官民田",
-                "正赋应征",
-                "起运定额"
-              ],
-              "conversion": {
-                "grain_silver_liang_per_stone": 0.25,
-                "effective_silver_liang_per_stone": 0.598816,
-                "note": "官民田、正赋本色石数、正赋起运本色石数已按卷十六核验；正赋应征用南直隶实际折色负担的有效银率折为万两/月，起运定额=正赋起运基线+开局辽饷九厘。"
-              },
-              "raw": {
-                "官民田_顷": 793846.71,
-                "正赋本色_石": 6011862.1734,
-                "正赋起运本色_石": 4208303.5214
-              }
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列南直隶藩府岁用宗禄。"
-            },
             "剿饷基线": 2.681867,
             "练饷基线": 6.992011
           },
@@ -234,46 +797,14 @@
         "salt_tax": 8,
         "commerce_tax": 5,
         "corruption": 52,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "鲁府（兖州）": 230203.333,
+          "德府（济南）": 13450,
+          "衡府（青州）": 40979.999
+        },
         "settle": {
-          "_note": "#269 省级 settle_tick 基座（山东，#70 全 17 省 seed 之一）。山东为漕运、登莱与辽东支援节点；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "起运定额",
-              "官民田",
-              "正赋应征",
-              "隐田"
-            ],
             "正赋起运基线": 3.3515,
-            "notes": {
-              "漕粮": "漕运节点；本 slice 先以 shadow tlog 显示，不驱动国库。",
-              "山东卷六缺口": "目录列卷六《山东布政司田赋》，但识典 catalog 章节列表从卷五跳到卷七；本 slice 不伪造一手数，山东官民田/正赋应征/起运定额继续 provisional。三饷仅按当前 provisional 官民田 4900 万亩的辽饷九厘口径折 4900×0.009/12≈3.7 万两/月，不标作卷六一手核。"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "鲁府",
-                  "seat": "山东兖州",
-                  "annual_shi": 230203.333
-                },
-                {
-                  "house": "德府",
-                  "seat": "山东济南",
-                  "annual_shi": 13450
-                },
-                {
-                  "house": "衡府",
-                  "seat": "山东青州",
-                  "annual_shi": 40979.999
-                }
-              ]
-            },
             "剿饷基线": 1.655474,
             "练饷基线": 4.316056
           },
@@ -323,63 +854,14 @@
         "salt_tax": 3,
         "commerce_tax": 4,
         "corruption": 58,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "晋府（太原）": 1359410,
+          "代府（大同）": 993266,
+          "沈府（潞安）": 284942
+        },
         "settle": {
-          "_note": "#580 省级 settle_tick 基座（山西）。田赋按《万历会计录》卷七/万明侯官响论文表 3 锚定；晋/代藩宗禄仍按 posture 叠加；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "postures": [
-              "边镇军饷",
-              "晋藩宗禄"
-            ],
             "正赋起运基线": 0.3826,
-            "primary_source": {
-              "work": "《万历会计录》卷七「山西布政司田赋」",
-              "cross_check": "万明、侯官响《财政视角下的明代田赋折银征收》表3",
-              "fields_refined": [
-                "官民田",
-                "起运定额",
-                "正赋应征"
-              ],
-              "田赋折银两_年": 2118341.95,
-              "起运折银两_年": 828835.62,
-              "存留折银两_年": 1289506.33,
-              "粟米原额石": 1722851.38,
-              "起运米石": 640350,
-              "官民田推导": "表1万历六年山西征收米麦2314802石、亩均6.29升；按1石=100升反推官民田约3680.13万亩。"
-            },
-            "notes": {
-              "宗禄": "晋藩/代藩宗禄按 wang_tian=60 与宗藩禄粮量级 seed",
-              "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；保留粟米/起运米原始石数供后续本色轴复用。",
-              "田亩口径": "registered_land 按表1反推，单位万亩。"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "晋府",
-                  "seat": "山西太原",
-                  "annual_shi": 1359410
-                },
-                {
-                  "house": "代府",
-                  "seat": "山西大同",
-                  "annual_shi": 993266
-                },
-                {
-                  "house": "沈府",
-                  "seat": "山西潞安",
-                  "annual_shi": 284942
-                }
-              ]
-            },
             "剿饷基线": 1.243338,
             "练饷基线": 3.241561
           },
@@ -429,64 +911,16 @@
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 55,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "周府（开封）": 1948971.2,
+          "唐府（南阳）": 39560.3325,
+          "赵府（彰德）": 161601.9889,
+          "郑府（怀庆）": 24250,
+          "崇府（汝宁/汝州）": 21916.6664
+        },
         "settle": {
-          "_note": "#269 省级 settle_tick 基座（河南，#70 全 17 省 seed 之一）。周王、唐王等藩府使宗禄 Due 重，按 wang_tian 口径在 shadow seed 中显式标注；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 2.5867,
-            "wang_tian": {
-              "basis": "wang_tian",
-              "houses": [
-                "周王",
-                "唐王",
-                "赵王",
-                "郑王",
-                "崇王"
-              ],
-              "note": "周、唐、赵、郑、崇等河南藩府庄田与宗禄压力共振，河南宗禄 Due 重。"
-            },
-            "notes": {
-              "一手核": "《万历会计录》卷八。见额官民田约 741579 顷，折 7415.8 万亩；正赋保留本色原始数：夏税小麦约 619054 石、实征秋粮米约 1763437 石，按官方折色量级折为 15.9 万两/月；起运定额按源内起运/存留拆分（实起运麦约 341722 石，起运米约 1174321 石）折为 10.1 万两/月；辽饷按官民田九厘折 7415.8×0.009/12≈5.56 万两/月。",
-              "扫描图核验": "卷八 OCR 含异体与疑似误字，官民田、夏税小麦、实征秋粮米、实起运麦米等关键数字已回识典扫描图核验后转录。"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "周府",
-                  "seat": "河南开封",
-                  "annual_shi": 1948971.2
-                },
-                {
-                  "house": "唐府",
-                  "seat": "河南南阳",
-                  "annual_shi": 39560.3325
-                },
-                {
-                  "house": "赵府",
-                  "seat": "河南彰德",
-                  "annual_shi": 161601.9889
-                },
-                {
-                  "house": "郑府",
-                  "seat": "河南怀庆",
-                  "annual_shi": 24250
-                },
-                {
-                  "house": "崇府",
-                  "seat": "河南汝宁/汝州",
-                  "annual_shi": 21916.6664
-                }
-              ]
-            },
             "剿饷基线": 2.505441,
             "练饷基线": 6.532043
           },
@@ -522,90 +956,30 @@
       "public_support": 32,
       "unrest": 78,
       "natural_disaster": "连年饥荒",
-      "human_disaster": "驿卒裁撤与欠饷",
+      "human_disaster": "驿卒待裁与欠饷",
       "registered_land": 2929.20151,
       "hidden_land": 1536.6303,
       "tax_per_turn": 17,
       "grain_security": 170,
       "gentry_resistance": 42,
       "military_pressure": 55,
-      "status": "流寇源头，饥荒、驿卒、欠饷和地方失控已经并发。",
+      "status": "饥荒、逃卒、欠饷与民变苗头并发；岁赋多留本省，供诸藩与边镇。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
         "salt_tax": 0,
         "commerce_tax": 2,
         "corruption": 72,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "秦府（西安）": 279573.392,
+          "肃府（甘肃/肃州）": 16622,
+          "庆府（宁夏）": 73195.6,
+          "韩府（平凉）": 581454.22026,
+          "安王府（平凉支郡王）": 25816.66
+        },
         "settle": {
-          "_note": "#66 省级 settle_tick 基座（陕西，#70 全 17 省 seed 之一）。#266 已重标到史实量级 shadow seed；1627.10 开局三饷仅辽饷九厘，剿饷1637/练饷1639 事件驱动注入见 #259。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "notes": {
-              "田亩口径": "#579 据《万历会计录》卷九陕西布政司田赋万历六年见额：田土官民共292,920.151顷，折2,929.20151万亩。",
-              "隐田": "#579 结构性无一手源，沿用 #266 placeholder 比率 1600/3050 乘以一手官民田推算，故仍 provisional。",
-              "正赋应征": "#579 本色实征麦688,647.2416石、米1,044,943.1241石；同卷近例税粮每石折银三钱五分，折(麦+米)*0.35/12/10000=5.0563万两/月；另加四镇民运，岁90.3万两，合12.5813万两/月。",
-              "辽饷九厘基线": "#579 开局三饷仅辽饷九厘：官民田2,929.20151万亩 * 0.009两/亩/年 / 12 = 2.1969011325万两/月。",
-              "正赋起运基线": "#579 同卷按语称“陜西歲額，悉留本省，爲四藩五鎮之費”，按源拆分为0；本局另派京边旧饷，见 meta.note。",
-              "起运定额": "#579 总起运 cap = 正赋起运基线 + 在征辽饷2.1969011325，防开局辽饷被 cap 留在省内池。"
-            },
             "正赋起运基线": 0.1753,
-            "primary_sources": {
-              "万历会计录卷九陕西布政司田赋": {
-                "ocr_locator_url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5x5xle7m",
-                "scan_url": "https://commons.wikimedia.org/wiki/File:NLC892-412000000385-35974_%E8%90%AC%E6%9B%86%E6%9C%83%E8%A8%88%E9%8C%84_%E7%AC%AC10%E5%86%8A.pdf",
-                "registered_land_raw": "田土官民共貳拾玖萬貳千玖百貳拾頃拾伍畝壹分零",
-                "registered_land_derivation": "292,920.151顷 * 100亩/顷 / 10,000 = 2,929.20151万亩",
-                "regular_tax_raw": {
-                  "實徵麥石": 688647.2416,
-                  "實徵米石": 1044943.1241,
-                  "折銀率兩每石": 0.35,
-                  "折銀率依据": "同卷沿革事例：税糧每石折銀叁錢伍分。"
-                },
-                "regular_tax_derivation": "(688,647.2416 + 1,044,943.1241) * 0.35 / 12 / 10,000 = 5.0563052333万两/月",
-                "liao_levy_derivation": "官民田2,929.20151万亩 * 九厘0.009两/亩/年 / 12 = 2.1969011325万两/月。",
-                "remittance_raw": "陜西歲額，悉留本省，爲四藩五鎮之費",
-                "remittance_derivation": "源内正赋起运/存留拆分为全额存留，正赋起运基线=0；总起运定额另加在征辽饷。",
-                "ocr_check": "田土、实征麦米、悉留本省等可疑 OCR 位已回 Commons/NLC 影印扫描图核对。"
-              }
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "秦府",
-                  "seat": "陕西西安",
-                  "annual_shi": 279573.392
-                },
-                {
-                  "house": "肃府",
-                  "seat": "陕西甘肃/肃州",
-                  "annual_shi": 16622
-                },
-                {
-                  "house": "庆府",
-                  "seat": "陕西宁夏",
-                  "annual_shi": 73195.6
-                },
-                {
-                  "house": "韩府",
-                  "seat": "陕西平凉",
-                  "annual_shi": 581454.22026
-                },
-                {
-                  "house": "安王府",
-                  "seat": "陕西平凉支郡王",
-                  "annual_shi": 25816.66
-                }
-              ]
-            },
             "剿饷基线": 0.989636,
             "练饷基线": 2.580122
           },
@@ -656,47 +1030,8 @@
         "commerce_tax": 8,
         "corruption": 38,
         "settle": {
-          "_note": "#581 江南财赋核心一手核（浙江）；田亩/正赋/正赋起运锚定《万历会计录》卷二，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "postures": [
-              "江南财赋核心"
-            ],
             "正赋起运基线": 0.9441,
-            "source": {
-              "title": "《万历会计录》",
-              "chapter": "卷二 浙江布政司田赋",
-              "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif59pgr6zf",
-              "scan_checked": true,
-              "checked_fields": [
-                "官民田",
-                "正赋应征",
-                "起运定额"
-              ],
-              "conversion": {
-                "grain_silver_liang_per_stone": 0.25,
-                "effective_silver_liang_per_stone": 1.094098,
-                "note": "起运京库按卷二明载京库麦、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
-              },
-              "raw": {
-                "官民田_顷": 466969.8,
-                "正赋本色_石": 2522626.7288,
-                "正赋起运本色_石": 1695738.4281
-              }
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列浙江藩府岁用宗禄。"
-            },
             "剿饷基线": 1.577768,
             "练饷基线": 4.113466
           },
@@ -746,54 +1081,12 @@
         "salt_tax": 5,
         "commerce_tax": 5,
         "corruption": 48,
+        "万历初旧册藩府岁禄_两（非账上月支）": {
+          "淮府/益府/弋阳王府（饶州/建昌等）": 94430.04
+        },
         "settle": {
-          "_note": "#581 江南财赋核心一手核（江西）；田亩/正赋/正赋起运锚定《万历会计录》卷三，1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "postures": [
-              "江南财赋核心"
-            ],
             "正赋起运基线": 0.4888,
-            "source": {
-              "title": "《万历会计录》",
-              "chapter": "卷三 江西布政司田赋",
-              "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5d0rs183",
-              "scan_checked": true,
-              "checked_fields": [
-                "官民田",
-                "正赋应征",
-                "起运定额"
-              ],
-              "conversion": {
-                "grain_silver_liang_per_stone": 0.25,
-                "effective_silver_liang_per_stone": 1.012134,
-                "note": "起运京库按卷三明载京库麦米、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
-              },
-              "raw": {
-                "官民田_顷": 401151.2711,
-                "正赋本色_石": 2608352.3826,
-                "正赋起运本色_石": 2254000.0
-              }
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "淮府/益府/弋阳王府",
-                  "seat": "江西饶州/建昌等",
-                  "annual_taels": 94430.04,
-                  "source_note": "原文以岁用银列出，不折为石。"
-                }
-              ]
-            },
             "剿饷基线": 1.355461,
             "练饷基线": 3.533881
           },
@@ -836,96 +1129,26 @@
       "grain_security": 3920,
       "gentry_resistance": 58,
       "military_pressure": 32,
-      "status": "天下粮仓之一，调粮、流寇过境和地方团练需要平衡。",
+      "status": "天下粮仓之一，调粮、流民过境和地方团练需要平衡。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 95,
         "salt_tax": 0,
         "commerce_tax": 4,
         "corruption": 50,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "楚府（武昌）": 342097.626,
+          "岷府（武冈）": 71658.3,
+          "襄府（襄阳）": 30650,
+          "荆府（蕲州）": 52951,
+          "吉府（长沙）": 15692,
+          "荣府（常德）": 35000,
+          "太和王府（楚藩支府）": 61779.9994,
+          "岳阳王府（楚藩支府）": 21124
+        },
         "settle": {
-          "_note": "#581 江南财赋核心一手核（湖广）；田亩/正赋/正赋起运锚定《万历会计录》卷四。辽饷另按河南、南直隶同量级估作年银66万两（游戏设定），不以全册田土直乘九厘；起运为正赋起运加辽饷。1627.10 开局三饷仅辽饷，剿饷/练饷由 #259 后续注入。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
-            "postures": [
-              "江南财赋核心",
-              "楚藩重宗禄"
-            ],
             "正赋起运基线": 0.8301,
-            "source": {
-              "title": "《万历会计录》",
-              "chapter": "卷四 湖广布政司田赋",
-              "url": "https://www.shidianguji.com/zh/book/NGJ89241200000038535874/chapter/1luif5hyjz21m",
-              "scan_checked": true,
-              "checked_fields": [
-                "官民田",
-                "正赋应征",
-                "起运定额"
-              ],
-              "conversion": {
-                "grain_silver_liang_per_stone": 0.25,
-                "effective_silver_liang_per_stone": 1.904086,
-                "note": "起运京库按卷四京库米每石折银二钱五分；正赋应征用湖广实际折色负担的有效银率折为万两/月。湖广田土总项为二百二十一万余顷，已按扫描图核对避免 OCR 漏位。"
-              },
-              "raw": {
-                "官民田_顷": 2216199.401,
-                "正赋本色_石": 2142761.2673,
-                "正赋起运本色_石": 914400.0
-              }
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "楚府",
-                  "seat": "湖广武昌",
-                  "annual_shi": 342097.626
-                },
-                {
-                  "house": "岷府",
-                  "seat": "湖广武冈",
-                  "annual_shi": 71658.3
-                },
-                {
-                  "house": "襄府",
-                  "seat": "湖广襄阳",
-                  "annual_shi": 30650
-                },
-                {
-                  "house": "荆府",
-                  "seat": "湖广蕲州",
-                  "annual_shi": 52951
-                },
-                {
-                  "house": "吉府",
-                  "seat": "湖广长沙",
-                  "annual_shi": 15692
-                },
-                {
-                  "house": "荣府",
-                  "seat": "湖广常德",
-                  "annual_shi": 35000
-                },
-                {
-                  "house": "太和王府",
-                  "seat": "湖广楚藩支府",
-                  "annual_shi": 61779.9994
-                },
-                {
-                  "house": "药阳王府",
-                  "seat": "湖广楚藩支府",
-                  "annual_shi": 21124
-                }
-              ]
-            },
             "剿饷基线": 7.487471,
             "练饷基线": 19.520906
           },
@@ -975,57 +1198,13 @@
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 60,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "蜀府（成都）": 41712,
+          "广元王府（广元）": 150504
+        },
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（四川）。1627.10 开局三饷仅辽饷九厘；盐/商税源不进 settle。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.6126,
-            "source_grain": {
-              "source": "《万历会计录》卷十「四川布政司田赋」",
-              "taxable_land_qing": 134827.6723,
-              "assessed_grain_shi": 1028545.133,
-              "transport_grain_shi": 404497.2409,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷十田赋本色/折色合项口径；按官方折色负担反推有效银率。",
-                "assessed_silver_liang_per_stone": 0.26428009,
-                "transport_silver_liang_per_stone": 0.249999233,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "西南土司牵制，田赋低于江南腹地；义务半按轻宗禄 seed"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "蜀府",
-                  "seat": "四川成都",
-                  "annual_shi": 41712
-                },
-                {
-                  "house": "广元王府",
-                  "seat": "四川广元",
-                  "annual_shi": 150504
-                }
-              ]
-            },
             "剿饷基线": 0.455518,
             "练饷基线": 1.1876
           },
@@ -1076,46 +1255,8 @@
         "commerce_tax": 6,
         "corruption": 45,
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（福建）。盐/海商税源是旁路税，不进 settle。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.5528,
-            "source_grain": {
-              "source": "《万历会计录》卷五「福建布政司田赋」",
-              "taxable_land_qing": 134225.067,
-              "assessed_grain_shi": 883121.6379,
-              "transport_grain_shi": 314000.0,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷五田赋本色/折色合项口径；按官方折色负担反推有效银率。",
-                "assessed_silver_liang_per_stone": 0.280486843,
-                "transport_silver_liang_per_stone": 0.285133758,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "沿海中等田赋；盐商与海贸只影响 corruption/posture，不入 settle"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列福建藩府岁用宗禄。"
-            },
             "剿饷基线": 0.453482,
             "练饷基线": 1.182292
           },
@@ -1166,46 +1307,8 @@
         "commerce_tax": 8,
         "corruption": 55,
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（广东）。盐/商税不进 substrate，只作独立税源。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.4791,
-            "source_grain": {
-              "source": "《万历会计录》卷十一「广东布政司田赋」",
-              "taxable_land_qing": 256865.1366,
-              "assessed_grain_shi": 999747.6116,
-              "transport_grain_shi": 400000.0,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷十一田赋本色/折色合项口径；按官方折色负担反推有效银率。",
-                "assessed_silver_liang_per_stone": 0.268543777,
-                "transport_silver_liang_per_stone": 0.24999,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "沿海中等田赋；澳门/海贸/商税不计入 settle_tick"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列广东藩府岁用宗禄。"
-            },
             "剿饷基线": 0.867823,
             "练饷基线": 2.26254
           },
@@ -1255,52 +1358,12 @@
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 65,
+        "万历初旧册藩府岁禄_石（非账上月支）": {
+          "靖江王府（桂林）": 172725.09
+        },
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（广西）。土司微税，田赋/辽饷轻量。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.1259,
-            "source_grain": {
-              "source": "《万历会计录》卷十二「广西布政司田赋」",
-              "taxable_land_qing": 94020.748,
-              "assessed_grain_shi": 373088.3344,
-              "transport_grain_shi": 0.0,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷十二田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
-                "assessed_silver_liang_per_stone": 0.253805845,
-                "transport_silver_liang_per_stone": 0.0,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "土司微税，中央汲取能力低；宗禄轻"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [
-                {
-                  "house": "靖江王府",
-                  "seat": "广西桂林",
-                  "annual_shi": 172725.09
-                }
-              ]
-            },
             "剿饷基线": 0.317651,
             "练饷基线": 0.828161
           },
@@ -1351,46 +1414,8 @@
         "commerce_tax": 2,
         "corruption": 68,
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（云南）。边地土司微税，矿税/商税不进 settle。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.1024,
-            "source_grain": {
-              "source": "《万历会计录》卷十三「云南布政司田赋」",
-              "taxable_land_qing": 17993.588,
-              "assessed_grain_shi": 142690.2976,
-              "transport_grain_shi": 0.0,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷十三田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
-                "assessed_silver_liang_per_stone": 0.253135641,
-                "transport_silver_liang_per_stone": 0.0,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "边地土司微税；矿税扰民只作为 posture，不入田赋 substrate"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列云南藩府岁用宗禄。"
-            },
             "剿饷基线": 0.060792,
             "练饷基线": 0.158493
           },
@@ -1441,46 +1466,8 @@
         "commerce_tax": 1,
         "corruption": 70,
         "settle": {
-          "_note": "#70 切片5：华南/西南平省 shadow settle_tick seed（贵州）。山地军屯衰败，微税。",
-          "_meta_defaults": "ming_province",
           "_meta": {
-            "provisional": [
-              "隐田"
-            ],
             "正赋起运基线": 0.0774,
-            "source_grain": {
-              "source": "《万历会计录》卷十四「贵州布政司田赋」",
-              "taxable_land_qing": 5166.663,
-              "assessed_grain_shi": 50808.5896,
-              "transport_grain_shi": 0.0,
-              "scan_checked": true,
-              "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
-              "conversion": {
-                "official_anchor": "卷十四田赋本色/折色合项口径；按官方折色负担反推有效银率；源内未形成正赋起运本色。",
-                "assessed_silver_liang_per_stone": 0.250115189,
-                "transport_silver_liang_per_stone": 0.0,
-                "assessed_formula": "assessed_grain_shi * assessed_silver_liang_per_stone / 10000 / 12",
-                "transport_formula": "transport_grain_shi * transport_silver_liang_per_stone / 10000 / 12",
-                "remittance_cap_formula": "起运定额 = 正赋起运基线 + 三饷应征"
-              }
-            },
-            "excluded_from_settle": [
-              "salt_tax",
-              "commerce_tax"
-            ],
-            "notes": {
-              "量级": "山地微税，军屯衰败导致逋赋率高；常设宗禄极轻"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "卷三十二未列贵州藩府岁用宗禄。"
-            },
             "剿饷基线": 0.017456,
             "练饷基线": 0.045509
           },
@@ -1531,36 +1518,7 @@
         "commerce_tax": 0,
         "corruption": 50,
         "settle": {
-          "_note": "#580 省级 settle_tick 基座（辽东/宁锦）。#1889：无可征税基、无起运；关宁军饷源 0:100 走中央份额，不再有省级军饷漏斗与无军受领京运补。",
-          "_meta_defaults": "no_province_pay_source",
           "_meta": {
-            "provisional": [
-              "起运定额"
-            ],
-            "postures": [
-              "边镇军饷"
-            ],
-            "primary_source": {
-              "work": "《万历会计录》卷十七「辽东镇饷额」",
-              "cross_check": "赖建诚《边镇粮饷》表3-1.2",
-              "fields_refined": [],
-              "现额银两_年": 711391,
-              "京运年例银两_年": 409984,
-              "粮料原额石": 279212
-            },
-            "notes": {
-              "起运定额": "战区无省级实征，固定为 0"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "辽东/宁锦无宗藩禄粮；军饷按 ADR 0023 归关宁军中央份额。"
-            },
             "剿饷基线": 0.0,
             "练饷基线": 0.0
           },
@@ -1611,38 +1569,7 @@
         "commerce_tax": 0,
         "corruption": 62,
         "settle": {
-          "_note": "#580 省级 settle_tick 基座（东江/皮岛）。晚于《万历会计录》成书年代，天然无对应源；#1889：实征/起运均为 0，东江镇饷源 0:100 走中央份额，不再有省级军饷漏斗与无军受领京运补。",
-          "_meta_defaults": "no_province_pay_source",
           "_meta": {
-            "provisional": [
-              "起运定额"
-            ],
-            "postures": [
-              "边镇军饷"
-            ],
-            "source_status": "no_wanli_accounting_record",
-            "notes": {
-              "史料覆盖": "皮岛/东江晚于万历九年《万历会计录》成书，天然无对应源。",
-              "起运定额": "海岛无省级实征，固定为 0"
-            },
-            "royal_stipends_source": {
-              "source": "《万历会计录》卷三十二「宗藩禄粮」",
-              "conversion": {
-                "method": "annual_shi * 0.5 liang_per_shi / 10000 / 12; source silver uses annual_taels / 10000 / 12",
-                "liang_per_shi": 0.5,
-                "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
-              },
-              "items": [],
-              "note": "东江/皮岛晚于《万历会计录》成书，无宗藩禄粮。"
-            },
-            "levies": {
-              "seeded": [],
-              "not_seeded": [
-                "辽饷",
-                "剿饷",
-                "练饷"
-              ]
-            },
             "剿饷基线": 0.0,
             "练饷基线": 0.0
           },
@@ -1693,30 +1620,7 @@
         "commerce_tax": 0,
         "corruption": 35
       },
-      "controlled_by": "houjin",
-      "on_restore": {
-        "name": "建州 / 赫图阿拉",
-        "kind": "外域",
-        "population": 900000,
-        "public_support": 45,
-        "unrest": 45,
-        "natural_disaster": "山林寒瘠",
-        "human_disaster": "女真余部未平、屯田未复",
-        "registered_land": 30,
-        "hidden_land": 25,
-        "tax_per_turn": 0,
-        "grain_security": 80,
-        "gentry_resistance": 18,
-        "military_pressure": 60,
-        "status": "复设建州卫，羁縻女真余部，明军驻守新堡，屯田未复、辽饷负担更重。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 0,
-          "corruption": 35
-        }
-      }
+      "controlled_by": "houjin"
     },
     {
       "id": "shenyang_liaoyang",
@@ -1741,30 +1645,7 @@
         "commerce_tax": 1,
         "corruption": 42
       },
-      "controlled_by": "houjin",
-      "on_restore": {
-        "name": "沈阳 / 辽阳",
-        "kind": "边镇",
-        "population": 1600000,
-        "public_support": 52,
-        "unrest": 38,
-        "natural_disaster": "兵燹后田土待复",
-        "human_disaster": "辽民流亡复业、屯田与辽饷并重",
-        "registered_land": 180,
-        "hidden_land": 30,
-        "tax_per_turn": 6,
-        "grain_security": 240,
-        "gentry_resistance": 30,
-        "military_pressure": 55,
-        "status": "复设辽东都司，招抚辽人流民复业，屯田渐起，兵燹疮痍未平，辽饷压力仍重。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 4,
-          "corruption": 40
-        }
-      }
+      "controlled_by": "houjin"
     },
     {
       "id": "mongol_chahar",
@@ -1789,30 +1670,7 @@
         "commerce_tax": 0,
         "corruption": 38
       },
-      "controlled_by": "mongol",
-      "on_restore": {
-        "name": "察哈尔 / 漠南草原",
-        "kind": "草原",
-        "population": 950000,
-        "public_support": 52,
-        "unrest": 38,
-        "natural_disaster": "草场寒旱",
-        "human_disaster": "诸部内附、岁赐市赏银压国库",
-        "registered_land": 0,
-        "hidden_land": 0,
-        "tax_per_turn": 0,
-        "grain_security": 80,
-        "gentry_resistance": 12,
-        "military_pressure": 50,
-        "status": "察哈尔诸部内附，照俺答故事开互市、岁赐市赏银，羁縻不直辖。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 3,
-          "corruption": 30
-        }
-      }
+      "controlled_by": "mongol"
     },
     {
       "id": "korea",
@@ -1837,30 +1695,7 @@
         "commerce_tax": 1,
         "corruption": 45
       },
-      "controlled_by": "korea",
-      "on_restore": {
-        "name": "朝鲜",
-        "kind": "外域",
-        "population": 5000000,
-        "public_support": 38,
-        "unrest": 55,
-        "natural_disaster": "兵燹后民力未复",
-        "human_disaster": "李朝旧臣未平、改郡县抵抗",
-        "registered_land": 80,
-        "hidden_land": 200,
-        "tax_per_turn": 2,
-        "grain_security": 500,
-        "gentry_resistance": 70,
-        "military_pressure": 55,
-        "status": "废李氏，比照辽东设朝鲜都司或承宣司，编户征贡，李朝旧臣未平、士族抗征。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 2,
-          "corruption": 50
-        }
-      }
+      "controlled_by": "korea"
     },
     {
       "id": "nurgan",
@@ -1885,30 +1720,7 @@
         "commerce_tax": 0,
         "corruption": 35
       },
-      "controlled_by": "houjin",
-      "on_restore": {
-        "name": "奴儿干 / 黑龙江诸部",
-        "kind": "外域",
-        "population": 450000,
-        "public_support": 42,
-        "unrest": 50,
-        "natural_disaster": "极寒山林",
-        "human_disaster": "女真索伦诸部羁縻不稳",
-        "registered_land": 5,
-        "hidden_land": 0,
-        "tax_per_turn": 0,
-        "grain_security": 40,
-        "gentry_resistance": 5,
-        "military_pressure": 45,
-        "status": "复奴儿干都司羁縻旧制，女真索伦诸部纳贡通互市。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 0,
-          "corruption": 30
-        }
-      }
+      "controlled_by": "houjin"
     },
     {
       "id": "outer_mongolia",
@@ -2083,30 +1895,7 @@
         "commerce_tax": 0,
         "corruption": 0
       },
-      "controlled_by": "dutch",
-      "on_restore": {
-        "name": "台湾",
-        "kind": "外域",
-        "population": 300000,
-        "public_support": 45,
-        "unrest": 40,
-        "natural_disaster": "瘴疠台风",
-        "human_disaster": "驱红毛新平、汉人海商杂处",
-        "registered_land": 35,
-        "hidden_land": 20,
-        "tax_per_turn": 2,
-        "grain_security": 60,
-        "gentry_resistance": 15,
-        "military_pressure": 45,
-        "status": "驱红毛、纳郑氏，设澎湖巡检司、台员道，初编户齐民，南洋互市归大明。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 2,
-          "commerce_tax": 4,
-          "corruption": 30
-        }
-      }
+      "controlled_by": "dutch"
     }
   ]
 }

@@ -229,6 +229,8 @@ def test_nobody_waits_for_the_whisper(player, steps, game_db, audit):
     second = player.settle()
     assert (second["failure"], second["desk"]["whisper"], len(asked)) == (None, "皇爷，第2句。", 2)
     frames = [shown.get_nowait() for _ in range(shown.qsize())]
+    # The word reaches the page as it is written.
+    assert [f["data"]["whisper"] for f in frames if f["event"] == "desk"][-1] == second["desk"]["whisper"]
     assert {json.dumps(f["data"]["date"]) for f in frames if f["event"] == "desk"} == {json.dumps(second["date"])}
     assert [f.detail["text"] for f in game.court.read.facts("audit", kind="changed", date=second["date"]) if f.detail["text"]] == ["点卯已毕。"]
     assert {f["detail"]["line"]: f["detail"]["date"] for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "whisper"} == {

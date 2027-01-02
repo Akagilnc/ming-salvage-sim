@@ -162,7 +162,7 @@ class Month:
         async def brief() -> None:
             if not desk.section("waiting"):
                 await self.world.run(desk, prior, shown, self.watch("echo"))
-                # Once a month, when its news is in. Nobody waits for him: a word that comes late joins whatever desk is up.
+                # Once a month, when its news is in. Nobody waits for him: a word that comes late keeps its own month, off the new desk.
                 self.track(asyncio.create_task(self.whisper.run(desk, self.shown, self.watch("whisper"))))
             if headlines:
                 await self.tell(date, [])

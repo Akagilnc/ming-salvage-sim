@@ -220,7 +220,7 @@ PERSON_IN_SIGHT = (
     "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
     "departure_date", "arrival_date", "travel_speed",
 )
-# What the whole court knows a man for (#2246). His wealth, his guilt and his own dossier stay with him.
+# What the whole court knows a man for (#2246). His guilt and his own dossier stay with him; his wealth is the world's to know.
 REPUTE = (
     "faction", "identity", "power_id", "rank", "status_reason", "style", "personal_skills",
     "loyalty", "ability", "integrity", "courage", "intrigue",
@@ -232,13 +232,12 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     data = dict(row["data"])
     if identity == "audit":
         return data
-    wealth = None if identity == "world" else data.pop("taels", None)
+    if identity != "world":
+        data.pop("taels", None)
     if isinstance(identity, Officials):
         if row["key"] in identity.people:
             data.setdefault("seed_guilt", None)
             data["dossier"] = dossier
-            if wealth is not None:
-                data["taels_wan"] = round(wealth / WAN, 1)
         else:
             data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data
@@ -249,7 +248,6 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
             data.pop("status")
         elif data.get("status") == "dismissed":
             data["status"] = "罢官"
-    data.pop("historical_office", None)
     data["appointments"] = [{**r["data"], "role": role}
                             for r in appointments for role in APPOINTMENT_ROLES
                             if row["key"] in r["data"][role]]
@@ -289,17 +287,6 @@ def display_units(row: Item, identity: Identity) -> Item:
     return result
 
 
-UNBORN = "尚未出生"
-
-
-def hidden_from_emperor(identity: Identity, row: Item) -> bool:
-    return identity == "emperor" and row["kind"] == "person" and UNBORN in row["data"].get("identity_description", "")
-
-
-def emperor_roster_visible(kind: ColumnElement[Any], data: ColumnElement[Any]) -> ColumnElement[bool]:
-    return or_(kind != "person", func.coalesce(func.instr(data["identity_description"].as_string(), UNBORN), 0) == 0)
-
-
 def entities(
     ledger: Ledger, identity: Identity, selection: Item | None = None,
     *, opening: Item | Select[Any] | None = None, prepare: "TextPage | None" = None,
@@ -315,7 +302,6 @@ def entities(
             if all(e[k] == v for k, v in selection.items())
             and (keys is None or e["key"] in keys)
             and (ids is None or UUID(e["id"]) in ids)
-            and not hidden_from_emperor(identity, e)
         )
         return
     query = opening if isinstance(opening, Select) else ENTITY_ROWS
@@ -327,7 +313,7 @@ def entities(
         with closing(ledger.scan(prepare.clip(query) if prepare is not None else query)) as rows:
             yield from (
                 EntityView.model_validate(prepare.entity(row, row) if prepare is not None else row)
-                for row in rows if not hidden_from_emperor(identity, row)
+                for row in rows
             )
         return
     # Batch only projection dependencies. Delivery bodies remain lazy, so a
@@ -362,8 +348,6 @@ def entities(
     )}
     with ExitStack() as stack:
         for original in (stack.enter_context(closing(ledger.scan(prepare.clip(query.params(**parameters))))) if prepare is not None else rows):
-            if hidden_from_emperor(identity, original):
-                continue
             row = dict(original)
             if row["kind"] == "person":
                 row["data"] = person_projection(

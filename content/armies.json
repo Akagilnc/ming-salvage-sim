@@ -235,7 +235,7 @@
       "loyalty": 34,
       "firearm_equipment": 28,
       "cannon_equipment": 0,
-      "status": "饥荒、裁驿和欠饷交叠，易与地方民变互相点燃。",
+      "status": "饥荒、裁驿之议和欠饷交叠，易与地方民变互相点燃。",
       "owner_power": "ming",
       "salary_rate": 0.708
     },
@@ -360,7 +360,7 @@
     },
     {
       "id": "han_liaoren_corps",
-      "name": "汉军与辽人降兵",
+      "name": "辽人降兵",
       "station": "沈阳 / 辽阳",
       "station_region": "shenyang_liaoyang",
       "theater": "辽东外线",
@@ -377,7 +377,7 @@
       "loyalty": 46,
       "firearm_equipment": 46,
       "cannon_equipment": 4,
-      "status": "尚未成后世汉八旗规模，但铸炮、通译、招降明边价值渐增。",
+      "status": "规模尚小，但铸炮、通译、招降明边价值渐增。",
       "owner_power": "houjin"
     },
     {
