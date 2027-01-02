@@ -61,7 +61,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
     expected = {
         "scene": Officials(people=["王承恩"]),
         "NightDeclaration": "world", "deliberation": "open", "work": "world", "matters": "open", "world": "open", "rumour": "public",
-        "secret_report": Officials(people=["王承恩"]),
+        "secret_report": Officials(people=["王承恩"]), "whisper": Officials(people=["王承恩"]),
     }
     for name, messages in received.items():
         assert model_invocations[name]

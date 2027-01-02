@@ -36,6 +36,7 @@ RECORDED_REPLIES = {
     "matters": '{"matters": []}',
     "petition": json.dumps({"text": "臣谨奏。", "options": [{"title": "准行", "note": "照办，由该部支应。"}]}, ensure_ascii=False),
     "world": json.dumps({"echoes": [], "world": [], "waiting": "无人求见。"}, ensure_ascii=False),
+    "whisper": '{"whisper": ""}',
     "deliberation": json.dumps({**json.loads((RECORDED / "deliberation.txt").read_text()), "title": "畿辅清丈试行"}),
     "secret_report": (RECORDED / "secret_report.txt").read_text(),
 }

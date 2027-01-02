@@ -20,6 +20,7 @@ from ming.month_steps.petitions import answer
 from ming.month_steps.rumour import Rumour
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.voices import Voices
+from ming.month_steps.whisper import Whisper
 from ming.month_steps.work import Works
 from ming.month_steps.world import World
 
@@ -33,7 +34,7 @@ class Month:
         light = lambda: self.light_model if self.light_model is not None else self.model
         self.deliberations, self.secrets = Deliberations(court, model), Secrets(court, model)
         self.matters, self.voices = Matters(court, light), Voices(court, model)
-        self.world, self.rumour = World(court, light), Rumour(court, light)
+        self.world, self.rumour, self.whisper = World(court, light), Rumour(court, light), Whisper(court, light)
         self.delayed: set[str] = set()
 
     def presentation(self, desk: Desk, *, pressed: bool, waiting: set[str] | None = None) -> dict[str, Any]:
@@ -159,8 +160,11 @@ class Month:
 
         async def brief() -> None:
             await self.world.run(desk, prior, shown, self.watch("echo"))
+            # He has read the month's news by then; the petitions are still being written beside him.
+            jobs = [self.whisper.run(desk, shown, self.watch("whisper"))]
             if headlines:
-                await self.tell(date, [])
+                jobs.append(self.tell(date, []))
+            await gather_or_raise(*jobs)
 
         await gather_or_raise(self.voices.run(desk, shown, self.watch), brief(),
                               self.secrets.run(desk, shown, self.watch))

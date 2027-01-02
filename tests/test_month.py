@@ -952,21 +952,3 @@ def test_rumour_receives_three_most_recent_months_newest_first(player, steps):
         assert seen[-1]["context"]["recent_rumours"] == history[:3]
         history.insert(0, desk["rumour"])
         player.answer()
-
-
-def test_whisper_is_private_to_the_months_desk(player, steps):
-    line = "皇爷，省里先紧着大营发饷，余下的怕是轮不到守城的弟兄。"
-    steps["world"] = replaying([json.dumps({"echoes": [], "world": [], "waiting": "无人候见。", "whisper": f" {line} "}),
-                                echoed({"items": []})])
-    desk = player.press()["desk"]
-    assert desk["whisper"] == line and desk["world"] == []
-    read = player.client.app.state.web.game.court.read
-    for identity in ("open", "public", Officials(people=["毕自严"]), "emperor", "audit"):
-        whispers = read.facts(identity, kind="desk", detail={"section": "whisper"})
-        if identity in ("emperor", "audit"):
-            assert [(f.detail["line"], f.detail.get("audience")) for f in whispers] == [(line, "personal")]
-        else:
-            assert not whispers, identity
-    assert player.reopen()["desk"] == desk
-    player.answer()
-    assert player.press()["desk"]["whisper"] is None

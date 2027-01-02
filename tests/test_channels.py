@@ -661,7 +661,7 @@ def rule_all(client):
 
 
 FAILED_CALLS = Counter({"work": 1})
-MONTH_CALLS = FAILED_CALLS + Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1})
+MONTH_CALLS = FAILED_CALLS + Counter({"rumour": 1, "matters": 1, "petition": 1, "world": 1, "whisper": 1})
 
 
 @pytest.mark.parametrize(("channel", "game_db", "expected_calls"), [

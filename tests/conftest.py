@@ -20,6 +20,7 @@ from ming.month_steps.matters import Matters
 from ming.month_steps.rumour import Rumour
 from ming.month_steps.secrets import Secrets
 from ming.month_steps.voices import Voices
+from ming.month_steps.whisper import Whisper
 from ming.month_steps.work import Works
 from ming.month_steps.world import World
 from ming.middle.court import Court
@@ -33,7 +34,7 @@ from tests.test_court import configured_directory, replaying
 
 CALLS = {agent.name: agent for agent in (
     scene, Audience.translation, Deliberations.agent, Works.agent, Matters.agent,
-    Voices.agent, World.agent, Secrets.agent, Rumour.agent,
+    Voices.agent, World.agent, Secrets.agent, Rumour.agent, Whisper.agent,
 )}
 HISTORY_ACTIONS = {
     "month": ({"action": "month"},),
