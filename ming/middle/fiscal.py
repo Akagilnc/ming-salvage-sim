@@ -42,8 +42,8 @@ def _arrears_rate(region: EntityView, p: Parameters) -> float:
     return min(1.0, max(0.0, region.data.get("arrears_rate", p.逋赋率)))
 
 
-def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
-    """Monthly assessment and gross remittance before arrears and retention."""
+def _land_tax(region: EntityView, p: Parameters, arrears_rate: float) -> tuple[float, float, float]:
+    """Monthly assessment, gross remittance before arrears and retention, and the silver that comes in."""
     cleared = max(0.0, region.data["opening_hidden_land"] - region.data["hidden_land"])
     reg = region.data["opening_registered_land"]
     base_assessed = p.正赋应征 + p.三饷应征
@@ -51,7 +51,11 @@ def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
     remit_share = min(1.0, p.起运定额 / base_assessed) if base_assessed > 0 else 0.0
-    return max(0.0, base_assessed + surcharge + hidden_revenue), max(0.0, p.起运定额 + surcharge + hidden_revenue * remit_share)
+    assessed = max(p.三饷应征, base_assessed + surcharge + hidden_revenue)
+    gross = max(p.三饷应征, p.起运定额 + surcharge + hidden_revenue * remit_share)
+    # A remission comes off the land tax alone: the surtaxes still get what they would have got without it.
+    spared = min(p.三饷应征, (base_assessed + max(0.0, surcharge) + hidden_revenue) * (1 - arrears_rate))
+    return assessed, gross, max(spared, assessed * (1 - arrears_rate))
 
 
 def _region_health(region: EntityView) -> float:
@@ -196,15 +200,14 @@ class Accounts:
     def remittance(self, region: EntityView, fiscal: RegionFiscal) -> None:
         p = fiscal.p
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
-        assessed, gross = _land_tax(region, p)
         arrears_rate = _arrears_rate(region, p)
-        collected = assessed * (1 - arrears_rate)
-        uncollected = max(0.0, assessed - collected)
+        assessed, gross, collected = _land_tax(region, p, arrears_rate)
+        uncollected = assessed - collected
         meltage = collected * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率)))
         retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
         sent: dict[str, float] = {}
         # 「既完新餉，頓逋舊餉」: the surtaxes are filled first, the capital's land tax next, and only it bears the arrears.
-        for name, quota in {**self.levies[region.key], "起运": max(0.0, gross - p.三饷应征) * (1 - arrears_rate)}.items():
+        for name, quota in {**self.levies[region.key], "起运": (gross - p.三饷应征) * (1 - arrears_rate)}.items():
             sent[name] = min(quota, collected - sum(sent.values()))
         pool = sum(sent.values()) * (1 - retention)
         retained = max(0.0, collected - pool)

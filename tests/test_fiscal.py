@@ -332,7 +332,7 @@ def test_unrest_reduces_granary_support(game_db, unrest):
         assert [f.detail["actual"] for f in outputs] == pytest.approx([2 * .48 * .5 * .1] if unrest == 90 else [])
 
 
-@pytest.mark.parametrize("surcharge", [-8, -3, 0, 3])
+@pytest.mark.parametrize("surcharge", [-8, -5, -3, 0, 3])
 def test_a_surcharge_goes_up_with_the_land_tax_and_a_remission_spares_the_surtax(game_db, surcharge):
     with closing(Court(game_db)) as court:
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .1, "fiscal_surcharge": surcharge})
@@ -341,14 +341,16 @@ def test_a_surcharge_goes_up_with_the_land_tax_and_a_remission_spares_the_surtax
         region, = court.read.entities("audit", kind="region", key="陕西")
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
         sent, capital = (remitted(court, key) for key in ("陕西", "北直隶 / 京师"))
-    # The capital province collects less than its surtax: that takes it all, and half is kept back.
-    assert capital == pytest.approx({"辽饷": 2.694275 * .1 * .5 * .98 * .95, "起运": 0})
-    collected = max(0, 5.0563 + 2.1969011325 + surcharge) * .9
+    # Arrears leave the capital province less than its surtax, which takes all of it whatever is remitted; half is kept back.
+    assert capital == pytest.approx({"辽饷": (4 + 3.694275) * .1 * .5 * .98 * .95, "起运": 0})
+    # Shaanxi owes the capital its surtax alone, and a remission leaves that whole even past the end of the land tax.
+    levy, land = 2.1969011325, max(0, surcharge) * .9
+    assessed = levy + max(0, 5.0563 + surcharge)
+    collected = max(levy, assessed * .9)
     assert retention.detail["collected"] == pytest.approx(collected)
-    # Shaanxi owes the capital its surtax alone: remission leaves that whole, as long as there is silver to fill it.
-    levy, land = min(2.1969011325, collected), max(0, surcharge) * .9
+    assert retention.detail["uncollected"] == pytest.approx(assessed - collected)
     assert retention.detail["remittance_pool"] == pytest.approx(levy + land)
-    assert sent == pytest.approx({"起运": land * .93 * .95} | ({"辽饷": levy * .93 * .95} if levy else {}))
+    assert sent == pytest.approx({"起运": land * .93 * .95, "辽饷": levy * .93 * .95})
 
 
 def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on(player):
