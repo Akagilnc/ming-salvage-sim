@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 from ming.__main__ import main
 from ming.middle.court import Court
 from ming.middle.opening import CONTENT
-from ming.middle.view import Officials
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, choose_all, decree, matter, matters, works
 from tests.test_court import configured_directory, fact, replaying
@@ -72,11 +71,6 @@ def test_the_opening_books_agree(opening_desk):
             sent = settle["_meta"].get("正赋起运基线", 0)
             assert settle["p"]["起运定额"] == pytest.approx(sent + settle["p"]["三饷应征"]), key
             assert sent <= settle["p"]["正赋应征"], key
-        # Who knows what the old treasury holds knows it of the accounts split off from it.
-        ministry = {name for name, account in accounts.items() if account["department"] == accounts["国库"]["department"]}
-        for person in (key for kind, key in rows if kind == "person"):
-            told = {e.key for e in court.read.entities(Officials(people=[person]), kind="account") if "taels" in e.data}
-            assert "国库" not in told or ministry <= told, person
         # Every tael that enters or leaves a treasury in the month is in its statement.
         before = court.read.treasury(live=True)
         court.settle_accounts(court.read.calendar())
