@@ -74,8 +74,8 @@ class EventState(RootModel[Literal["已发", "避过"]]):
     pass
 
 
-class OfficeFlag(RootModel[StrictBool]):
-    """官职的 external 和 multiple 只接受布尔值。"""
+class Flag(RootModel[StrictBool]):
+    """只接受布尔值。"""
 
 
 # Value shapes of particular fields, by entity kind and field. Translation input
@@ -90,9 +90,10 @@ FIELD_SCHEMAS: dict[tuple[str, str], type[BaseModel]] = {
     ("fiscal", "payment_policy"): PaymentPolicy,
     ("affair", "status"): AffairStatus,
     ("historical_event", "terminal_state"): EventState,
-    ("office", "external"): OfficeFlag,
-    ("office", "multiple"): OfficeFlag,
-    ("incumbency", "multiple"): OfficeFlag,
+    ("office", "external"): Flag,
+    ("office", "multiple"): Flag,
+    ("incumbency", "multiple"): Flag,
+    ("relationship", "evidence"): Flag,
 }
 
 

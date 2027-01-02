@@ -345,7 +345,7 @@ class RecordQuery:
         if kind is not None:
             self.targets = self.targets.where(E.kind == kind)
         if kind in (None, "historical_event") and self.identity in ("world", "open"):
-            due = [event["entity"] for event in self.reader.events_due(self.reader.calendar().data)[0]]
+            due = [event.key for event in self.reader.events_due(self.reader.calendar().data)[0]]
             self.targets = self.targets.where(or_(
                 E.kind != "historical_event", E.data["terminal_state"].as_string().is_not(None), E.key.in_(due)))
 

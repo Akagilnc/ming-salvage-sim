@@ -47,9 +47,12 @@ petitions 是各人的疏和皇帝逐疏独批，几疏所批不同就各照各�
         if self.calendar.id in front:
             date = self.calendar.data
             due, related = self.court.read.events_due(date)
-            world = {"fiscal_pressure": self.court.read.arrears_summary(date), "related": [e.id for e in related]}
+            # What the engine has just brought about is there for the model to carry on from.
+            struck = self.court.read.facts("world", kind="changed", date=date, detail={"item_id": str(self.calendar.id)})
+            world = {"fiscal_pressure": self.court.read.arrears_summary(date),
+                     "related": [*(e.id for e in related), *(f.entity_id for f in struck)]}
             if due:
-                world["due_events"] = due
+                world["due_events"] = [{"entity": e.key, "history": e.data["summary"]} for e in due]
         else:
             world["provincial_fiscal"] = provinces
             if public and (others := [order for key, order in public.items() if key not in front]):

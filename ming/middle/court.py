@@ -19,6 +19,7 @@ from ming.middle.dispatch import Translation, find_entity, prepare
 from ming.middle.fiscal import Accounts
 from ming.middle.calendar import CAPITAL, DESK_DAY, journeys_due
 from ming.middle.declaration import Declaration, Unhandled
+from ming.middle.events import onset
 from ming.middle.records import TranslationMaterials
 from ming.middle.watch import Watch
 from ming.middle.money import arrived, hand_over, transfer_credit
@@ -215,6 +216,11 @@ class Court:
         accounts.expenses()
         accounts.record(accounts.calendar, "month_accounts", {"date": accounts.date})
         self._ledger.commit(list(accounts.changed.values()))
+
+    def strike(self, calendar: EntityView) -> None:
+        """Land each event the engine decides, with all it does, in one commit (ADR 0014)."""
+        for event in self.read.events_due(calendar.data, engine=True)[0]:
+            self._commit(self.propose(onset(self._ledger, event), calendar, calendar.id)[0])
 
     def record(
         self,

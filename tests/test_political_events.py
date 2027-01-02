@@ -10,7 +10,7 @@ from ming.middle.court import Court
 from ming.month_steps.agenda import world_front
 from tests.desk_models import ToolScript, matters, returns, works, worlds
 from tests.test_court import fact, replaying
-from tests.test_desk import Player, player
+from tests.test_desk import Player, lost_once, player
 
 __all__ = ["player"]
 
@@ -41,14 +41,17 @@ def court(player: Player) -> Court:
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_every_gate_resolves_on_opening(player, court: Court):
+    """Whatever an event of the shipped game names is in its ledger; which events a gate then lets through is tested below."""
     events = court.read.entities("audit", kind="historical_event")
-    # At the last opening date every gate is read, even behind a failing prerequisite.
-    year, month = max((e.data["trigger_year"], e.data["trigger_month"]) for e in events)
-    court.record(court.read.calendar().id, [("changed", {})], previous_month({"year": year, "month": month}))
-    assert press(player)[0]
+    # In the month each event opens its gate is read, even behind a failing prerequisite.
+    for year, month in sorted({(e.data["trigger_year"], e.data["trigger_month"]) for e in events}):
+        for engine in (False, True):
+            court.read.events_due({"year": year, "month": month}, engine=engine)
     names = {(row.kind, row.key) for row in court.read.entities("audit")}
     for event in events:
-        for ref in event.data.get("related", []):
+        # Each stays open for good or names its last year.
+        assert ("open_window" in event.data) != ("trigger_end_year" in event.data)
+        for ref in [*event.data.get("related", []), *event.data.get("effect_on_trigger", {})]:
             assert tuple(ref.split(".")) in names
         for key, (_, target) in event.data["trigger_gate"].items():
             assert tuple(key.split(".")[:2]) in names
@@ -85,6 +88,67 @@ def test_a_lookup_finds_only_events_whose_conditions_hold(player, court: Court):
     assert {e["key"] for e in listed["catalogue"]} == {e["key"] for e in read_in_full["entities"]} == known
     assert unseen == {"status": "not_found"}
     assert {e["key"] for e in court.read.query("open", "historical_event")["catalogue"]} == known
+
+
+def authored(court: Court, key: str, **terms: Any) -> None:
+    """An event of the test's own, open from the month the first press brings."""
+    court.record(("historical_event", key), [("changed", {})], {
+        "trigger_year": NOVEMBER["year"], "trigger_month": NOVEMBER["month"], "open_window": True, "trigger_gate": {}, "summary": key, **terms})
+
+
+def test_the_engine_brings_about_its_own_events_once(player, court: Court):
+    def books():
+        rows = {(row.kind, row.key): row.data for row in player.client.app.state.web.game.court.read.entities("audit")}
+        shanxi, garrison = rows["region", "山西"], rows["army", "京营"]
+        return ({key: rows["historical_event", key].get("terminal_state") for key in plagues}, (shanxi["population"], shanxi["unrest"]),
+                tuple(garrison[field] for field in ("manpower", "actual_manpower", "morale")))
+
+    court.record(("region", "山西"), [("changed", {})], {"population": 900_000, "unrest": 50})
+    court.record(("army", "京营"), [("changed", {})], {"manpower": 60_000, "actual_manpower": 40_000, "morale": 6})
+    plagues = {"晋疫": {"trigger_gate": {"region.山西.unrest": [">=", 50]}}, "又疫": {},
+               "未成之疫": {"trigger_gate": {"region.山西.unrest": ["<", 50]}},
+               "来年之疫": {"trigger_year": NOVEMBER["year"] + 1}}
+    for key, terms in plagues.items():
+        authored(court, key, auto_trigger=True, effect_on_trigger={
+            "region.山西": {"population": ["+", -70_000], "unrest": ["+", 3]},
+            "army.京营": {"actual_manpower": ["*", .5], "morale": ["+", -4]}}, **terms)
+    # Two in one month both strike. The dead stay on the pay roster, and nothing falls below nothing.
+    struck = ({"晋疫": "已发", "又疫": "已发", "未成之疫": None, "来年之疫": None}, (760_000, 56), (60_000, 10_000, 0))
+    # The month breaks off between the plague and the world's own call.
+    player.steps["work"] = lost_once(works().model())
+    assert player.press()["failure"] is not None
+    assert books() == struck
+    player.reopen()
+    player.client.app.state.web.game.court.record(("army", "蓟镇兵"), [("changed", {"date": NOVEMBER})], {"supply": 33})
+    work = works()
+    player.steps["work"], player.steps["matters"] = work.model(), matters()
+    assert player.act("retry") == 204 and player.settle()["failure"] is None
+    given, = work.inputs
+    linked = {e["key"]: e for e in given["linked"]["state"]}
+    assert linked["晋疫"]["data"]["terminal_state"] == "已发"
+    assert linked["山西"]["data"]["population"] == 760_000
+    # Of all the month changed, only what was struck.
+    assert {key for key, e in linked.items() if e["kind"] in ("region", "army", "account")} == {"山西", "京营"}
+    assert "晋疫" in {told["text"] for told in linked["山西"]["recent"]}
+    assert not plagues.keys() & {e["entity"] for e in given.get("due_events", [])}
+    assert not plagues.keys() & press(player)[0]
+    assert books() == struck
+
+
+def test_an_event_past_its_last_year_no_longer_happens(player, court: Court):
+    last = NOVEMBER["year"]
+    lasting = {"open_window": None, "trigger_end_year": last}
+    authored(court, "旧议", **lasting)
+    authored(court, "常议")
+    for key in ("迟疫", "常疫"):
+        authored(court, key, auto_trigger=True, effect_on_trigger={}, trigger_year=last + 1, trigger_month=1,
+                 **(lasting if key == "迟疫" else {}))
+    for year, month, offered in ((last, 11, {"旧议", "常议"}), (last, 12, {"旧议", "常议"}), (last + 1, 1, {"常议"})):
+        assert press(player)[0] & {"旧议", "常议"} == offered, (year, month)
+    states = {row.key: row.data.get("terminal_state") for row in court.read.entities(
+        "audit", kind="historical_event", key=["旧议", "常议", "迟疫", "常疫"])}
+    # Nothing is written of what has lapsed.
+    assert states == {"旧议": None, "常议": None, "迟疫": None, "常疫": "已发"}
 
 
 @pytest.fixture

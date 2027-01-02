@@ -136,6 +136,7 @@ class Month:
         self.court.settle_accounts(calendar, date=closing)
         self.court.settle_journeys({**date, "day": DESK_DAY})
         if not desk.facts["world_activity"] and not desk.facts["matters_set"]:
+            self.court.strike(calendar)
             await work.run(world_front(calendar), self.watch(f"work:{calendar.id}"))
             self.court.settle_journeys({**date, "day": DESK_DAY})
             if self.court.read.game_over() is not None:
