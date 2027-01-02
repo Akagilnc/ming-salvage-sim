@@ -422,10 +422,21 @@ def secret_born(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) 
     ).correlate(entity.id.table).exists()
 
 
-# It stays with the decree, but for word that goes round and what an open decree does about it.
-UNOPENED = secret_born(E) & ~select(F.position).where(F.entity_id == E.id, OPENLY, ~BY_SECRET).correlate(E.id.table).exists()
+def unopened(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) -> ColumnElement[bool]:
+    """It stays with the decree, but for word that goes round and what an open decree does about it."""
+    return secret_born(entity) & ~select(F.position).where(
+        F.entity_id == entity.id, OPENLY, ~BY_SECRET).correlate(entity.id.table).exists()
+
+
+def names_secret(name: ColumnElement[Any]) -> ColumnElement[bool]:
+    """A list or a payment that names a thing names what was begun in secret too (#2250)."""
+    return select(CASE.id).where(CASE.kind.in_(("affair", "army", "building")), CASE.key == name, unopened(CASE)).exists()
+
+
 FROM_SECRET = or_(
     SECRET_MATTER, BY_SECRET,
+    F.kind.in_(("monthly_payment", "monthly_income")) & names_secret(
+        func.coalesce(F.detail["recipient"].as_string(), F.detail["source"].as_string())),
     select(CASE.id).where(CASE.id.in_((F.entity_id, F.affair_id)), secret_born(CASE)).correlate(F.position.table).exists() & OPENLY.is_not(True),
 )
 FIELD = func.json_each(E.data).table_valued("key")
@@ -455,25 +466,31 @@ OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FI
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
-PAYEE = func.json_each(E.data, "$.payment_order").table_valued("value", "type")
-# What a treasury pays, in order, less the secret cases (#2250).
-OPEN_ORDER = select(func.json_group_array(case((PAYEE.c.type == "object", func.json(PAYEE.c.value)), else_=PAYEE.c.value))).where(
-    ~select(CASE.id).where(PAYEE.c.type == "object", CASE.kind == "affair",
-                           CASE.key == func.json_extract(PAYEE.c.value, "$.entity"), secret_born(CASE)).exists(),
-).correlate(E.id.table).scalar_subquery()
+
+
+def open_order(field: str) -> ColumnElement[Any]:
+    """Whom a treasury pays, in order, less what was begun in secret (#2250)."""
+    payee = func.json_each(E.data, f"$.{field}").table_valued("value", "type")
+    case_named = payee.c.type == "object"
+    order = select(func.json_group_array(case((case_named, func.json(payee.c.value)), else_=payee.c.value))).where(
+        ~names_secret(case((case_named, func.json_extract(payee.c.value, "$.entity")), else_=payee.c.value)),
+    ).correlate(E.id.table).scalar_subquery()
+    return func.json(case((func.json_type(E.data, f"$.{field}").is_not(None), order)))
+
+
 # His own record he knows whole; of another man, only what was not written in secret.
 OFFICIAL_DATA = type_coerce(case(
     ((E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA),
-    (E.kind == "account", func.json_patch(E.data, func.json_object("payment_order", OPEN_ORDER))), else_=E.data,
+    (E.kind == "account", func.json_patch(E.data, func.json_object(*(x for field in PAYING_ORDERS for x in (field, open_order(field)))))), else_=E.data,
 ), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.position.table).exists()
 ACTUAL = F.detail["actual"]
-CASH = case((F.kind == "received", ACTUAL.as_float()), else_=func.coalesce(ACTUAL["taels"].as_float(), -F.detail["paid"].as_float() * WAN, 0))
+CASH = case((F.kind == "received", ACTUAL.as_float()), else_=func.coalesce(ACTUAL["taels"].as_float(), -F.detail["paid"].as_float() * WAN, F.detail["amount"].as_float() * WAN, 0))
 DEBT = func.coalesce(-F.detail["received"].as_float(), -ACTUAL["forgiven_taels"].as_float(), CASH)
 GRANT_PAYMENT = (E.kind == "account") & (F.kind == "monthly_payment") & F.affair_id.is_not(None)
-SECRET_POSTING = (GRANT_PAYMENT | (E.kind == "account") & F.kind.in_(("changed", "received"))) & OF_SECRET
+SECRET_POSTING = (E.kind == "account") & F.kind.in_(("changed", "received", "monthly_payment", "monthly_income")) & OF_SECRET
 POSTINGS = FACT_ROWS.outerjoin(ROLE, ROLE.c.key.startswith(DEBT_PREFIX)).where(SECRET_POSTING).with_only_columns(
     F.entity_id, F.position, func.json_array(HANDLED | (AT_PAGE & ~EXCLUDE_SECRETS), ROLE.c.key, CASH, DEBT).label("flow"),
 ).order_by(None).subquery().c
@@ -533,7 +550,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
     if identity in ("world", "open"):
         shown = READ_KIND.is_not(None) | ~REFERENCE
         if identity == "open":
-            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & ~UNOPENED
+            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & ~unopened(E)
         return case((shown, "full"))
     rules = [
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
