@@ -420,13 +420,15 @@ def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(pl
 def test_what_a_second_empty_treasury_of_the_ministry_owes_is_in_the_arrears_and_its_own_statement(player):
     court = player.client.app.state.web.game.court
     pin(court, "account", 常盈库={"department": "户部"})
-    pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5}, 宫廷_base={"value": 7})
+    pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5}, 宫廷_base={"value": 7}, 商税_base={"value": 3}, 赃罚银_base={"value": 1})
     player.submit_facts([fact("army", GUANNING, pay_account="常盈库"), *(
         fact("fiscal", key, account="常盈库") for key in ("官俸_base", "大同年例_base", "宫廷_base"))])
     state = player.press()
     assert state["treasury"].keys() == {"国库", "内库", "常盈库"}
     assert state["treasury_detail"]["常盈库"] == {
         "income": {}, "expense": {}, "unpaid": {"军饷": 14.4, "官俸_base": 6, "京运补": 5, "宫廷_base": 7}, "net": 0}
+    # Customs, less the share of a province that remits nothing, and fines are two incomes of the old account.
+    assert state["treasury_detail"]["国库"]["income"] == {"商税": round(3 * 75 / 77, 2), "赃罚银_base": 1}
     summary = court.read.arrears_summary(state["date"], "world")
     assert summary["last_month_payments_wan"]["宫廷_base"] == {"due_wan": 7, "paid_wan": 0, "unpaid_wan": 7}
     assert summary["last_month_payments_wan"]["军饷"] == {"due_wan": 14.4, "paid_wan": 0, "unpaid_wan": 14.4}
