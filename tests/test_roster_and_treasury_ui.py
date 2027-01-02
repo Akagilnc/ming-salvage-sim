@@ -52,47 +52,6 @@ def test_waiting_badges_follow_admissions_after_month_snapshot(player):
         assert set(player.settle()["waiting_people"]) == remaining
 
 
-def test_emperor_roster(game_db):
-    with closing(Court(game_db)) as court:
-        court.record(("person", "郭允厚"), [("changed", {})], {"status": "offstage"})
-        court.record(("person", "福临"), [("changed", {})], {"status": "active"})
-        fulin, = court.read.entities("audit", kind="person", key="福临")
-        assert "尚未出生" in fulin.data["identity_description"]
-
-        def check_roster():
-            people = court.read.entities("emperor", kind="person")
-            shown = {p.key: p.data for p in people}
-            assert shown["郭允厚"]["appointments"]
-            assert "毕自严" in shown
-            assert "福临" not in shown
-            page = court.read.query("emperor", "person")
-            keys = {row["key"] for row in page["catalogue"]}
-            while "next" in page:
-                scope = RecordScope(after=page["next"])
-                page = court.read.query("emperor", "person", options=(scope, False))
-                keys.update(row["key"] for row in page["catalogue"])
-            assert "毕自严" in keys
-            assert "福临" not in keys
-            assert court.read.query("emperor", "person", ["福临"]) == {"status": "not_found"}
-            mixed = court.read.query("emperor", "person", ["毕自严", "福临"])
-            assert mixed == court.read.query("emperor", "person", ["毕自严", "不存在的人"])
-            result = court.read.query("emperor", "person", ["毕自严"])
-            assert [person["key"] for person in result["entities"]] == ["毕自严"]
-            assert all(word not in p.data.get("identity_description", "") for p in people
-                       for word in ("潜在", "尚未出生"))
-
-        check_roster()
-        # Simulate an older month_open that still contains the unborn person.
-        calendar = court.read.calendar()
-        snapshot = court.read.opening_snapshot()
-        assert snapshot is not None
-        court.record(calendar.id, [("month_open", {
-            "date": calendar.data, "entities": [e.model_dump(mode="json") for e in (*snapshot, fulin)],
-        })])
-        court.record(("person", "福临"), [("changed", {})], {"identity_description": ""})
-        check_roster()
-
-
 def test_treasury_award_credits_person(player):
     read = player.client.app.state.web.game.court.read
 

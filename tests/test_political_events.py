@@ -86,6 +86,7 @@ def test_a_lookup_finds_only_events_whose_conditions_hold(player, court: Court):
     listed, read_in_full, unseen = read
     assert {e["key"] for e in listed["catalogue"]} == {e["key"] for e in read_in_full["entities"]} == known
     assert unseen == {"status": "not_found"}
+    assert {e["key"] for e in court.read.query("open", "historical_event")["catalogue"]} == known
 
 
 def authored(court: Court, key: str, **terms: Any) -> None:

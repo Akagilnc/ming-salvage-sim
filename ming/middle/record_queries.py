@@ -18,7 +18,7 @@ from ming.middle.record_pages import PageRow, RecordCursor, RecordScope, TextPag
 from ming.middle.rules import CANDIDATE_LIMIT, matching_names
 from ming.middle.view import (
     CATALOGUE_ROWS, ENTITY_EXPOSURE, Officials, appointment_access, character_input,
-    emperor_roster_visible, entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
+    entities, identity_key, project, view_parameters, visible_appointments, visible_facts, with_exposure,
 )
 
 if TYPE_CHECKING:
@@ -59,14 +59,10 @@ class RecordQuery:
                 F.position == opening["position"],
             ).correlate(None)
             snapshot = self.snapshot.selected_columns
-            self.snapshot = self.snapshot.where(emperor_roster_visible(snapshot.kind, snapshot.data))
             self.snapshot_ids = self.snapshot.with_only_columns(snapshot.id).cte("snapshot_ids").prefix_with("MATERIALIZED")
 
     def roster(self, query: Select[Any]) -> Select[Any]:
-        if self.identity != "emperor":
-            return query
-        query = query.where(emperor_roster_visible(E.kind, E.data))
-        if self.snapshot_ids is not None:
+        if self.identity == "emperor" and self.snapshot_ids is not None:
             query = query.where(or_(E.kind != "person", E.id.in_(select(self.snapshot_ids))))
         return query
 
