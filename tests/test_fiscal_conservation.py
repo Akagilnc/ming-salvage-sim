@@ -44,7 +44,8 @@ def provincial_oracle(seed, military, granted, losses):
     p, st = seed["p"], seed["st"]
     assessment = p["正赋应征"] + p["三饷应征"]
     receipts = assessment * (1 - p["逋赋率"])
-    shipped = min(assessment, p["起运定额"]) * (1 - p["逋赋率"])
+    levies = min(receipts, p["三饷应征"])
+    shipped = levies + min(receipts - levies, (p["起运定额"] - p["三饷应征"]) * (1 - p["逋赋率"]))
     grant = granted * (1 - losses["jingyun"])
     leak = grant * p["中饱率"]
     available = st["省库库银"] + receipts - shipped + grant - leak
@@ -144,7 +145,7 @@ def test_clearance_is_atomic_and_uses_opening_rate(game_db):
         assert retained.detail["gross"] == pytest.approx(gross)
         assert retained.detail["collected"] == pytest.approx(assessed * .82)
         assert retained.detail["remittance_pool"] + retained.detail["retained"] == pytest.approx(assessed * .82)
-        assert retained.detail["retained"] == pytest.approx((assessed - gross) * .82)
+        assert retained.detail["retained"] == pytest.approx(assessed * .82 - 5.9535 - (gross - 5.9535) * .82)
 
 
 def test_rigid_obligations_survive_deferral(game_db):
@@ -299,7 +300,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
             court.settle_journeys(shipment["arrival_date"])
         assert abs(cash(court) - before) < 1e-9
         assert not any(t["taels"] for t in data(court, "transfer").values())
-        expected = [(23 + 3.5025 - 7.0325) * .8 - 3, 0, 10 * .94 * .08]
+        expected = [(23 + 3.5025 - 3.53) * .8 - 3.5025 - 3, 0, 10 * .94 * .08]
         assert [r["paid"] / 10000 for r in result if "paid" in r] == pytest.approx(expected)
         assert all(r["limit_reason"] == "balance" for r in result if "paid" in r)
         assert court.read.treasury(live=True)["国库"] - opening == pytest.approx(expected[2] * 10000)
@@ -309,7 +310,7 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
         receipts = court.read.facts("audit", kind="received")
         assert sorted(f.detail["actual"] / 10000 for f in receipts) == pytest.approx(sorted(expected))
         assert local["山西"]["省库库银"] == pytest.approx(expected[0])
-        arrears = 25
+        arrears = 25 + 5.88 - ((5.0563 + 2.1969011325) * .55 - 2.1969011325 + 4 * .94 * .9)  # And what its store fell short by.
         # 380 li from Shanxi takes nine days, already received by desk day.
         henan = local["河南"]["省库库银"]
         land(court, transfer("山西", "省库", "region", "河南", 1))
@@ -326,8 +327,8 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
 
 
 @pytest.mark.parametrize("army_first", [True, False])
-@pytest.mark.parametrize("army", ["京营", "陕西边军"])
-def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army):
+@pytest.mark.parametrize(("army", "road"), [("京营", 0), ("陕西边军", .06)])
+def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army, road):
     with closing(Court(game_db)) as court:
         pin_store(court, "北直隶 / 京师", 省库库银=20)
         court.record(("account", "国库"), [("changed", {})], {"taels": 0})
@@ -339,9 +340,9 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
         before = cash(court)
         # A payment before remittance must not borrow against the later credit.
         result = land(court, pay, *([direct, remit, pay] if army_first else [remit, pay, direct]))
-        # 京运 loses 6% of the treasury payment. Direct provincial payments arrive in full.
-        gross = 2 / .94 if army_first else 10
-        local = 12 - gross * .94
+        # 京运 loses 6% of what the treasury sends out of the capital. Direct provincial payments arrive in full.
+        gross = 2 / (1 - road) if army_first else 10
+        local = 12 - gross * (1 - road)
         early, treasury = [r for r in result if r["key"] == "国库" and "paid" in r]
         assert early["paid"] == 0 and early["limit_reason"] == "balance"
         assert treasury["paid"] == pytest.approx(gross * 10000)
@@ -358,7 +359,7 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
             assert data(court, "army")[army]["arrears"] == pytest.approx(local)
             court.settle_journeys(cargo["arrival_date"])
         assert data(court, "army")[army]["arrears"] == 0
-        assert before - cash(court) == pytest.approx(12 + gross * .06)
+        assert before - cash(court) == pytest.approx(12 + gross * road)
 
 
 @pytest.mark.parametrize("silver", [0, 5])

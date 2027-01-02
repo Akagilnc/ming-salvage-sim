@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { EventStreamContentType, fetchEventSource } from '@microsoft/fetch-event-source';
 import { act, disconnected, records, request } from './api';
 import { AudienceClosed, AudienceComposer, AudienceFace, AudienceHeader, HallHead } from './components/audienceFace';
-import { canAskWang, DeskModal, deskReplies, type Drafts, totalSpend, formatMingDate, formatTaels, type DeskTarget } from './components/deskDocument';
+import { canAskWang, DeskModal, deskReplies, type Drafts, totalSpend, formatMingDate, formatTaels, treasuryName, type DeskTarget } from './components/deskDocument';
 import { CenterModal, DeskFurniture, DeskMenu, type Situation, WaitingSlip } from './components/deskStudy';
 import { FailureRow, RequestNote } from './components/failureRow';
 import { MenuPage } from './components/menuPage';
@@ -368,8 +368,7 @@ export function App() {
             在位 {stats.months} 个月 · 批红 {stats.approved} 疏 · 留中 {stats.held} 疏 · 改票 {stats.returned} 疏 · 强颁 {stats.forced} 次 · 召对 {stats.audiences} 场
           </p>}
           <p>{game.date.year} 年 {game.date.month} 月 · {formatMingDate(game.eras, game.date.year, game.date.month)}
-            {game.treasury?.国库 != null && ` · 太仓 ${formatTaels(game.treasury.国库)}`}
-            {game.treasury?.内库 != null && ` · 内库 ${formatTaels(game.treasury.内库)}`}</p>
+            {Object.entries(game.treasury ?? {}).map(([account, amount]) => ` · ${treasuryName(account)} ${formatTaels(amount)}`)}</p>
           <RequestNote streamError={streamError} error={error} form="p-sysline" />
           <footer className="game-over-actions">
             <button className="primary-action" onClick={() => void action({ action: "new" })}>新开一局</button>

@@ -42,13 +42,17 @@ def test_settled_deficit_reaches_world_work_and_brief(player, steps):
     pressure = world.inputs[0]["fiscal_pressure"]
     assert pressure["treasury_wan"] == {"国库": 0, "内库": 0}
     unpaid = pressure["unpaid_last_month_wan"]
-    # World sees deferred pay and the 2.66 Shaanxi's store falls short by. Works also sees the 0.216 lost on the road to 东江.
-    assert unpaid["军饷"] == 20.14
+    # World sees the two deferred garrisons' pay and what Shaanxi's store falls short by: it keeps what it collects once the
+    # surtax is filled, and its grant less the road and graft. Works also sees what the road to 东江 loses.
+    deferred, shaanxi, dongjiang = 7.2 * 2 + 2.8 * 1.1, 6.3 * 1.4, 3 * 1.2
+    short = deferred + shaanxi - ((5.0563 + 2.1969011325) * .55 - 2.1969011325 + 4 * .94 * .9)
+    due, lost = deferred + shaanxi + dongjiang, dongjiang * .06
     payments = pressure["last_month_payments_wan"]
-    assert payments["军饷"] == {"due_wan": 29.9, "paid_wan": 9.76, "unpaid_wan": unpaid["军饷"]}
+    assert payments["军饷"] == {"due_wan": round(due, 2), "paid_wan": round(due - short, 2), "unpaid_wan": round(short, 2)}
+    assert unpaid["军饷"] == round(short, 2)
     assert work.inputs[0]["fiscal_pressure"] == {
-        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": 20.35},
-        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": 9.55, "unpaid_wan": 20.35}},
+        **pressure, "unpaid_last_month_wan": {**unpaid, "军饷": round(short + lost, 2)},
+        "last_month_payments_wan": {**payments, "军饷": {**payments["军饷"], "paid_wan": round(due - short - lost, 2), "unpaid_wan": round(short + lost, 2)}},
     }
     assert unpaid["官俸_base"] == round(2000 - (SHORTAGE_AVAILABLE + 14.4 + 1.92), 2)
     assert "宫廷_base" not in unpaid

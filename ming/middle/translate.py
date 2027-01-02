@@ -36,7 +36,7 @@ from ming.middle.dispatch import (
 )
 from ming.middle.records import TranslationMaterials, read_records
 from ming.middle.invoke import invoke
-from ming.middle.fields import FIELDS_BY_KIND, check_rigid_value
+from ming.middle.fields import FIELDS_BY_KIND, LEVIES, check_rigid_value
 
 CATALOGUES = ("person", "historical_event", "fiscal", "account", "office", "territory", "incumbency")
 APPOINTMENT_RULES = f"""人物来自开局名册。{"、".join(CATALOGUES)} 的声明均为 create=false。新设事务（affair）、新建军队（army）等为 create=true，已有实体为 false。
@@ -196,16 +196,17 @@ def check_fiscal(out: Declaration, ledger: Ledger) -> None:
     orders = check_funding(out, ledger, expenses)
     # A fiscal lever only on an entity the month accounts read it from.
     fiscal = func.json_each(E.data, "$.fiscal").table_valued("key")
+    levied = [("region", field) for field in ("fiscal_surcharge", *LEVIES.values())]
     targets = {
         ("fiscal", "value"): levers(config) if ("fiscal", "value") in fields else [],
         ("fiscal", "payment_policy"): list(expenses),
         ("fiscal", "account"): [r["key"] for r in config if r.get("account")],
         ("account", "army_order"): ["国库"],
-        ("region", "fiscal_surcharge"): [
+        **dict.fromkeys(levied, [
             r["key"] for r in ledger.entities(kind="region", query=ENTITY_ROWS.with_only_columns(
                 E.key, type_coerce(func.json_group_array(fiscal.c.key), JSON).label("fiscal_keys"),
             ).join(fiscal, true()).group_by(E.id)) if settling(r["fiscal_keys"])
-        ] if ("region", "fiscal_surcharge") in fields else [],
+        ] if fields.intersection(levied) else []),
     }
     attributes = func.json_each(E.data).table_valued("key", "value")
     armies = [r["key"] for r in ledger.entities(kind="army", query=ENTITY_ROWS.with_only_columns(

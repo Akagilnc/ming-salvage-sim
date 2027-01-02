@@ -18,7 +18,9 @@ test('opening court', async ({ page }, info) => {
   await expect(button('新开一局')).toBeVisible();
   await button('新开一局').click();
   await expect(page.locator('.hud2-nav')).toHaveText(['菜单', '召对', '名册']);
-  await expect(page.locator('.hud2-year')).toHaveText([/大明/, /太仓.*\d/, /内库.*\d/]);
+  const state: Snapshot = await (await page.request.get(process.env.GAME_URL + '/state')).json();
+  await expect(page.locator('.hud2-year')).toHaveText([/大明/, ...Object.keys(state.game!.treasury!).map(name =>
+    new RegExp(`${name === '国库' ? '太仓' : name}.*\\d`))]);
   const map = page.locator('.map-terrain-image');
   await expect(map).toBeInViewport();
   for (const plaque of await page.locator('.hud2-nav, .hud2-year').all()) await expect(plaque).toBeInViewport();
@@ -35,7 +37,6 @@ test('opening court', async ({ page }, info) => {
   });
   await page.screenshot({ fullPage: true, path: info.outputPath('hall.png') });
 
-  const state: Snapshot = await (await page.request.get(process.env.GAME_URL + '/state')).json();
   const papers = state.game!.desk.matters.flatMap(m => m.petitions);
   expect(papers.length).toBeGreaterThan(1);
   await page.getByRole('button', { name: /^奏疏：/ }).first().click();

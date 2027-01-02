@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Era, Snapshot, Treasury, TreasuryDetail } from '../types';
+import type { Era, Snapshot, TreasuryDetail } from '../types';
 import { AskButton, type AskWang, formatMingDate, formatTaels, ledgerId, treasuryDisplay, type DeskTarget } from './deskDocument';
+import { terms } from './glossaryText';
 
 const MAP_FRAME: CSSProperties = { position: 'absolute', left: '22%', top: '16.8%', width: '59.2%', height: '53.4%' };
 const SCROLL_FRAME: CSSProperties = { position: 'absolute', left: '8.8%', top: '17%', width: '7.6%', height: '46%' };
@@ -27,7 +28,7 @@ interface SituationProps {
 
 export function DeskFurniture(props: SituationProps & {
   treasury: NonNullable<Snapshot['game']>['treasury'];
-  committed: Record<Treasury, number>;
+  committed: Record<string, number>;
   detail: TreasuryDetail | null;
   waitingNote: string;
   eras: Era[];
@@ -55,12 +56,14 @@ export function DeskFurniture(props: SituationProps & {
     <div className="hud2-bg" />
     <TerrainFrame />
     <SituationScroll situations={props.situations} nightUnhandled={props.nightUnhandled} onJump={props.onJump} />
-    <TopPlaque left="25.0%" label={<>大明 {props.settling && <span className="p-year-tag">核账</span>}</>}
-      title={`${props.year} 年 ${props.month} 月（${date}）`}>
-      {date}
-    </TopPlaque>
-    <TreasuryPlaque left="38.1%" account="国库" committed={props.committed.国库} {...ledgerProps} title="太仓账面存银（户部国库：起运与盐商税 − 边镇军饷、京运补、京官俸禄与营缮；各省宗禄与外官俸禄由本省存留支给）" amount={props.treasury?.国库} />
-    <TreasuryPlaque left="50.9%" account="内库" committed={props.committed.内库} {...ledgerProps} title="内库账面存银（内承运库：皇庄、织造与矿税 − 宫廷与内廷用度）" amount={props.treasury?.内库} />
+    <div className="hud2-plaques">
+      <TopPlaque label={<>大明 {props.settling && <span className="p-year-tag">核账</span>}</>}
+        title={`${props.year} 年 ${props.month} 月（${date}）`}>
+        {date}
+      </TopPlaque>
+      {Object.entries(props.treasury ?? {}).map(([account, amount]) =>
+        <TreasuryPlaque key={account} account={account} amount={amount} committed={props.committed[account]} {...ledgerProps} />)}
+    </div>
     <WoodPlaque label="菜单" title="游戏菜单" top="10.5%" onClick={props.onToggleMenu} />
     <WoodPlaque label="召对" title="召对：传召臣工面议" waitingNote={props.waitingNote}
       ready={!props.audienceDisabled} top="20.1%" disabled={props.audienceDisabled} onClick={props.onOpenAudience} />
@@ -82,20 +85,24 @@ export function CloseMark(props: { size: number }) {
 
 function TreasuryPlaque(props: {
   date: string; onAskWang?: AskWang;
-  left: string; account: Treasury; title: string; amount?: number; committed: number; detail: TreasuryDetail | null;
+  account: string; amount: number; committed?: number; detail: TreasuryDetail | null;
 }) {
   const { amount, account, detail, committed } = props;
-  if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
   const { label, className, summary } = treasuryDisplay(account, amount, committed);
+  const title = `${label}账面存银：${terms[account] ?? ''}`;
   const id = ledgerId(account);
-  const ledger = detail?.[account];
+  const entry = detail?.[account];
+  const ledger = typeof entry === 'object' && 'net' in entry ? entry : undefined;
+  const owed = Object.values(ledger?.unpaid ?? {}).reduce((sum, wan) => sum + wan, 0);
   const groups = ledger ? [ledgerGroup('收入', ledger.income), ledgerGroup('支出', ledger.expense)] : [];
   if (ledger?.unpaid && Object.keys(ledger.unpaid).length) groups.push(ledgerGroup('本月欠发', ledger.unpaid));
+  // The ministry's grants feed the provinces, which pay their own garrisons.
+  if (account === '国库' && detail?.provincial_army_unpaid) groups.push(ledgerGroup('各省本月欠发', { 军饷: detail.provincial_army_unpaid }));
   const header = props.date + ' · 单位 万两';
   const net = ledger && (ledger.net > 0 ? '+' : '') + ledger.net.toFixed(2);
   return <>
-    <TopPlaque left={props.left} label={label} title={summary ? `${props.title} · ${summary}` : props.title} target={id}>
-      <span className={className}>{formatTaels(amount)}</span>
+    <TopPlaque label={label} title={summary ? `${title} · ${summary}` : title} target={id}>
+      <span className={className}>{amount < 1 && owed > 0 ? `月缺 ${owed.toFixed(1)} 万` : formatTaels(amount)}</span>
     </TopPlaque>
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
@@ -127,16 +134,15 @@ function ledgerGroup(title: string, items: Record<string, number>) {
   return { title, rows };
 }
 
-function TopPlaque(props: { left: string; label: ReactNode; title: string; children: ReactNode; target?: string }) {
-  const style = { left: props.left, top: '8.1%' };
+function TopPlaque(props: { label: ReactNode; title: string; children: ReactNode; target?: string }) {
   const block = <span className="hud2-block">
     <span className="hud2-lab">{props.label}</span>
     <span className="hud2-val">{props.children}</span>
   </span>;
   return props.target
     ? <button type="button" popoverTarget={props.target} className="hud2-slot hud2-year hud2-treasury"
-        style={style} title={props.title}>{block}</button>
-    : <div className="hud2-slot hud2-year" style={style} title={props.title}>{block}</div>;
+        title={props.title}>{block}</button>
+    : <div className="hud2-slot hud2-year" title={props.title}>{block}</div>;
 }
 
 export function WaitingSlip() {

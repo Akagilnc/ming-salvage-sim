@@ -8,14 +8,14 @@ from pydantic import Field, field_validator
 
 from ming.middle.declaration import StrictModel
 
-Disbursement = dict[Literal["国库", "内库"], float]
+Disbursement = dict[Literal["国库", "新饷库", "内库"], float]
 
 
 class PetitionOption(StrictModel):
     title: str = Field(min_length=1, description="票拟标题：拟批的处置，一句话；用人的写明是谁，拨银的写明哪个库、多少两。")
     note: str = Field(min_length=1, description="一行说明：皇帝批这一项，事情会怎么办、付什么代价。")
     cost_wan: Disbursement = Field(
-        default_factory=Disbursement, description="仅当此项直接从太仓（国库）或内库新拨现银时填写万两数（正数），非拨银项留空 {}。",
+        default_factory=Disbursement, description="仅当此项直接从太仓（国库）、新饷库或内库新拨现银时填写万两数（正数），非拨银项留空 {}。",
     )
 
     @field_validator("cost_wan")

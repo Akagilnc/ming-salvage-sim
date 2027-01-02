@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AskTopic, Desk, Entity, Era, Matter, Petition, PetitionOption, Snapshot, Treasury } from '../types';
+import type { AskTopic, Desk, Entity, Era, Matter, Petition, PetitionOption, Snapshot } from '../types';
 import { glossaryText } from './glossaryText';
 import { officeLine } from './recordDrawer';
 import { MarkdownText } from './markdownText';
@@ -10,27 +10,28 @@ export function formatTaels(amount: number): string {
 }
 
 export function totalSpend(options: PetitionOption[]) {
-  const total: Record<Treasury, number> = { 国库: 0, 内库: 0 };
+  const total: Record<string, number> = {};
   for (const { cost_wan } of options) {
-    total.国库 += (cost_wan?.国库 ?? 0) * 10000;
-    total.内库 += (cost_wan?.内库 ?? 0) * 10000;
+    for (const [account, wan] of Object.entries(cost_wan ?? {})) total[account] = (total[account] ?? 0) + wan * 10000;
   }
   return total;
 }
 
-export function treasuryDisplay(account: Treasury, balance: number, committed: number, preview = false) {
+export const treasuryName = (account: string) => account === '国库' ? '太仓旧饷' : account;
+
+export function treasuryDisplay(account: string, balance: number, committed = 0, preview = false) {
   const warning = (account === '国库' && balance <= 0) || (committed > 0 && committed > balance);
   const wan = (taels: number) => Number((taels / 10000).toFixed(1));
   return {
-    label: account === '国库' ? '太仓' : account,
+    label: treasuryName(account),
     className: warning ? 'treasury-warning' : undefined,
     summary: committed > 0 ? `${preview ? '含拟选' : '已批出'} ${wan(committed)} 万 · 余约 ${wan(balance - committed)} 万` : '',
   };
 }
 
-export const ledgerId = (account: Treasury) => `ledger-${account}`;
+export const ledgerId = (account: string) => `ledger-${account}`;
 
-function Balance({ account, amount, committed, draft = 0 }: { account: Treasury; amount: number; committed: number; draft?: number }) {
+function Balance({ account, amount, committed = 0, draft = 0 }: { account: string; amount: number; committed?: number; draft?: number }) {
   const { label, className, summary } = treasuryDisplay(account, amount, committed + draft, draft > 0);
   return <button type="button" popoverTarget={ledgerId(account)} className={className} title={label + '月结'}>
     {label} {formatTaels(amount)}{summary && `（${summary}）`}
@@ -75,7 +76,7 @@ interface DeskModalProps {
   onAskWang?: AskWang;
   target?: DeskTarget;
   treasury: NonNullable<Snapshot['game']>['treasury'];
-  committed: Record<Treasury, number>;
+  committed: Record<string, number>;
   people: Entity[];
   acting: boolean;
   onOpenAudience: () => void;
@@ -153,11 +154,9 @@ export function DeskModal(props: DeskModalProps) {
           <div>
             <h1>奏疏</h1>
             <span>{props.settling && props.running && pendingPapers.length === 0 ? '核账呈报中' : `${pendingPapers.length} 件待批`} · {date}</span>
-            {treasury && <span>
-              {treasury.国库 != null && <Balance account="国库" amount={treasury.国库} committed={committed.国库} draft={preview.国库} />}
-              {treasury.国库 != null && treasury.内库 != null && ' · '}
-              {treasury.内库 != null && <Balance account="内库" amount={treasury.内库} committed={committed.内库} draft={preview.内库} />}
-            </span>}
+            {treasury && <span>{Object.entries(treasury).map(([account, amount], index) => <Fragment key={account}>
+              {index > 0 && ' · '}<Balance account={account} amount={amount} committed={committed[account]} draft={preview[account]} />
+            </Fragment>)}</span>}
           </div>
         </div>
         <div className="modal-header-actions">
@@ -289,8 +288,8 @@ function Options({ paper, source, props }: { paper: Petition; source: string; pr
     });
   }
   return <div className="decision-options">
-    {treasury?.国库 != null && treasury.国库 <= 0 && paper.options.some(o => (o.cost_wan?.国库 ?? 0) > 0) &&
-      <small className="treasury-warning">太仓现已归零；若批涉太仓支拨之项，落账恐成空票。</small>}
+    {Object.entries(treasury ?? {}).map(([account, amount]) => amount <= 0 && paper.options.some(o => (o.cost_wan?.[account] ?? 0) > 0) &&
+      <small key={account} className="treasury-warning">{treasuryName(account)}现已归零；若批涉{treasuryName(account)}支拨之项，落账恐成空票。</small>)}
     {paper.options.map(({ title, note }, index) => {
       const pressed = draft?.index === index;
       const returned = paper.dispositions[index] === 'returned';
