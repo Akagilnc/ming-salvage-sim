@@ -289,7 +289,7 @@
     {
       "id": "jiangxi_yaochang",
       "region_id": "jiangxi",
-      "name": "景德镇御窑厂",
+      "name": "景德镇御器厂",
       "category": "内廷",
       "level": 3,
       "condition": 70,
@@ -367,7 +367,7 @@
     {
       "id": "fujian_chuanchang",
       "region_id": "fujian",
-      "name": "福州船政船坞",
+      "name": "福州船坞",
       "category": "交通",
       "level": 3,
       "condition": 58,

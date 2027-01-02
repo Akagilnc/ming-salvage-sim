@@ -1,8 +1,8 @@
 {
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
-    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄、田赋本色岁额是账上的事实，在各省 fiscal 内（算式中的 assessed_grain_shi、transport_grain_shi 即额征、起运），此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明，on_restore 为收复后各地的设计稿，代码未读。",
-    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100, 田赋本色岁额_石=一年额征与起运石数(山西起运只计米), 藩府岁禄_石/藩府岁禄_两=各藩府一年禄额",
+    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄旧册数在各省 fiscal 内，此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明。",
+    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100, 万历初旧册藩府岁禄=《万历会计录》所载各藩府一年禄额，不是省库每月实支",
     "settle_defaults": {
       "ming_province": {
         "provisional": [
@@ -41,7 +41,7 @@
     "royal_stipends_source": {
       "source": "《万历会计录》卷三十二「宗藩禄粮」",
       "conversion": {
-        "method": "annual_shi（各省 fiscal.藩府岁禄_石）* 0.5 liang_per_shi / 10000 / 12；江西岁用银（fiscal.藩府岁禄_两）/ 10000 / 12",
+        "method": "annual_shi（各省 fiscal.万历初旧册藩府岁禄_石）* 0.5 liang_per_shi / 10000 / 12；江西岁用银（fiscal.万历初旧册藩府岁禄_两）/ 10000 / 12",
         "liang_per_shi": 0.5,
         "source_lines": "识典古籍《万历会计录》卷三十二 lines 155-261; 折银参照 issue #272 宗禄口径与同类宗禄折银例"
       }
@@ -94,7 +94,9 @@
             "note": "官民田、正赋本色石数、正赋起运本色石数已按卷十六核验；正赋应征用南直隶实际折色负担的有效银率折为万两/月，起运定额=正赋起运基线+开局辽饷九厘。"
           },
           "raw": {
-            "官民田_顷": 793846.71
+            "官民田_顷": 793846.71,
+            "正赋本色_石": 6011862.1734,
+            "正赋起运本色_石": 4208303.5214
           }
         },
         "royal_stipends": "卷三十二未列南直隶藩府岁用宗禄。"
@@ -140,7 +142,7 @@
         },
         "notes": {
           "宗禄": "晋藩/代藩宗禄按 wang_tian=60 与宗藩禄粮量级 seed",
-          "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；保留粟米/起运米原始石数供后续本色轴复用。",
+          "田赋折算": "正赋应征=2118341.95两/年/10000/12；起运定额=828835.62两/年/10000/12；源额征 2314802 石，起运米 640350 石。",
           "田亩口径": "registered_land 按表1反推，单位万亩。"
         }
       },
@@ -225,7 +227,9 @@
             "note": "起运京库按卷二明载京库麦、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
           },
           "raw": {
-            "官民田_顷": 466969.8
+            "官民田_顷": 466969.8,
+            "正赋本色_石": 2522626.7288,
+            "正赋起运本色_石": 1695738.4281
           }
         },
         "royal_stipends": "卷三十二未列浙江藩府岁用宗禄。"
@@ -255,7 +259,9 @@
             "note": "起运京库按卷三明载京库麦米、京库米每石折银二钱五分；正赋应征用江南实际折色负担的有效银率折为万两/月。"
           },
           "raw": {
-            "官民田_顷": 401151.2711
+            "官民田_顷": 401151.2711,
+            "正赋本色_石": 2608352.3826,
+            "正赋起运本色_石": 2254000.0
           }
         },
         "royal_stipends": "原文以岁用银列出，不折为石。"
@@ -286,7 +292,9 @@
             "note": "起运京库按卷四京库米每石折银二钱五分；正赋应征用湖广实际折色负担的有效银率折为万两/月。湖广田土总项为二百二十一万余顷，已按扫描图核对避免 OCR 漏位。"
           },
           "raw": {
-            "官民田_顷": 2216199.401
+            "官民田_顷": 2216199.401,
+            "正赋本色_石": 2142761.2673,
+            "正赋起运本色_石": 914400.0
           }
         }
       },
@@ -299,6 +307,8 @@
         "source_grain": {
           "source": "《万历会计录》卷十「四川布政司田赋」",
           "taxable_land_qing": 134827.6723,
+          "assessed_grain_shi": 1028545.133,
+          "transport_grain_shi": 404497.2409,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -327,6 +337,8 @@
         "source_grain": {
           "source": "《万历会计录》卷五「福建布政司田赋」",
           "taxable_land_qing": 134225.067,
+          "assessed_grain_shi": 883121.6379,
+          "transport_grain_shi": 314000.0,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -356,6 +368,8 @@
         "source_grain": {
           "source": "《万历会计录》卷十一「广东布政司田赋」",
           "taxable_land_qing": 256865.1366,
+          "assessed_grain_shi": 999747.6116,
+          "transport_grain_shi": 400000.0,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -385,6 +399,8 @@
         "source_grain": {
           "source": "《万历会计录》卷十二「广西布政司田赋」",
           "taxable_land_qing": 94020.748,
+          "assessed_grain_shi": 373088.3344,
+          "transport_grain_shi": 0.0,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -413,6 +429,8 @@
         "source_grain": {
           "source": "《万历会计录》卷十三「云南布政司田赋」",
           "taxable_land_qing": 17993.588,
+          "assessed_grain_shi": 142690.2976,
+          "transport_grain_shi": 0.0,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -442,6 +460,8 @@
         "source_grain": {
           "source": "《万历会计录》卷十四「贵州布政司田赋」",
           "taxable_land_qing": 5166.663,
+          "assessed_grain_shi": 50808.5896,
+          "transport_grain_shi": 0.0,
           "scan_checked": true,
           "ocr_status": "识典转录数字已按影印图核验；数字用于 seed 前不依赖未核 OCR。",
           "conversion": {
@@ -508,146 +528,6 @@
         },
         "royal_stipends": "东江/皮岛晚于《万历会计录》成书，无宗藩禄粮。"
       }
-    },
-    "on_restore": {
-      "建州 / 赫图阿拉": {
-        "name": "建州 / 赫图阿拉",
-        "kind": "外域",
-        "population": 900000,
-        "public_support": 45,
-        "unrest": 45,
-        "natural_disaster": "山林寒瘠",
-        "human_disaster": "女真余部未平、屯田未复",
-        "registered_land": 30,
-        "hidden_land": 25,
-        "tax_per_turn": 0,
-        "grain_security": 80,
-        "gentry_resistance": 18,
-        "military_pressure": 60,
-        "status": "复设建州卫，羁縻女真余部，明军驻守新堡，屯田未复、辽饷负担更重。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 0,
-          "corruption": 35
-        }
-      },
-      "沈阳 / 辽阳": {
-        "name": "沈阳 / 辽阳",
-        "kind": "边镇",
-        "population": 1600000,
-        "public_support": 52,
-        "unrest": 38,
-        "natural_disaster": "兵燹后田土待复",
-        "human_disaster": "辽民流亡复业、屯田与辽饷并重",
-        "registered_land": 180,
-        "hidden_land": 30,
-        "tax_per_turn": 6,
-        "grain_security": 240,
-        "gentry_resistance": 30,
-        "military_pressure": 55,
-        "status": "复设辽东都司，招抚辽人流民复业，屯田渐起，兵燹疮痍未平，辽饷压力仍重。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 4,
-          "corruption": 40
-        }
-      },
-      "察哈尔 / 漠南草原": {
-        "name": "察哈尔 / 漠南草原",
-        "kind": "草原",
-        "population": 950000,
-        "public_support": 52,
-        "unrest": 38,
-        "natural_disaster": "草场寒旱",
-        "human_disaster": "诸部内附、岁赐市赏银压国库",
-        "registered_land": 0,
-        "hidden_land": 0,
-        "tax_per_turn": 0,
-        "grain_security": 80,
-        "gentry_resistance": 12,
-        "military_pressure": 50,
-        "status": "察哈尔诸部内附，照俺答故事开互市、岁赐市赏银，羁縻不直辖。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 3,
-          "corruption": 30
-        }
-      },
-      "朝鲜": {
-        "name": "朝鲜",
-        "kind": "外域",
-        "population": 5000000,
-        "public_support": 38,
-        "unrest": 55,
-        "natural_disaster": "兵燹后民力未复",
-        "human_disaster": "李朝旧臣未平、改郡县抵抗",
-        "registered_land": 80,
-        "hidden_land": 200,
-        "tax_per_turn": 2,
-        "grain_security": 500,
-        "gentry_resistance": 70,
-        "military_pressure": 55,
-        "status": "废李氏，比照辽东设朝鲜都司或承宣司，编户征贡，李朝旧臣未平、士族抗征。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 2,
-          "corruption": 50
-        }
-      },
-      "奴儿干 / 黑龙江诸部": {
-        "name": "奴儿干 / 黑龙江诸部",
-        "kind": "外域",
-        "population": 450000,
-        "public_support": 42,
-        "unrest": 50,
-        "natural_disaster": "极寒山林",
-        "human_disaster": "女真索伦诸部羁縻不稳",
-        "registered_land": 5,
-        "hidden_land": 0,
-        "tax_per_turn": 0,
-        "grain_security": 40,
-        "gentry_resistance": 5,
-        "military_pressure": 45,
-        "status": "复奴儿干都司羁縻旧制，女真索伦诸部纳贡通互市。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 0,
-          "commerce_tax": 0,
-          "corruption": 30
-        }
-      },
-      "台湾": {
-        "name": "台湾",
-        "kind": "外域",
-        "population": 300000,
-        "public_support": 45,
-        "unrest": 40,
-        "natural_disaster": "瘴疠台风",
-        "human_disaster": "驱红毛新平、汉人海商杂处",
-        "registered_land": 35,
-        "hidden_land": 20,
-        "tax_per_turn": 2,
-        "grain_security": 60,
-        "gentry_resistance": 15,
-        "military_pressure": 45,
-        "status": "驱红毛、纳郑氏，设澎湖巡检司、台员道，初编户齐民，南洋互市归大明。",
-        "fiscal": {
-          "huang_tian": 0,
-          "wang_tian": 0,
-          "salt_tax": 2,
-          "commerce_tax": 4,
-          "corruption": 30
-        }
-      }
     }
   },
   "regions": [
@@ -673,9 +553,6 @@
         "salt_tax": 5,
         "commerce_tax": 8,
         "corruption": 62,
-        "田赋本色岁额_石": {
-          "额征": 598629
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.7118,
@@ -728,10 +605,6 @@
         "salt_tax": 20,
         "commerce_tax": 15,
         "corruption": 44,
-        "田赋本色岁额_石": {
-          "额征": 6011862.1734,
-          "起运": 4208303.5214
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 2.679,
@@ -784,7 +657,7 @@
         "salt_tax": 8,
         "commerce_tax": 5,
         "corruption": 52,
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "鲁府（兖州）": 230203.333,
           "德府（济南）": 13450,
           "衡府（青州）": 40979.999
@@ -841,11 +714,7 @@
         "salt_tax": 3,
         "commerce_tax": 4,
         "corruption": 58,
-        "田赋本色岁额_石": {
-          "额征": 2314802,
-          "起运米": 640350
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "晋府（太原）": 1359410,
           "代府（大同）": 993266,
           "沈府（潞安）": 284942
@@ -902,11 +771,7 @@
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 55,
-        "田赋本色岁额_石": {
-          "额征": 2382491,
-          "起运": 1516043
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "周府（开封）": 1948971.2,
           "唐府（南阳）": 39560.3325,
           "赵府（彰德）": 161601.9889,
@@ -958,17 +823,14 @@
       "grain_security": 170,
       "gentry_resistance": 42,
       "military_pressure": 55,
-      "status": "流寇源头，饥荒、驿卒、欠饷和地方失控已经并发；岁赋多留本省，供诸藩与边镇。",
+      "status": "饥荒、逃卒、欠饷与民变苗头并发；岁赋多留本省，供诸藩与边镇。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 25,
         "salt_tax": 0,
         "commerce_tax": 2,
         "corruption": 72,
-        "田赋本色岁额_石": {
-          "额征": 1733590.3657
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "秦府（西安）": 279573.392,
           "肃府（甘肃/肃州）": 16622,
           "庆府（宁夏）": 73195.6,
@@ -1027,10 +889,6 @@
         "salt_tax": 15,
         "commerce_tax": 8,
         "corruption": 38,
-        "田赋本色岁额_石": {
-          "额征": 2522626.7288,
-          "起运": 1695738.4281
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.9441,
@@ -1083,11 +941,7 @@
         "salt_tax": 5,
         "commerce_tax": 5,
         "corruption": 48,
-        "田赋本色岁额_石": {
-          "额征": 2608352.3826,
-          "起运": 2254000.0
-        },
-        "藩府岁禄_两": {
+        "万历初旧册藩府岁禄_两（非账上月支）": {
           "淮府/益府/弋阳王府（饶州/建昌等）": 94430.04
         },
         "settle": {
@@ -1135,18 +989,14 @@
       "grain_security": 3920,
       "gentry_resistance": 58,
       "military_pressure": 32,
-      "status": "天下粮仓之一，调粮、流寇过境和地方团练需要平衡。",
+      "status": "天下粮仓之一，调粮、流民过境和地方团练需要平衡。",
       "fiscal": {
         "huang_tian": 0,
         "wang_tian": 95,
         "salt_tax": 0,
         "commerce_tax": 4,
         "corruption": 50,
-        "田赋本色岁额_石": {
-          "额征": 2142761.2673,
-          "起运": 914400.0
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "楚府（武昌）": 342097.626,
           "岷府（武冈）": 71658.3,
           "襄府（襄阳）": 30650,
@@ -1154,7 +1004,7 @@
           "吉府（长沙）": 15692,
           "荣府（常德）": 35000,
           "太和王府（楚藩支府）": 61779.9994,
-          "药阳王府（楚藩支府）": 21124
+          "岳阳王府（楚藩支府）": 21124
         },
         "settle": {
           "_meta": {
@@ -1208,11 +1058,7 @@
         "salt_tax": 0,
         "commerce_tax": 3,
         "corruption": 60,
-        "田赋本色岁额_石": {
-          "额征": 1028545.133,
-          "起运": 404497.2409
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "蜀府（成都）": 41712,
           "广元王府（广元）": 150504
         },
@@ -1268,10 +1114,6 @@
         "salt_tax": 8,
         "commerce_tax": 6,
         "corruption": 45,
-        "田赋本色岁额_石": {
-          "额征": 883121.6379,
-          "起运": 314000.0
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.5528,
@@ -1324,10 +1166,6 @@
         "salt_tax": 10,
         "commerce_tax": 8,
         "corruption": 55,
-        "田赋本色岁额_石": {
-          "额征": 999747.6116,
-          "起运": 400000.0
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.4791,
@@ -1380,10 +1218,7 @@
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 65,
-        "田赋本色岁额_石": {
-          "额征": 373088.3344
-        },
-        "藩府岁禄_石": {
+        "万历初旧册藩府岁禄_石（非账上月支）": {
           "靖江王府（桂林）": 172725.09
         },
         "settle": {
@@ -1438,9 +1273,6 @@
         "salt_tax": 0,
         "commerce_tax": 2,
         "corruption": 68,
-        "田赋本色岁额_石": {
-          "额征": 142690.2976
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.1024,
@@ -1493,9 +1325,6 @@
         "salt_tax": 0,
         "commerce_tax": 1,
         "corruption": 70,
-        "田赋本色岁额_石": {
-          "额征": 50808.5896
-        },
         "settle": {
           "_meta": {
             "正赋起运基线": 0.0774,
