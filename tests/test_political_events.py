@@ -41,6 +41,7 @@ def court(player: Player) -> Court:
 
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_every_gate_resolves_on_opening(player, court: Court):
+    """Whatever an event of the shipped game names is in its ledger; which events a gate then lets through is tested below."""
     events = court.read.entities("audit", kind="historical_event")
     # In the month each event opens its gate is read, even behind a failing prerequisite.
     for year, month in sorted({(e.data["trigger_year"], e.data["trigger_month"]) for e in events}):
