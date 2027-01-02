@@ -1,6 +1,7 @@
 """Deterministic monthly obligations and cash flows, in the ledger transaction."""
 
-from collections.abc import Container, Sequence
+from collections import defaultdict
+from collections.abc import Container, Mapping, Sequence
 from operator import itemgetter
 from typing import cast
 
@@ -10,7 +11,7 @@ from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entit
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
-from ming.middle.fields import FIELDS, RIGID_ITEMS
+from ming.middle.fields import FIELDS, LEVIES, RIGID_ITEMS
 from ming.middle.money import (
     GRANT, POOLS, grant_delivery, remitting_region, ministry_loss, WAN, SETTLEMENT, RegionFiscal, Parameters, obligation as obligation,
     paid_in, payable_army as payable_army, Payment, hand_over, active_policy,
@@ -21,7 +22,6 @@ OUTPUT_SCALES = {"皇威": "imperial_prestige", "民心": "public_support"}
 OUTPUT_METRICS = ["国库", "内库", *OUTPUT_SCALES, ""]
 # Provincial taxes collected at a national rate, and the estate's own route.
 REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
-LEVIES = ("辽饷", "剿饷", "练饷")
 ESTATE = "皇庄"
 
 
@@ -38,12 +38,19 @@ def _has_provincial_store(region: EntityView) -> bool:
     return settling_province(region) and RegionFiscal.read(region).p.正赋应征 > 0
 
 
+def paying_account(army: EntityView, regions: Mapping[str, EntityView]) -> str:
+    """The treasury an army's pay falls to, or none where its province's own store pays."""
+    region = regions.get(army.data.get("station_region", ""))
+    provincial = region is not None and _has_provincial_store(region)
+    return army.data.get("pay_account") or ("" if provincial else "国库")
+
+
 def _arrears_rate(region: EntityView, p: Parameters) -> float:
     return min(1.0, max(0.0, region.data.get("arrears_rate", p.逋赋率)))
 
 
-def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
-    """Monthly assessment and gross remittance before arrears and retention."""
+def _land_tax(region: EntityView, p: Parameters, arrears_rate: float) -> tuple[float, float, float]:
+    """Monthly assessment, gross remittance before arrears and retention, and the silver that comes in."""
     cleared = max(0.0, region.data["opening_hidden_land"] - region.data["hidden_land"])
     reg = region.data["opening_registered_land"]
     base_assessed = p.正赋应征 + p.三饷应征
@@ -51,7 +58,11 @@ def _land_tax(region: EntityView, p: Parameters) -> tuple[float, float]:
     hidden_revenue = cleared * rate
     surcharge = float(region.data.get("fiscal_surcharge", 0))
     remit_share = min(1.0, p.起运定额 / base_assessed) if base_assessed > 0 else 0.0
-    return max(0.0, base_assessed + surcharge + hidden_revenue), max(0.0, p.起运定额 + surcharge + hidden_revenue * remit_share)
+    assessed = max(p.三饷应征, base_assessed + surcharge + hidden_revenue)
+    gross = max(p.三饷应征, p.起运定额 + surcharge + hidden_revenue * remit_share)
+    # A remission comes off the land tax alone: the surtaxes still get what they would have got without it.
+    spared = min(p.三饷应征, (base_assessed + hidden_revenue) * (1 - arrears_rate))
+    return assessed, gross, max(spared, assessed * (1 - arrears_rate))
 
 
 def _region_health(region: EntityView) -> float:
@@ -178,7 +189,7 @@ class Accounts:
         for region in self.regions_by_key.values():
             if not settling(region.data.get("fiscal", {})):
                 continue
-            settle, components = RegionFiscal.read(region).assess(rates)
+            settle, components = RegionFiscal.read(region).assess(rates, region.data)
             self.levies[region.key] = components
             self.record(
                 region, "monthly_assessment",
@@ -196,19 +207,18 @@ class Accounts:
     def remittance(self, region: EntityView, fiscal: RegionFiscal) -> None:
         p = fiscal.p
         transit_rate = min(1.0, max(0.0, region.data.get("transit_loss_rate", p.漂没率)))
-        assessed, gross = _land_tax(region, p)
         arrears_rate = _arrears_rate(region, p)
-        collected = assessed * (1 - arrears_rate)
-        uncollected = max(0.0, assessed - collected)
+        assessed, gross, collected = _land_tax(region, p, arrears_rate)
+        uncollected = assessed - collected
         meltage = collected * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率)))
         retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
-        pool = min(collected, gross * (1 - arrears_rate) * (1 - retention))
+        sent: dict[str, float] = {}
+        # 「既完新餉，頓逋舊餉」: the surtaxes are filled first, the capital's land tax next, and only it bears the arrears.
+        for name, quota in {**self.levies[region.key], "起运": (gross - p.三饷应征) * (1 - arrears_rate)}.items():
+            sent[name] = min(quota, collected - sum(sent.values()))
+        pool = sum(sent.values()) * (1 - retention)
         retained = max(0.0, collected - pool)
-        levied: dict[str, float] = {}
-        for name, quota in self.levies[region.key].items():
-            # Filled first from what is sent, retained alike with the land tax.
-            levied[name] = min(quota * (1 - arrears_rate) * (1 - retention), pool - sum(levied.values()))
-        self.ship(region, {**levied, "起运": pool - sum(levied.values())}, transit_rate)
+        self.ship(region, {name: amount * (1 - retention) for name, amount in sent.items()}, transit_rate)
 
         if assessed > 0 or p.正赋应征 > 0:
             updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,
@@ -324,10 +334,6 @@ class Accounts:
                 }
                 self.record(world, "monthly_output", detail, {field: actual})
 
-    def paid_by_province(self, army: EntityView) -> bool:
-        region = self.regions_by_key.get(army.data.get("station_region", ""))
-        return not army.data.get("pay_account") and region is not None and _has_provincial_store(region)
-
     def pay_provincial_stipends(self) -> None:
         defer = active_policy(self.config["宗室禄米_base"].data, self.date).defer
         stipends = (("官俸", "地方官俸", 0.0), ("宗禄", "宗室禄米", defer))
@@ -370,19 +376,19 @@ class Accounts:
 
     def expenses(self) -> None:
         armies = {e.key: e for e in self.rows if e.kind == "army" and payable_army(e.data)}
-        provincial: list[EntityView] = []
-        central: list[EntityView] = []
+        payers: dict[str, list[EntityView]] = defaultdict(list)
         for key in dict.fromkeys([*self.accounts["国库"].data["army_order"], *armies]):
             if key in armies:
-                (provincial if self.paid_by_province(armies[key]) else central).append(armies[key])
+                payers[paying_account(armies[key], self.regions_by_key)].append(armies[key])
         recipients = {(e.kind, e.key): e for e in self.rows}
-        for account in self.accounts.values():
+        # A treasury that another sends to pays last, with what was sent in hand.
+        sent_to = {item.data["to_account"] for item in self.config.values() if "to_account" in item.data}
+        for account in sorted(self.accounts.values(), key=lambda account: account.key in sent_to):
             order: list[str | Item] = account.data.get("payment_order", [])
             for item in order:
                 if item == "军饷":
-                    for army in central:
-                        if (army.data.get("pay_account") or "国库") == account.key:
-                            self.pay(army, account, "军饷")
+                    for army in payers[account.key]:
+                        self.pay(army, account, "军饷")
                 elif isinstance(item, str):
                     self.pay_item(self.config[item], account)
                 else:
@@ -392,13 +398,15 @@ class Accounts:
                     if not (paid_in(target.data, self.date) or paid_in(target.data, self.calendar.data)):
                         self.pay(target, account, ref.entity)
         # A province pays out of its store only after the month's grants have reached it.
-        self.pay_provincial_armies(provincial)
+        self.pay_provincial_armies(payers[""])
         self.pay_provincial_stipends()
 
     def pay_item(self, item: EntityView, account: EntityView) -> None:
         region = self.regions_by_key.get(item.data.get("region", ""))
         if region is None:
-            self.pay(item, account, item.key)
+            paid = self.pay(item, account, item.key)["paid"]
+            if "to_account" in item.data:  # What one treasury gives another every month.
+                self.income(item, item.data["to_account"], paid, item.key)
         elif settling_province(region):  # A lost province is sent nothing, and nothing falls due to it.
             taels = account.data["taels"]
             detail, received = Payment.prepare(item, account.key, self.existing).settle(account.key, GRANT, taels / WAN)
@@ -408,5 +416,5 @@ class Accounts:
             self.record(account, "monthly_payment", detail, {"taels": max(0, taels - detail["paid"] * WAN)})
             self.record(item, "monthly_payment", detail, received)
 
-    def pay(self, target: EntityView, account: EntityView, category: str) -> None:
-        Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)
+    def pay(self, target: EntityView, account: EntityView, category: str) -> Item:
+        return Payment.prepare(target, account.key, self.existing).pay(account, category, self.record)

@@ -20,8 +20,8 @@ from ming.middle.appointments import (
 from ming.middle.calendar import DESK_DAY, calendar_row, next_month, previous_month
 from ming.middle.declaration import LandingMode
 from ming.middle.events import events_due
-from ming.middle.fiscal import settling_province
-from ming.middle.money import GRANT, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army
+from ming.middle.fiscal import paying_account, settling_province
+from ming.middle.money import GRANT, MINISTRY, WAN, RegionFiscal, active_policy, affair_funds, expense_rate, obligation, payable_army, ships_silver
 from ming.middle.night import known_people
 from ming.middle.outcome import landed, net_payment
 from ming.middle.rules import matching_names, matching_offices
@@ -36,8 +36,12 @@ from ming.middle.view import (
 
 PALACE = ("内廷俸_base", "妃嫔_base", "宫廷_base")
 RECURRING = ("官俸_base", *PALACE, "建筑维护_base", "工程_base", "赈灾_base")
-TREASURIES = ("国库", "内库")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
+# An item that comes to something or is owed for, and an affair paid for by the month.
+FUNDING = E.data["monthly_funding"]
+CHARGED = select(func.coalesce(E.data["account"].as_string(), FUNDING["account"].as_string()).label("account")).where(
+    E.kind.in_(("fiscal", "affair")), or_(
+        E.data["value"].as_float() > 0, FUNDING["amount"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
 RECENT_KINDS = {
     "changed": "实况", "received": "收款", "reported": "奏报", "handled": "经办",
     "completed": "办结", "arrived": "抵任", "departed": "启程",
@@ -116,11 +120,20 @@ class Records:
         if not live and (opening := self._opening("emperor", snapshot=True)):
             if isinstance(frozen := opening["detail"].get("treasury"), dict):
                 return dict(cast(dict[str, int | float], frozen))
-        return self._balances(self.entities("audit", kind="account", key=list(TREASURIES)))
+        accounts = self.entities("audit", kind="account")
+        # A treasury with no silver, no levy and no debt either way has nothing to show the emperor yet.
+        shown = {row["account"] for row in self._ledger.read(CHARGED)}
+        regions = {region.key: region for region in self.entities("audit", kind="region")}
+        shown |= {paying_account(army, regions) for army in self.entities("audit", kind="army") if payable_army(army.data)}
+        for account in accounts:
+            if debts := account.data.get("debt_taels"):
+                shown |= {account.key, *debts}
+        return {k: taels for k, taels in self._balances(accounts).items() if taels or k in shown}
 
     @staticmethod
     def _balances(accounts: Iterable[EntityView]) -> dict[str, int | float]:
-        return {a.key: a.data["taels"] for a in accounts if a.key in TREASURIES and "taels" in a.data}
+        """The ministry's treasuries, however many it keeps, and the palace's; the works' and the stud's are their own."""
+        return {a.key: a.data["taels"] for a in accounts if (ships_silver(a.data) or a.key == "内库") and "taels" in a.data}
 
     def treasury_breakdown(self) -> Item | None:
         """Routine accounts close on date. Decrees in the same balance change land on movements_date."""
@@ -132,7 +145,8 @@ class Records:
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
         shortfall = F.detail["unpaid"].as_float() - func.coalesce(F.detail["loss"].as_float(), 0.0)
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
-        accounts = (E.kind == "account") & E.key.in_(TREASURIES)
+        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in self._balances(self.entities("audit", kind="account"))}
+        accounts = (E.kind == "account") & E.key.in_(result)
         provincial = (E.kind == "region") & (F.kind == "monthly_payment") & (category == "军饷") & (shortfall > 1e-6)
         flows = FACT_ROWS.order_by(None).where(accounts | provincial).with_only_columns(
             E.kind.label("owner"), E.key, F.kind, category.label("category"), func.sum(amount).label("total"),
@@ -141,19 +155,18 @@ class Records:
         # The previous close already included payments that landed in this month.
         if len(latest) > 1:
             flows = flows.where(F.position > latest[1]["position"])
-        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in TREASURIES}
+        # Provincial pay falls short because the grants did: the provinces owe it, no part of what a treasury owes.
+        statement: Item = {"date": date, "movements_date": date | next_month(date), "provincial_army_unpaid": 0.0}
         for row in self._ledger.facts(kind=("monthly_income", "monthly_payment"), date=date, query=flows):
             if row["owner"] == "region":
-                entries = result["国库"]["unpaid"]
-                entries["各省军饷"] = entries.get("各省军饷", 0) + row["unpaid"]
+                statement["provincial_army_unpaid"] += row["unpaid"]
                 continue
             account = result[row["key"]]
             side = "income" if row["kind"] == "monthly_income" else "expense"
             account[side][row["category"]] = row["total"]
             if row["unpaid"]:
                 account["unpaid"][row["category"]] = row["unpaid"]
-        movements_date = date | next_month(date)
-        movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, movements_date)).with_only_columns(E.key, F.kind, F.detail)
+        movements = FACT_ROWS.order_by(None).where(accounts, _in_close(date, statement["movements_date"])).with_only_columns(E.key, F.kind, F.detail)
         for row in self._ledger.facts(kind=("changed", "received", "monthly_payment"), query=movements):
             if row["kind"] == "monthly_payment":
                 delta = -row["detail"]["paid"]
@@ -168,7 +181,7 @@ class Records:
             for side, entries in account.items():
                 account[side] = {k: value for k, v in entries.items() if (value := round(v, 2))}
             account["net"] = round(net, 2)
-        return {"date": date, "movements_date": movements_date, **result}
+        return {**statement, "provincial_army_unpaid": round(statement["provincial_army_unpaid"], 2), **result}
 
     def reign_stats(self, *, desk_filled: bool | None = None) -> Item:
         disposition = F.detail["disposition"].as_string()
@@ -205,7 +218,7 @@ class Records:
         sources, _ = self._sources(identity)
         category = F.detail["category"].as_string()
         # Any treasury may be told to pay what the ministry usually does.
-        treasury = (E.kind == "account") & ((E.key == "国库") | category.in_(("军饷", GRANT, *(k for k in RECURRING if k not in PALACE))))
+        treasury = (E.kind == "account") & ((E.data["department"].as_string() == MINISTRY) | category.in_(("军饷", GRANT, *(k for k in RECURRING if k not in PALACE))))
         payments = sources.where(
             F.kind == "monthly_payment", facts_in_month(previous_month(date)),
             treasury | ((E.kind == "region") & (category == "军饷")),

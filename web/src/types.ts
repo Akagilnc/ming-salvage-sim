@@ -26,7 +26,7 @@ export interface Night {
   setting: { time_of_day: string; location: string } | null;
 }
 export interface Interaction { action: string; status: string; payload: { words?: string; turn_id?: string; log?: string; message?: string; type?: string } }
-export interface PetitionOption { title: string; note: string; cost_wan?: Partial<Record<Treasury, number>>; }
+export interface PetitionOption { title: string; note: string; cost_wan?: Record<string, number>; }
 export interface Petition { id: string; text: string; options: PetitionOption[]; dispositions: (string | null)[]; signer?: string | null; revision_of?: string | null; choice: number | null }
 export interface Matter { id: string; title: string; signers: string[]; petitions: Petition[]; ruled?: boolean }
 export interface Desk {
@@ -44,13 +44,19 @@ export interface Desk {
 }
 export interface Settings { backend: '' | 'api' | 'claude-cli' | 'codex' | 'grok' | 'pi'; interface: 'responses' | 'chat'; model: string; base_url: string; api_key: string; effort: string }
 export interface Configuration extends Settings { month_model: Settings | null; light_model?: Settings | null }
-export type Treasury = "国库" | "内库";
-export type TreasuryDetail = { date: Desk["date"]; movements_date?: Desk["date"] } & Record<Treasury, {
+interface Statement {
   income: Record<string, number>;
   expense: Record<string, number>;
   unpaid?: Record<string, number>;
   net: number;
-}>;
+}
+export interface TreasuryDetail {
+  date: Desk['date'];
+  movements_date: Desk['date'];
+  provincial_army_unpaid: number;
+  // Each treasury by its own name.
+  [account: string]: Statement | Desk['date'] | number;
+}
 // first_year is the Gregorian year of its 元年.
 export interface Era { name: string; first_year: number }
 export interface Snapshot {
@@ -64,7 +70,7 @@ export interface Snapshot {
     live: { delta?: string };
     reign_stats?: { months: number; approved: number; held: number; returned: number; forced: number; audiences: number } | null;
     game_over?: { ending: string; title: string; epitaph: string } | null;
-    treasury?: Partial<Record<Treasury, number>>;
+    treasury?: Record<string, number>;
     treasury_detail: TreasuryDetail | null;
     face: 'desk' | 'audience' | 'month';
     date: { year: number; month: number };

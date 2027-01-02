@@ -66,7 +66,7 @@ def test_menu_creates_distinct_games_and_opens_only_existing_saves(
         first = client.post("/actions", json={"action": "new"}).json()["save"]
         assert [state["save"] for state in state_updates(events)] == [first]
         treasury = client.get("/state").json()["game"]["treasury"]
-        assert set(treasury) == {"国库", "内库"}
+        assert {"国库", "内库"} <= treasury.keys()
         assert all(type(amount) in (int, float) for amount in treasury.values())
         choose_all(client)
         client.portal.call(client.app.state.web.game.drain)
