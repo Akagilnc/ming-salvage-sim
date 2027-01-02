@@ -37,6 +37,9 @@ from ming.middle.view import (
 PALACE = ("内廷俸_base", "妃嫔_base", "宫廷_base")
 RECURRING = ("官俸_base", *PALACE, "建筑维护_base", "工程_base", "赈灾_base")
 CURRENT_OPENING = MONTH_OPEN_QUERY.where(F.date == E.data)
+# An item that comes to something or is owed for, and an army told where its pay is drawn, each name their treasury.
+CHARGED = select(func.coalesce(E.data["account"].as_string(), E.data["pay_account"].as_string()).label("account")).where(
+    E.kind.in_(("fiscal", "army")), or_(E.kind == "army", E.data["value"].as_float() > 0, E.data["arrears"].as_float() > 0)).distinct()
 RECENT_KINDS = {
     "changed": "实况", "received": "收款", "reported": "奏报", "handled": "经办",
     "completed": "办结", "arrived": "抵任", "departed": "启程",
@@ -115,7 +118,13 @@ class Records:
         if not live and (opening := self._opening("emperor", snapshot=True)):
             if isinstance(frozen := opening["detail"].get("treasury"), dict):
                 return dict(cast(dict[str, int | float], frozen))
-        return self._balances(self.entities("audit", kind="account"))
+        accounts = self.entities("audit", kind="account")
+        # A treasury with no silver, no levy and no debt either way has nothing to show the emperor yet.
+        shown = {row["account"] for row in self._ledger.read(CHARGED)}
+        for account in accounts:
+            if debts := account.data.get("debt_taels"):
+                shown |= {account.key, *debts}
+        return {k: taels for k, taels in self._balances(accounts).items() if taels or k in shown}
 
     @staticmethod
     def _balances(accounts: Iterable[EntityView]) -> dict[str, int | float]:
@@ -132,7 +141,7 @@ class Records:
         amount = func.coalesce(F.detail["amount"].as_float(), F.detail["paid"].as_float())
         shortfall = F.detail["unpaid"].as_float() - func.coalesce(F.detail["loss"].as_float(), 0.0)
         # FACT_ROWS joins the owning entity, excluding the recipient's copy of each payment.
-        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in self.treasury(live=True)}
+        result: Item = {name: {"income": {}, "expense": {}, "unpaid": {}} for name in self._balances(self.entities("audit", kind="account"))}
         accounts = (E.kind == "account") & E.key.in_(result)
         provincial = (E.kind == "region") & (F.kind == "monthly_payment") & (category == "军饷") & (shortfall > 1e-6)
         flows = FACT_ROWS.order_by(None).where(accounts | provincial).with_only_columns(

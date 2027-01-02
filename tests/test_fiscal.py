@@ -438,6 +438,20 @@ def test_what_a_second_empty_treasury_of_the_ministry_owes_is_in_the_arrears_and
     assert summary["official_salary_arrears"] == {"total_wan": 6, "months": 1}
 
 
+@pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
+@pytest.mark.parametrize(("kind", "key", "change"), [
+    ("account", "常盈库", {"taels": 1}), ("fiscal", "马价银_base", {"value": 3}), ("fiscal", "马价银_base", {"arrears": 2}),
+    ("army", GUANNING, {"pay_account": "常盈库"}), ("account", "国库", {"debt_taels:常盈库": 5}), ("account", "常盈库", {"debt_taels:国库": 5})])
+def test_a_treasury_with_no_silver_levy_or_debt_is_off_the_desk_until_it_has_one(player, kind, key, change):
+    court = player.client.app.state.web.game.court
+    pin(court, "account", 常盈库={"department": "户部", "taels": 0})
+    pin(court, "fiscal", 马价银_base={"value": 0})
+    before = player.client.get("/state").json()["game"]["treasury"]
+    assert before.keys() == {"国库", "内库"}
+    pin(court, kind, **{key: change})
+    assert player.client.get("/state").json()["game"]["treasury"].keys() == {"国库", "内库", "常盈库"}
+
+
 @pytest.mark.parametrize(("bad", "field", "current"), [
     (fact("fiscal", "辽饷_rate", account=""), "changes[0].value", ""), (fact("army", "京营", pay_account="无此库"), "changes[0].value", "无此库"),
     (fact("fiscal", "盐税_base", account="内库"), "entity", "盐税_base")])
