@@ -344,6 +344,15 @@ class RecordQuery:
                             projected["detail"] = page.whole("detail", payload=(projected["detail"], original["detail"], source))
                     yield page.render(record if self.numeric else character_input(record))
 
+    def narrow(self, kind: str | None) -> None:
+        """What this lookup may reach. ADR 0014: a model reads a historical event only while its conditions hold, or once settled."""
+        if kind is not None:
+            self.targets = self.targets.where(E.kind == kind)
+        if kind in (None, "historical_event") and self.identity in ("world", "open"):
+            due = [event["entity"] for event in self.reader.events_due(self.reader.calendar().data)[0]]
+            self.targets = self.targets.where(or_(
+                E.kind != "historical_event", E.data["terminal_state"].as_string().is_not(None), E.key.in_(due)))
+
     def run(
         self, kind: str | None, key: str | list[str] | None, date: Item | None,
         *, scope: RecordScope, cursor: RecordCursor,
@@ -352,13 +361,7 @@ class RecordQuery:
                 (scope.region is not None or scope.level is not None) and kind not in ("territory", "person")):
             return {"status": "invalid_scope"}
         target = "incumbency" if key and kind == "office" else kind
-        if target is not None:
-            self.targets = self.targets.where(E.kind == target)
-        # ADR 0014: a model reads a historical event only while its conditions hold, or once it is settled here.
-        if target in (None, "historical_event") and self.identity in ("world", "open"):
-            due = [event["entity"] for event in self.reader.events_due(self.reader.calendar().data)[0]]
-            self.targets = self.targets.where(or_(
-                E.kind != "historical_event", E.data["terminal_state"].as_string().is_not(None), E.key.in_(due)))
+        self.narrow(target)
         source: Callable[[RecordCursor], Generator[PageRow]]
         if key and cursor.text is not None and cursor.text.entity is not None:
             entity = cursor.text.entity
