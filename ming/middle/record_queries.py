@@ -354,6 +354,11 @@ class RecordQuery:
         target = "incumbency" if key and kind == "office" else kind
         if target is not None:
             self.targets = self.targets.where(E.kind == target)
+        # ADR 0014: a model reads a historical event only while its conditions hold, or once it is settled here.
+        if target in (None, "historical_event") and self.identity in ("world", "open"):
+            due = [event["entity"] for event in self.reader.events_due(self.reader.calendar().data)[0]]
+            self.targets = self.targets.where(or_(
+                E.kind != "historical_event", E.data["terminal_state"].as_string().is_not(None), E.key.in_(due)))
         source: Callable[[RecordCursor], Generator[PageRow]]
         if key and cursor.text is not None and cursor.text.entity is not None:
             entity = cursor.text.entity

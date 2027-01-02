@@ -3,12 +3,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic_ai.messages import SystemPromptPart
+from pydantic_ai.messages import ModelResponse, SystemPromptPart, ToolCallPart
 
 from ming.middle.calendar import previous_month
 from ming.middle.court import Court
 from ming.month_steps.agenda import world_front
-from tests.desk_models import ToolScript, matters, works, worlds
+from tests.desk_models import ToolScript, matters, returns, works, worlds
 from tests.test_court import fact, replaying
 from tests.test_desk import Player, player
 
@@ -54,6 +54,36 @@ def test_every_gate_resolves_on_opening(player, court: Court):
             assert tuple(key.split(".")[:2]) in names
             if key.endswith((".power_id", ".controlled_by", ".location")):
                 assert ("region" if key.endswith(".location") else "power", target) in names
+
+
+def test_a_lookup_finds_only_events_whose_conditions_hold(player, court: Court):
+    dated = {e.key: (e.data["trigger_year"], e.data["trigger_month"]) for e in court.read.entities("audit", kind="historical_event")}
+    months = sorted(set(dated.values()))
+    now = months[len(months) // 2]
+    settled = min(dated, key=lambda event: dated[event])
+    court.record(("historical_event", settled), [("changed", {})], {"terminal_state": "已发"})
+    court.record(court.read.calendar().id, [("changed", {})], previous_month({"year": now[0], "month": now[1]}))
+    work = works()
+    script, known, read = work.reply, {settled}, []
+
+    def reply(messages, info):
+        scripted = script(messages, info)
+        if len(messages) > 1:
+            read[:] = returns(messages)[:3]
+            return scripted
+        known.update(e["entity"] for e in work.inputs[0]["due_events"])
+        return ModelResponse(parts=[ToolCallPart("read_records", args) for args in (
+            {"kind": "historical_event"}, {"key": sorted(known)}, {"key": sorted(dated.keys() - known)})])
+
+    work.reply = reply
+    player.steps["work"] = work.model()
+    player.steps["matters"] = matters()
+    assert player.press()["failure"] is None
+    # Some of the others have reached their month and lack only the rest of their conditions.
+    assert len(known) > 1 and {dated[event] <= now for event in dated.keys() - known} == {True, False}
+    listed, read_in_full, unseen = read
+    assert {e["key"] for e in listed["catalogue"]} == {e["key"] for e in read_in_full["entities"]} == known
+    assert unseen == {"status": "not_found"}
 
 
 @pytest.fixture
