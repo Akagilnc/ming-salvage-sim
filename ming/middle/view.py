@@ -454,8 +454,17 @@ OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FI
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
+PAYEE = func.json_each(E.data, "$.payment_order").table_valued("value", "type")
+# What a treasury pays, in order, less the secret cases (#2250).
+OPEN_ORDER = select(func.json_group_array(case((PAYEE.c.type == "object", func.json(PAYEE.c.value)), else_=PAYEE.c.value))).where(
+    ~select(CASE.id).where(PAYEE.c.type == "object", CASE.kind == "affair",
+                           CASE.key == func.json_extract(PAYEE.c.value, "$.entity"), secret_born(CASE)).exists(),
+).correlate(E.id.table).scalar_subquery()
 # His own record he knows whole; of another man, only what was not written in secret.
-OFFICIAL_DATA = type_coerce(case(((E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA), else_=E.data), JSON).label("data")
+OFFICIAL_DATA = type_coerce(case(
+    ((E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA),
+    (E.kind == "account", func.json_patch(E.data, func.json_object("payment_order", OPEN_ORDER))), else_=E.data,
+), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.position.table).exists()
@@ -632,6 +641,8 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         (F.position.in_(bindparam("visible_changes", expanding=True)), "dated"),
         (GRANT_PAYMENT, case((HANDLED, "full"))),
         (SECRET_POSTING & ~HANDLED, "hidden"),
+        # What a secret errand wrote of a man is its handler's to know, marked as a finding or not (#2250).
+        ((E.kind == "person") & (F.kind == "changed") & FROM_SECRET & TOLD.is_not(True) & PERSONAL.is_not(True) & ~HANDLED, "hidden"),
         (DISCOVERED, select(discovery).where(SECRET_ORIGIN).correlate(E.id.table, F.position.table).scalar_subquery()),
         (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
             SECRET_ORIGIN,

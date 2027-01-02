@@ -13,11 +13,13 @@ from starlette.testclient import TestClient
 
 from ming.middle.view import Officials, character_input
 from ming.web import create_app
-from tests.test_court import record_results, reopening, replaying
+from tests.test_court import fact, record_results, reopening, replaying
+from tests.test_desk import player
 from tests.conftest import CALLS
-from tests.desk_models import WORLD_PROPOSAL, matter, matters, works, echoed, request
+from tests.desk_models import WORLD_PROPOSAL, decree, matter, matters, works, echoed, request
 from tests.recorded import CASH, RECORDED, RECORDED_REPLIES
 
+__all__ = ["player"]
 
 
 def recorded(file: str, decree: int = 0) -> dict:
@@ -309,7 +311,8 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         people = {e["key"]: e["id"] for e in result["people"]["entities"]}
         assert Counter((f["entity_id"], f["detail"].get("person"), f["detail"].get("affair"), f["detail"]["text"])
                        for f in result["people"]["facts"] if f["kind"] == "changed") == Counter([
-            (people[witness], None, None, text["change"]),
+            # What the errand wrote of a man is its handler's to know, and no paper's.
+            *([(people[witness], None, None, text["change"])] if step == "scene" else []),
             (people[witness], witness, affair, text["personal"]) if step == "petition" else
             (people[outsider], outsider, other, text["personal"]),
         ])
@@ -326,6 +329,31 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
         for label, rows in expected.items():
             assert Counter((f["kind"], f["detail"].get("affair"), f["detail"].get("person"), f["detail"]["text"])
                            for f in result[label]["facts"]) == Counter(rows)
+
+
+def test_a_secret_case_and_what_it_wrote_of_a_man_stay_with_its_handler(player, steps):
+    def grant(name):
+        return fact("affair", name, "立案。", True, monthly_funding={"amount": 10_000, "account": "内库"})
+
+    steps["work"] = works(
+        ({"secret": True, "kind": "夜旨"}, {"facts": [
+            grant("暗查魏宅"), fact("person", "魏忠贤", "书札九封，皆通外镇。", style="暗结外镇"),
+            fact("person", "崔呈秀", "夜半就逮。", status="下狱")]}),
+        ({"secret": False, "kind": "夜旨"}, {"facts": [grant("陕西赈务"), fact("person", "魏忠贤", "面谕勤慎。")]}),
+    ).model()
+    player.night(decree("暗查魏忠贤产业。", handler="李若琏"), decree("发内帑赈陕西。"))
+    assert player.press()["failure"] is None
+    read = player.client.app.state.web.game.court.read
+    for reader in ("魏忠贤", "郭允厚", "毕自严", "王承恩", "public", "李若琏", "emperor"):
+        identity = reader if reader in ("public", "emperor") else Officials(people=[reader])
+        seen = [read.query(identity, kind, key) for kind, key in (("person", "魏忠贤"), ("account", "内库"))]
+        told = json.dumps([*seen, *(f.model_dump(mode="json") for f in read.facts(identity))], ensure_ascii=False)
+        assert ("书札九封" in told) == (reader in ("李若琏", "emperor")), reader
+        assert "暗查魏宅" not in told or reader in ("李若琏", "emperor"), reader
+        # What was done openly, and a man put in gaol, anyone may know; whoever keeps the purse still reads what it pays.
+        assert "面谕勤慎" in told, reader
+        assert read.entities(identity, kind="person", key="崔呈秀")[0].data["status"] == "下狱", reader
+        assert ("陕西赈务" in json.dumps(seen[1], ensure_ascii=False)) == (reader in ("魏忠贤", "郭允厚")), reader
 
 
 def configure_secret_order_retries(steps, case, handler, failure):
@@ -571,7 +599,7 @@ def test_discoveries_stay_private_and_completion_stops_only_reports(
                 assert {f.entity_id for f in court.facts(identity, kind="changed")} == {
                     f.entity_id
                     for f in changed
-                    if (discoveries or not f.detail["discovered"]) and not (identity == "emperor" and
+                    if discoveries and not (identity == "emperor" and
                         f.entity_id in {a.id for a in court.entities("audit", kind="affair")})
                 }
                 assert all(
