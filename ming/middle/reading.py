@@ -487,8 +487,9 @@ class Records:
         departments = ["内阁", "都察院", *(d + suffix for d in "吏户礼兵刑工" for suffix in ("部", "科"))]
         offices = ENTITY_ROWS.with_only_columns(E.key).where(
             E.kind == "office", E.data["department"].as_string().in_(departments))
-        return [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
-            E.kind == "incumbency", E.data["office"].as_string().in_(offices)))]
+        # A seat given in secret is on no list, as it is in no lookup.
+        return [r["data"] for r in visible_appointments(self._ledger, "open", self._ledger.read(ENTITY_ROWS.with_only_columns(E.id, E.data).where(
+            E.kind == "incumbency", E.data["office"].as_string().in_(offices))))]
 
     def events_due(self, date: Item) -> tuple[list[Item], list[EntityView]]:
         return events_due(self._ledger, date, self.entities("world", kind="historical_event"))
