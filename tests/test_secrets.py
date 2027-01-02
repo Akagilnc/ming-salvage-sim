@@ -151,7 +151,7 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                     assert "speakers" not in data and data["context"]["bench"]
                     continue
                 # Check speakers against the task identities, not inferred prompt visibility.
-                assert data["speakers"] == [e.told() for person in identity.people
+                assert data["speakers"] == [e.model_dump(mode="json", exclude={"source"}) for person in identity.people
                                             for e in court.entities(identity, kind="person", key=person)]
                 assert all({"seed_guilt", "dossier"}.issubset(e["data"]) for e in data["speakers"])
                 assert "factions" not in data["context"]
