@@ -137,7 +137,7 @@ PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), 
              "四川": (2.2652, 1.01120754225, .8427, .38, .07, .1, .18, 3, 0), "辽东 / 宁锦": (0,) * 9, "东江 / 皮岛": (0,) * 9}
 PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
 PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
-          "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+          "杨嗣昌": {"location": "京师", "faction": "皇党", "appointments": [{"office": "户部郎中", "territory": ""}], "loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
 # Who sits where the tests look, whoever the opening seats there; an office of several keeps its others.
 SEATS = {"郭允厚": ["户部尚书"], "崔呈秀": ["兵部尚书", "左都御史"], "来宗道": ["礼部尚书"], "张文郁": ["工部右侍郎"], "段国璋": ["户科都给事中"],
          "郭兴言": ["工科都给事中"], "许誉卿": ["兵科给事中"], "黄立极": ["内阁首辅", "内阁大学士"], "王体乾": ["司礼监掌印太监"]}
