@@ -415,7 +415,8 @@ def names_secret(name: ColumnElement[Any]) -> ColumnElement[bool]:
 UNOPENED = secret_born(E) & ~select(F.position).where(F.entity_id == E.id, OPENLY, ~BY_SECRET).correlate(E.id.table).exists()
 FROM_SECRET = or_(
     SECRET_MATTER, BY_SECRET,
-    F.kind.in_(("monthly_payment", "monthly_income")) & names_secret(
+    # A grant goes by the decree that made it; pay and takings belong to no case, and go by the name.
+    F.affair_id.is_(None) & F.kind.in_(("monthly_payment", "monthly_income")) & names_secret(
         func.coalesce(F.detail["recipient"].as_string(), F.detail["source"].as_string())),
     select(CASE.id).where(CASE.id.in_((F.entity_id, F.affair_id)), secret_born(CASE)).correlate(F.position.table).exists() & OPENLY.is_not(True),
 )
