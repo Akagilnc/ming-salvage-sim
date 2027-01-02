@@ -15,6 +15,7 @@ from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
 MING = "大明"
 SETTLEMENT = "settle"
+MINISTRY = "户部"
 GRANT = "京运补"
 
 
@@ -162,7 +163,7 @@ def obligation(
 
 def ships_silver(payer: Item) -> bool:
     """The ministry sends silver out by road; the other treasuries hand it over in the capital."""
-    return payer.get("department") == "户部"
+    return payer.get("department") == MINISTRY
 
 
 def ministry_loss(route: str, account: Item, existing: dict[tuple[str, str], Item]) -> float:

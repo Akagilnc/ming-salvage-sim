@@ -417,12 +417,18 @@ def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(pl
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)
-def test_pay_an_empty_treasury_owes_is_in_the_arrears_summary(player):
+def test_what_a_second_empty_treasury_of_the_ministry_owes_is_in_the_arrears_and_its_own_statement(player):
     court = player.client.app.state.web.game.court
-    pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5})
-    player.submit_facts([fact("army", GUANNING, pay_account="常盈库"), *(fact("fiscal", key, account="常盈库") for key in ("官俸_base", "大同年例_base"))])
-    date = player.press()["date"]
-    summary = court.read.arrears_summary(date, "world")
+    pin(court, "account", 常盈库={"department": "户部"})
+    pin(court, "fiscal", 官俸_base={"value": 6}, 大同年例_base={"value": 5}, 宫廷_base={"value": 7})
+    player.submit_facts([fact("army", GUANNING, pay_account="常盈库"), *(
+        fact("fiscal", key, account="常盈库") for key in ("官俸_base", "大同年例_base", "宫廷_base"))])
+    state = player.press()
+    assert state["treasury"].keys() == {"国库", "内库", "常盈库"}
+    assert state["treasury_detail"]["常盈库"] == {
+        "income": {}, "expense": {}, "unpaid": {"军饷": 14.4, "官俸_base": 6, "京运补": 5, "宫廷_base": 7}, "net": 0}
+    summary = court.read.arrears_summary(state["date"], "world")
+    assert summary["last_month_payments_wan"]["宫廷_base"] == {"due_wan": 7, "paid_wan": 0, "unpaid_wan": 7}
     assert summary["last_month_payments_wan"]["军饷"] == {"due_wan": 14.4, "paid_wan": 0, "unpaid_wan": 14.4}
     assert summary["last_month_payments_wan"]["大同年例_base"] == {"due_wan": 5, "paid_wan": 0, "unpaid_wan": 5}
     assert summary["official_salary_arrears"] == {"total_wan": 6, "months": 1}
@@ -580,9 +586,12 @@ def test_provincial_army_shortfall_is_debt_only(game_db):
         calendar = court.read.calendar()
         before = court.read.treasury(live=True)["国库"]
         court.settle_accounts(calendar)
-        statement = court.read.treasury_breakdown()["国库"]
+        statements = court.read.treasury_breakdown()
+        statement = statements["国库"]
         pressure = court.read.arrears_summary(next_month(calendar.data), "open")
-        assert statement["unpaid"]["各省军饷"] == pressure["unpaid_last_month_wan"]["军饷"] > 0
+        # The province owes it. The treasury, which paid all it was asked, does not owe it over again.
+        assert statements["provincial_army_unpaid"] == pressure["unpaid_last_month_wan"]["军饷"] > 0
+        assert statement["unpaid"].keys() <= set(ROUTINE)
         assert statement["expense"]["军饷"] == 14.4
         assert statement["net"] == round((court.read.treasury(live=True)["国库"] - before) / 10000, 2)
 
