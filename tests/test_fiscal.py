@@ -411,6 +411,7 @@ def test_what_one_treasury_sends_another_reaches_it_by_the_month_or_by_decree(pl
     assert books() == pytest.approx((2, 4.8, 0))
     assert player.press()["failure"] is None
     assert books() == pytest.approx((0, 4.8 + 2 - 1.2, 2))
+    pin(court, "account", 内库={"taels": 20_000})
     send("内库", 20_000, "补欠")
     assert books() == pytest.approx((0, 7.6, 0))
 
