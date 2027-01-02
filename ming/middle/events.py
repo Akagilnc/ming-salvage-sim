@@ -1,13 +1,15 @@
-"""Historical material for the monthly world turn (ADR 0014)."""
+"""Which historical events fall due, and what the engine's own bring (ADR 0014)."""
 
-from operator import eq, ge, gt, le, lt, ne
+from operator import add, eq, ge, gt, le, lt, mul, ne
 
 from ming.ledger import Item, Ledger
+from ming.middle.declaration import Declaration
 from ming.middle.money import active_policy
 from ming.middle.travel import territory_regions
 from ming.middle.view import EntityView, entities
 
 COMPARE = {"==": eq, "!=": ne, "<": lt, "<=": le, ">=": ge, ">": gt}
+EFFECT = {"+": add, "*": mul}
 
 
 def gate_values(
@@ -37,8 +39,11 @@ def gate_values(
     return values
 
 
-def events_due(ledger: Ledger, date: Item, events: tuple[EntityView, ...]) -> tuple[list[Item], list[EntityView]]:
-    pending = [e for e in events if not e.data.get("auto_trigger")
+def events_due(
+    ledger: Ledger, date: Item, events: tuple[EntityView, ...], *, engine: bool = False,
+) -> tuple[list[EntityView], list[EntityView]]:
+    """The events that may happen now and what they turn on: the model's to decide, or the engine's."""
+    pending = [e for e in events if e.data.get("auto_trigger", False) == engine
                and not e.data.get("terminal_state")
                and (e.data["trigger_year"], e.data["trigger_month"]) <= (date["year"], date["month"])]
     gates = {key for e in pending for key in e.data["trigger_gate"]}
@@ -52,11 +57,24 @@ def events_due(ledger: Ledger, date: Item, events: tuple[EntityView, ...]) -> tu
     if names:
         rows.update((f"{e.kind}.{e.key}", e) for e in entities(ledger, "world", {"keys": sorted(names)}))
     values = gate_values(ledger, date, gates, rows, bases)
-    due: list[Item] = []
+    due: list[EntityView] = []
     linked: dict[str, EntityView] = {}
     for event in pending:
         gate = event.data["trigger_gate"]
         if all(COMPARE[op](values[key], target) for key, (op, target) in gate.items()):
-            due.append({"entity": event.key, "history": event.data["summary"]})
+            due.append(event)
             linked.update((ref, rows[ref]) for ref in related[event.key])
     return due, list(linked.values())
+
+
+def onset(ledger: Ledger, event: EntityView) -> Declaration:
+    """An engine event declared as any month's facts are: it has happened, and what it did to each entity as it stands."""
+    facts = [("historical_event", event.key, {"terminal_state": "已发"})]
+    for ref, effects in event.data["effect_on_trigger"].items():
+        kind, _, key = ref.partition(".")
+        data = ledger.entities(kind=kind, key=key)[0]["data"]
+        facts.append((kind, key, {field: round(EFFECT[op](data[field], by)) for field, (op, by) in effects.items()}))
+    return Declaration.model_validate({"facts": [{
+        "entity_type": kind, "entity": key, "create": False, "text": event.data["summary"],
+        "changes": [{"field": field, "value": value} for field, value in changes.items()],
+    } for kind, key, changes in facts]})

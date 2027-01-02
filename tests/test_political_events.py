@@ -10,7 +10,7 @@ from ming.middle.court import Court
 from ming.month_steps.agenda import world_front
 from tests.desk_models import ToolScript, matters, returns, works, worlds
 from tests.test_court import fact, replaying
-from tests.test_desk import Player, player
+from tests.test_desk import Player, lost_once, player
 
 __all__ = ["player"]
 
@@ -84,6 +84,48 @@ def test_a_lookup_finds_only_events_whose_conditions_hold(player, court: Court):
     listed, read_in_full, unseen = read
     assert {e["key"] for e in listed["catalogue"]} == {e["key"] for e in read_in_full["entities"]} == known
     assert unseen == {"status": "not_found"}
+
+
+def authored(court: Court, key: str, **terms: Any) -> None:
+    """An event of the test's own, open from the month the first press brings."""
+    court.record(("historical_event", key), [("changed", {})], {
+        "trigger_year": NOVEMBER["year"], "trigger_month": NOVEMBER["month"], "open_window": True, "trigger_gate": {}, "summary": key, **terms})
+
+
+def test_the_engine_brings_about_its_own_events_once(player, court: Court):
+    def books():
+        rows = {(row.kind, row.key): row.data for row in player.client.app.state.web.game.court.read.entities("audit")}
+        shanxi, garrison = rows["region", "山西"], rows["army", "京营"]
+        return ({key: rows["historical_event", key].get("terminal_state") for key in plagues}, (shanxi["population"], shanxi["unrest"]),
+                tuple(garrison[field] for field in ("manpower", "actual_manpower", "morale")))
+
+    court.record(("region", "山西"), [("changed", {})], {"population": 900_000, "unrest": 50})
+    court.record(("army", "京营"), [("changed", {})], {"manpower": 60_000, "actual_manpower": 40_000, "morale": 44})
+    plagues = {"晋疫": {"trigger_gate": {"region.山西.unrest": [">=", 50]}},
+               "未成之疫": {"trigger_gate": {"region.山西.unrest": ["<", 50]}},
+               "来年之疫": {"trigger_year": NOVEMBER["year"] + 1}}
+    for key, terms in plagues.items():
+        authored(court, key, auto_trigger=True, effect_on_trigger={
+            "region.山西": {"population": ["+", -70_000], "unrest": ["+", 3]},
+            "army.京营": {"actual_manpower": ["*", .5], "morale": ["+", -4]}}, **terms)
+    # The dead stay on the pay roster.
+    struck = {"晋疫": "已发", "未成之疫": None, "来年之疫": None}, (830_000, 53), (60_000, 20_000, 40)
+    # The month breaks off between the plague and the world's own call.
+    player.steps["work"] = lost_once(works().model())
+    assert player.press()["failure"] is not None
+    assert books() == struck
+    player.reopen()
+    work = works()
+    player.steps["work"], player.steps["matters"] = work.model(), matters()
+    assert player.act("retry") == 204 and player.settle()["failure"] is None
+    given, = work.inputs
+    linked = {e["key"]: e for e in given["linked"]["state"]}
+    assert linked["晋疫"]["data"]["terminal_state"] == "已发"
+    assert linked["山西"]["data"]["population"] == 830_000
+    assert "晋疫" in {told["text"] for told in linked["山西"]["recent"]}
+    assert not plagues.keys() & {e["entity"] for e in given.get("due_events", [])}
+    assert not plagues.keys() & press(player)[0]
+    assert books() == struck
 
 
 @pytest.fixture

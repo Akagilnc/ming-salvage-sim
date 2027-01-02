@@ -490,8 +490,8 @@ class Records:
         return [r["data"] for r in self._ledger.read(ENTITY_ROWS.with_only_columns(E.data).where(
             E.kind == "incumbency", E.data["office"].as_string().in_(offices)))]
 
-    def events_due(self, date: Item) -> tuple[list[Item], list[EntityView]]:
-        return events_due(self._ledger, date, self.entities("world", kind="historical_event"))
+    def events_due(self, date: Item, *, engine: bool = False) -> tuple[list[EntityView], list[EntityView]]:
+        return events_due(self._ledger, date, self.entities("world", kind="historical_event"), engine=engine)
 
     def in_force(self, decree: EntityView, date: Item, *, approved: bool, forced: bool = False) -> list[tuple[str, Item]]:
         """The marks owed with this verdict or forced ruling, never charging twice."""
