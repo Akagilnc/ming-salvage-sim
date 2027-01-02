@@ -2,7 +2,7 @@
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
     "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄、田赋本色岁额是账上的事实，在各省 fiscal 内（算式中的 assessed_grain_shi、transport_grain_shi 即额征、起运），此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明，on_restore 为收复后各地的设计稿，代码未读。",
-    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100",
+    "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100, 田赋本色岁额_石=一年额征与起运石数(山西起运只计米), 藩府岁禄_石/藩府岁禄_两=各藩府一年禄额",
     "settle_defaults": {
       "ming_province": {
         "provisional": [
@@ -843,7 +843,7 @@
         "corruption": 58,
         "田赋本色岁额_石": {
           "额征": 2314802,
-          "起运": 640350
+          "起运米": 640350
         },
         "藩府岁禄_石": {
           "晋府（太原）": 1359410,
