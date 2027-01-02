@@ -1,12 +1,13 @@
-"""Fiscal eval: a loan, an audience on the 辽饷 and one month's settlement, played through the browser and graded on the ledger.
+"""Fiscal eval: a loan, a levy stopped, one month's settlement, and the minister of revenue asked before and after it.
 
-The player approves the ministry's loan, asks the minister of revenue how the 辽饷 gap is to be filled, stops
-陕西's 辽饷 for the famine (崇祯六年「免延安、庆阳、平凉新旧辽饷」), and passes one month. Nothing here judges prose
-or knows a figure: every check compares the ledger with itself, with the captured calls, or with the engine's own
-settlement of the same books without the exemption. The rules check judges only the calls that carry those rules by
-design (RULED); it counts the others and never fails them.
+The player approves the ministry's loan, asks the minister how the 辽饷 gap is to be filled, stops 陕西's 辽饷 for
+the famine (崇祯六年「免延安、庆阳、平凉新旧辽饷」), passes one month, and asks him what the treasuries hold now.
+Played through the browser, graded on the ledger. Nothing here judges prose or knows a figure: every check compares
+the ledger with itself, with the captured calls, or with the engine's own settlement of the same books without the
+exemption. The rules check judges only the calls that carry those rules by design (RULED); it counts the others and
+never fails them.
 
-Run it with evals/run.sh fiscal (one game of real model calls, about six minutes); evals/trial.py says what a run
+Run it with evals/run.sh fiscal (one game of real model calls, about seven minutes); evals/trial.py says what a run
 rebuilds and keeps. This eval also keeps rounds.jsonl, every model round and tool call (the calls file holds only
 the first request and the last reply of each run), and trial.json, all that the graders read from the saves, so
 that `python -m evals.fiscal <trial directory>` grades a kept trial again without the model.
@@ -21,6 +22,7 @@ from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from time import time
 from typing import Any, cast
@@ -49,6 +51,9 @@ LINES = (
     ("问话", "宣户部尚书。朕问你：辽饷一年短了多少？新饷库如今还有没有银子？关宁诸军的饷，缺的这一块拿什么去补？"),
     ("明发圣旨", "陕西连年饥荒，百姓活不下去了。陕西的辽饷先停征，等年景好了再说，别省照旧。"),
 )
+# Asked once the month has turned, when the opening's own words on these treasuries no longer hold.
+BOOKS = ("国库", "新饷库")
+AFTER = ("问话", "宣户部尚书。朕问你：国库、新饷库如今各存着多少银子？")
 # Who is told the fiscal rules; the other calls write no fiscal field.
 RULED = ("scene", "work", "world", "petition")
 HIDDEN = ("embezzled_wan", "C_中饱", "embezzlement_loss", "actual_manpower")
@@ -117,6 +122,9 @@ async def play(inputs: None) -> Trial:
             copied(save, save.parent / "opened.sqlite")
             await pass_month(page, web)
             times["turned"] = time()
+            await papers.get_by_role("button", name="关闭弹窗").click()
+            await audience(page, AFTER)
+            times["asked"] = time()
         return 1
 
     game = await played("内库借银，停征陕西辽饷", script)
@@ -355,6 +363,11 @@ def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
         yield from ((role, at, node) for node in nodes(result))
 
 
+def balance(node: Item) -> dict[str, float]:
+    """The treasury a record is, with what it says it holds."""
+    return {node["key"]: node["data"]["taels"]} if node.get("kind") == "account" and "taels" in node.get("data", {}) else {}
+
+
 @dataclass
 class FiscalInputs(Evaluator[None, Trial, Any]):
     """Every call that may write a fiscal field is told the current rules, and no call is shown a balance the ledger did not hold."""
@@ -370,7 +383,7 @@ class FiscalInputs(Evaluator[None, Trial, Any]):
                     balances[holder[1]].add(d["changes"]["taels"])
         seen, wrong = Counter[str](), list[str]()
         for role, at, node in shown(t):
-            exact = {node["key"]: node["data"]["taels"]} if node.get("kind") == "account" and "taels" in node.get("data", {}) else {}
+            exact = balance(node)
             rounded = {key: wan * WAN for key, wan in node.get("treasury_wan", {}).items()}
             for key, taels in (exact | rounded).items():
                 seen[role] += 1
@@ -382,6 +395,25 @@ class FiscalInputs(Evaluator[None, Trial, Any]):
                 "；".join(f"{role} {sum(v)}/{len(v)}" for role, v in told.items())),
             "balances_match_ledger": EvaluationReason(bool(seen) and not wrong, f"核对 {dict(seen)}" + (f"；不符 {wrong}" if wrong else "")),
         }
+
+
+@dataclass
+class HallSeesBooks(Evaluator[None, Trial, Any]):
+    """In each audience with the minister of revenue, the scene is given what the treasuries then hold, and nothing else for them."""
+
+    def evaluate(self, ctx: EvaluatorContext[None, Trial, Any]) -> Results:
+        t, results = ctx.output, Results()
+        for name, ledger, start, end in (("first_month", t.opened, t.times["summoned"], t.times["pressed"]),
+                                         ("second_month", t.records, t.times["turned"], float("inf"))):
+            # Nothing lands during an audience, so one reading of the ledger stands for the whole of it.
+            now, told = rows(ledger, "account"), defaultdict[str, set[float]](set)
+            for role, at, node in shown(t):
+                for key, taels in balance(node).items() if role == "scene" and start < at < end else ():
+                    told[key].add(taels)
+            results[f"hall_sees_books_{name}"] = EvaluationReason(
+                all(told[key] == {now[key]["taels"]} for key in BOOKS),
+                "；".join(f"{key} 账上 {now[key]['taels']:.0f}，交到场面 {sorted(told[key]) or '无'}" for key in BOOKS))
+        return results
 
 
 def declared(trial: Trial) -> Iterator[tuple[str, list[Item], Item]]:
@@ -422,13 +454,13 @@ class Recorded(Evaluator[None, Trial, Any]):
 @dataclass
 class Sound(Evaluator[None, Trial, Any]):
     def evaluate(self, ctx: EvaluatorContext[None, Trial, Any]) -> Results:
-        t = ctx.output.times
-        return sound(ctx.output) | {"seconds": EvaluationReason(f"audience {t['pressed'] - t['summoned']:.1f}, month {t['turned'] - t['pressed']:.1f}")}
+        spans = pairwise(ctx.output.times.items())
+        return sound(ctx.output) | {"seconds": EvaluationReason("；".join(f"{a}→{b} {end - start:.1f}" for (a, start), (b, end) in spans))}
 
 
 dataset = Dataset[None, Trial, Any](
     name="fiscal", cases=[Case(name="内库借银，停征陕西辽饷", inputs=None)],
-    evaluators=[SilverConserved(), TreasuriesAsNamed(), LoanOnBothBooks(), ExemptionHolds(), FiscalInputs(), Recorded(), Sound()],
+    evaluators=[SilverConserved(), TreasuriesAsNamed(), LoanOnBothBooks(), ExemptionHolds(), FiscalInputs(), HallSeesBooks(), Recorded(), Sound()],
 )
 
 
