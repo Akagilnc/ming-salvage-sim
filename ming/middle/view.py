@@ -406,17 +406,13 @@ def secret_born(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) 
     ).correlate(entity.id.table).exists()
 
 
-def unopened(entity: ReadOnlyColumnCollection[str, KeyedColumnElement[Any]]) -> ColumnElement[bool]:
-    """It stays with the decree, but for word that goes round and what an open decree does about it."""
-    return secret_born(entity) & ~select(F.position).where(
-        F.entity_id == entity.id, OPENLY, ~BY_SECRET).correlate(entity.id.table).exists()
-
-
 def names_secret(name: ColumnElement[Any]) -> ColumnElement[bool]:
     """A list or a payment that names a thing names what was begun in secret too (#2250)."""
-    return select(CASE.id).where(CASE.kind.in_(("affair", "army", "building")), CASE.key == name, unopened(CASE)).exists()
+    return select(CASE.id).where(CASE.kind.in_(("affair", "army", "building")), CASE.key == name, secret_born(CASE)).exists()
 
 
+# It stays with the decree, but for word that goes round and what an open decree does about it.
+UNOPENED = secret_born(E) & ~select(F.position).where(F.entity_id == E.id, OPENLY, ~BY_SECRET).correlate(E.id.table).exists()
 FROM_SECRET = or_(
     SECRET_MATTER, BY_SECRET,
     F.kind.in_(("monthly_payment", "monthly_income")) & names_secret(
@@ -462,9 +458,9 @@ def open_order(field: str) -> ColumnElement[Any]:
     return func.json(case((func.json_type(E.data, f"$.{field}").is_not(None), order)))
 
 
-# His own record he knows whole; of another man, only what was not written in secret.
+# Of any man, himself included, a minister reads only what was not written in secret.
 OFFICIAL_DATA = type_coerce(case(
-    ((E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA),
+    (E.kind == "person", OPEN_DATA),
     (E.kind == "account", func.json_patch(E.data, func.json_object(*(x for field in PAYING_ORDERS for x in (field, open_order(field)))))), else_=E.data,
 ), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
@@ -534,7 +530,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
     if identity in ("world", "open"):
         shown = READ_KIND.is_not(None) | ~REFERENCE
         if identity == "open":
-            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & ~unopened(E)
+            shown &= APPOINTMENT_ACCESS & (E.kind != "night") & ~UNOPENED
         return case((shown, "full"))
     rules = [
         ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
@@ -644,7 +640,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
         (GRANT_PAYMENT, case((HANDLED, "full"))),
         (SECRET_POSTING & ~HANDLED, "hidden"),
         # What a secret errand wrote of a man is its handler's to know, marked as a finding or not (#2250).
-        ((E.kind == "person") & (F.kind == "changed") & FROM_SECRET & TOLD.is_not(True) & PERSONAL.is_not(True) & ~HANDLED, "hidden"),
+        ((E.kind == "person") & (F.kind == "changed") & FROM_SECRET & PERSONAL.is_not(True) & ~HANDLED, "hidden"),
         (DISCOVERED, select(discovery).where(SECRET_ORIGIN).correlate(E.id.table, F.position.table).scalar_subquery()),
         (or_(E.kind == "incumbency", APPOINTMENT), select(case((denied, "hidden"))).where(
             SECRET_ORIGIN,

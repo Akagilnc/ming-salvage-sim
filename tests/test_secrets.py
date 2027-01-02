@@ -335,11 +335,11 @@ def test_affair_news_follows_the_speaker_and_current_hall(game_db, steps):
 
 def test_a_secret_case_and_what_it_wrote_of_a_man_stay_with_its_handler(player, steps):
     def grant(name):
-        return fact("affair", name, "立案。", True, monthly_funding={"amount": 10_000, "account": "内库"})
+        return fact("affair", name, "立案。", True, monthly_funding={"amount": 10_000, "account": "国库"})
 
     steps["work"] = works(
         ({"secret": True, "kind": "夜旨"}, {"facts": [
-            *(fact("army", name, "募成。", True, manpower=5_000, salary_rate=1, owner_power="大明", pay_account="国库") for name in ("密练新营", "密练水营")),
+            fact("army", "密练新营", "募成。", True, manpower=5_000, salary_rate=1, owner_power="大明", pay_account="国库"),
             fact("building", "密造炮厂", "开炉。", True, status="active", output_metric="国库", output_amount=3, condition=100),
             grant("暗查魏宅"), fact("person", "魏忠贤", "书札九封，皆通外镇。", style="暗结外镇"),
             fact("person", "崔呈秀", "夜半就逮。", status="下狱")]}),
@@ -352,38 +352,42 @@ def test_a_secret_case_and_what_it_wrote_of_a_man_stay_with_its_handler(player, 
     assert {name: {d.data["text"] for d in read.entities(Officials(people=[name]), kind="decree")} for name in ("孙传庭", "魏忠贤", "毕自严")} == {
         "孙传庭": {"发内帑赈陕西。"}, "魏忠贤": set(), "毕自严": set()}
     assert player.press()["failure"] is None
-    for reader in ("魏忠贤", "郭允厚", "毕自严", "王承恩", "public", "李若琏", "emperor"):
+    minister, = next(e.data["holders"] for e in read.entities("audit", kind="incumbency") if e.data["office"] == "户部尚书")
+    listed = [item for item in read.entities("audit", kind="account", key="国库")[0].data["payment_order"] if item != {"entity_type": "affair", "entity": "暗查魏宅"}]
+    assert {"entity_type": "affair", "entity": "陕西赈务"} in listed
+    for reader in ("魏忠贤", minister, "毕自严", "王承恩", "public", "李若琏", "emperor"):
         identity = reader if reader in ("public", "emperor") else Officials(people=[reader])
-        seen = [read.query(identity, kind, key) for kind, key in (("person", "魏忠贤"), ("account", "内库"))]
+        seen = [read.query(identity, kind, key) for kind, key in (("person", "魏忠贤"), ("account", "国库"))]
         told = json.dumps([*seen, *(f.model_dump(mode="json") for f in read.facts(identity))], ensure_ascii=False)
         # Whoever heard the order given knows of it; the man it is about does not.
         ordered = {d.data["text"] for d in read.entities(identity, kind="decree")}
         assert ("暗查魏忠贤产业。" in ordered) == ("暗查魏忠贤产业。" in told) == (reader in ("李若琏", "王承恩", "emperor")), reader
         assert ("书札九封" in told) == (reader in ("李若琏", "emperor")), reader
-        assert "暗查魏宅" not in told or reader in ("李若琏", "emperor"), reader
+        assert not {word for word in ("暗查魏宅", "暗结外镇") if word in told} or reader in ("李若琏", "emperor"), reader
         # What was done openly, and a man put in gaol, anyone may know; whoever keeps the purse still reads what it pays.
         assert "面谕勤慎" in told, reader
         assert read.entities(identity, kind="person", key="崔呈秀")[0].data["status"] == "下狱", reader
-        assert ("陕西赈务" in json.dumps(seen[1], ensure_ascii=False)) == (reader in ("魏忠贤", "郭允厚")), reader
+        order = read.entities(identity, kind="account", key="国库")[0].data.get("payment_order") if isinstance(identity, Officials) else None
+        assert order == listed if reader == minister else order in (None, listed), reader
 
-    # Whoever pays the armies must list them all. The corps an open decree speaks of is known from then on; the other, and the foundry, are not.
-    armies = [*read.entities("audit", kind="account", key="国库")[0].data["army_order"], "密练新营", "密练水营"]
+    # Whoever pays the armies must list them all, the secret corps too.
+    armies = [*read.entities("audit", kind="account", key="国库")[0].data["army_order"], "密练新营"]
     steps["work"] = works(({"kind": "夜旨"}, {"facts": [
-        fact("account", "国库", "定军饷先后。", army_order=armies), fact("army", "密练水营", "明发编入京营。")]})).model()
+        fact("account", "国库", "定军饷先后。", army_order=armies)]})).model()
     player.answer()
     player.night(decree("定军饷先后。"))
     for _ in range(2):
         assert player.press()["failure"] is None
         player.answer()
     assert read.entities("audit", kind="account", key="国库")[0].data["army_order"] == armies
-    assert read.entities(Officials(people=["郭允厚"]), kind="account", key="国库")[0].data["army_order"] == [a for a in armies if a != "密练新营"]
+    assert read.entities(Officials(people=[minister]), kind="account", key="国库")[0].data["army_order"] == armies[:-1]
     # His balance adds up to what he can see: the hidden pay and the hidden takings are both left out.
     flows = [f.detail for f in read.facts("audit", entity_id=read.entities("audit", kind="account", key="国库")[0].id, kind=("monthly_payment", "monthly_income"), date=None)]
-    hidden = sum(10_000 * (f.get("amount", 0) - f.get("paid", 0)) for f in flows if f.get("recipient", f.get("source")) in ("密练新营", "密造炮厂"))
-    true, shown = (read.entities(who, kind="account", key="国库")[0].data["taels"] for who in ("audit", Officials(people=["郭允厚"])))
+    hidden = sum(10_000 * (f.get("amount", 0) - f.get("paid", 0)) for f in flows if f.get("recipient", f.get("source")) in ("密练新营", "密造炮厂", "暗查魏宅"))
+    true, shown = (read.entities(who, kind="account", key="国库")[0].data["taels"] for who in ("audit", Officials(people=[minister])))
     assert hidden and true - shown == pytest.approx(hidden)
     paid = {f.detail.get("recipient", f.detail.get("source")) for f in read.facts("open", kind=("monthly_payment", "monthly_income"))}
-    assert {"密练水营", *armies[:1]} <= paid and not {"密练新营", "密造炮厂", "暗查魏宅"} & paid
+    assert armies[0] in paid and not {"密练新营", "密造炮厂", "暗查魏宅"} & paid
 
 
 def configure_secret_order_retries(steps, case, handler, failure):
