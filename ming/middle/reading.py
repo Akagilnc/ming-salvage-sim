@@ -513,9 +513,9 @@ class Records:
             results[UUID(row.pop("id"))].append(row)
         return results
 
-    def active_affairs(self, closing: Item, done: set[UUID]) -> list[EntityView]:
+    def month_affairs(self, closing: Item, done: set[UUID]) -> list[EntityView]:
         return [EntityView.model_validate(row) for row in self._ledger.read(
-            queries.active_affairs(closing).where(E.id.not_in(done)))]
+            queries.month_affairs(closing).where(E.id.not_in(done)))]
 
     def affair_material(self, affairs: Sequence[EntityView], date: Item) -> dict[UUID, Item]:
         if not affairs:

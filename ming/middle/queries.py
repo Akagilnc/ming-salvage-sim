@@ -16,6 +16,7 @@ from ming.ledger import (
     FACT_ROWS,
     facts_in_month,
 )
+from ming.middle.calendar import MING
 
 NIGHT_RESULT = (
     select(F.kind)
@@ -90,14 +91,18 @@ def advance(date: Item) -> ColumnElement[int]:
     return select(F.position).where(F.kind == "advanced", facts_in_month(date)).scalar_subquery()
 
 
-def active_affairs(closing: Item) -> Select[Any]:
-    """Existence and last status at the advance, even after interrupted work changed either."""
+def month_affairs(closing: Item) -> Select[Any]:
+    """Affairs under way at the advance, and any, whatever its status, that held silver then and still does."""
     end = advance(closing)
     before = select(F.position).where(F.entity_id == E.id, F.position < end).correlate(E.id.table)
     status = F.detail["changes"]["status"].as_string()
     latest = before.where(F.kind == "changed", status.is_not(None)).order_by(F.position.desc()).limit(1)
-    return ENTITY_ROWS.where(E.kind == "affair", or_(E.source != "", before.exists()),
-                             latest.with_only_columns(status).scalar_subquery().is_distinct_from("往事"))
+    parcel = E.id.table.alias().c
+    holders = select(func.replace(parcel.data["target_id"].as_string(), "-", "")).where(
+        parcel.kind == "transfer", parcel.data["taels"].as_float() > 0, parcel.data["controlled_by"].as_string() == MING,
+        parcel.id.in_(select(F.entity_id).where(F.position < end)))
+    return ENTITY_ROWS.where(E.kind == "affair", or_(E.source != "", before.exists()), or_(
+        latest.with_only_columns(status).scalar_subquery().is_distinct_from("往事"), E.id.in_(holders)))
 
 
 def month_decrees(date: Item) -> Select[Any]:

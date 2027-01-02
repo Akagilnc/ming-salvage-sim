@@ -8,6 +8,7 @@ from ming.ledger import Item, Ledger
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS
 
 
+MING = "大明"
 CAPITAL = "京师"
 CAPITAL_REGION = "北直隶 / 京师"
 DESK_DAY = 20

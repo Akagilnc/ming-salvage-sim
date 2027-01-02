@@ -7,13 +7,12 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
-from ming.middle.calendar import CAPITAL, CAPITAL_REGION
+from ming.middle.calendar import CAPITAL, CAPITAL_REGION, MING
 from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
 from ming.middle.fields import FIELDS_BY_KIND, LEVIES, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
 from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
-MING = "大明"
 SETTLEMENT = "settle"
 MINISTRY = "户部"
 GRANT = "京运补"

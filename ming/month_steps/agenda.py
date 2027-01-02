@@ -71,7 +71,7 @@ def agenda(court: Court, closing: Desk, done: set[UUID]) -> list[Task]:
         if verdict:
             task.verdict = verdict["detail"]
         due.append((start["position"], task))
-    affairs = court.read.active_affairs(closing.date, done)
+    affairs = court.read.month_affairs(closing.date, done)
     orders = court.read.secret_orders([a.id for a in affairs])
     return [task for _, task in sorted(due)] + [Task(a, "事务", origin=orders.get(a.id)) for a in affairs]
 

@@ -649,19 +649,29 @@ def test_the_writer_chooses_what_to_report_from_the_items_given(player, steps):
     assert desk["filled"] and [e["decree_id"] for e in desk["echoes"]] == asked[0][:1]
 
 
-def test_closed_affairs_need_no_other_month_even_unreported(player, steps):
-    player.submit_facts([fact("affair", "北案", create=True), fact("affair", "南案", create=True)])
+def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
+    def grant(name):
+        remit = pay(3)["facts"][0]
+        remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
+        return remit
+
+    places = {"京案": {}, "远案": {"region": "云南"}, "空案": {}}
+    player.submit_facts([*(fact("affair", name, create=True, **place) for name, place in places.items()), grant("京案"), grant("远案")])
     player.night(decree("核员"))
-    work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事")
-                                           for name in ("北案", "南案", "新案")]}))
+    work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事") for name in (*places, "新案")]}),
+                 ({"key": "京案", "months_open": 2}, {"facts": [pay(3)["facts"][0] | {"entity_type": "affair", "entity": "京案"}]}))
     steps["work"] = work.model()
     steps["world"] = replaying(lambda m: echoed({"items": []}))
-    desk = player.press()["desk"]
-    assert desk["filled"] and not desk["echoes"]
-    player.reopen()
-    assert player.press()["failure"] is None
-    assert [[i["key"] for i in group["items"] if i["kind"] == "事务"] for group in work.inputs
-            if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"]]
+    read = player.client.app.state.web.game.court.read
+    given = []
+    for _ in range(3):
+        on_the_road = [t.data["taels"] for t in read.entities("audit", kind="transfer") if t.data["transit_to"]]
+        start = len(work.inputs)
+        desk = player.press()["desk"]
+        # Nothing was reported of any of it, and the desk is complete all the same.
+        assert desk["filled"] and not desk["echoes"]
+        given.append(({i["key"] for group in work.inputs[start:] for i in group["items"] if i["kind"] == "事务"}, on_the_road))
+    assert given == [(set(places), [3]), ({"京案", "远案"}, [3]), ({"远案"}, [3])]
 
 
 def test_one_writer_answers_the_items_and_tells_the_rest_of_the_world(player, steps):
