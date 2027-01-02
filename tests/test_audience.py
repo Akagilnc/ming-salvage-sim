@@ -116,7 +116,10 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
                      if name == "read_records" and value.get("entities") and value["entities"][0]["key"] == "徐光启")
     assert xuguangqi["location"] == "松江府上海县"
     assert xuguangqi["status"] == "offstage"
-    assert not {"loyalty", "ability", "integrity", "courage", "intrigue"}.intersection(xuguangqi)
+    # His name for faction and character is common knowledge, told in words; what he holds and hides is not.
+    assert {"faction", "style"} <= xuguangqi.keys()
+    assert all(isinstance(xuguangqi[axis], str) for axis in ("ability", "integrity", "courage", "intrigue"))
+    assert not {"loyalty", "taels", "seed_guilt", "dossier"}.intersection(xuguangqi)
 
     # Multi-admit first page carries continuation query; pages stay within budget and assemble fully.
     first_page = returned[multi_id][1]

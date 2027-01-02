@@ -5,8 +5,8 @@ import json
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from tests.desk_models import decree, pin, pin_store, request, returns, worlds
-from tests.test_court import replaying
+from tests.desk_models import decree, pin, pin_store, request, returns, works, worlds
+from tests.test_court import fact, replaying
 from tests.test_desk import ACCEPTED, ARMY, player
 
 __all__ = ["player"]
@@ -125,20 +125,48 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
     assert verdict.detail["signer"] == "郭允厚"
 
 
-@pytest.mark.parametrize("signer, other", [("郭允厚", "许誉卿"), ("许誉卿", "郭允厚")])
-def test_review_reads_as_its_signer_alone(player, steps, signer, other):
+LOSS = "central_taicang_human_loss_rate"
+
+
+def play_secret_order(player, steps, person):
+    """A month of a secret order that touches an army, a province and a person, and raises a corps of its own."""
+    words = {"暗中换将", "夜掘河堤", "私通消息", "密练新营"}
+    player.night(decree("密遣人往关宁、陕西。", handler="王承恩"))
+    steps["work"] = works(({"secret": True}, {"facts": [
+        fact("army", ARMY, status="暗中换将"), fact("region", "陕西", human_disaster="夜掘河堤"),
+        fact("person", person, personal_skills=["私通消息"]),
+        fact("army", "密练新营", create=True, name="密练新营", owner_power="大明", manpower=3000),
+    ]})).model()
+    assert player.press()["failure"] is None
+    ledger = json.dumps([e.data for kind in ("army", "region", "person")
+                         for e in player.client.app.state.web.game.court.read.entities("audit", kind=kind)], ensure_ascii=False)
+    assert not [word for word in words if word not in ledger]
+    return words
+
+
+@pytest.mark.parametrize("signer, other, books", [
+    ("郭允厚", "崔呈秀", ("region", "account")), ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ()),
+])
+def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
+    """The ministries of revenue and war each open their own books, a censor neither; nobody reads what no book holds."""
     court = player.client.app.state.web.game.court
+    done_in_secret = play_secret_order(player, steps, other)
     player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
     player.settle()
-    pin(court, "region", 陕西={"hidden_land": 1234.56})
+    figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "account": ("taels", 7_654_321)}
+    pin(court, "region", 陕西={
+        "registered_land": 4321.25, "hidden_land": 1234.56, "embezzlement_rate": 0.2718, "transit_loss_rate": 0.1414,
+        "on_restore": {"fiscal": {"corruption": 30}},
+    })
     pin_store(court, "陕西", C_中饱=3.2178)
-    pin(court, "army", **{ARMY: {"actual_manpower": 61_237}})
-    pin(court, "account", 国库={"taels": 7_654_321, "known_to": ["郭允厚"]})
+    pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
+    pin(court, "account", 国库={"taels": 7_654_321, "known_to": []})
+    pin(court, "person", **{other: {"taels": 876_543, "ability": 90, "style": "遇事先看风色"}})
     sent = []
 
     def look():
         return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
-            ("region", "陕西"), ("army", ARMY), ("account", "国库"), ("person", other))]
+            ("region", "陕西"), ("army", ARMY), ("fiscal", LOSS), ("account", "国库"), ("person", other), ("army", None))]
 
     def review(messages):
         sent[:] = messages
@@ -156,19 +184,53 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other):
     assert player.press()["failure"] is None
     # Everything the model was sent, its own input and every lookup.
     material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
-    assert not [hidden for hidden in ("hidden_land", "1234.56", "C_中饱", "3.2178", "actual_manpower", ": 61237") if hidden in material]
-    region, army, vault, colleague = before = returns(sent)[:4]
-    seat, *after, refusal = returns(sent)[4:]
-    assert region == army == {"status": "not_found"}
-    assert after[:2] == before[:2]
+    assert not [hidden for hidden in (
+        "hidden_land", "1234.56", "隐田", "C_中饱", "3.2178", "中饱率", "漂没率", "0.2718", "0.1414", "corruption",
+        "actual_manpower", ": 61237", "876543", *done_in_secret,
+    ) if hidden in material]
+    *shut, vault, colleague = returns(sent)[:5]
+    seat, *after, refusal = returns(sent)[6:]
+    assert [*shut, after[2]] == [{"status": "not_found"}] * 4
+    assert (ARMY in {row["key"] for row in after[5].get("catalogue", ())}) == ("army" in books)
     assert vault["entities"][0]["data"] == {"name": "国库"}
-    assert after[2]["entities"][0]["data"].get("taels") == (7_654_321 if signer == "郭允厚" else None)
-    assert after[3] == colleague and "dossier" not in colleague["entities"][0]["data"]
+    seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
+            for kind, page in zip(figures, (*after[:2], after[3]), strict=True)}
+    assert seen == {kind: figure if kind in books else None for kind, (_, figure) in figures.items()}
+    for page in (colleague, after[4]):
+        known = page["entities"][0]["data"]
+        assert known["faction"] == court.read.entities("audit", kind="person", key=other)[0].data["faction"]
+        assert (known["ability"], known["style"]) == ("足任大事", "遇事先看风色") and "dossier" not in known
     assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
-    assert [(row["key"], "faction" in row["data"]) for row in seat["context"]["linked"]["state"]] == [("郭允厚", signer == "郭允厚")]
+    assert [(row["key"], "dossier" in row["data"]) for row in seat["context"]["linked"]["state"]] == [("郭允厚", signer == "郭允厚")]
     assert list(refusal) == ["refused"]
     verdict, = court.read.facts("audit", kind="deliberation")
     assert verdict.detail["signer"] == signer
+
+
+def test_hall_reads_the_books_of_the_ministers_standing_in_it(player, steps):
+    """王承恩 alone opens no ministry's books; each minister brings his own in and takes them out with him."""
+    pin(player.client.app.state.web.game.court, "region", 陕西={"registered_land": 4321.25, "hidden_land": 1234.56})
+    pin(player.client.app.state.web.game.court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
+    look = [ToolCallPart("read_records", {"kind": "region", "key": "陕西"}), ToolCallPart("read_records", {"kind": "army", "key": ARMY})]
+    sent = []
+    scene = [look, *(step for add, remove in (("郭允厚", []), ("崔呈秀", ["郭允厚"])) for step in (
+        [ToolCallPart("set_hall", {"add": [add], "remove": remove})], look))]
+
+    def play(messages):
+        sent[:] = messages
+        played = sum(isinstance(m, ModelResponse) for m in messages)
+        return ModelResponse(parts=scene[played]) if played < len(scene) else "【崔呈秀】臣在。"
+
+    steps["scene"] = replaying(play)
+    assert player.act("open") == 204
+    assert player.act("say", words="先宣户部，再宣兵部。") == 204
+    player.settle()
+    pages = [page for page in returns(sent) if "ok" not in page]
+    seen = [page["entities"][0]["data"] if "entities" in page else page for page in pages]
+    unread = {"status": "not_found"}
+    assert seen[:2] == [unread] * 2 and seen[3:5] == [unread] * 2
+    assert (seen[2]["registered_land"], seen[5]["manpower"]) == (4321.25, 70_123)
+    assert "hidden_land" not in seen[2] and "actual_manpower" not in seen[5]
 
 
 def test_empty_outer_court_leaves_open_order_to_work(player, steps):

@@ -127,10 +127,11 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert voices[1]["context"]["submitted"] == [
         {k: desk["matters"][0]["petitions"][0][k] for k in ("signer", "text", "options")}]
     assert all(len(given["speakers"]) == 1 for given in voices)
-    # The person is visible to both signers. The army record requires an explicit catalogue lookup.
-    for given in voices:
-        linked, = given["context"]["linked"]["state"]
-        assert linked["key"] == "黄立极" and "dossier" not in linked["data"]
+    # The person is visible to both signers, the army to the minister of war alone.
+    for given, seen in zip(voices, (["黄立极"], [ARMY, "黄立极"]), strict=True):
+        linked = {row["key"]: row["data"] for row in given["context"]["linked"]["state"]}
+        assert sorted(linked) == sorted(seen)
+        assert "dossier" not in linked["黄立极"] and "actual_manpower" not in linked.get(ARMY, {})
     assert player.reopen()["desk"] == desk
     records = player.client.get("/records").json()
     replay = audit(game_db, identity="emperor", replay=True)

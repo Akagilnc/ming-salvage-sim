@@ -1,5 +1,6 @@
 """Identity-specific structured read boundary; no summaries of model prose."""
 
+import json
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, closing
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -28,8 +29,31 @@ EXPOSED_FIELDS = {
     "affair": {"status"},
     "world": {"era"},
 }
+# An account names its department and a fiscal item the account it runs through; the registers of our own land and
+# troops are kept by the ministries of revenue and of war. An item that runs through no account is on nobody's books.
+MING = "大明"
+PAYER = E.id.table.alias("payer").c
+KEEPER = case(
+    ((E.kind == "army") & (E.data["owner_power"].as_string() == MING), "兵部"),
+    ((E.kind == "region") & (E.data["controlled_by"].as_string() == MING), "户部"),
+    (E.kind == "fiscal", select(PAYER.data["department"].as_string()).where(
+        PAYER.kind == "account", PAYER.key == E.data["account"].as_string()).scalar_subquery()),
+    (E.kind == "account", E.data["department"].as_string()),
+)
+BOOKS = ("account", "army", "fiscal", "region")
+# The truth no book holds: an official reads the record without it, whoever he is.
+HIDDEN_TRUTH = {
+    "army": {"actual_manpower": None, "loyalty": None},
+    "region": {
+        **dict.fromkeys(("hidden_land", "opening_hidden_land", "embezzlement_rate", "transit_loss_rate", "on_restore")),
+        "fiscal": {"corruption": None, "settle": {
+            "_note": None, "_meta": dict.fromkeys(("notes", "provisional")), "p": dict.fromkeys(("中饱率", "漂没率")),
+            "st": dict.fromkeys(("C_中饱", "C_漂没", "C_eff损耗")),
+        }},
+    },
+}
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
-READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
+READ_PEOPLE: BindParameter[str] = bindparam("read_people", [], expanding=True)
 APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=True)
 HELD_BY = held_by(APPOINTED_PEOPLE)
 APPOINTMENT_ACCESS = E.id.not_in(bindparam("hidden_seats", expanding=True))
@@ -128,12 +152,8 @@ def view_parameters(
     }
     if identity in ("audit", "world", "emperor"):
         return parameters
-    # The root lists accounts regardless of balance access.
-    if isinstance(targets, str):
-        targets = ENTITY_ROWS
-        accounts: list[Item] = []
-    else:
-        accounts = account_grants(ledger, parameters, targets, history)
+    targets = ENTITY_ROWS if isinstance(targets, str) else targets
+    accounts = account_grants(ledger, parameters, targets, history)
     seats: list[ColumnElement[bool]] = []
     if targets is ENTITY_ROWS:
         seats.append(true())
@@ -217,6 +237,8 @@ PERSON_IN_SIGHT = (
     "name", "location", "status", "identity_description", "transit_to", "waiting_audience",
     "departure_date", "arrival_date", "travel_speed",
 )
+# What the court knows a colleague for. What he owns, owes and has to hide stays with him.
+REPUTE = ("faction", "identity", "style", "personal_skills", "ability", "integrity", "courage", "intrigue")
 
 
 def person_projection(dossier: Item, row: Item, identity: Identity, appointments: Iterable[Item], *, qualitative: bool = True) -> Item:
@@ -229,6 +251,9 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     if isinstance(identity, Officials) and row["key"] in identity.people:
         data.setdefault("seed_guilt", None)
         data["dossier"] = dossier
+        data = character_input(data) if qualitative else data
+    elif isinstance(identity, Officials):
+        data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data
     elif identity not in ("world", "open"):
         data = {k: v for k, v in data.items() if k in PERSON_IN_SIGHT}
@@ -248,7 +273,7 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
 
 def standing(identity: Identity) -> ColumnElement[Any]:
     """The data column every reading of an entity as it stands goes by."""
-    return OPEN_DATA if identity == "open" else E.data
+    return OPEN_DATA if identity == "open" else OFFICIAL_DATA if isinstance(identity, Officials) else E.data
 
 
 WAN = 10_000
@@ -443,6 +468,11 @@ OPEN_DATA = type_coerce(func.json_patch(E.data, select(func.json_group_object(FI
         ("person", PERSON_IN_SIGHT), ("incumbency", APPOINTMENT_ROLES),
     ))),
 ).correlate(E.id.table).scalar_subquery()), JSON).label("data")
+# His own record he knows whole; of others, and on the books, only what was not done in secret.
+OFFICIAL_DATA = type_coerce(case(
+    *((E.kind == kind, func.json_patch(OPEN_DATA, json.dumps(hidden))) for kind, hidden in HIDDEN_TRUTH.items()),
+    ((E.kind == "fiscal") | (E.kind == "person") & E.key.not_in(READ_PEOPLE), OPEN_DATA), else_=E.data,
+), JSON).label("data")
 HANDLER = ORIGIN.data["handler"].as_string()
 CAN_DISCOVER = ~EXCLUDE_SECRETS & HANDLER.in_(READ_PEOPLE)
 HANDLED = select(ORIGIN.id).where(SECRET_ORIGIN, CAN_DISCOVER).correlate(F.position.table).exists()
@@ -474,7 +504,7 @@ CURRENT_ROLES = FACT_ROWS.outerjoin(ORIGIN.id.table, SECRET_ORIGIN).with_only_co
 def account_grants(
     ledger: Ledger, parameters: Item, targets: Select[Any] | None, history: Select[Any] | None,
 ) -> list[Item]:
-    if parameters["identity"] != "official" or parameters["read_kind"] not in (None, "account"):
+    if parameters["identity"] != "official" or parameters["read_kind"] not in (None, *BOOKS):
         return []
     if targets is None:
         if history is None:
@@ -484,8 +514,8 @@ def account_grants(
     factions = select(E.data["faction"].as_string()).where(E.kind == "person", E.key.in_(READ_PEOPLE)).correlate(None)
     readers = func.json_each(E.data["known_to"]).table_valued("value")
     independent = select(readers.c.value).where(or_(readers.c.value.in_(READ_PEOPLE), readers.c.value.in_(factions))).exists()
-    accounts = targets.where(E.kind == "account").with_only_columns(
-        E.id, independent.label("independent"), E.data["department"].as_string().label("department"),
+    accounts = targets.where(E.kind.in_(BOOKS), (E.kind == "account") | ~UNOPENED).with_only_columns(
+        E.id, independent.label("independent"), KEEPER.label("department"),
     ).order_by(None).cte("accounts").prefix_with("MATERIALIZED").c
     office = E.id.table.alias().c
     seats = select(E.id.label("seat"), office.data["department"].as_string().label("department"),
@@ -513,7 +543,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
             shown &= APPOINTMENT_ACCESS & (E.kind != "night") & ~UNOPENED
         return case((shown, "full"))
     rules = [
-        ((E.kind == "account") & ACCOUNT_ACCESS, "full"),
+        (ACCOUNT_ACCESS, "full"),
         (E.kind == "person", "person"),
         (E.kind == "calendar", "full"),
         (E.kind == "world", "world"),
