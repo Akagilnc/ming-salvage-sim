@@ -9,6 +9,8 @@ from ming.web import create_app
 from tests.desk_models import submit, worlds
 from tests.recorded import RECORDED
 from tests.test_court import fact
+from tests.test_desk import player
+from tests.test_political_events import court, press
 
 
 @pytest.mark.parametrize("case", ["journeys", "restart", "retry", "missing_day", "invalid_speed", "missing_distance"])
@@ -133,3 +135,18 @@ def test_arrived_official_with_empty_transit_to_is_in_capital(game_db, steps):
         assert not submit(client, {"facts": [fact("person", "黄立极", location="京师", departure_day=1)]})
         court.settle_journeys({"id": "world", "year": 1628, "month": 2, "day": 1})
         assert "黄立极" in court.read.capital_people()
+
+
+def test_an_escort_arrives_as_he_was_and_a_recall_brings_back(player, court):
+    abroad = {"transit_to": "河南", "departure_date": {"year": 1627, "month": 10, "day": 1}, "arrival_date": {"year": 1628, "month": 6, "day": 1}}
+    # How each stands, what the declaration says of him besides the road, and how he arrives.
+    people = {"在押": ({"status": "下狱"}, {}, "下狱"), "伏法": ({"status": "伏诛"}, {}, "伏诛"),
+              "就逮": ({"status": "active"}, {"status": "下狱"}, "下狱"), "途中就逮": ({"status": "active", **abroad}, {"status": "下狱"}, "下狱"),
+              "居家": ({"status": "offstage"}, {}, "active"), "罢官": ({"status": "dismissed"}, {}, "active")}
+    for name, (standing, _, _) in people.items():
+        court.record(("person", name), [("created", {})], {"name": name, "power_id": "大明", "location": "山东", **standing})
+    press(player, *(fact("person", name, location="京师", departure_day=1, **said) for name, (_, said, _) in people.items()))
+    press(player)
+    arrived = {p.key: (p.data["location"], p.data["status"]) for p in court.read.entities("audit", kind="person", key=list(people))}
+    assert arrived == {name: ("京师", after) for name, (_, _, after) in people.items()}
+    assert people.keys() & set(court.read.waiting_audience()) == {"居家", "罢官"}

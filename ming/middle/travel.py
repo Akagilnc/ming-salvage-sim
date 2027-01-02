@@ -61,8 +61,9 @@ def journey_route(
     """No departure is distinct from a departure with missing mileage; mileage is kept between great regions."""
     origin: str = data.get("location") or ""
     destination: str = changes.get("location", origin)
-    if (not origin or data.get("transit_to")
-            or changes.get("status") not in (None, "active") or destination == origin):
+    # No one turns aside on the road, but an arrest ends the journey and he can be sent on.
+    under_way = data.get("transit_to") and changes.get("status") in (None, "active")
+    if not origin or under_way or destination == origin:
         return None
     return destination, existing.get(("distance", regions.get(origin, origin)), {}).get("data", {}).get(
         regions.get(destination, destination))
@@ -91,10 +92,7 @@ def move_person(
     day = changes.pop("departure_day", None)
     pace = changes.pop("travel_speed", "常速")
     changes.pop("location", None)
-    if changes.get("status") not in (None, "active"):
-        # Leaving active (卒/下狱/罢黜/归场) clears the journey like offstage does.
-        changes.update(CLEARED_JOURNEY)
-    elif route is not None:
+    if route is not None:
         destination, distance = route
         departure = {"year": date["year"], "month": date["month"], "day": day}
         journey = {
@@ -105,9 +103,11 @@ def move_person(
             "waiting_audience": False,
         }
         record(person, "departed", {"destination": destination, "distance": distance, **journey}, journey)
-        changes["status"] = "active"
-    elif person.data.get("transit_to"):
-        changes["status"] = "active"
+        # Setting out brings back only who was out of service; a prisoner or a coffin travels as it is.
+        if person.data.get("status") in ("offstage", "dismissed"):
+            changes.setdefault("status", "active")
+    elif changes.get("status") not in (None, "active"):
+        changes.update(CLEARED_JOURNEY)
 
 
 def travel_days(distance: float) -> Item:
