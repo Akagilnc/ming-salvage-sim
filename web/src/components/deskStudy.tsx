@@ -92,6 +92,7 @@ function TreasuryPlaque(props: {
   const title = `${label}账面存银：${terms[account] ?? ''}`;
   const id = ledgerId(account);
   const ledger = detail?.[account];
+  const owed = Object.values(ledger?.unpaid ?? {}).reduce((sum, wan) => sum + wan, 0);
   const groups = ledger ? [ledgerGroup('收入', ledger.income), ledgerGroup('支出', ledger.expense)] : [];
   if (ledger?.unpaid && Object.keys(ledger.unpaid).length) groups.push(ledgerGroup('本月欠发', ledger.unpaid));
   // The ministry's grants feed the provinces, which pay their own garrisons.
@@ -100,7 +101,7 @@ function TreasuryPlaque(props: {
   const net = ledger && (ledger.net > 0 ? '+' : '') + ledger.net.toFixed(2);
   return <>
     <TopPlaque label={label} title={summary ? `${title} · ${summary}` : title} target={id}>
-      <span className={className}>{formatTaels(amount)}</span>
+      <span className={className}>{amount < 1 && owed > 0 ? `月缺 ${owed.toFixed(1)} 万` : formatTaels(amount)}</span>
     </TopPlaque>
     <section id={id} popover="auto" className="hud2-ledger" aria-label={`${label}月结`}>
       <h2>{label}月结</h2>
