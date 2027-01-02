@@ -116,7 +116,7 @@
     "trigger_year": 1639,
     "trigger_month": 5,
     "trigger_end_year": 1641,
-    "trigger_gate": {"person.张献忠.power_id": ["==", "大明"], "person.张献忠.loyalty": ["<=", 50], "person.张献忠.location": ["==", "湖广"], "region.湖广.unrest": [">=", 45]}
+    "trigger_gate": {"historical_event.张献忠起事.terminal_state": ["==", "已发"], "person.张献忠.power_id": ["==", "大明"], "person.张献忠.loyalty": ["<=", 50], "person.张献忠.location": ["==", "湖广"], "region.湖广.unrest": [">=", 45]}
   },
   {
     "title": "华北大疫起",
@@ -135,7 +135,7 @@
     "trigger_month": 11,
     "trigger_end_year": 1630,
     "trigger_gate": {"person.王嘉胤.power_id": ["==", "大明"], "person.王嘉胤.location": ["==", "陕西"], "region.陕西.unrest": [">=", 70]},
-    "related": ["person.王左挂", "person.高迎祥", "person.王大梁"]
+    "related": ["person.王左挂", "person.飞山虎", "person.大红狼", "person.高迎祥", "person.王大梁"]
   },
   {
     "title": "张献忠起事",
