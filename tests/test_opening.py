@@ -66,9 +66,11 @@ def test_the_opening_books_agree(opening_desk):
         assert [key for (kind, key), data in rows.items() if kind == "army" and data.get("actual_manpower", 0) > data["manpower"]] == []
         assert [base for tax, base in (("salt_tax", "盐税_base"), ("commerce_tax", "商税_base")) if rows["fiscal", base]["value"]
                 and sum(data["fiscal"].get(tax, 0) for (kind, _), data in rows.items() if kind == "region") <= 0] == []
-        settles = [settle for (kind, _), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))]
-        for settle in settles:
-            assert settle["p"]["起运定额"] == pytest.approx(settle["_meta"].get("正赋起运基线", 0) + settle["p"]["三饷应征"])
+        settles = {key: settle for (kind, key), data in rows.items() if kind == "region" and (settle := data["fiscal"].get("settle"))}
+        for key, settle in settles.items():
+            sent = settle["_meta"].get("正赋起运基线", 0)
+            assert settle["p"]["起运定额"] == pytest.approx(sent + settle["p"]["三饷应征"]), key
+            assert sent <= settle["p"]["正赋应征"], key
         # Every tael that enters or leaves a treasury in the month is in its statement.
         before = court.read.treasury(live=True)
         court.settle_accounts(court.read.calendar())
