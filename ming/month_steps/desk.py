@@ -43,10 +43,11 @@ class Matter:
         return not self.missing and not self.open
 
     def answered_petitions(self) -> list[dict[str, Any]]:
+        """Each with its answer. What a redraft must say is for its signer alone, who writes the one new plan."""
         return [
             {"id": p.detail["id"], "signer": p.detail["signer"], "text": p.detail["text"],
-             "answer": {k: self.answers[p.detail["id"]][k] for k in ("title", "note", "disposition")}}
-            for p in self.petitions
+             "answer": {k: answer[k] for k in ("title", "note", "disposition") if (k, answer["disposition"]) != ("note", "returned")}}
+            for p in self.petitions for answer in (self.answers[p.detail["id"]],)
         ]
 
     def presentation(self) -> dict[str, Any]:
