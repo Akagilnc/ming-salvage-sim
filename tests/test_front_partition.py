@@ -6,7 +6,7 @@ import pytest
 
 from ming.month_steps.agenda import MAX_FRONT, Task, partition_fronts
 from ming.month_steps.desk import Matter
-from tests.desk_models import ToolScript, decree, echoed, request, works, worlds
+from tests.desk_models import ToolScript, decree, echoed, pin_store, request, works, worlds
 from tests.recorded import RECORDED_REPLIES
 from tests.test_court import fact, replaying
 from tests.test_desk import kinds, pay, player
@@ -179,16 +179,27 @@ def test_secret_orders_share_one_memorial_per_handler_after_reopening(player, st
     }
 
 
-def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
-    def grant(name):
-        remit = pay(3)["facts"][0]
-        remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
-        return remit
+def grant(name):
+    remit = pay(3)["facts"][0]
+    remit["changes"][0]["counterpart"] = {"entity_type": "affair", "entity": name}
+    return remit
 
-    places = {"京案": {}, "远案": {"region": "云南"}, "空案": {}}
-    player.submit_facts([*(fact("affair", name, create=True, **place) for name, place in places.items()), grant("京案"), grant("远案")])
+
+def affairs(inputs):
+    return {i["key"] for given in inputs for i in given["items"] if i["kind"] == "事务"}
+
+
+def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
+    places = {"京案": {}, "远案": {"region": "云南"}, "陷案": {"region": "湖广"}, "空案": {}}
+    pin_store(player.client.app.state.web.game.court, "湖广", 省库库银=1)
+    stored = fact("region", "湖广", fund_transfer={
+        "source": "省库", "target": {"entity_type": "affair", "entity": "陷案"}, "amount_wan": 1})
+    player.submit_facts([*(fact("affair", name, create=True, **place) for name, place in places.items()),
+                         grant("京案"), grant("远案"), stored])
     player.night(decree("核员"))
-    work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事") for name in (*places, "新案")]}),
+    # The province falls with the silver stored in it.
+    work = works(({"kind": "夜旨"}, {"facts": [fact("region", "湖广", controlled_by="后金"),
+                                           *(fact("affair", name, create=name == "新案", status="往事") for name in (*places, "新案"))]}),
                  ({"key": "京案", "months_open": 2}, {"facts": [pay(3)["facts"][0] | {"entity_type": "affair", "entity": "京案"}]}))
     steps["work"] = work.model()
     steps["world"] = replaying(lambda m: echoed({"items": []}))
@@ -200,8 +211,25 @@ def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
         desk = player.press()["desk"]
         # Nothing was reported of any of it, and the desk is complete all the same.
         assert desk["filled"] and not desk["echoes"]
-        given.append(({i["key"] for group in work.inputs[start:] for i in group["items"] if i["kind"] == "事务"}, on_the_road))
+        given.append((affairs(work.inputs[start:]), on_the_road))
     assert given == [(set(places), [3]), ({"京案", "远案"}, [3]), ({"远案"}, [3])]
+    assert [t.data["controlled_by"] for t in read.entities("audit", kind="transfer") if t.data["taels"] == 10000] == ["后金"]
+
+
+def test_silver_granted_during_the_month_lists_its_affair_from_the_next(player, steps):
+    def lost(messages):
+        raise ConnectionError("host lost")
+
+    player.submit_facts([fact("affair", "旧案", create=True, status="往事")])
+    player.night(decree("补银。"))
+    work = works(({"kind": "夜旨"}, {"facts": [grant("旧案")]}))
+    steps["work"], steps["world"] = work.model(), replaying(lost)
+    assert player.press()["failure"]
+    steps["world"] = worlds().model()
+    assert player.act("retry") == 204 and player.settle()["desk"]["filled"]
+    assert affairs(work.inputs) == set()
+    player.press()
+    assert affairs(work.inputs) == {"旧案"}
 
 
 def test_what_the_work_leaves_out_is_not_asked_for_again(player, steps, game_db, audit):
