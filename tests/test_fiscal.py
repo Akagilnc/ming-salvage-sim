@@ -29,7 +29,7 @@ SHAANXI = [f"{name}年例_base" for name in ("延绥", "宁夏", "甘肃", "固�
 def test_provincial_pay_and_store_survive_reopening(game_db, override):
     with closing(Court(game_db)) as court:
         pin(court, "region", 陕西=override)
-        pin(court, "fiscal", **{key: {"value": quota} for key, quota in zip(SHAANXI, (2, .5, .75, .5, .25), strict=True)})
+        pin(court, "fiscal", **{key: {"value": quota} for key, quota in zip(SHAANXI, (2.5, .5, 1, .75, .25), strict=True)})
         court.settle_accounts(court.read.calendar())
     with closing(Court(game_db)) as court:
         regions = {r.key: r for r in court.read.entities("audit", kind="region", key=["陕西", "南直隶 / 南京"])}
@@ -39,18 +39,18 @@ def test_provincial_pay_and_store_survive_reopening(game_db, override):
         grants = court.read.entities("audit", kind="fiscal", key=SHAANXI)
         sent = [f.detail for f in court.read.facts(
             "audit", kind="monthly_payment", entity_id=regions["陕西"].id, detail={"category": "京运补"})]
-    net = 4 * .94 * (0 if override else .9)
-    available = min(5.88, 5.0563 * .55 + net)
+    net = 5 * .94 * (0 if override else .9)
+    available = min(5.88, (5.0563 + 2.1969011325) * .55 - 2.1969011325 + net)
     assert {g.key: g.data["arrears"] for g in grants} == dict.fromkeys(SHAANXI, 0)
     assert [d["recipient"] for d in sent] == SHAANXI
-    assert sum(d["paid"] for d in sent) == 4
-    assert sum(d["jingyun_loss"] for d in sent) == pytest.approx(4 * .06)
-    assert sum(d["embezzlement_loss"] for d in sent) == pytest.approx(4 * .94 - net)
+    assert sum(d["paid"] for d in sent) == 5
+    assert sum(d["jingyun_loss"] for d in sent) == pytest.approx(5 * .06)
+    assert sum(d["embezzlement_loss"] for d in sent) == pytest.approx(5 * .94 - net)
     assert pay.detail["account"] == "陕西"
     assert pay.detail["limit_reason"] == ("balance" if override else None)
     assert army.data["month_paid"]["amount"] == pytest.approx(available)
     assert army.data["arrears"] == pytest.approx(25 + 5.88 - available)
-    assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": (35.9535 - 14.7235) * .82 - 3 - 4})
+    assert stores == pytest.approx({"陕西": 0, "南直隶 / 南京": (35.9535 - 8.77) * .82 - 5.9535 - 3 - 4})
 
 
 def remitted(court, source):
@@ -59,17 +59,16 @@ def remitted(court, source):
     return {f.detail["category"]: f.detail["amount"] for f in received if f.detail["category"] in ("辽饷", "剿饷", "练饷", "起运")}
 
 
-@pytest.mark.parametrize(("change", "assessed", "gross"), [
-    ({}, 35.9535, 14.7235),
-    ({"remittance_retention": .5}, 35.9535, 14.7235 / 2),
-    ({"fiscal_surcharge": -3}, 32.9535, 11.7235),  # A remission comes off the land tax, not the surtax.
-    ({"hidden_land": 1400}, 35.9535 + 400 * (30 + 5.9535) / 5000, 14.7235 + 400 * 14.7235 / 5000),
-    ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 14.7235),
-    ({"opening_hidden_land": 580, "hidden_land": 480}, 35.9535 + 100 * (30 + 5.9535) / 5000, 14.7235 + 100 * 14.7235 / 5000),
-    ({"fiscal_surcharge": 3}, 38.9535, 17.7235),
+@pytest.mark.parametrize(("change", "assessed", "land"), [
+    ({}, 35.9535, 8.77),
+    ({"remittance_retention": .5}, 35.9535, 8.77),
+    ({"fiscal_surcharge": -3}, 32.9535, 5.77),  # A remission comes off the land tax, not the surtax.
+    ({"hidden_land": 1400}, 35.9535 + 400 * (30 + 5.9535) / 5000, 8.77 + 400 * 14.7235 / 5000),
+    ({"opening_hidden_land": 580, "hidden_land": 580}, 35.9535, 8.77),
+    ({"opening_hidden_land": 580, "hidden_land": 480}, 35.9535 + 100 * (30 + 5.9535) / 5000, 8.77 + 100 * 14.7235 / 5000),
+    ({"fiscal_surcharge": 3}, 38.9535, 11.77),
 ])
-def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, gross):
-    pool = gross * .82
+def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, land):
     key = "南直隶 / 南京"
     with closing(Court(game_db)) as court:
         if change:
@@ -78,9 +77,10 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, gros
         region, = court.read.entities("audit", kind="region", key=key)
         sent = remitted(court, key)
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
-    levy = 5.9535 * .82 * (1 - change.get("remittance_retention", 0))
-    assert sent == pytest.approx({"辽饷": levy * .95 * .95, "起运": (pool - levy) * .95 * .95})
-    assert retention.detail["retained"] == pytest.approx(assessed * .82 - pool)
+    # The surtax is filled in whole; only the land tax bears the arrears. The province keeps back a share of both.
+    levy, land = (quota * (1 - change.get("remittance_retention", 0)) for quota in (5.9535, land * .82))
+    assert sent == pytest.approx({"辽饷": levy * .95 * .95, "起运": land * .95 * .95})
+    assert retention.detail["retained"] == pytest.approx(assessed * .82 - levy - land)
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3 - 4)
 
 
@@ -96,14 +96,14 @@ def test_cleared_land_uses_opening_provincial_rate(game_db, registered):
         court.settle_accounts(court.read.calendar())
         receipts = {r.key: court.read.facts("audit", kind="monthly_retention", entity_id=r.id)[0].detail
                     for r in court.read.entities("audit", kind="region", key=["南直隶 / 南京", "四川"])}
-    for name, rate, base, quota, collected in [
-        ("南直隶 / 南京", (30 + 5.9535) / 980 if registered else 0, 35.9535, 14.7235, .82),
-        ("四川", (2.2652 + 1.01120754225) / 5000, 3.27640754225, 1.85390754225, .62),
+    for name, rate, base, quota, levy, collected in [
+        ("南直隶 / 南京", (30 + 5.9535) / 980 if registered else 0, 35.9535, 14.7235, 5.9535, .82),
+        ("四川", (2.2652 + 1.01120754225) / 5000, 3.27640754225, 1.85390754225, 1.01120754225, .62),
     ]:
         assert receipts[name]["collected"] == pytest.approx((base + 100 * rate) * collected)
         gross = quota * (1 + 100 * rate / base)
         assert receipts[name]["gross"] == pytest.approx(gross)
-        assert receipts[name]["remittance_pool"] == pytest.approx(gross * collected)
+        assert receipts[name]["remittance_pool"] == pytest.approx(levy + (gross - levy) * collected)
 
 
 def test_salary_arrears_drop_after_partial_and_full_repayment(game_db):
@@ -215,7 +215,7 @@ def test_nanjing_retention_starts_in_the_month_works_records_it(player, steps, p
         region, = read.entities("audit", kind="region", key=key)
         assert region.data["remittance_retention"] == new
         retention, = read.facts("audit", kind="monthly_retention", date=date, entity_id=region.id)
-        pool = 14.7235 * .82 * (1 - rate)
+        pool = (5.9535 + 8.77 * .82) * (1 - rate)
         retained = 35.9535 * .82 - pool
         balance += retained - 3 - 4
         assert retention.detail["remittance_pool"] == pytest.approx(pool)
@@ -294,7 +294,7 @@ def test_transit_loss_applies_after_arrears_before_taicang(game_db):
         court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "transit_loss_rate": .2})
         court.settle_accounts(court.read.calendar())
         receipt, = court.read.facts("audit", kind="monthly_income", detail={"category": "辽饷", "source": "陕西"})
-    shipped = 2.1969011325 * .1
+    shipped = (5.0563 + 2.1969011325) * .1  # All the province collects, and short of its surtax.
     assert receipt.detail["pool"] == pytest.approx(shipped)
     assert receipt.detail["transit_loss"] == pytest.approx(shipped * .2)
     assert receipt.detail["central_loss"] == pytest.approx(shipped * .8 * .05)
@@ -318,9 +318,9 @@ def test_provincial_control_and_collection_drive_local_and_inner_income(game_db,
     assert amounts["皇庄", "皇庄_base"] == pytest.approx(12 * health)
     assert amounts["织造_base", "织造_base"] == pytest.approx(3 * (health + .8) / 2)
     assert amounts["矿税_base", "矿税_base"] == pytest.approx(2 * (13.49 - .7 - .82 + 2 * health) / 17)
-    for key, land, levy, transit in ((capital, 4, 3.694275, .02), (nanjing, 8.77, 5.9535, .05)):
-        for category, quota in (("起运", land), ("辽饷", levy)):
-            assert amounts.get((category, key), 0) == pytest.approx(quota * health * (1 - transit) * .95)
+    for key, assessed, transit in ((capital, 7.694275, .02), (nanjing, 35.9535, .05)):  # Neither collects as much as its surtax.
+        assert amounts.get(("辽饷", key), 0) == pytest.approx(assessed * health * (1 - transit) * .95)
+        assert amounts.get(("起运", key), 0) == pytest.approx(0)
 
 
 @pytest.mark.parametrize("unrest", [90, 100])
@@ -332,22 +332,23 @@ def test_unrest_reduces_granary_support(game_db, unrest):
         assert [f.detail["actual"] for f in outputs] == pytest.approx([2 * .48 * .5 * .1] if unrest == 90 else [])
 
 
-@pytest.mark.parametrize("surcharge", [-8, -1, 0, 3])
-def test_surcharge_increases_remittance_when_collection_is_below_quota(game_db, surcharge):
+@pytest.mark.parametrize("surcharge", [-8, -3, 0, 3])
+def test_a_surcharge_goes_up_with_the_land_tax_and_a_remission_spares_the_surtax(game_db, surcharge):
     with closing(Court(game_db)) as court:
-        court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": surcharge})
+        court.record(("region", "陕西"), [("changed", {})], {"arrears_rate": .1, "fiscal_surcharge": surcharge})
         court.record(("region", "北直隶 / 京师"), [("changed", {})], {"arrears_rate": .9, "fiscal_surcharge": -5, "remittance_retention": .5})
         court.settle_accounts(court.read.calendar())
         region, = court.read.entities("audit", kind="region", key="陕西")
         retention, = court.read.facts("audit", kind="monthly_retention", entity_id=region.id)
         sent, capital = (remitted(court, key) for key in ("陕西", "北直隶 / 京师"))
-    # The capital province owes more than it collects: half is kept back, and the surtax is filled before the land tax.
-    assert capital == pytest.approx({"辽饷": 3.694275 * .1 * .5 * .98 * .95, "起运": .2 * .1 * .5 * .98 * .95})
-    assert retention.detail["collected"] == pytest.approx(max(0, 5.0563 + 2.1969011325 + surcharge) * .1)
-    assert retention.detail["remittance_pool"] == pytest.approx(max(0, 2.1969011325 + surcharge) * .1)
-    # What is added goes up with the land tax; what is remitted comes off the surtax, all Shaanxi owes the capital, and no further.
-    levy = max(0, 2.1969011325 + min(0, surcharge))
-    assert sent == pytest.approx({"起运": max(0, surcharge) * .1 * .93 * .95} | ({"辽饷": levy * .1 * .93 * .95} if levy else {}))
+    # The capital province collects less than its surtax: that takes it all, and half is kept back.
+    assert capital == pytest.approx({"辽饷": 2.694275 * .1 * .5 * .98 * .95, "起运": 0})
+    collected = max(0, 5.0563 + 2.1969011325 + surcharge) * .9
+    assert retention.detail["collected"] == pytest.approx(collected)
+    # Shaanxi owes the capital its surtax alone: remission leaves that whole, as long as there is silver to fill it.
+    levy, land = min(2.1969011325, collected), max(0, surcharge) * .9
+    assert retention.detail["remittance_pool"] == pytest.approx(levy + land)
+    assert sent == pytest.approx({"起运": land * .93 * .95} | ({"辽饷": levy * .93 * .95} if levy else {}))
 
 
 def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on(player):
@@ -373,15 +374,16 @@ def test_a_decree_names_the_account_a_levy_fills_and_an_army_or_expense_draws_on
     assert {f.detail["account"] for f in court.read.facts("audit", kind="monthly_income", detail={"category": "剿饷"})} == {"节慎库"}
     # Silver is lost on the road there, and only the ministry's own vault loses any more.
     sent = remitted(court, "南直隶 / 南京")
-    assert sent["辽饷"] == pytest.approx(5.9535 * .82 * .95)
-    assert sent["剿饷"] == pytest.approx(5.9535 / 2 * .82 * .95)
-    assert sent["练饷"] == pytest.approx(5.9535 / 4 * .82 * .95 * .95)
+    assert sent["辽饷"] == pytest.approx(5.9535 * .95)
+    assert sent["剿饷"] == pytest.approx(5.9535 / 2 * .95)
+    assert sent["练饷"] == pytest.approx(5.9535 / 4 * .95 * .95)
     # The palace treasury hands over the whole month's pay; nothing is lost on a ministry road.
     assert paid_by("陕西边军") == ("内库", pytest.approx(5.88), 0) and paid_by(GUANNING) == ("内库", 14.4, 0)
     # A blank gives each back to whoever paid it before.
     player.submit_facts([fact("army", army, pay_account="") for army in ("陕西边军", GUANNING)])
     assert player.press()["failure"] is None
-    assert paid_by("陕西边军")[:2] == ("陕西", pytest.approx(5.88)) and paid_by(GUANNING)[:2] == ("国库", 14.4)
+    store = (5.0563 + 2.1969011325 * 1.75) * .55 - 2.1969011325 * 1.75 + 4 * .94 * .9
+    assert paid_by("陕西边军")[:2] == ("陕西", pytest.approx(store)) and paid_by(GUANNING)[:2] == ("国库", 14.4)
 
 
 @pytest.mark.parametrize("game_db", ["opening_still"], indirect=True)

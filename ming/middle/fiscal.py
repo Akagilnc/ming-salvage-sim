@@ -202,13 +202,13 @@ class Accounts:
         uncollected = max(0.0, assessed - collected)
         meltage = collected * min(1.0, max(0.0, region.data.get("meltage_rate", p.火耗率)))
         retention = min(1.0, max(0.0, self._retentions.get(region.key, float(region.data.get("remittance_retention", 0)))))
-        pool = min(collected, gross * (1 - arrears_rate) * (1 - retention))
+        sent: dict[str, float] = {}
+        # 「既完新餉，頓逋舊餉」: the surtaxes are filled first, the capital's land tax next, and only it bears the arrears.
+        for name, quota in {**self.levies[region.key], "起运": max(0.0, gross - p.三饷应征) * (1 - arrears_rate)}.items():
+            sent[name] = min(quota, collected - sum(sent.values()))
+        pool = sum(sent.values()) * (1 - retention)
         retained = max(0.0, collected - pool)
-        levied: dict[str, float] = {}
-        for name, quota in self.levies[region.key].items():
-            # Filled first from what is sent, retained alike with the land tax.
-            levied[name] = min(quota * (1 - arrears_rate) * (1 - retention), pool - sum(levied.values()))
-        self.ship(region, {**levied, "起运": pool - sum(levied.values())}, transit_rate)
+        self.ship(region, {name: amount * (1 - retention) for name, amount in sent.items()}, transit_rate)
 
         if assessed > 0 or p.正赋应征 > 0:
             updated = fiscal.with_store(省库库银=fiscal.st.省库库银 + retained,

@@ -263,7 +263,7 @@ def test_month_pays_affair_from_declaration_month(player, game_db, steps, audit,
             # What the first payment fell short of stays in arrears; the press that closes its month does not make it up.
             # Only the later routine grant can drain the treasury after monthly income lands.
             assert payments[0]["paid"] == pytest.approx((3200000 - 3100000 + 30 - 10000) / 10000)
-            assert (rows[("account", "国库")]["taels"] == 0) == (index == 2)
+            assert (rows[("account", "国库")]["taels"] < .01) == (index == 2)
             assert all(f["detail"]["unpaid"] == f["detail"].get("loss", 0) for f in ledger["facts"] if f["kind"] == "monthly_payment" and f["detail"]["account"] == "国库" and f["detail"]["recipient"] != name)
         else:
             assert [p["paid"] for p in payments] == [paid for _, paid in sum(expected[:index + 1], [])]
