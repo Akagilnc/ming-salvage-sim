@@ -28,6 +28,7 @@ EXPOSED_FIELDS = {
     "decree": {"text", "origin", "people", "night_id", "secret", "turn", "endorsements", "interim"},
     "affair": {"status"},
     "world": {"era"},
+    "army_pay": {"name", "manpower", "salary_rate", "arrears", "month_paid", "pay_account", "payment_policy"},
 }
 # An account names its department and a fiscal item the account it runs through; the registers of our own land, troops
 # and works are kept by the ministries of revenue, war and works. An item that runs through no account is on nobody's books.
@@ -41,6 +42,10 @@ KEEPER = case(
         PAYER.kind == "account", PAYER.key == E.data["account"].as_string()).scalar_subquery()),
     (E.kind == "building", "工部"), (E.kind == "account", E.data["department"].as_string()),
 )
+# 户部 pays the armies and reads their pay alone; a province's book is open to its 布政司 and the 抚按 over it, not its generals.
+SHARER = case((E.kind == "army", MINISTRY), (E.kind == "region", E.key))
+PLACE = E.id.table.alias("place").c
+PROVINCIAL = ("承宣布政使司", "都察院")
 BOOKS = ("account", "army", "building", "fiscal", "region")
 # The truth no book holds: an official reads the record without it, whoever he is.
 HIDDEN_TRUTH = {
@@ -54,6 +59,7 @@ HIDDEN_TRUTH = {
     },
 }
 ACCOUNT_ACCESS = E.id.in_(bindparam("known_accounts", expanding=True))
+PAY_ACCESS = E.id.in_(bindparam("known_pay", expanding=True))
 READ_PEOPLE: BindParameter[str] = bindparam("read_people", expanding=True)
 APPOINTED_PEOPLE: BindParameter[str] = bindparam("appointed_people", expanding=True)
 HELD_BY = held_by(APPOINTED_PEOPLE)
@@ -148,7 +154,7 @@ def view_parameters(
         "exclude_secrets": identity.exclude_secrets if isinstance(identity, Officials) else False,
         "drafting": identity.drafting if isinstance(identity, Officials) else None,
         "read_kind": kind, "identity": identity_key(identity), "hidden_seats": set(),
-        "known_decrees": [], "known_accounts": set(),
+        "known_decrees": [], "known_accounts": set(), "known_pay": set(),
         "visible_changes": [], "hidden_changes": [],
     }
     if identity in ("audit", "world", "emperor"):
@@ -166,7 +172,7 @@ def view_parameters(
     for row in accounts:
         readers = restricted.get(row["seat"], parameters["read_people"])
         if any(person in readers for role in APPOINTMENT_ROLES for person in row[role]):
-            parameters["known_accounts"].add(row["id"])
+            parameters["known_pay" if row["pay"] else "known_accounts"].add(row["id"])
     return parameters
 
 
@@ -510,17 +516,22 @@ def account_grants(
     factions = select(E.data["faction"].as_string()).where(E.kind == "person", E.key.in_(READ_PEOPLE)).correlate(None)
     readers = func.json_each(E.data["known_to"]).table_valued("value")
     independent = select(readers.c.value).where(or_(readers.c.value.in_(READ_PEOPLE), readers.c.value.in_(factions))).exists()
-    accounts = targets.where(E.kind.in_(BOOKS), (E.kind == "account") | ~UNOPENED).with_only_columns(
-        E.id, independent.label("independent"), KEEPER.label("department"),
+    accounts = targets.where(E.kind.in_(BOOKS), (E.kind == "account") | KEEPER.is_not(None) & ~UNOPENED).with_only_columns(
+        E.id, independent.label("independent"), KEEPER.label("department"), SHARER.label("sharer"),
     ).order_by(None).cte("accounts").prefix_with("MATERIALIZED").c
     office = E.id.table.alias().c
     # Each 科 audits the ministry it is named for, and reads what that ministry reads.
     seats = select(E.id.label("seat"), func.replace(office.data["department"].as_string(), "科", "部").label("department"),
+                   select(PLACE.data["region"].as_string()).where(
+                       PLACE.kind == "territory", PLACE.key == E.data["territory"].as_string(), PLACE.data["level"].as_string() == "省",
+                       office.data["department"].as_string().in_(PROVINCIAL),
+                   ).scalar_subquery().label("province"),
                    *(E.data[role].label(role) for role in APPOINTMENT_ROLES)).join_from(
         E.id.table, office.id.table, (office.kind == "office") & (office.key == E.data["office"].as_string()),
     ).where(E.kind == "incumbency", held_by(READ_PEOPLE)).subquery().c
-    grants = select(accounts.id, seats.seat, *(seats[role] for role in APPOINTMENT_ROLES)).outerjoin(
-        seats.seat.table, ~accounts.independent & (accounts.department == seats.department),
+    grants = select(accounts.id, seats.seat, (accounts.sharer == seats.department).label("pay"), *(seats[role] for role in APPOINTMENT_ROLES)).outerjoin(
+        seats.seat.table, ~accounts.independent & or_(
+            accounts.department == seats.department, accounts.sharer.in_((seats.department, seats.province))),
     ).where(or_(accounts.independent, seats.seat.is_not(None)))
     dependent: list[Item] = []
     for row in ledger.scan(grants, parameters):
@@ -541,6 +552,7 @@ def entity_exposure(identity: Identity) -> ColumnElement[str]:
         return case((shown, "full"))
     rules = [
         (ACCOUNT_ACCESS, "full"),
+        (PAY_ACCESS, "army_pay"),
         (E.kind == "person", "person"),
         (E.kind == "calendar", "full"),
         (E.kind == "world", "world"),
