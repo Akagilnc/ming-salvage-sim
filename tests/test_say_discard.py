@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid5
 
 import pytest
-from pydantic_ai.messages import UserPromptPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, UserPromptPart
 from starlette.testclient import TestClient
 
 from ming import audience
@@ -66,6 +66,50 @@ def test_scene_frames_current_and_previous_speech_only_for_model(player, steps):
     assert [turn["emperor_words"] for turn in player.state["night"]["turns"]] == words
 
 
+def install_sessionless_process(monkeypatch):
+    """A host that holds no session of this night until it opens one."""
+    calls = install_process(monkeypatch)
+    spawn = asyncio.create_subprocess_exec
+
+    async def missing_session(*args, **kwargs):
+        proc = await spawn(*args, **kwargs)
+        if "--resume" in args:
+            proc.stdout = asyncio.StreamReader()
+            error = {"type": "error", "message": f"No session found with ID: {args[args.index('--resume') + 1]}"}
+            proc.stdout.feed_data(json.dumps(error).encode() + b"\n")
+            proc.stdout.feed_eof()
+            proc.wait.return_value = 1
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", missing_session)
+    return calls
+
+
+@pytest.mark.parametrize("backend", ["grok", "pi"])
+def test_a_host_taking_over_mid_night_is_told_what_was_said_but_not_what_was_withdrawn(game_db, monkeypatch, backend):
+    with TestClient(create_app(game_db.parent)) as client:
+        open_game(client, {"backend": "codex", "model": "scripted"}, game_db)
+
+        def act(action, **payload):
+            client.post("/actions", json={"action": action, **payload}).raise_for_status()
+            return client.get("/state").json()["game"]
+
+        act("open")
+        with audience.scene.override(model=replaying([
+            ModelResponse(parts=[TextPart("容臣先看名单。"), ToolCallPart("get_hall", {})]), "臣在。",
+        ])):
+            act("say", words="殿上有谁？")
+        act("settings", settings={"backend": backend})
+        calls = install_sessionless_process(monkeypatch)
+        state = act("say", words="赐座")
+    assert state["failure"] is None
+    assert [turn["emperor_words"] for turn in state["night"]["turns"]] == ["殿上有谁？", "赐座"]
+    args = calls[-1][0]
+    opening = args[args.index("--system-prompt-override" if backend == "grok" else "--system-prompt") + 1]
+    assert opening.endswith("\n皇帝口谕：「殿上有谁？」\n臣在。")
+    assert "容臣先看名单。" not in opening
+
+
 @pytest.mark.parametrize("backend", ["grok", "pi"])
 def test_discard_seeds_fresh_cli_session(game_db, monkeypatch, backend):
     with TestClient(create_app(game_db.parent)) as client:
@@ -89,20 +133,7 @@ def test_discard_seeds_fresh_cli_session(game_db, monkeypatch, backend):
         rotated = str(uuid5(UUID(night["id"]), "discard:1"))
         if backend == "pi":
             assert act("say", words="赐座")["failure"]["action"] == "say"
-        calls = install_process(monkeypatch)
-        spawn = asyncio.create_subprocess_exec
-
-        async def missing_session(*args, **kwargs):
-            proc = await spawn(*args, **kwargs)
-            if "--resume" in args:
-                proc.stdout = asyncio.StreamReader()
-                error = {"type": "error", "message": f"No session found with ID: {rotated}"}
-                proc.stdout.feed_data(json.dumps(error).encode() + b"\n")
-                proc.stdout.feed_eof()
-                proc.wait.return_value = 1
-            return proc
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", missing_session)
+        calls = install_sessionless_process(monkeypatch)
         if backend == "pi":
             assert act("retry")["failure"] is None
         else:
