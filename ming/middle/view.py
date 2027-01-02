@@ -29,8 +29,8 @@ EXPOSED_FIELDS = {
     "affair": {"status"},
     "world": {"era"},
 }
-# An account names its department and a fiscal item the account it runs through; the registers of our own land and
-# troops are kept by the ministries of revenue and of war. An item that runs through no account is on nobody's books.
+# An account names its department and a fiscal item the account it runs through; the registers of our own land, troops
+# and works are kept by the ministries of revenue, war and works. An item that runs through no account is on nobody's books.
 MING = "大明"
 MINISTRY = "户部"
 PAYER = E.id.table.alias("payer").c
@@ -39,12 +39,12 @@ KEEPER = case(
     ((E.kind == "region") & (E.data["controlled_by"].as_string() == MING), MINISTRY),
     (E.kind == "fiscal", select(PAYER.data["department"].as_string()).where(
         PAYER.kind == "account", PAYER.key == E.data["account"].as_string()).scalar_subquery()),
-    (E.kind == "account", E.data["department"].as_string()),
+    (E.kind == "building", "工部"), (E.kind == "account", E.data["department"].as_string()),
 )
-BOOKS = ("account", "army", "fiscal", "region")
+BOOKS = ("account", "army", "building", "fiscal", "region")
 # The truth no book holds: an official reads the record without it, whoever he is.
 HIDDEN_TRUTH = {
-    "army": {"actual_manpower": None, "loyalty": None},
+    "army": {"actual_manpower": None, "loyalty": None}, "building": {"risk": None},
     "region": {
         **dict.fromkeys(("hidden_land", "opening_hidden_land", "embezzlement_rate", "transit_loss_rate", "on_restore")),
         "fiscal": {"corruption": None, "settle": {
@@ -514,7 +514,8 @@ def account_grants(
         E.id, independent.label("independent"), KEEPER.label("department"),
     ).order_by(None).cte("accounts").prefix_with("MATERIALIZED").c
     office = E.id.table.alias().c
-    seats = select(E.id.label("seat"), office.data["department"].as_string().label("department"),
+    # Each 科 audits the ministry it is named for, and reads what that ministry reads.
+    seats = select(E.id.label("seat"), func.replace(office.data["department"].as_string(), "科", "部").label("department"),
                    *(E.data[role].label(role) for role in APPOINTMENT_ROLES)).join_from(
         E.id.table, office.id.table, (office.kind == "office") & (office.key == E.data["office"].as_string()),
     ).where(E.kind == "incumbency", held_by(READ_PEOPLE)).subquery().c

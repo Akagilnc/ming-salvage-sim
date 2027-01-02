@@ -144,21 +144,25 @@ def play_secret_order(player, steps):
 
 
 @pytest.mark.parametrize("signer, other, books", [
-    ("郭允厚", "崔呈秀", ("region", "fiscal", "account")), ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ()),
+    ("郭允厚", "崔呈秀", ("region", "fiscal", "account")), ("段国璋", "郭允厚", ("region", "fiscal", "account")),
+    ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ("army",)),
+    ("张文郁", "郭允厚", ("building",)), ("郭兴言", "郭允厚", ("building",)), ("来宗道", "郭允厚", ()),
 ])
 def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
-    """The ministries of revenue and war each open their own books, a censor neither; nobody reads what no book holds."""
+    """The ministries of revenue, war and works open their own books, and so does the 科 over each; rites has none of these."""
     court = player.client.app.state.web.game.court
     done_in_secret = play_secret_order(player, steps)
     player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
     player.settle()
-    figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "fiscal": ("value", 12.75), "account": ("taels", 7_654_321)}
+    figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "fiscal": ("value", 12.75),
+               "building": ("maintenance", 2.25), "account": ("taels", 7_654_321)}
     pin(court, "region", 陕西={
         "registered_land": 4321.25, "hidden_land": 1234.56, "embezzlement_rate": 0.2718, "transit_loss_rate": 0.1414,
         "on_restore": {"fiscal": {"corruption": 30}},
     })
     pin_store(court, "陕西", C_中饱=3.2178)
     pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
+    pin(court, "building", 崇文门钞关={"maintenance": 2.25, "risk": 77})
     pin(court, "fiscal", **{DUE: {"value": 12.75, "account": "国库"}, MENDING: {"account": "国库"}})
     pin(court, "account", 国库={"taels": 7_654_321, "known_to": []})
     pin(court, "person", **{other: {"taels": 876_543}})
@@ -166,7 +170,7 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
 
     def look():
         return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
-            ("region", "陕西"), ("army", ARMY), ("fiscal", DUE), ("account", "国库"), ("person", other), ("army", None),
+            ("region", "陕西"), ("army", ARMY), ("fiscal", DUE), ("building", "崇文门钞关"), ("account", "国库"), ("person", other), ("army", None),
             ("fiscal", MENDING), ("fiscal", LOSS))]
 
     def review(messages):
@@ -187,18 +191,18 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
     assert not [hidden for hidden in (
         "hidden_land", "1234.56", "隐田", "C_中饱", "3.2178", "中饱率", "漂没率", "0.2718", "0.1414", "corruption",
-        "actual_manpower", ": 61237", "876543", LOSS, *done_in_secret,
+        "actual_manpower", ": 61237", "876543", LOSS, '"risk"', *done_in_secret,
     ) if hidden in material]
-    *shut, vault, colleague = returns(sent)[:5]
-    seat, *after, refusal = returns(sent)[8:]
-    assert [*shut, after[7]] == [{"status": "not_found"}] * 4
-    assert ("entities" in after[6]) == ("fiscal" in books)
-    assert (ARMY in {row["key"] for row in after[5].get("catalogue", ())}) == ("army" in books)
+    *shut, vault, colleague = returns(sent)[:6]
+    seat, *after, refusal = returns(sent)[9:]
+    assert [*shut, after[8]] == [{"status": "not_found"}] * 5
+    assert ("entities" in after[7]) == ("fiscal" in books)
+    assert (ARMY in {row["key"] for row in after[6].get("catalogue", ())}) == ("army" in books)
     assert vault["entities"][0]["data"] == {"name": "国库"}
     seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
-            for kind, page in zip(figures, after[:4], strict=True)}
+            for kind, page in zip(figures, after[:5], strict=True)}
     assert seen == {kind: figure if kind in books else None for kind, (_, figure) in figures.items()}
-    assert after[4] == colleague and "dossier" not in colleague["entities"][0]["data"]
+    assert after[5] == colleague and "dossier" not in colleague["entities"][0]["data"]
     assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
     assert [(row["key"], "dossier" in row["data"]) for row in seat["context"]["linked"]["state"]] == [("郭允厚", signer == "郭允厚")]
     assert list(refusal) == ["refused"]
