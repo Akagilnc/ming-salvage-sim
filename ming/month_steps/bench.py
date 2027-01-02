@@ -46,7 +46,7 @@ class Bench(Materials):
     numeric: ClassVar[bool] = True
     calendar: UUID
     pending: dict[UUID, Task]
-    refused: set[UUID] = field(default_factory=set[UUID])
+    refused: dict[UUID, Unhandled] = field(default_factory=dict[UUID, Unhandled])
 
     def propose(self, task: Task, rows: list[Any]) -> dict[str, Any]:
         if self.court.read.game_over() is not None:
@@ -78,10 +78,23 @@ class Bench(Materials):
             "current": None if found["type"] == "missing" else found["input"], "expected": found["msg"],
             "action": "照 expected 改好这一处，重交这一件。",
         } for found in error.errors(include_url=False, include_context=False)]
-        if item not in self.refused:
-            self.refused.add(item)
-            return {"refused": reason, "next": "照 action 改交一次。"}
         failure = Unhandled(model_text=json.dumps(raw, ensure_ascii=False), failure_point=json.dumps(reason, ensure_ascii=False))
+        if item not in self.refused:
+            self.refused[item] = failure
+            return {"refused": reason, "next": "照 action 改交一次。"}
+        self.give_up(task, failure)
+        return {"refused": reason, "unhandled": True}
+
+    def close(self) -> None:
+        """What the model left: a refused item it never corrected and a decree it never mentioned are unhandled."""
+        for item, task in list(self.pending.items()):
+            if failure := self.refused.get(item):
+                self.give_up(task, failure)
+            elif task.entity.kind == "decree":
+                self.give_up(task, Unhandled(model_text="", failure_point="本组收尾时未提此旨。"))
+
+    def give_up(self, task: Task, failure: Unhandled) -> None:
+        item = task.entity.id
         date = self.court.read.calendar().data
         self.court.record(item, [
             ("refused", {"result": failure.model_dump(), "date": date}), ("unhandled", {"date": date}),
@@ -89,13 +102,12 @@ class Bench(Materials):
              {"secret": task.secret, "ask": None, "proposal": "", "unhandled": True, "date": date}),
         ])
         del self.pending[item]
-        return {"refused": reason, "unhandled": True}
 
 
 async def declare(ctx: RunContext[Bench], items: list[Annotated[
     Any, PlainValidator(lambda value: value, json_schema_input_type=Submission),
 ]]) -> dict[str, Any]:
-    """批交本线事项，每项用输入 id，declaration 只属本件。recorded 已入真账，不可重交；可分批交齐。"""
+    """批交本线事项，每项用输入 id，declaration 只属本件。recorded 已入真账，不可重交；可分批交。"""
     bench = ctx.deps
     batch: dict[str, list[Any]] = defaultdict(list)
     for raw in items:

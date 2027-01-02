@@ -445,7 +445,7 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     assert {f["entity_id"] for f in kinds(ledger, "unhandled")} == set(kept)
 
 
-@pytest.mark.parametrize("repair", [True, False])
+@pytest.mark.parametrize("repair", [True, False, None], ids=["corrected", "wrong again", "left"])
 def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, game_db, audit, repair):
     draw = stock(audit(game_db), "节慎库") - 10
 
@@ -460,7 +460,7 @@ def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, 
         # First call omits `second` and submits an invalid `first`; `second` stays cleanly in remaining.
         return [[("declare", {"items": [{"id": key, "declaration": d} for key, d in batch.items()]})] for batch in (
             {opening: start, other: pay(7), first: NOT_ALLOWED},
-            {first: grant if repair else NOT_ALLOWED, second: grant})]
+            {**({} if repair is None else {first: grant if repair else NOT_ALLOWED}), second: grant})]
 
     script = ToolScript(rounds)
     steps["work"] = script.model()
@@ -471,14 +471,15 @@ def test_partial_batch_declare_leaves_unmentioned_items_unharmed(player, steps, 
     initial, final = next(r for r in script.results if opening in r[0])
     assert initial[opening]["recorded"] and initial[other]["recorded"] and "next" in initial[first]
     assert second not in initial
-    assert final[first].get("recorded", False) is repair
+    assert final.get(first, {}).get("recorded", False) is bool(repair)
     assert final[second]["recorded"]
     assert [(r["paid"], r["limit_reason"]) for r in final[second]["result"] if "paid" in r] == [
         (0, "balance") if repair else (10, None)]
     ledger = audit(game_db)
     with sqlite3.connect(game_db) as connection:
         assert [row[0] for row in connection.execute("SELECT entity_id FROM facts WHERE kind='worked' ORDER BY position")] == [
-            key.replace("-", "") for key in (opening, other, first, second)]
+            key.replace("-", "") for key in (opening, other, *((second, first) if repair is None else (first, second)))]
+    assert [json.loads(f["detail"]["result"]["model_text"])["declaration"] for f in kinds(ledger, "refused")] == ([] if repair else [NOT_ALLOWED])
     assert [(f["detail"]["item_id"], f["detail"]["actual"]) for f in kinds(ledger, "received")] == [
         (opening, draw), (other, 7), *([(first, 10), (second, 0)] if repair else [(second, 10)])]
 
@@ -672,6 +673,27 @@ def test_a_closed_affair_comes_back_only_while_it_holds_silver(player, steps):
         assert desk["filled"] and not desk["echoes"]
         given.append(({i["key"] for group in work.inputs[start:] for i in group["items"] if i["kind"] == "事务"}, on_the_road))
     assert given == [(set(places), [3]), ({"京案", "远案"}, [3]), ({"远案"}, [3])]
+
+
+def test_what_the_work_leaves_out_is_not_asked_for_again(player, steps, game_db, audit):
+    player.submit_facts([fact("affair", "北案", create=True)])
+    player.night(decree("甲旨。"), decree("乙旨。"))
+    stray = str(uuid4())
+    work = ToolScript(lambda given: [[("declare", {"items": [{"id": id, "declaration": {"facts": []}} for id in (i["id"], stray)]})]
+                                     for i in given["items"] if i.get("text") == "甲旨。"])
+    brief = worlds()
+    steps["work"], steps["world"] = work.model(), brief.model()
+    state = player.press()
+    assert state["failure"] is None and state["desk"]["filled"]
+    ledger = audit(game_db)
+    done, left = (next(e["id"] for e in ledger["entities"] if e["data"].get("text") == text) for text in ("甲旨。", "乙旨。"))
+    # An item the front was not given is refused.
+    assert [(r[done].get("recorded"), "refused" in r[stray]) for round_ in work.results for r in round_] == [(True, True)]
+    # A decree passed over is told as undone; an affair with nothing to tell is simply not mentioned.
+    assert {f["entity_id"] for f in kinds(ledger, "unhandled")} == {left}
+    assert {i["id"]: i["unhandled"] for given in brief.inputs for i in given["items"]} == {done: False, left: True}
+    player.press()
+    assert [i["key"] for given in work.inputs for i in given["items"] if i["kind"] == "事务"] == ["北案"] * 2
 
 
 def test_one_writer_answers_the_items_and_tells_the_rest_of_the_world(player, steps):
