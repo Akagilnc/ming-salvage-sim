@@ -175,6 +175,7 @@ def settle_surroundings(content):
             person.update(PEOPLE.get(person["name"], {}))
     with rewriting(content, "events") as events:
         for event in events:
+            event["open_window"] = True
             event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))
             event["trigger_gate"].update({key: GATES[key] for key in GATES.keys() & event["trigger_gate"].keys()} | LEVIED.get(event["title"], {}))
     with rewriting(content, "distance_graph") as graph:

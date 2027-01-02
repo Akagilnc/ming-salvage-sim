@@ -42,13 +42,15 @@ def court(player: Player) -> Court:
 @pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_every_gate_resolves_on_opening(player, court: Court):
     events = court.read.entities("audit", kind="historical_event")
-    # At the last opening date every gate is read, even behind a failing prerequisite.
-    year, month = max((e.data["trigger_year"], e.data["trigger_month"]) for e in events)
-    court.record(court.read.calendar().id, [("changed", {})], previous_month({"year": year, "month": month}))
-    assert press(player)[0]
+    # In the month each event opens its gate is read, even behind a failing prerequisite.
+    for year, month in sorted({(e.data["trigger_year"], e.data["trigger_month"]) for e in events}):
+        for engine in (False, True):
+            court.read.events_due({"year": year, "month": month}, engine=engine)
     names = {(row.kind, row.key) for row in court.read.entities("audit")}
     for event in events:
-        for ref in event.data.get("related", []):
+        # Each stays open for good or names its last year.
+        assert ("open_window" in event.data) != ("trigger_end_year" in event.data)
+        for ref in [*event.data.get("related", []), *event.data.get("effect_on_trigger", {})]:
             assert tuple(ref.split(".")) in names
         for key, (_, target) in event.data["trigger_gate"].items():
             assert tuple(key.split(".")[:2]) in names
@@ -126,6 +128,22 @@ def test_the_engine_brings_about_its_own_events_once(player, court: Court):
     assert not plagues.keys() & {e["entity"] for e in given.get("due_events", [])}
     assert not plagues.keys() & press(player)[0]
     assert books() == struck
+
+
+def test_an_event_past_its_last_year_no_longer_happens(player, court: Court):
+    last = NOVEMBER["year"]
+    lasting = {"open_window": None, "trigger_end_year": last}
+    authored(court, "旧议", **lasting)
+    authored(court, "常议")
+    for key in ("迟疫", "常疫"):
+        authored(court, key, auto_trigger=True, effect_on_trigger={}, trigger_year=last + 1, trigger_month=1,
+                 **(lasting if key == "迟疫" else {}))
+    for year, month, offered in ((last, 11, {"旧议", "常议"}), (last, 12, {"旧议", "常议"}), (last + 1, 1, {"常议"})):
+        assert press(player)[0] & {"旧议", "常议"} == offered, (year, month)
+    states = {row.key: row.data.get("terminal_state") for row in court.read.entities(
+        "audit", kind="historical_event", key=["旧议", "常议", "迟疫", "常疫"])}
+    # Nothing is written of what has lapsed.
+    assert states == {"旧议": None, "常议": None, "迟疫": None, "常疫": "已发"}
 
 
 @pytest.fixture

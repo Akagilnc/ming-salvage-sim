@@ -45,7 +45,8 @@ def events_due(
     """The events that may happen now and what they turn on: the model's to decide, or the engine's."""
     pending = [e for e in events if e.data.get("auto_trigger", False) == engine
                and not e.data.get("terminal_state")
-               and (e.data["trigger_year"], e.data["trigger_month"]) <= (date["year"], date["month"])]
+               and (e.data["trigger_year"], e.data["trigger_month"]) <= (date["year"], date["month"])
+               and (e.data.get("open_window") or date["year"] <= e.data["trigger_end_year"])]
     gates = {key for e in pending for key in e.data["trigger_gate"]}
     related = {e.key: [*(key.rpartition(".")[0] for key in e.data["trigger_gate"]), *e.data.get("related", ())]
                for e in pending}
