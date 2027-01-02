@@ -378,7 +378,9 @@ class Accounts:
             if key in armies:
                 (provincial if self.paid_by_province(armies[key]) else central).append(armies[key])
         recipients = {(e.kind, e.key): e for e in self.rows}
-        for account in self.accounts.values():
+        # A treasury that another sends to pays last, with what was sent in hand.
+        sent_to = {item.data["to_account"] for item in self.config.values() if "to_account" in item.data}
+        for account in sorted(self.accounts.values(), key=lambda account: account.key in sent_to):
             order: list[str | Item] = account.data.get("payment_order", [])
             for item in order:
                 if item == "军饷":
