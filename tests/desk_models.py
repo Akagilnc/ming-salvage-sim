@@ -18,6 +18,11 @@ def request(messages) -> dict:
     return json.loads(next(p.content for p in messages[0].parts if isinstance(p, UserPromptPart)))
 
 
+def told(records: dict) -> dict:
+    """The ledger's own reading as a model is handed it: without the data file each entity came from."""
+    return {**records, "entities": [{k: v for k, v in e.items() if k != "source"} for e in records["entities"]]}
+
+
 def returns(messages) -> list[dict]:
     return [p.content for m in messages if isinstance(m, ModelRequest) for p in m.parts if isinstance(p, ToolReturnPart)]
 

@@ -318,7 +318,7 @@ class RecordQuery:
                         self.ledger, self.identity, {"kind": kind, "night_turns": False, "ids": ids},
                         opening=self.snapshot, prepare=page,
                     )))
-                    records = (({"entities": [entity.model_dump(mode="json")], "facts": []}, None) for entity in views)
+                    records = (({"entities": [entity.told()], "facts": []}, None) for entity in views)
                 elif category == "turn":
                     records = (({"turns": [{"night_id": str(item["entity_id"]), **turn_view(item).model_dump(mode="json")}]}, item)
                                for item in self.ledger.read(page.clip(TURN_ROWS.where(F.position.in_([row["position"] for _, row in selected])))))
@@ -371,7 +371,7 @@ class RecordQuery:
                 page.source = ENTITY_ROWS.where(*selection).with_only_columns(ALIASES)
                 source = lambda _: (page.render(row) for row in aliases)
             elif cursor.text.column == "data" and entity[0] == "office" and kind in {None, "office", "incumbency"}:
-                source = lambda _: (page.render({"entities": [row.model_dump(mode="json")]}) for row in entities(
+                source = lambda _: (page.render({"entities": [row.told()]}) for row in entities(
                     self.ledger, self.identity,
                     {"kind": "office", "key": entity[1]},
                     opening=self.snapshot, prepare=page,

@@ -227,6 +227,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         returned = {p.model_response_object()["entities"][0]["key"]: p.model_response_object()
                     for m in received for p in m.parts
                     if isinstance(p, ToolReturnPart) and p.tool_name == "read_records"}
+        assert all(e.keys() == {"id", "kind", "key", "data"} for found in returned.values() for e in found["entities"])
         assert {(a["office"], a["territory"]) for a in returned["徐光启"]["entities"][0]["data"]["appointments"]} == {("户部尚书", ""), ("內承運庫掌印太监", "")}
         assert returned["郭允厚"]["entities"][0]["data"]["appointments"] == []
         assert [(e["detail"]["office"], e["detail"]["territory"], e["detail"]["holders"]) for e in returned["郭允厚"]["facts"] if e["kind"] == "displaced"] == [("户部尚书", "", ["徐光启"])]

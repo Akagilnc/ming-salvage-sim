@@ -153,10 +153,11 @@ def test_a_ruling_waits_for_every_petition_then_comes_back_as_an_answer(player, 
     assert not [g for g in work.inputs if any(i["kind"] != "天下事" for i in g["items"])] and stock(audit(game_db)) == pytest.approx(REPLAY_INNER_TREASURY, abs=1e-7) and prepared["desk"]["echoes"] == []
     answered = player.press()
     assert voices[-1]["context"]["original"][0]["note"] == "改拟银源。"
-    assert {p["id"]: (p["answer"]["disposition"], p["answer"]["note"]) for p in next(
-        i for g in work.inputs for i in g["items"] if i["kind"] == "御批"
-    )["petitions"]} == {
-        first["id"]: (None, "由户部办。"), second["id"]: ("returned", "改拟银源。")}
+    # What the redraft must say was told to its signer alone: whoever works or reports the ruling only learns it went back.
+    for given in (work.inputs, world.inputs):
+        ruling, = (i for g in given for i in g["items"] if "petitions" in i)
+        assert {p["id"]: (p["answer"]["disposition"], p["answer"].get("note")) for p in ruling["petitions"]} == {
+            first["id"]: (None, "由户部办。"), second["id"]: ("returned", None)}
     ledger = audit(game_db)
     assert [e["decree_id"] for e in answered["desk"]["echoes"]] == [kinds(ledger, "ruled")[0]["entity_id"]]
     assert worked(work) == [("御批", "毕自严")]
