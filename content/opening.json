@@ -13,7 +13,7 @@
     {"name": "新饷库", "aliases": ["新库"], "taels": 0, "department": "户部", "known_to": ["阉党"], "distinction": "户部新饷司专账，收辽饷加派与新饷杂项，专供辽东、东江、登莱、蓟津新兵与黔饷；与太仓旧饷分收分支，挪借须记账归还。", "payment_order": ["黔饷_base", "海运召买_base", "军饷"]},
     {"name": "剿饷库", "aliases": [], "taels": 0, "department": "户部", "known_to": ["阉党"], "distinction": "剿饷一项的专账；本饷未开征时无银。", "payment_order": ["军饷"]},
     {"name": "练饷库", "aliases": [], "taels": 0, "department": "户部", "known_to": ["阉党"], "distinction": "练饷一项的专账；本饷未开征时无银。", "payment_order": ["军饷"]},
-    {"name": "内库", "taels": 4400000, "department": "內承運庫", "known_to": ["阉党"], "aliases": ["内承运库", "內承運庫"], "distinction": "皇室内帑，与户部太仓军国经费、工部营缮及太仆马价专库分开。本局收皇庄、矿税与织造折银。",  "payment_order": ["内廷俸_base", "妃嫔_base", "宫廷_base", "军饷"]},
+    {"name": "内库", "taels": 4400000, "department": "內承運庫", "known_to": ["阉党"], "aliases": ["内承运库", "內承運庫"], "distinction": "皇室内帑，与户部太仓军国经费、工部营缮及太仆马价专库分开。收皇庄、矿税与织造折银。",  "payment_order": ["内廷俸_base", "妃嫔_base", "宫廷_base", "军饷"]},
     {"name": "节慎库", "aliases": ["工部节慎库"], "taels": 100000, "department": "工部", "known_to": [], "distinction": "工部营缮专库，收抽分折银、匠班银等工程收入，非户部太仓的军国通用银，亦非皇室内承运库私用。", "payment_order": ["建筑维护_base", "工程_base", "军饷"]},
     {"name": "常盈库", "aliases": ["太仆寺常盈库"], "taels": 0, "department": "太仆寺", "known_to": ["阉党"], "distinction": "太仆寺马价储备，收民间养马折银以备购马，不是太仓常赋，也非皇室内库；跨库借支须另有事实声明。", "payment_order": ["军饷"]}
   ],
