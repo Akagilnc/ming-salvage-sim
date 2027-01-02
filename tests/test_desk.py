@@ -408,13 +408,14 @@ def test_a_direct_edict_is_attempted_once_whatever_the_court_says(player, steps,
 
 NOT_ALLOWED = {"facts": [{"entity_type": "office", "entity": "三边总制", "create": True, "text": "", "changes": []}]}
 MALFORMED = {"facts": [{"entity_type": "person", "entity": "黄立极", "create": False, "text": "奉旨。"}]}
-WORDED = {"facts": [{"entity_type": "army", "entity": "京营", "create": False, "text": "士气不振。", "changes": [{"field": "morale", "value": "低落"}]}]}
+MISTYPED = [{"facts": [{"entity_type": kind, "entity": key, "create": False, "text": "", "changes": [{"field": field, "value": value}]}]}
+            for kind, key, field, value in (("army", "京营", "morale", "低落"), ("army", "京营", "morale", True), ("relationship", "旧怨", "evidence", 1))]
 
 
 @pytest.mark.parametrize("refusal", [
     (NOT_ALLOWED, NOT_ALLOWED, "facts[0].create"), (MALFORMED, MALFORMED, "declaration.facts[0].changes"),
-    (MALFORMED, NOT_ALLOWED, "declaration.facts[0].changes"), (WORDED, WORDED, "army.morale"),
-], ids=["not allowed", "malformed", "one of each", "words for a figure"])
+    (MALFORMED, NOT_ALLOWED, "declaration.facts[0].changes"), *((bad, bad, "facts[0].changes[0].value") for bad in MISTYPED),
+], ids=["not allowed", "malformed", "one of each", "words for a figure", "yes for a figure", "a figure for yes"])
 def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(player, steps, game_db, audit, refusal):
     *bad, field = refusal
 

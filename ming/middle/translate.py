@@ -50,7 +50,7 @@ _RULE_FIELDS = {
     ("region", "controlled_by"), ("army", "owner_power"),
     ("person", "location"), ("person", "travel_speed"), ("person", "status"),
     ("person", "identity_description"), ("army", "pay_account"), ("army", "payment_policy"),
-    ("building", "output_metric"), ("office", "multiple"),
+    ("building", "output_metric"), ("office", "multiple"), ("relationship", "evidence"),
 }
 _RULE_KINDS = frozenset(("account", "affair", "fiscal", "historical_event", "incumbency"))
 
@@ -79,7 +79,7 @@ def _compact_fields() -> Item:
         plain: list[str] = []
         for field, rule in rules.items():
             is_ruled = (
-                rule.mode != "value" or rule.bounds is not None or rule.numeric
+                rule.mode != "value" or rule.bounds is not None or (rule.numeric and "原样" not in rule.unit)
                 or kind in _RULE_KINDS or (kind, field) in _RULE_FIELDS
             )
             if is_ruled:
