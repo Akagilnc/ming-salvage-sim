@@ -8,7 +8,15 @@ from uuid import UUID, uuid5
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelRequest, SystemPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    SystemPromptPart,
+    UserPromptPart,
+)
 from pydantic_core import to_jsonable_python
 
 from ming.middle.court import Court
@@ -127,20 +135,25 @@ class Audience:
                 return turn.scene
         if night.closed:
             raise ValueError("night already closed")
-        self._turn = asyncio.create_task(self._generate(payload, on_delta))
+        self._turn = asyncio.create_task(self._generate(night, payload, on_delta))
         return await self._turn
 
     async def _generate(
-        self, payload: dict[str, Any], on_delta: Callable[[TextUpdate], None],
+        self, night: NightView, payload: dict[str, Any], on_delta: Callable[[TextUpdate], None],
     ) -> str:
         words = payload["words"]
         context = payload.get("context", {})
         public_decree = payload.get("public_decree", False)
         assert self._system is not None
-        # Each landed line as it happened, with whatever was looked up for it.
+        # Each landed line as it happened: its words and scene, and between them whatever was looked up.
         history: list[ModelMessage] = [self._system]
-        for line in self.court.read.facts("audit", entity_id=self.night_id, kind="exchange", date=None):
-            history.extend(ModelMessagesTypeAdapter.validate_python(line.detail["messages"]))
+        exchanges = self.court.read.facts("audit", entity_id=self.night_id, kind="exchange", date=None)
+        for turn, exchange in zip(night.turns, exchanges, strict=True):
+            history.extend([
+                ModelRequest(parts=[UserPromptPart(speech(turn.emperor_words, turn.context_label, turn.context_excerpt, turn.public_decree))]),
+                *ModelMessagesTypeAdapter.validate_python(exchange.detail["messages"]),
+                ModelResponse(parts=[TextPart(turn.scene)]),
+            ])
         count = len(self.court.read.facts("audit", entity_id=self.night_id, kind="discarded_turn", date=None))
         session = uuid5(self.night_id, f"discard:{count}") if count else self.night_id
         try:
@@ -155,7 +168,7 @@ class Audience:
                 self.night_id,
                 [("turn", {"id": payload["turn_id"], "scene": result.output, "public_decree": public_decree,
                            **{f"context_{k}": v for k, v in context.items()}}),
-                 ("exchange", {"messages": to_jsonable_python(result.new_messages())})],
+                 ("exchange", {"messages": to_jsonable_python(result.new_messages()[1:-1])})],
                 words=words,
             )
             return result.output

@@ -112,7 +112,7 @@ def turn_view(item: Item) -> TurnView:
 
 
 def read_nights(ledger: Ledger, nights: Sequence[Item], *, complete: bool = True, include_turns: bool = True) -> tuple[NightView, ...]:
-    """Complete nights serve presentation, translation and permitted reads; say() needs only the landed turns."""
+    """Complete nights serve presentation, translation and permitted reads; replay needs only speech."""
     if not nights:
         return ()
     ids = [night["id"] for night in nights]
