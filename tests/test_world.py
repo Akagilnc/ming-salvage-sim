@@ -125,26 +125,26 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
     assert verdict.detail["signer"] == "郭允厚"
 
 
-LOSS = "central_taicang_human_loss_rate"
+DUE, MENDING, LOSS = "官俸_base", "工程_base", "central_taicang_human_loss_rate"
 
 
 def play_secret_order(player, steps):
-    """A month of a secret order that touches an army and a province, and raises a corps of its own."""
-    words = {"暗中换将", "夜掘河堤", "密练新营"}
+    """A month of a secret order that touches an army, a province and an outlay, and raises a corps of its own."""
+    words = {"暗中换将", "夜掘河堤", "密练新营", "3.1416"}
     player.night(decree("密遣人往关宁、陕西。", handler="王承恩"))
     steps["work"] = works(({"secret": True}, {"facts": [
-        fact("army", ARMY, status="暗中换将"), fact("region", "陕西", human_disaster="夜掘河堤"),
+        fact("army", ARMY, status="暗中换将"), fact("region", "陕西", human_disaster="夜掘河堤"), fact("fiscal", MENDING, value=3.1416),
         fact("army", "密练新营", create=True, name="密练新营", owner_power="大明", manpower=3000),
     ]})).model()
     assert player.press()["failure"] is None
-    ledger = json.dumps([e.data for kind in ("army", "region")
+    ledger = json.dumps([e.data for kind in ("army", "region", "fiscal")
                          for e in player.client.app.state.web.game.court.read.entities("audit", kind=kind)], ensure_ascii=False)
     assert not [word for word in words if word not in ledger]
     return words
 
 
 @pytest.mark.parametrize("signer, other, books", [
-    ("郭允厚", "崔呈秀", ("region", "account")), ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ()),
+    ("郭允厚", "崔呈秀", ("region", "fiscal", "account")), ("崔呈秀", "郭允厚", ("army",)), ("许誉卿", "郭允厚", ()),
 ])
 def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     """The ministries of revenue and war each open their own books, a censor neither; nobody reads what no book holds."""
@@ -152,20 +152,22 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     done_in_secret = play_secret_order(player, steps)
     player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
     player.settle()
-    figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "account": ("taels", 7_654_321)}
+    figures = {"region": ("registered_land", 4321.25), "army": ("manpower", 70_123), "fiscal": ("value", 12.75), "account": ("taels", 7_654_321)}
     pin(court, "region", 陕西={
         "registered_land": 4321.25, "hidden_land": 1234.56, "embezzlement_rate": 0.2718, "transit_loss_rate": 0.1414,
         "on_restore": {"fiscal": {"corruption": 30}},
     })
     pin_store(court, "陕西", C_中饱=3.2178)
     pin(court, "army", **{ARMY: {"manpower": 70_123, "actual_manpower": 61_237}})
+    pin(court, "fiscal", **{DUE: {"value": 12.75, "account": "国库"}, MENDING: {"account": "国库"}})
     pin(court, "account", 国库={"taels": 7_654_321, "known_to": []})
     pin(court, "person", **{other: {"taels": 876_543}})
     sent = []
 
     def look():
         return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
-            ("region", "陕西"), ("army", ARMY), ("fiscal", LOSS), ("account", "国库"), ("person", other), ("army", None))]
+            ("region", "陕西"), ("army", ARMY), ("fiscal", DUE), ("account", "国库"), ("person", other), ("army", None),
+            ("fiscal", [MENDING, LOSS]))]
 
     def review(messages):
         sent[:] = messages
@@ -185,15 +187,15 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other, books):
     material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
     assert not [hidden for hidden in (
         "hidden_land", "1234.56", "隐田", "C_中饱", "3.2178", "中饱率", "漂没率", "0.2718", "0.1414", "corruption",
-        "actual_manpower", ": 61237", "876543", *done_in_secret,
+        "actual_manpower", ": 61237", "876543", LOSS, *done_in_secret,
     ) if hidden in material]
     *shut, vault, colleague = returns(sent)[:5]
-    seat, *after, refusal = returns(sent)[6:]
-    assert [*shut, after[2]] == [{"status": "not_found"}] * 4
+    seat, *after, refusal = returns(sent)[7:]
+    assert shut == [{"status": "not_found"}] * 3
     assert (ARMY in {row["key"] for row in after[5].get("catalogue", ())}) == ("army" in books)
     assert vault["entities"][0]["data"] == {"name": "国库"}
     seen = {kind: page["entities"][0]["data"].get(figures[kind][0]) if "entities" in page else None
-            for kind, page in zip(figures, (*after[:2], after[3]), strict=True)}
+            for kind, page in zip(figures, after[:4], strict=True)}
     assert seen == {kind: figure if kind in books else None for kind, (_, figure) in figures.items()}
     assert after[4] == colleague and "dossier" not in colleague["entities"][0]["data"]
     assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
