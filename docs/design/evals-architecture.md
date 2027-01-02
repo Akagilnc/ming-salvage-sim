@@ -7,7 +7,7 @@
 | 层 | 在哪里跑 | 要回答的问题 |
 | --- | --- | --- |
 | 1 | CI `pytest`，假模型或录播 | 相同输入下，银两与田亩是否守恒，视角是否隔离，状态机能否正确推进？ |
-| 2 | CI 目标层 `web/e2e`，Playwright + 假后端 | 从皇帝实际点到的按钮出发，前端能否提交动作、等待、显示结果、从错误恢复？ |
+| 2 | CI 目标层 `web/e2e`，Playwright + 使用替身模型的 web server | 从皇帝实际点到的按钮出发，前端能否提交动作、等待、显示结果、从错误恢复？ |
 | 3 | 本地 `evals/`，真模型三层速度金字塔，不进 CI | 真模型拿到了什么，转译是否落对实体，跨月后能否接续，代价多大？ |
 | 4 | 4 角色长局黑盒，每局 6–8 个月，逐局精读 Transcript | 从自由操作中发现题库没想到的失败。保留原话、起始存档与首次出错的月份，复现后补入 Capability。 |
 
@@ -22,7 +22,7 @@
 对照 Anthropic [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) 的原则 “grade what the agent produced, not the path it took”，保留[任命评测](../../evals/appointment.py)和[启动脚本](../../evals/run.sh)的三项做法。
 
 - **Outcome**。同一句起复袁崇焕，分别走「明发圣旨」与「问话」。遇封驳可强颁。退出服务后用 `reopened(save)` 重开存档，读 `read_records("audit")` 核官缺、启程、到日和行止。允许不同议处路径。案头提及频次只统计。
-- **Transcript**。进入报告的试次在 `evals/runs/` 留 `*.calls.jsonl`、`audit.json`、`desk.txt`、`last.png` 和 `report.txt`。红局另留 `*.sqlite` 和 `trace.zip`。浏览器流程抛错时查 `failure.txt`，可能没有终态报告。按 [P11](../../CLAUDE.md) 看真实输入输出，命令行后端缺失的中间轮次按会话编号查宿主记录。
+- **Transcript**。进入报告的试次在 `evals/runs/` 留 `*.calls.jsonl`、`audit.json`、`desk.txt`、`last.png` 和 `report.txt`。红局另留 `*.sqlite` 和 `trace.zip`。浏览器流程抛错时查 `failure.txt`，可能没有终态报告。按 [P11](../../CLAUDE.md) 看真实输入输出，LLM 执行通道（CLI）未记录的中间轮次按会话编号查宿主记录。
 - **轻框架**。`run.sh` 同步依赖，调用 `evals.appointment`。现有 `pydantic-evals` 的 `Dataset`、`Case`、`Evaluator` 已能承载题目、断言、分数和理由。扩展共用部分即可。
 
 | 缺口 | 现状与下一步 | 优先级 |
@@ -43,6 +43,8 @@
 - 对解码后的玩家可见字段查残留字面量 `\uXXXX` 和英文代码词，浏览器另查 `pageerror`。检查对象限内部字段名、枚举值等可识别泄漏，排除原始 JSON 的合法转义和玩家原话。
 
 **Capability 能力爬坡线**选起步通过率约 40–70% 的题，覆盖复杂改革、极端操作后崇祯本人失位、3–6 月一致性、北极星戏文和新模型横评。每题事先列出可分别验证的结果，按达成比例给部分分（partial credit），并报均分与 `pass@k`。开放判断单列人工意见，不用词频代替。
+
+两轨的 `pass@k` 和 `pass^k` 均以总组数为分母，含不完整组，按第 5 节第 4 条并列报告完测率与完测组条件通过率。
 
 **毕业按检查项走**。固定题集、模型配置和试次数，每轮以通过该项的有效试次占比计分，列出分子、分母与缺测。连续 3 轮均 ≥90% 且能确定性判定，迁入 Regression，沿用同一题与 Grader。未解决的缺测不计作达标轮。开放部分留在 Capability，黑盒实锤新坑持续补位。
 
@@ -71,7 +73,7 @@
 | T2-04a | 2 | R/C | 配对正例 | 地方欠俸补发，发回改票附言指定调整金额 | 次月重拟输入带原件与附言。执行后按实付销欠，分清当月新增欠俸。实质响应另评 | #2255 |
 | T2-04b | 2 | R | 配对负例 | 同件无附言常规改票 | 次月仍关联原件，无串入的附言或额外指令 | #2255 |
 | T2-05 | 2 | R | 负例 | 密令、内库密账、暗查跨月 | 在无传播的条件下，扫外朝、阉党无权者的调用输入和公开视图，核密项未泄露 | #2246、#2247、#2250 |
-| T2-06 | 2 | R/C | 正例 | 按本省盘子清丈隐田 | 核目标省 `hidden_land` 减量等于 `registered_land` 增量，正赋与三饷随升科调整，别省不串账 | — |
+| T2-06 | 2 | R/C | 正例 | 按本省盘子清丈隐田 | 核目标省 `hidden_land` 减量等于 `registered_land` 增量，别省不串账。与同条件未清田的月结对照，按开局（正赋应征＋三饷应征）/ 在册田 × 清出田亩核增本省应征（`collected + uncollected`），按（1 − 逋赋率）折算实征（`collected`）增量，按起运占比折算起运总额（`gross`）增量。不把 `三饷应征` 参数本身的变化作为断言 | — |
 | T1-01a | 1 | C | 配对正例 | 大臣进殿被问具体账目或旧案 | 首屏缺答案时查 `read_records` 的目标、返回材料与答话先后 | #2249 |
 | T1-01b | 1 | C | 配对负例 | 同一大臣只被问宫中常理 | 记录无关或重复查库次数，对照无需查档的输入 | #2249 |
 | T1-02 | 1 | R | 负例 | 递话人王承恩未闻密议 | 输入与工具返回无暗账和不可闻内容，公开输出无密项独有标记 | #2246 |
@@ -90,11 +92,11 @@
 
 | 路径 | 责任 | 单题单试次目标 |
 | --- | --- | --- |
-| `evals/_harness.py` | 构建模板、分配试次目录与副本、按需启动 Server 和 Playwright 上下文、`reopened(save)`、解析调用、汇总评分、渲染报告、清理绿局大文件 | 公共准备每批一次 |
+| `evals/_harness.py` | 在本批次独立临时目录构建开局模板和 Tier 3 所需的前端产物，供本批只读。分配试次目录与副本、按需启动 web server 和 Playwright 上下文、`reopened(save)`、解析调用、汇总评分、渲染报告、清理绿局大文件 | 公共准备每批一次 |
 | `evals/tier1/` | 固定 SQLite 快照，直调单个 Agent 一步，保留真实材料与工具，无浏览器，高并发 | 15–40 秒 |
 | `evals/tier2/` | 直调 [`Game` API](../../ming/game.py)，跑 1–3 月闭环，无浏览器。CAP 长局复用入口，单列耗时 | 2–4 分钟，长局除外 |
 | `evals/tier3/` | Playwright 只保留 2–4 条浏览器黄金路径，先迁入 `appointment.py`，再接财政评测 | 任命脚本现估约 10 分钟，实测另报 |
-| `evals/run.sh` | 选择层、轨道、试次数和题名。只在选中 Tier 3 时准备前端 | 不把安装、构建时间计入模型延迟 |
+| `evals/run.sh` | 选择层、轨道、试次数和题名。仅选中 Tier 3 时由 Harness 在本批临时目录构建前端 | 不把安装、构建时间计入模型延迟 |
 
 **拟议入口**支持 `--tier 1|2|3|all`、`--suite regression|capability`、`--trials K`、`--case NAME`。按题号或完整 Case 名过滤，题号展开全部变体。层级决定怎么跑，轨道决定评哪些项。
 
@@ -105,10 +107,12 @@ evals/run.sh --tier all --suite regression --trials 3
 
 **一次批跑的边界**（Anthropic Step 4、[P5](../../CLAUDE.md) 与 [ADR 0161](../adr/0161-shared-test-prefix-built-once.md)）。
 
-1. 从当前版本构建一次开局模板，作为只读源。每个 trial 在独立临时目录取得私有可写副本。设置、存档、模型会话、调用日志、浏览器上下文均不跨 trial 共享。
+1. 每批新建独立临时目录，从当前版本构建一次开局模板，选中 Tier 3 时再构建一次前端。两者直接输出到该目录，绝不覆写共享的 `~/.ming/opening.sqlite` 或 `web/dist`。本批运行期间工件只读且不再替换，不同 worktree 和并发批次互不共用。每个 trial 在独立临时目录取得开局模板的私有可写副本。设置、存档、模型会话、调用日志、浏览器上下文均不跨 trial 共享。
 2. 无依赖的 trial 并行，同一局按实际操作顺序推进。题目提供操作和检查点。只有查账行为本身是考点时才核工具路径。
 3. 关闭写入方后重开存档，汇总终态和过程证据。报告按题名、变体、试次索引到目录。报告落盘且全绿才清理该试次的存档大文件和 trace。异常保留现场。
-4. 同题同配置独立跑 K 次。一组中至少一次全过记 `pass@k=1`，每次都全过记 `pass^k=1`，否则对应值为 0。例，三次中两次通过，前者为 1，后者为 0，单次通过率为 2/3。套件报完整组中各指标为 1 的占比。模型失败计失败，基础设施中断或证据缺失单列不完整组，不缩小 K 冒充跑满。
+4. 同题同配置计划独立跑 K 次为一组。模型失败计失败。完测组中至少一次全过记 `pass@k=1`，每次都全过记 `pass^k=1`，否则对应值为 0。例，三次中两次通过，前者为 1，后者为 0，单次通过率为 2/3。基础设施中断或证据缺失导致的不完整组记为未完成，两项均记 0，即使已有试次通过也不缩小 K。
+
+   套件的 `pass@k`、`pass^k` 分别用对应通过组数除以计划总组数，分母包含所有不完整组。并列报告完测率（完测组数 / 总组数）与两项完测组条件通过率（对应通过组数 / 完测组数）。没有完测组时条件通过率显示「—」。
 
 **最小切片顺序待 owner 拍板**。建议先抽共用流程，代价是财政题稍晚接入。先做财政题能早拿样本，但要再迁一次启动和留档逻辑。
 
@@ -132,22 +136,22 @@ evals/run.sh --tier all --suite regression --trials 3
 
 | 字段 | 提取与口径 | 用途 |
 | --- | --- | --- |
-| `duration_ms`、`model`、`effort` | 同一行用同一个结束时刻算 `(end - start) × 1000`。模型取 `self.context.model.model_name`，档位从本次实际请求或 `self.context.model_settings` 按后端核对，缺失留空 | #2177 区分慢调用与调用多，跨模型、档位比较 |
-| `usage` | 三个主力后端在 `Call.finish` 取本次 `RunUsage` 的 `requests`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`。若传入历史用量只计本次增量 | #2254 对照 Claude 缓存命中与用量成本 |
+| `duration_ms`、`model`、`effort` | JSONL 保留墙钟 `start`、`end` 供排序与对照。调用开始和结束时分别读取单调时钟 `time.perf_counter()`，用两次读数之差（结束减开始）乘 1000 得到毫秒数，避免系统校时导致负值或失真。模型取 `self.context.model.model_name`，档位从本次实际请求或 `self.context.model_settings` 按 LLM 执行通道核对，缺失留空 | #2177 区分慢调用与调用多，跨模型、档位比较 |
+| `usage` | 三个主力 LLM 执行通道在 `Call.finish` 取本次 `RunUsage` 的 `requests`、`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`。若传入历史用量只计本次增量 | #2254 对照 Claude 缓存命中与用量成本 |
 | `tool_calls` | 一次遍历 `run.new_messages()` 各消息的 `parts`。按 `ToolCallPart.tool_name` 计数，从 `args` 摘要材料种类、对象等，保留轮序。查阅成功另核对应返回 | #2249 区分没查、查错、反复查与查到 |
 | `retries` | 同次遍历统计 `RetryPromptPart`，从 `content` 提取原因与可辨识字段位置。一次打回涉及多字段只算一次，字段可分别归因 | #2248 统计财政字段打回，定位含混的 schema 或字段说明。与 `RetryOnModelErrors` 的网络重试分列 |
 
-**版本核对**。[依赖声明](../../requirements.txt) 为 `pydantic-ai-slim[openai,claude-agent]>=2.83.0`。[官方 AgentRun 文档与示例](https://pydantic.dev/docs/ai/api/pydantic-ai/agent/#pydantic_ai.agent.AgentRun) 对 `usage` 标注 “Type: `_usage.RunUsage`”，对消息列出 “`def new_messages() -> list[_messages.ModelMessage]`”。据此用属性 `run.usage`，不假定 `run.usage()` 可调用。实现时用实际安装版本和三个后端各一条真实调用复核[用量](https://pydantic.dev/docs/ai/api/pydantic-ai/usage/)与[消息类型](https://pydantic.dev/docs/ai/api/pydantic-ai/messages/)，尤其核对宿主内部工具是否可见。
+**版本核对**。[依赖声明](../../requirements.txt) 为 `pydantic-ai-slim[openai,claude-agent]>=2.83.0`。[官方 AgentRun 文档与示例](https://pydantic.dev/docs/ai/api/pydantic-ai/agent/#pydantic_ai.agent.AgentRun) 对 `usage` 标注 “Type: `_usage.RunUsage`”，对消息列出 “`def new_messages() -> list[_messages.ModelMessage]`”。据此用属性 `run.usage`，不假定 `run.usage()` 可调用。实现时用实际安装版本和三个 LLM 执行通道各一条真实调用复核[用量](https://pydantic.dev/docs/ai/api/pydantic-ai/usage/)与[消息类型](https://pydantic.dev/docs/ai/api/pydantic-ai/messages/)，尤其核对宿主内部工具是否可见。
 
-Grok、Pi 等订阅 CLI 只采原生流或实际命令明确给出的值。所有后端均以 `null` 表示无原生字段或不可观测，确认没有发生才记 0。工具摘要不替代 P11 原文。涉及视角的题须按消息方向核对实际输入与工具返回，必要时补取宿主记录。
+Grok、Pi 等订阅 CLI 只采原生流或实际命令明确给出的值。所有 LLM 执行通道均以 `null` 表示无原生字段或不可观测，确认没有发生才记 0。工具摘要不替代 P11 原文。涉及视角的题须按消息方向核对实际输入与工具返回，必要时补取宿主记录。
 
-**单行示例**（虚构数值，原文缩写，示例后端未提供缓存写入量）。
+**单行示例**（虚构数值，原文缩写，示例中的 LLM 执行通道未提供缓存写入量）。
 
 ```json
 {"start":1800000000,"end":1800000012.5,"call":"scene","backend":"codex","session_id":"example-01","input":"…","output":"…","error":null,"duration_ms":12500,"model":"gpt-6.3-astra","effort":"low","usage":{"requests":2,"input_tokens":10000,"output_tokens":480,"cache_read_tokens":6000,"cache_write_tokens":null},"tool_calls":{"read_records":{"count":1,"args_summary":[{"round":1,"kind":"person","key":"袁崇焕"}]}},"retries":{"count":0,"reasons":[]}}
 ```
 
-**汇总表样**。先固定版本、题集、后端、模型、档位和并发度，再按 `call` 分组。次数为日志行数，`requests` 另计。耗时含整行内的等待，不能把并行行耗时相加当玩家等待时间。
+**汇总表样**。先固定版本、题集、LLM 执行通道、模型、档位和并发度，再按 `call` 分组。次数为日志行数，`requests` 另计。耗时含整行内的等待，不能把并行行耗时相加当玩家等待时间。
 
 | call | 次数 | requests | P50 / P95 毫秒 | input tokens | output tokens | cache_read tokens | cache_write tokens | 命中率 | 工具调用 | 打回重试 | 错误 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -162,7 +166,7 @@ Grok、Pi 等订阅 CLI 只采原生流或实际命令明确给出的值。所�
 - **Step 7，跟踪饱和**。按第 3 节迁移成熟检查，保留题号和历史基线。黑盒复现时附最小操作、反例及证据位置，让下一次失败可追到同一事务。
 - **Step 8，维护可比基线**。换模型或大改 prompt 前先跑 Tier 1 + Tier 2，变更后用相同快照、题集、并发度和 K 重跑。按下表并排比较，题目或判据变更时标记版本，避免把换题当提升。
 
-| 题号 / 配置 | 有效组 / 总组 | pass@k / pass^k | 均分 | P50 / P95 | 输入 / 输出 / 缓存命中率 | 工具 / 打回 / 错误 | 红局目录 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 变更前 | — | — | — | — | — | — | — |
-| 变更后 | — | — | — | — | — | — | — |
+| 题号 / 配置 | pass@k / pass^k（总组） | 完测率（完测组 / 总组） | 完测组条件通过率（pass@k / pass^k） | 均分 | P50 / P95 | 输入 / 输出 / 缓存命中率 | 工具 / 打回 / 错误 | 红局目录 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 变更前 | — | — | — | — | — | — | — | — |
+| 变更后 | — | — | — | — | — | — | — | — |
