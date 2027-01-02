@@ -60,7 +60,7 @@ def record_queries(catalogue):
 def assert_model_read_tools(received, tools, model_invocations, court, continuations):
     expected = {
         "scene": Officials(people=["王承恩"]),
-        "NightDeclaration": "world", "deliberation": "open", "work": "world", "matters": "open", "world": "open", "rumour": "public",
+        "NightDeclaration": "world", "deliberation": Officials(people=["黄立极"]), "work": "world", "matters": "open", "world": "open", "rumour": "public",
         "secret_report": Officials(people=["王承恩"]),
     }
     for name, messages in received.items():
@@ -71,8 +71,10 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 Officials(people=[person], exclude_secrets=True, drafting={"id": "world", "year": 1627, "month": 11})
                 for person in ("王体乾", "黄立极") for _ in range(len(model_invocations[name]) // 2)]
         else:
-            assert all(identity == expected[name] for identity in model_invocations[name])
-        identity = model_invocations[name][0]
+            # A review is nobody's until its signer takes his seat.
+            unseated = {str(Officials(people=[]))} if name == "deliberation" else set()
+            assert {str(i) for i in model_invocations[name]} - unseated == {str(expected[name])}
+        identity = model_invocations[name][-1]
         assert tools[name]
         assert all("read_records" in available and "read_person" not in available for available in tools[name])
         returns = [p.model_response_object() for m in messages for p in m.parts
@@ -92,11 +94,11 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                identity in ("world", "open")
+                identity in ("world", "open") or name == "deliberation"  # 黄立极 is privy to the treasury.
             )
         if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}
-            assert "satisfaction" not in factions["阉党"]
+            assert ("satisfaction" in factions["阉党"]) == (name == "deliberation")  # 黄立极's own faction.
             assert factions["东林"] == {"name": "东林"}
         if name in READERS:
             assert {row["kind"] for row in responses["empty"]["catalogue"]} >= {"office", "territory", "person"}
@@ -193,8 +195,9 @@ def test_every_model_call_reads_identity_scoped_records(game_db, steps):
             running[name] -= 1
             returned = {p.tool_call_id: p.model_response_object() for m in messages for p in m.parts
                         if isinstance(p, ToolReturnPart)}
-            if name in READERS and not returned:
+            if not returned and name in (*READERS, "deliberation"):
                 return ModelResponse(parts=[
+                    ToolCallPart("take_seat", {"name": "黄立极"}, tool_call_id="seat")] if name == "deliberation" else [
                     ToolCallPart("read_records", {"kind": kind}, tool_call_id=kind) for kind in ("account", "army")])
             if "office" in returned:
                 if name == "world":

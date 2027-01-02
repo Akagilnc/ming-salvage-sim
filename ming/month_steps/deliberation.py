@@ -14,7 +14,7 @@ from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask, gather_or_raise
 from ming.middle.night import NightView
 from ming.middle.records import Materials, read_records
-from ming.middle.view import character_input
+from ming.middle.view import Officials, character_input
 from ming.middle.watch import Watch
 from ming.month_steps.agenda import Task
 from ming.month_steps.materials import TITLES, Deliberation, linked_state, prompt
@@ -25,7 +25,21 @@ class Council(Materials):
     present: set[str]
     seats: dict[str, dict[str, list[str]]]
     prestige: int
-    links: dict[UUID, dict[UUID, tuple[str, str]]]
+    linked: dict[UUID, tuple[str, str]]
+    date: dict[str, Any]
+    signer: str = ""
+
+
+async def take_seat(ctx: RunContext[Council], name: str) -> dict[str, Any]:
+    """定下本旨由谁议处、署名，name 填 bench 所列官员的账本正名，一旨一人。返回他本人的档案、目录和本旨牵涉各方他所知的近况；此后 read_records 按他本人所知查。"""
+    council = ctx.deps
+    if name not in council.present:
+        raise ModelRetry(f"「{name}」查无正名或不在京在职、行动自由。请核对 bench，改由在京且未在途的自由官员议处。")
+    if council.signer not in ("", name):
+        raise ModelRetry(f"本旨议处官已定为{council.signer}，由他议处署名。")
+    council.signer, council.identity = name, Officials(people=[name])
+    linked = linked_state(council.court, council.linked, council.date, council.identity)
+    return prompt(council.court, council.identity, {"linked": linked}, date=council.date)
 
 
 def origin_turn(night: NightView, turn: int | str | None) -> dict[str, Any]:
@@ -52,9 +66,9 @@ class Deliberations:
         name="deliberation",
         output_type=PromptedOutput(Deliberation),
         deps_type=Council,
-        tools=[read_records],
+        tools=[take_seat, read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。先用 take_seat 定下由谁议处，再照他本人所知、立场与利害议处署名。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -77,7 +91,7 @@ class Deliberations:
         nights: dict[str, NightView] = {key: self.court.night(UUID(key)) for key in {t.entity.data["night_id"] for t in pending}}
         links = read.links([t.entity for t in pending])
         await gather_or_raise(*(self.review(
-            t, date, watch(f"echo:{t.entity.id}"), Council(self.court, "open", present, bench, prestige, links),
+            t, date, watch(f"echo:{t.entity.id}"), Council(self.court, Officials(people=[]), present, bench, prestige, links[t.entity.id], date),
             origin_turn(nights[t.entity.data["night_id"]], t.entity.data.get("turn")),
         ) for t in pending))
 
@@ -91,9 +105,7 @@ class Deliberations:
             "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": council.prestige,
             "bench": council.seats, "origin_turn": turn,
         }
-        if linked := council.links.get(decree.id):
-            context["linked"] = linked_state(self.court, linked, date, council.identity)
-        inputs = prompt(self.court, council.identity, context, date=date)
+        inputs = character_input({"date": date, "era": self.court.read.era(), "context": context})
         output = await ask(self.agent, inputs, council, self.model(), watch)
         task.verdict = {**output.model_dump(), "decision_key": decision, "date": date}
         self.court.record(decree.id, [("deliberation", task.verdict),
@@ -102,6 +114,6 @@ class Deliberations:
 
 @Deliberations.agent.output_validator
 def check_signer(ctx: RunContext[Council], output: Deliberation) -> Deliberation:
-    if output.signer not in ctx.deps.present:
-        raise ModelRetry(f"signer「{output.signer}」查无正名或不在京在职、行动自由。请核对 bench 与人物档案，改由在京且未在途的自由官员署名。")
+    if output.signer != ctx.deps.signer:
+        raise ModelRetry(f"signer「{output.signer}」未经 take_seat 定为本旨议处官。未定的先定，已定的由他署名。")
     return output

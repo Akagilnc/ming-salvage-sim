@@ -8,9 +8,9 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 from ming.middle.night import NightSetting, NightView, TurnView
 from ming.month_steps.deliberation import origin_turn
-from tests.desk_models import decree, request, worlds
+from tests.desk_models import decree, pin, pin_store, request, returns, worlds
 from tests.test_court import replaying
-from tests.test_desk import ACCEPTED, player
+from tests.test_desk import ACCEPTED, ARMY, player
 
 __all__ = ["player"]
 
@@ -108,6 +108,51 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
     assert all("黄立极" not in names for role in bench.values() for names in role.values())
     verdict, = court.read.facts("audit", kind="deliberation")
     assert verdict.detail["signer"] == "郭允厚"
+
+
+@pytest.mark.parametrize("signer, other", [("郭允厚", "许誉卿"), ("许誉卿", "郭允厚")])
+def test_review_reads_as_its_signer_alone(player, steps, signer, other):
+    court = player.client.app.state.web.game.court
+    player.night(decree("清丈陕西，核关宁兵额。", people=["郭允厚"]))
+    player.settle()
+    pin(court, "region", 陕西={"hidden_land": 1234.56})
+    pin_store(court, "陕西", C_中饱=3.2178)
+    pin(court, "army", **{ARMY: {"actual_manpower": 61_237}})
+    pin(court, "account", 国库={"taels": 7_654_321, "known_to": ["郭允厚"]})
+    sent = []
+
+    def look():
+        return [ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in (
+            ("region", "陕西"), ("army", ARMY), ("account", "国库"), ("person", other))]
+
+    def review(messages):
+        sent[:] = messages
+        verdict = {**json.loads(ACCEPTED), "signer": signer}
+        return [
+            ModelResponse(parts=look()),
+            ModelResponse(parts=[ToolCallPart("take_seat", {"name": signer})]),
+            ModelResponse(parts=look()),
+            ModelResponse(parts=[ToolCallPart("take_seat", {"name": other})]),
+            json.dumps({**verdict, "signer": other}),
+            json.dumps(verdict),
+        ][sum(isinstance(m, ModelResponse) for m in messages)]
+
+    steps["deliberation"] = replaying(review)
+    assert player.press()["failure"] is None
+    region, army, vault, colleague = before = returns(sent)[:4]
+    seat, *after = returns(sent)[4:9]
+    assert region == army == {"status": "not_found"}
+    assert after[:2] == before[:2]
+    assert vault["entities"][0]["data"] == {"name": "国库"}
+    assert after[2]["entities"][0]["data"].get("taels") == (7_654_321 if signer == "郭允厚" else None)
+    assert after[3] == colleague and "dossier" not in colleague["entities"][0]["data"]
+    assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
+    assert [row["key"] for row in seat["context"]["linked"]["state"]] == ["郭允厚"]
+    # Everything the model was sent, its own input and every lookup.
+    material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
+    assert not [figure for figure in ("1234.56", "3.2178", "61237") if figure in material]
+    verdict, = court.read.facts("audit", kind="deliberation")
+    assert verdict.detail["signer"] == signer
 
 
 def test_empty_outer_court_leaves_open_order_to_work(player, steps):

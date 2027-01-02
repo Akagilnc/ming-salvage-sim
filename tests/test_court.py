@@ -108,6 +108,10 @@ def replaying(
             raise result
         return result if isinstance(result, ModelResponse) else ModelResponse(parts=[TextPart(result)])
 
+    return streaming(reply)
+
+
+def streaming(reply) -> FunctionModel:
     async def stream_response(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         for index, part in enumerate((await reply(messages, info)).parts):
             if isinstance(part, TextPart):
@@ -116,6 +120,24 @@ def replaying(
                 yield {index: DeltaToolCall(name=part.tool_name, json_args=part.args_as_json_str(), tool_call_id=part.tool_call_id)}
 
     return FunctionModel(reply, stream_function=stream_response)
+
+
+def seated(review) -> FunctionModel:
+    """A scripted review whose signer takes his seat before the verdict is given, unless the script seats him itself."""
+    verdicts: dict[str, ModelResponse] = {}
+
+    async def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seat, signer = getattr(messages[-1].parts[-1], "tool_call_id", ""), current_run.get().ctx.deps.signer
+        if signer and seat in verdicts:
+            return verdicts.pop(seat)
+        response = await review.request(messages, None, info.model_request_parameters)
+        if signer or response.tool_calls:
+            return response
+        seat = ToolCallPart("take_seat", {"name": json.loads(response.text)["signer"]})
+        verdicts[seat.tool_call_id] = response
+        return ModelResponse(parts=[seat])
+
+    return streaming(reply)
 
 
 def record_results(queries, returned, continuations):

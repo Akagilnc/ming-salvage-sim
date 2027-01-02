@@ -39,6 +39,7 @@ from ming.__main__ import main
 from ming.middle import codex_auth, invoke
 from ming.middle.cli_model import GROK_OFF
 from ming.month_steps.bench import Bench
+from ming.month_steps.deliberation import Council
 from ming.middle.client_request import current_run
 from ming.web import create_app
 from tests.desk_models import choose_all, matter, echoed
@@ -124,6 +125,8 @@ def recorded_stream(binary: str, name: str) -> bytes | None:
 
 
 def tool_calls(deps) -> list[tuple[str, dict[str, object]]]:
+    if isinstance(deps, Council):
+        return [("take_seat", {"name": json.loads(REPLIES["deliberation"])["signer"]})]
     if not isinstance(deps, Bench):
         return []
     return [("declare", {"items": [

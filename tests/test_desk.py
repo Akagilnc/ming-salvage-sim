@@ -289,7 +289,7 @@ def test_only_the_original_signer_can_redraft_a_returned_petition(player, steps,
                                                  ("endorsed", "驳"), ("endorsed", "准")])
 def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, disposition, second):
     game_db = player.save
-    identities = []
+    identities = []  # The script is asked before the signer sits, and again as himself when the title is refused.
     steps["deliberation"] = replaying([json.dumps({**json.loads(REJECTED), "title": "题\n由"}), REJECTED,
                                       ACCEPTED if second == "准" else REJECTED], identities=identities)
     order = decree("着户部拨银，黄立极议处。", ["黄立极"])
@@ -311,7 +311,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
             if f["detail"]["source"] == "deliberation"] == [(standing["id"], refused["id"])]
     options = standing["petitions"][0]["options"]
     assert options == [DELIBERATION_OPTIONS[key].model_dump() for key in ("forced", "withdrawn", "held", "endorsed")]
-    assert identities == ["open"] * 2
+    assert identities == [Officials(people=[]), Officials(people=["黄立极"])]
     for asked, option in ((standing, list(DELIBERATION_OPTIONS).index(disposition)), (other, 0)):
         assert player.act("choose", petition=asked["petitions"][0]["id"], option=option) == 204
     player.settle()
@@ -330,7 +330,7 @@ def test_a_refused_decree_comes_back_as_a_matter(player, steps, audit, dispositi
     # Whoever writes next knows how the emperor disposed of it, and what a second review said.
     assert [(row["ruling"], row.get("verdict")) for row in request(written)["context"]["public_decrees"]
             if row["id"] == refused["id"]] == [(DELIBERATION_OPTIONS[disposition].model_dump(), second)]
-    assert identities == ["open"] * (3 if second else 2)
+    assert identities[2:] == ([Officials(people=[])] if second else [])
     ledger = audit(game_db)
     assert {e["decree_id"] for e in desk["echoes"]} == {f["entity_id"] for f in kinds(ledger, "ruled")}
     assert len(kinds(ledger, "deliberation")) == (2 if disposition == "endorsed" else 1)

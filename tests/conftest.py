@@ -29,7 +29,7 @@ from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, ToolScript, decree, matter, matters, ordered, works, worlds
 from tests.recorded import CASH, GUANNING, GUOKU_ORDER, INVALID_RECORDING, RECORDED, RECORDED_REPLIES
-from tests.test_court import configured_directory, replaying
+from tests.test_court import configured_directory, replaying, seated
 
 CALLS = {agent.name: agent for agent in (
     scene, Audience.translation, Deliberations.agent, Works.agent, Matters.agent,
@@ -58,6 +58,8 @@ class StepOverrides(UserDict):
         return configured_model(Settings(interface="chat", model=CHAT_MODEL, base_url="https://recording.test/v1"))
 
     def __setitem__(self, name, model):
+        if name == "deliberation":
+            model = seated(model)
         self.stack.enter_context(CALLS[name].override(model=model))
         if name == "work" and isinstance(script := getattr(getattr(model, "function", None), "__self__", None), ToolScript):
             tool = next(t.tools["declare"] for t in Works.agent.toolsets if hasattr(t, "tools") and "declare" in t.tools)

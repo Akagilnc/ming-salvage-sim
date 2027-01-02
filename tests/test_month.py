@@ -809,7 +809,6 @@ def test_parallel_deliberations_finish_before_any_front_works(player, steps):
     observed = {}
 
     async def review(messages):
-        assert "毕自严" in {row["key"] for row in request(messages)["context"]["linked"]["state"]}
         await asyncio.wait_for(reviewing.wait(), 5)
         return ACCEPTED
 
