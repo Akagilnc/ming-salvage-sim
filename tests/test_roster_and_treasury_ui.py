@@ -52,6 +52,34 @@ def test_waiting_badges_follow_admissions_after_month_snapshot(player):
         assert set(player.settle()["waiting_people"]) == remaining
 
 
+def test_emperor_roster(game_db):
+    with closing(Court(game_db)) as court:
+        court.record(("person", "郭允厚"), [("changed", {})], {"status": "offstage"})
+        calendar = court.read.calendar()
+        snapshot = court.read.opening_snapshot()
+        assert snapshot is not None
+        court.record(calendar.id, [("month_open", {
+            "date": calendar.data, "entities": [e.model_dump(mode="json") for e in snapshot],
+        })])
+        # Someone who turns up after the month opened is not on the emperor's roster yet.
+        court.record(("person", "新到之人"), [("created", {})], {"name": "新到之人", "status": "active"})
+        assert court.read.entities("audit", kind="person", key="新到之人")
+        shown = {p.key: p.data for p in court.read.entities("emperor", kind="person")}
+        assert shown["郭允厚"]["appointments"]
+        page = court.read.query("emperor", "person")
+        keys = {row["key"] for row in page["catalogue"]}
+        while "next" in page:
+            page = court.read.query("emperor", "person", options=(RecordScope(after=page["next"]), False))
+            keys.update(row["key"] for row in page["catalogue"])
+        assert keys == shown.keys()
+        assert "毕自严" in keys and "新到之人" not in keys
+        assert court.read.query("emperor", "person", ["新到之人"]) == {"status": "not_found"}
+        mixed = court.read.query("emperor", "person", ["毕自严", "新到之人"])
+        assert mixed == court.read.query("emperor", "person", ["毕自严", "不存在的人"])
+        known = court.read.query("emperor", "person", ["毕自严"])
+        assert [person["key"] for person in known["entities"]] == ["毕自严"]
+
+
 def test_treasury_award_credits_person(player):
     read = player.client.app.state.web.game.court.read
 
