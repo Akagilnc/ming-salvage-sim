@@ -1,5 +1,5 @@
 {
-  "_comment": "财政科目目录（数据驱动）。字段含义与单位见 ming/middle/fields.py 的 fiscal.value。改默认值改本文件并升 schema_version（新档整体 seed，不做老档差量升版）。budget_role: fixed=由 ming.middle.fiscal 遍历按 base×rate 直接落账；dynamic=省级起运/盐商等走省级收入，皇庄走 fiscal_config 基准专路，不在 fixed 遍历目录里。region=该项付出的银入哪一省库，to_account=该项付出的银入哪一库，未发记在本项 arrears。起运按定额同担逋赋，扣留后以实征为限，再扣漂没和太仓亏损；皇庄、织造、矿税及建筑银收随属地控制与逋赋率变动；盐商按全国基额、各地权重占比和实收率计入大明所辖份额。可下旨调整的科目见 ming.middle.fiscal.levers（含国库月发军饷的 central_jingyun_human_loss_rate）。account/direction/display 用于 fixed 项与「建筑维护_base」（dynamic，义务额＝当月各建筑 maintenance 合计，value 不读）入月账。order 为展示序，月账不读。",
+  "_comment": "财政科目目录（数据驱动）。字段含义与单位见 ming/middle/fields.py 的 fiscal.value。改默认值改本文件并升 schema_version（新档整体 seed，不做老档差量升版）。budget_role: fixed=由 ming.middle.fiscal 遍历按 base×rate 直接落账；dynamic=省级起运/盐商等走省级收入，皇庄走 fiscal_config 基准专路，不在 fixed 遍历目录里。region=该项付出的银入哪一省库，to_account=该项付出的银入哪一库，未发记在本项 arrears。各省所收先足三饷，次按定额解起运（起运担本省逋赋），以实征为限，扣留后再扣漂没和太仓亏损；皇庄、织造、矿税及建筑银收随属地控制与逋赋率变动；盐商按全国基额、各地权重占比和实收率计入大明所辖份额。可下旨调整的科目见 ming.middle.fiscal.levers（含国库月发军饷的 central_jingyun_human_loss_rate）。account/direction/display 用于 fixed 项与「建筑维护_base」（dynamic，义务额＝当月各建筑 maintenance 合计，value 不读）入月账。order 为展示序，月账不读。",
   "schema_version": 16,
   "items": [
     {"key": "田赋_rate",     "value": 68,  "kind": "rate", "budget_role": "dynamic", "note": "各省田赋实收率。查隐田、清丈可提高实收"},
@@ -8,7 +8,7 @@
     {"key": "练饷_rate", "value": 0, "account": "练饷库", "kind": "rate", "budget_role": "dynamic", "note": "练饷征收率"},
     {"key": "盐税_base", "value": 9.1917, "kind": "base", "budget_role": "dynamic", "note": "盐课解太仓的月度定额，岁 110.3 万两。查私盐可增收"},
     {"key": "盐税_rate", "value": 63.76, "kind": "rate", "budget_role": "dynamic", "note": "盐税实收率，由崇祯二年实收推算"},
-    {"key": "商税_base", "value": 2.2, "kind": "base", "budget_role": "dynamic", "note": "钞关关税解太仓，岁十六万一千两，扣路耗前计；崇祯二年预算，《明史》卷256毕自严传"},
+    {"key": "商税_base", "value": 2.2, "kind": "base", "budget_role": "dynamic", "note": "关税岁十六万一千两，合杂税岁十万三千两，月摊 2.2 万两；崇祯二年预算，《明史》卷256毕自严传。赃罚银另列一项"},
     {"key": "商税_rate",     "value": 100, "kind": "rate", "budget_role": "dynamic", "note": "商税实收率"},
     {"key": "皇庄_base",     "value": 12,  "kind": "base", "budget_role": "dynamic", "note": "皇庄地租月度上缴内库"},
     {"key": "皇庄_rate",     "value": 100, "kind": "rate", "budget_role": "dynamic", "note": "皇庄收益率"},
