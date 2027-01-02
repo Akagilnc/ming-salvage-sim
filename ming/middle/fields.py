@@ -21,6 +21,8 @@ class FieldRule:
 RIGID_STIPENDS = frozenset(("官俸_base", "宗室禄米_base", "内廷俸_base", "妃嫔_base"))
 RIGID_RATES = frozenset(k.removesuffix("_base") + "_rate" for k in RIGID_STIPENDS)
 RIGID_ITEMS = RIGID_STIPENDS | RIGID_RATES
+# The surtaxes, each with what a province is set down for. A region's own field stands over the settled figure.
+LEVIES = {"辽饷": "辽饷九厘基线", "剿饷": "剿饷基线", "练饷": "练饷基线"}
 
 # No inferred fields from save data: catalogue edits and new entities use this
 # same table. Unbounded state fields retain the existing pass-through behavior.
@@ -36,13 +38,13 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("affair", "status"): FieldRule("事务现状，取值见 AffairStatus。照实况记：底下的事都已平息即往事，不凭宣布了结；又起波澜记回在办。新立事务不必交，未记往事即在办。"),
     ("affair", "monthly_funding"): FieldRule("见 MonthlyFunding，落账当月即付首笔，此后按月；勿重复交 taels。停拨或到期再拨同此，改 amount 调额，零停拨。"),
     ("affair", "payment_policy"): FieldRule("付款政策，见 PaymentPolicy；不代替专款止期，欠额与当月已付由引擎写。"),
-    ("army", "pay_account"): FieldRule("军饷出自哪一库，用账本正名；写空串则由驻地省库发，驻地无省库的由国库发。"),
+    ("army", "pay_account"): FieldRule("军饷所出之库正名；写空串则由驻地省库发，无省库的由国库发。"),
     ("army", "payment_policy"): FieldRule("军饷付款政策，见 PaymentPolicy；欠饷与当月已付由引擎写。"),
     ("fiscal", "payment_policy"): FieldRule(
         "见 PaymentPolicy。官俸、宗室禄米（全国各省）、内廷俸、妃嫔只准 defer 记欠，不改额率。"
         "建筑维护_base 是建筑月度修缮养护用度。"
     ),
-    ("fiscal", "account"): FieldRule("科目所属的库，用账本正名：收入科目与三饷的 _rate 是银入何库，支出科目是何库出银（支付次序随之改排）。盐税、商税等未列 account 的不可改。"),
+    ("fiscal", "account"): FieldRule("科目所属库正名：收入科目与三饷 _rate 是银入何库，支出科目是何库出银（支付次序随之改排）。未列 account 的不可改。"),
     ("fiscal", "value"): FieldRule("科目调整后的数值。", "_base：万两/月；_rate：百分数（3.5 表示 3.5%）", numeric=True),
     ("historical_event", "terminal_state"): FieldRule("本局终态，取值见 EventState。"),
     ("historical_event", "terminal_reason"): FieldRule("历史事件的结局或缘由（非空文字）。"),
@@ -67,6 +69,7 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("building", "output_amount"): FieldRule("建筑每月满状况产出，实际乘以 condition/100。", "随 output_metric：银两为万两/月，皇威/民心为点/月", numeric=True),
     ("building", "output_metric"): FieldRule("产出计入国库、内库、皇威、民心或空字符串（无产出）。"),
     ("region", "fiscal_surcharge"): FieldRule("三饷以外的本省加派月额。", "万两/月", numeric=True),
+    **{("region", quota): FieldRule("见三饷。", numeric=True) for quota in LEVIES.values()},
     ("region", "arrears_rate"): FieldRule("省逋赋率，灾荒兵变抬高，清丈招抚压低。", "比例", "value", (0, 1), True),
     ("region", "remittance_retention"): FieldRule("奏留或截留起运比例，默认0，留本省库。", "比例", "value", (0, 1), True),
     ("region", "embezzlement_rate"): FieldRule("京运补中饱率，贪墨抬高，查办压低。", "比例", "value", (0, 1), True),
@@ -152,16 +155,13 @@ FIELDS: dict[tuple[str, str], FieldRule] = {
     ("region", "fund_transfer"): FieldRule("调拨、追赃见 RegionTransfer。region 收款入省库，不销欠俸。专款封存由 affair 代管，实发见 affair.taels。"),
     ("region", "hidden_land"): FieldRule("交清丈后尚隐万亩数，引擎同步反向调整 registered_land 守恒，按累计升科增赋。", "万亩", "value", (0, 30000), True),
     ("region", "human_disaster"): FieldRule("人祸状况文字。"),
-    ("region", "id"): FieldRule("地区标识资料，不改实体键。"),
     ("region", "kind"): FieldRule("地区类别。"),
     ("region", "military_pressure"): FieldRule("军事压力。", "量表点，原样记新值"),
     ("region", "name"): FieldRule("地区名称资料，不改实体键。"),
     ("region", "natural_disaster"): FieldRule("天灾状况文字。"),
-    ("region", "on_restore"): FieldRule("恢复控制时的设定资料，原样存储。"),
     ("region", "population"): FieldRule("地区人口。", "人"),
     ("region", "registered_land"): FieldRule("在册田亩只随 hidden_land 变动。", "万亩"),
     ("region", "status"): FieldRule("地区状态。"),
-    ("region", "tax_per_turn"): FieldRule("地区旧税额资料；实际财政由月结 fiscal 核算。", "万两/月"),
     ("region", "unrest"): FieldRule("动乱程度。", "量表点，原样记新值"),
     ("world", "name"): FieldRule("天下名称资料，不改实体键。"),
     ("dossier", "burden"): FieldRule("人物所负责任与牵累材料。"),
@@ -253,6 +253,9 @@ def field_values(
 
 
 def region_changes(data: dict[str, Any], actual: dict[str, Any], changes: dict[str, Any]) -> None:
+    for quota in LEVIES.values():
+        if changes.get(quota, 0) < 0:
+            fail(f"region.{quota}", changes[quota], "非负数，零为停征", "交本省新的月额，不交增减，重交整份。")
     if "hidden_land" in changes:
         total = float(data.get("registered_land", 0)) + float(data.get("hidden_land", 0))
         hidden = min(total, max(0.0, float(changes["hidden_land"])))

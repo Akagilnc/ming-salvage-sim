@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ming.ledger import ENTITY_COLUMNS as E, ENTITY_ROWS, Entity, Item, Ledger
 from ming.middle.calendar import CAPITAL, CAPITAL_REGION
 from ming.middle.declaration import changed_entities, Change, Fact, FiscalEnd, MonthlyFunding, PaymentPolicy
-from ming.middle.fields import FIELDS_BY_KIND, fail, field_values
+from ming.middle.fields import FIELDS_BY_KIND, LEVIES, fail, field_values
 from ming.middle.travel import load_distances, silver_journey
 from ming.middle.view import DEBT_PREFIX, EntityView, WAN as WAN
 
@@ -65,13 +65,9 @@ class RegionFiscal(FiscalData):
     def with_store(self, **balances: float) -> "RegionFiscal":
         return self.model_copy(update={"st": self.st.model_copy(update=balances)})
 
-    def assess(self, rates: dict[str, float]) -> tuple["RegionFiscal", dict[str, float]]:
+    def assess(self, rates: dict[str, float], own: Item) -> tuple["RegionFiscal", dict[str, float]]:
         base = self.meta.正赋起运基线
-        components = {
-            "辽饷": self.meta.辽饷九厘基线 * rates["辽饷"],
-            "剿饷": self.meta.剿饷基线 * rates["剿饷"],
-            "练饷": self.meta.练饷基线 * rates["练饷"],
-        }
+        components = {levy: own.get(quota, getattr(self.meta, quota)) * rates[levy] for levy, quota in LEVIES.items()}
         levies = sum(components.values())
         params = self.p.model_copy(update={"三饷应征": levies, "起运定额": max(0.0, base + levies)})
         return self.model_copy(update={"p": params}), components

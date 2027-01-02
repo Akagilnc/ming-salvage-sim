@@ -84,6 +84,37 @@ def test_nanjing_remittance_and_provincial_store(game_db, change, assessed, land
     assert region.data["fiscal"]["settle"]["st"]["省库库银"] == pytest.approx(retention.detail["retained"] - 3 - 4)
 
 
+def test_one_province_is_spared_one_surtax_until_a_later_decree_restores_it(player):
+    court, spared, other = player.client.app.state.web.game.court, "南直隶 / 南京", "浙江"
+
+    def month(*decrees):
+        if decrees:
+            player.submit_facts(decrees)
+        now = court.read.calendar().data["month"]
+        assert player.press()["failure"] is None
+        return {key: {f.detail["category"]: f.detail["amount"] for f in court.read.facts("audit", kind="monthly_income", detail={"source": key})
+                      if f.detail["date"]["month"] == now} for key in (spared, other)}
+
+    levied = month(fact("fiscal", "剿饷_rate", value=100))
+    # Each surtax comes to its own account whole but for the road: the province's quota of the two is 5.9535 and half that.
+    assert {k: levied[spared][k] for k in ("辽饷", "剿饷")} == pytest.approx({"辽饷": 5.9535 * .95 * .95, "剿饷": 5.9535 / 2 * .95 * .95})
+    exempt = {spared: {k: v for k, v in levied[spared].items() if k != "辽饷"}, other: levied[other]}
+    for decrees in ([fact("region", spared, 辽饷九厘基线=0)], []):  # The month of the decree, then one with no word of it.
+        assert month(*decrees) == {key: pytest.approx(income) for key, income in exempt.items()}
+    # A remission besides comes off its land tax alone.
+    exempt[spared]["起运"] = (8.77 - 3) * .82 * .95 * .95
+    assert month(fact("region", spared, fiscal_surcharge=-3)) == {key: pytest.approx(income) for key, income in exempt.items()}
+    assert month(fact("region", spared, 辽饷九厘基线=5.9535, fiscal_surcharge=0)) == {key: pytest.approx(income) for key, income in levied.items()}
+
+
+@pytest.mark.parametrize(("bad", "field"), [
+    (fact("region", "浙江", 辽饷九厘基线=-1), "region.辽饷九厘基线"), (fact("region", "朝鲜", 剿饷基线=1), "facts[0].entity")])
+def test_a_surtax_is_not_set_below_nothing_or_where_none_is_settled(player, bad, field):
+    with pytest.raises(AssertionError) as refused:
+        player.submit_facts([bad])
+    assert refused.value.args[0][0]["field"] == field
+
+
 @pytest.mark.parametrize("registered", [980, 0])
 def test_cleared_land_uses_opening_provincial_rate(game_db, registered):
     with closing(Court(game_db)) as court:

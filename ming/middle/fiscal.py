@@ -10,7 +10,7 @@ from ming.ledger import ENTITY_COLUMNS as E, FACT_COLUMNS as F, FACT_ROWS, Entit
 from ming.middle.view import EntityView
 from ming.middle.declaration import EntityRef
 from ming.middle.queries import FUNDED_AFFAIRS
-from ming.middle.fields import FIELDS, RIGID_ITEMS
+from ming.middle.fields import FIELDS, LEVIES, RIGID_ITEMS
 from ming.middle.money import (
     GRANT, POOLS, grant_delivery, remitting_region, ministry_loss, WAN, SETTLEMENT, RegionFiscal, Parameters, obligation as obligation,
     paid_in, payable_army as payable_army, Payment, hand_over, active_policy,
@@ -21,7 +21,6 @@ OUTPUT_SCALES = {"皇威": "imperial_prestige", "民心": "public_support"}
 OUTPUT_METRICS = ["国库", "内库", *OUTPUT_SCALES, ""]
 # Provincial taxes collected at a national rate, and the estate's own route.
 REGION_TAXES = {"salt_tax": "盐税", "commerce_tax": "商税"}
-LEVIES = ("辽饷", "剿饷", "练饷")
 ESTATE = "皇庄"
 
 
@@ -182,7 +181,7 @@ class Accounts:
         for region in self.regions_by_key.values():
             if not settling(region.data.get("fiscal", {})):
                 continue
-            settle, components = RegionFiscal.read(region).assess(rates)
+            settle, components = RegionFiscal.read(region).assess(rates, region.data)
             self.levies[region.key] = components
             self.record(
                 region, "monthly_assessment",
