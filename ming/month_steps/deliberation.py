@@ -34,9 +34,9 @@ async def take_seat(ctx: RunContext[Council], name: str) -> dict[str, Any]:
     """定下本旨由谁议处、署名，name 填 bench 所列官员的账本正名，一旨一人。返回他本人的档案、目录和本旨牵涉各方他所知的近况；此后 read_records 按他本人所知查。"""
     council = ctx.deps
     if name not in council.present:
-        raise ModelRetry(f"「{name}」查无正名或不在京在职、行动自由。请核对 bench，改由在京且未在途的自由官员议处。")
+        return {"refused": f"「{name}」查无正名或不在京在职、行动自由。请核对 bench，改由在京且未在途的自由官员议处。"}
     if council.signer not in ("", name):
-        raise ModelRetry(f"本旨议处官已定为{council.signer}，由他议处署名。")
+        return {"refused": f"本旨议处官已定为{council.signer}，由他议处署名。"}
     council.signer, council.identity = name, Officials(people=[name])
     linked = linked_state(council.court, council.linked, council.date, council.identity)
     return prompt(council.court, council.identity, {"linked": linked}, date=council.date)

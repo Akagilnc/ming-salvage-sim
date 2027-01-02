@@ -94,12 +94,12 @@ def assert_model_read_tools(received, tools, model_invocations, court, continuat
                 isinstance(identity, Officials) and "王体乾" in identity.people
             )
             assert ("taels" in next(iter(responses["treasury"].get("entities", [])), {"data": {}})["data"]) == (
-                identity in ("world", "open") or name == "deliberation"  # 黄立极 is privy to the treasury.
+                identity in ("world", "open") or any("taels" in e.data for e in court.entities(identity, kind="account", key="国库"))
             )
         if isinstance(identity, Officials) and name != "petition":
             factions = {e["key"]: e["data"] for e in responses["factions"]["entities"]}
-            assert ("satisfaction" in factions["阉党"]) == (name == "deliberation")  # 黄立极's own faction.
-            assert factions["东林"] == {"name": "东林"}
+            own = {e.data.get("faction") for e in court.entities(identity, kind="person", key=identity.people)}
+            assert {key for key, data in factions.items() if "satisfaction" in data} == own & {"阉党", "东林"}
         if name in READERS:
             assert {row["kind"] for row in responses["empty"]["catalogue"]} >= {"office", "territory", "person"}
             assert all(responses[label]["status"] == "not_found" and "names_and_aliases" not in responses[label]

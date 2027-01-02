@@ -139,18 +139,19 @@ def test_review_reads_as_its_signer_alone(player, steps, signer, other):
 
     steps["deliberation"] = replaying(review)
     assert player.press()["failure"] is None
+    # Everything the model was sent, its own input and every lookup.
+    material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
+    assert not [hidden for hidden in ("hidden_land", "1234.56", "C_中饱", "3.2178", "actual_manpower", ": 61237") if hidden in material]
     region, army, vault, colleague = before = returns(sent)[:4]
-    seat, *after = returns(sent)[4:9]
+    seat, *after, refusal = returns(sent)[4:]
     assert region == army == {"status": "not_found"}
     assert after[:2] == before[:2]
     assert vault["entities"][0]["data"] == {"name": "国库"}
     assert after[2]["entities"][0]["data"].get("taels") == (7_654_321 if signer == "郭允厚" else None)
     assert after[3] == colleague and "dossier" not in colleague["entities"][0]["data"]
     assert [(s["key"], "dossier" in s["data"]) for s in seat["speakers"]] == [(signer, True)]
-    assert [row["key"] for row in seat["context"]["linked"]["state"]] == ["郭允厚"]
-    # Everything the model was sent, its own input and every lookup.
-    material = json.dumps([p.content for m in sent for p in m.parts if p.part_kind in ("user-prompt", "tool-return")], ensure_ascii=False)
-    assert not [figure for figure in ("1234.56", "3.2178", "61237") if figure in material]
+    assert [(row["key"], "faction" in row["data"]) for row in seat["context"]["linked"]["state"]] == [("郭允厚", signer == "郭允厚")]
+    assert list(refusal) == ["refused"]
     verdict, = court.read.facts("audit", kind="deliberation")
     assert verdict.detail["signer"] == signer
 
