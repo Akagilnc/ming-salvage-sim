@@ -1,7 +1,7 @@
 {
   "meta": {
     "field_definitions": "ming/middle/fields.py 的 region 行",
-    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄旧册数在各省 fiscal 内，此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明。",
+    "note": "世界盘面：大明省份、边镇、外域、草原与藩属使用同一 regions 结构；controlled_by 表示当前控制势力。各省正赋起运基线取京边田赋岁 169.2 万两（《明史》卷256毕自严传），按 1641 年各省旧饷额（《天府广记》卷十三）的比例分派（游戏设定），settle_notes 内按《万历会计录》折算的起运数只作来源记录；北直隶、贵州免辽饷加派。关宁军、东江镇军饷不由驻地省出，原议见 ADR 0023 D2、D6（正文已移出仓库，存于提交 8fb47afdc 之前的历史），现行规则见 ADR 0168。陕西正赋应征所加四镇民运，岁970,732石两（据彭皓），按《大明会典》银88.0、粮14.3之比拆开，粮每石折银五钱，计90.3万两。本 meta 不进账本，模型读不到：settle_notes 为各省省级结算数字的出处与折算，各藩岁禄旧册数在各省 fiscal 内，此处只存出处与折算；settle_defaults 为其中 defaults 所指的通用说明，on_restore 为收复后各地的设计稿，代码未读。",
     "fiscal_schema": "fiscal JSON列：huang_tian=皇庄万亩(仅北直隶)→内库, wang_tian=藩王庄田万亩(免税), 顶层 registered_land/hidden_land=在册田/隐田万亩, salt_tax=盐税月基数万两, commerce_tax=商税月基数万两, corruption=腐败度0-100, 万历初旧册藩府岁禄=《万历会计录》所载各藩府一年禄额，不是省库每月实支",
     "settle_defaults": {
       "ming_province": {
@@ -527,6 +527,146 @@
           ]
         },
         "royal_stipends": "东江/皮岛晚于《万历会计录》成书，无宗藩禄粮。"
+      }
+    },
+    "on_restore": {
+      "建州 / 赫图阿拉": {
+        "name": "建州 / 赫图阿拉",
+        "kind": "外域",
+        "population": 900000,
+        "public_support": 45,
+        "unrest": 45,
+        "natural_disaster": "山林寒瘠",
+        "human_disaster": "女真余部未平、屯田未复",
+        "registered_land": 30,
+        "hidden_land": 25,
+        "tax_per_turn": 0,
+        "grain_security": 80,
+        "gentry_resistance": 18,
+        "military_pressure": 60,
+        "status": "复设建州卫，羁縻女真余部，明军驻守新堡，屯田未复、辽饷负担更重。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 0,
+          "corruption": 35
+        }
+      },
+      "沈阳 / 辽阳": {
+        "name": "沈阳 / 辽阳",
+        "kind": "边镇",
+        "population": 1600000,
+        "public_support": 52,
+        "unrest": 38,
+        "natural_disaster": "兵燹后田土待复",
+        "human_disaster": "辽民流亡复业、屯田与辽饷并重",
+        "registered_land": 180,
+        "hidden_land": 30,
+        "tax_per_turn": 6,
+        "grain_security": 240,
+        "gentry_resistance": 30,
+        "military_pressure": 55,
+        "status": "复设辽东都司，招抚辽人流民复业，屯田渐起，兵燹疮痍未平，辽饷压力仍重。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 4,
+          "corruption": 40
+        }
+      },
+      "察哈尔 / 漠南草原": {
+        "name": "察哈尔 / 漠南草原",
+        "kind": "草原",
+        "population": 950000,
+        "public_support": 52,
+        "unrest": 38,
+        "natural_disaster": "草场寒旱",
+        "human_disaster": "诸部内附、岁赐市赏银压国库",
+        "registered_land": 0,
+        "hidden_land": 0,
+        "tax_per_turn": 0,
+        "grain_security": 80,
+        "gentry_resistance": 12,
+        "military_pressure": 50,
+        "status": "察哈尔诸部内附，照俺答故事开互市、岁赐市赏银，羁縻不直辖。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 3,
+          "corruption": 30
+        }
+      },
+      "朝鲜": {
+        "name": "朝鲜",
+        "kind": "外域",
+        "population": 5000000,
+        "public_support": 38,
+        "unrest": 55,
+        "natural_disaster": "兵燹后民力未复",
+        "human_disaster": "李朝旧臣未平、改郡县抵抗",
+        "registered_land": 80,
+        "hidden_land": 200,
+        "tax_per_turn": 2,
+        "grain_security": 500,
+        "gentry_resistance": 70,
+        "military_pressure": 55,
+        "status": "废李氏，比照辽东设朝鲜都司或承宣司，编户征贡，李朝旧臣未平、士族抗征。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 2,
+          "corruption": 50
+        }
+      },
+      "奴儿干 / 黑龙江诸部": {
+        "name": "奴儿干 / 黑龙江诸部",
+        "kind": "外域",
+        "population": 450000,
+        "public_support": 42,
+        "unrest": 50,
+        "natural_disaster": "极寒山林",
+        "human_disaster": "女真索伦诸部羁縻不稳",
+        "registered_land": 5,
+        "hidden_land": 0,
+        "tax_per_turn": 0,
+        "grain_security": 40,
+        "gentry_resistance": 5,
+        "military_pressure": 45,
+        "status": "复奴儿干都司羁縻旧制，女真索伦诸部纳贡通互市。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 0,
+          "commerce_tax": 0,
+          "corruption": 30
+        }
+      },
+      "台湾": {
+        "name": "台湾",
+        "kind": "外域",
+        "population": 300000,
+        "public_support": 45,
+        "unrest": 40,
+        "natural_disaster": "瘴疠台风",
+        "human_disaster": "驱红毛新平、汉人海商杂处",
+        "registered_land": 35,
+        "hidden_land": 20,
+        "tax_per_turn": 2,
+        "grain_security": 60,
+        "gentry_resistance": 15,
+        "military_pressure": 45,
+        "status": "驱红毛、纳郑氏，设澎湖巡检司、台员道，初编户齐民，南洋互市归大明。",
+        "fiscal": {
+          "huang_tian": 0,
+          "wang_tian": 0,
+          "salt_tax": 2,
+          "commerce_tax": 4,
+          "corruption": 30
+        }
       }
     }
   },

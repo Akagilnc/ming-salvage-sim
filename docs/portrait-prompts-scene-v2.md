@@ -1787,6 +1787,22 @@ Composition/framing: Use a pose silhouette that cannot collapse into the same de
 
 专属负面：不要老年光头权臣、朝堂摔跤、站姿扛刀、武侠飞檐或超级英雄攀墙；不要十八世纪仪仗甲、鲜黄龙纹、欧洲板甲、奇幻巨甲；不要护军、攻城士兵、背景人群、人物剪影、第二个人、文字或伪 glyph。Do not reuse the same actor face, facial structure, beard pattern, body type, pose, head angle, gaze target, camera height, or silhouette as other portraits in this batch.
 
+#### 福临 `minister_福临.png`
+
+人物：福临，皇太极第九子，六岁继位为顺治帝，是豪格与多尔衮争位后的折中幼主。
+
+历史锚点：盛京汗帐中，小小幼主被推上汗位，周围全是空汗座、低矮甲片、帷幕和过大的器物压下来的沉重压迫感。
+
+脸部锚点：
+脸型=幼童圆小脸；额头=饱满，被过大的幼主冠压住；眉眼=幼细眉，眼睛茫然紧张；鼻梁=小而软；颧骨=儿童圆颊；嘴唇=小而微闭；下颌=圆短；胡须/发饰=无须，幼主冠帽过大；肤色=白净偏冷；皱纹/年龄纹=无皱，只有紧张眼影；神情=被巨大政治机器包围的茫然，不是成年皇帝。
+
+姿势锚点：
+身体朝向=端坐在小座正前；重心=身体小而僵，压在膝前袖中；双手位置=双手收在过长袖中，袖口垂在膝前；道具关系=小座、空汗位、无字无徽记八旗令牌形成“折中幼主”关系；视线方向=看向侧后高垂帷幕和空汗座阴影；动作类型=静坐、被推上位置，不主动发令。
+
+场景服饰：后金小王子/幼主袍，深蓝黑金线，帽饰完整但压得过大；汗帐内，巨大空汗位、宫灯、皮帐、低矮折叠甲片和帷幕阴影、无字无徽记八旗令牌，不出现人形轮廓、人脸或手。
+
+专属负面：不要画成成年皇帝，不要有胡须，不要英武骑射姿势。Do not reuse the same actor face, facial structure, beard pattern, body type, pose, or silhouette as other portraits in this batch.
+
 ## 流寇与乱世人物
 
 #### 王嘉胤 `minister_王嘉胤.png`
@@ -1866,7 +1882,7 @@ Composition/framing: Use a pose silhouette that cannot collapse into the same de
 
 专属负面：不要画成张献忠式凶猛军头，不要王嘉胤式饥民渠首，不要正面威严首领，不要出现旁侧同伙、第二个人或伸入画面的手。Do not reuse the same actor face, facial structure, beard pattern, body type, pose, or silhouette as other portraits in this batch.
 
-#### 郑成功 `minister_福松.png`
+#### 郑成功 `minister_郑成功.png`
 
 人物：郑成功，国姓爷、延平王，明郑海上统帅，以驱逐荷兰、收复台湾最具历史辨识度。
 

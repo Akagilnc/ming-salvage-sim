@@ -1,6 +1,6 @@
 {
   "meta": {
-    "note": "sources 为各人物资料的出处；未列的都是游戏设定：身份、派系、能力与在任、在籍均按开局（天启七年十月）设定。seed_guilt、summary 等正文只写开局时已有的事，后来的降清、失律、逆案定等不预坐。本 meta 不进账本，模型读不到。",
+    "note": "sources 为各人物资料的出处；未列的都是游戏设定：身份、派系、能力与在任、在籍均按开局（天启七年十月）设定。later 为开局（天启七年十月）以后的史实生卒与登场年份，historical_office 为各人曾任官职，代码都未读，备日后用；其中仁祖即李倧，郑成功即福松，福临未入人物库；seed_guilt、summary 等正文只写开局时已有的事，后来的降清、失律、逆案定等不预坐。本 meta 不进账本，模型读不到。",
     "sources": {
       "韩爌": "《明史》卷240·韩爌传：天启中被逐，崇祯元年召还；卷41·地理志山西蒲州。开局居蒲州，不在京师。所在：《明史》卷240：蒲州人；罢居原籍按游戏设定。",
       "张瑞图": "《明史》卷306·施凤来、张瑞图附传：同以礼部尚书入阁，天启六年秋入。开局在阁；尚书为兼衔，只入身份与履历，不作掌部任职（#1965 2026-10-24裁定）；其余派系、能力为游戏设定。",
@@ -226,6 +226,247 @@
       "吴尽忠": "《明熹宗实录》卷82、《国榷》卷69；月内交接、未详驻地、派系与数值按游戏设定。据实录署副总兵，国榷称总兵。宁夏防务按副将任命记。",
       "杨国栋": "《明熹宗实录》卷81、《崇祯长编》卷10；月内交接、未详驻地、派系与数值按游戏设定。",
       "尤世禄": "《崇祯长编》卷2；月内交接、未详驻地、派系与数值按游戏设定。"
+    },
+    "later": {
+      "韩爌": {
+        "historical_death_year": 1637
+      },
+      "张瑞图": {
+        "historical_death_year": 1641
+      },
+      "来宗道": {
+        "historical_death_year": 1632
+      },
+      "施凤来": {
+        "historical_death_year": 1642
+      },
+      "黄立极": {
+        "historical_death_year": 1637
+      },
+      "毕自严": {
+        "historical_death_year": 1638
+      },
+      "张缙彦": {
+        "debut_year": 1631,
+        "debut_office": "清涧知县"
+      },
+      "温体仁": {
+        "historical_death_year": 1638,
+        "historical_death_month": 7
+      },
+      "钱龙锡": {
+        "historical_death_year": 1645
+      },
+      "刘鸿训": {
+        "historical_death_year": 1634
+      },
+      "钱谦益": {
+        "historical_death_year": 1664
+      },
+      "李国普": {
+        "historical_death_year": 1632
+      },
+      "李标": {
+        "historical_death_year": 1642
+      },
+      "王在晋": {
+        "historical_death_year": 1643
+      },
+      "徐光启": {
+        "historical_death_year": 1633,
+        "historical_death_month": 10
+      },
+      "李之藻": {
+        "debut_year": 1629,
+        "debut_office": "南京太仆寺少卿",
+        "historical_death_year": 1630
+      },
+      "汤若望": {
+        "debut_year": 1630,
+        "debut_office": "历局修历",
+        "historical_death_year": 1666
+      },
+      "袁可立": {
+        "historical_death_year": 1633,
+        "historical_death_month": 10
+      },
+      "曹化淳": {
+        "historical_death_year": 1659
+      },
+      "李若琏": {
+        "historical_death_year": 1644,
+        "historical_death_month": 3
+      },
+      "祖大寿": {
+        "historical_death_year": 1656
+      },
+      "王之臣": {
+        "historical_death_year": 1631
+      },
+      "洪承畴": {
+        "historical_death_year": 1665
+      },
+      "皇太极": {
+        "historical_death_year": 1643
+      },
+      "代善": {
+        "historical_death_year": 1648
+      },
+      "莽古尔泰": {
+        "historical_death_year": 1633
+      },
+      "阿敏": {
+        "historical_death_year": 1640
+      },
+      "范文程": {
+        "historical_death_year": 1666
+      },
+      "佟养性": {
+        "historical_death_year": 1632
+      },
+      "林丹汗": {
+        "historical_death_year": 1634
+      },
+      "仁祖": {
+        "historical_death_year": 1649
+      },
+      "张维": {
+        "historical_death_year": 1638
+      },
+      "王嘉胤": {
+        "historical_death_year": 1631
+      },
+      "李自成": {
+        "debut_year": 1634,
+        "debut_month": 1,
+        "historical_death_year": 1645
+      },
+      "张献忠": {
+        "debut_year": 1631,
+        "debut_month": 1,
+        "historical_death_year": 1647
+      },
+      "吴三桂": {
+        "debut_year": 1631,
+        "debut_office": "都督指挥",
+        "historical_death_year": 1678
+      },
+      "左良玉": {
+        "debut_year": 1630,
+        "debut_office": "辽东车右营都司",
+        "historical_death_year": 1645
+      },
+      "多尔衮": {
+        "historical_death_year": 1650
+      },
+      "陈新甲": {
+        "debut_year": 1640,
+        "debut_office": "兵部尚书"
+      },
+      "傅宗龙": {
+        "debut_year": 1639,
+        "debut_office": "四川巡抚"
+      },
+      "丁启睿": {
+        "debut_year": 1640
+      },
+      "朱常瀛": {
+        "historical_death_year": 1645
+      },
+      "张延登": {
+        "historical_death_year": 1641
+      },
+      "吴甡": {
+        "historical_death_year": 1670
+      },
+      "朱燮元": {
+        "historical_death_year": 1638
+      },
+      "王尊德": {
+        "historical_death_year": 1633
+      },
+      "郑成功": {
+        "debut_year": 1645,
+        "historical_death_year": 1662
+      },
+      "张煌言": {
+        "debut_year": 1642
+      },
+      "尚可喜": {
+        "historical_death_year": 1676
+      },
+      "多铎": {
+        "historical_death_year": 1649
+      },
+      "鳌拜": {
+        "debut_year": 1634
+      },
+      "福临": {
+        "birth_year": 1638,
+        "debut_year": 1638,
+        "historical_death_year": 1661
+      },
+      "朱由榔": {
+        "debut_year": 1646
+      },
+      "韩一良": {
+        "debut_year": 1628,
+        "debut_office": "户科给事中"
+      },
+      "朱术桂": {
+        "debut_year": 1645
+      },
+      "乔允升": {
+        "historical_death_year": 1631
+      },
+      "何可纲": {
+        "historical_death_year": 1631
+      },
+      "吴襄": {
+        "historical_death_year": 1644
+      },
+      "岳托": {
+        "historical_death_year": 1639
+      },
+      "德川家光": {
+        "historical_death_year": 1651
+      }
+    },
+    "historical_office": {
+      "韩爌": {"office": "内阁大学士", "territory": ""},
+      "王绍徽": {"office": "吏部尚书", "territory": ""},
+      "毕自严": {"office": "南京户部尚书", "territory": ""},
+      "钱龙锡": {"office": "南京吏部右侍郎", "territory": ""},
+      "刘鸿训": {"office": "少詹事", "territory": ""},
+      "钱谦益": {"office": "礼部右侍郎", "territory": ""},
+      "李标": {"office": "礼部右侍郎", "territory": ""},
+      "孙承宗": {"office": "总督", "territory": "蓟辽"},
+      "徐光启": {"office": "礼部右侍郎", "territory": ""},
+      "袁可立": {"office": "巡抚", "territory": "登莱"},
+      "黄道周": {"office": "翰林院编修", "territory": ""},
+      "袁崇焕": {"office": "巡抚", "territory": "辽东"},
+      "孙传庭": {"office": "吏部稽勋清吏司郎中", "territory": ""},
+      "胡廷宴": {"office": "巡抚", "territory": "陕西"},
+      "朱燮元": {"office": "总督", "territory": "四川贵州云南湖广广西"},
+      "练国事": {"office": "监察御史", "territory": ""},
+      "瞿式耜": {"office": "知县", "territory": "吉安府永丰县"},
+      "方震孺": {"office": "巡按御史", "territory": "辽东"},
+      "梅之焕": {"office": "巡抚", "territory": "南赣"},
+      "王点": {"office": "巡抚", "territory": "山西大同镇"},
+      "王永光": {"office": "兵部尚书", "territory": ""},
+      "霍维华": {"office": "兵部尚书", "territory": ""},
+      "曹于汴": {"office": "左副都御史", "territory": ""},
+      "刘懋": {"office": "礼科给事中", "territory": ""},
+      "郑宗周": {"office": "山东道监察御史", "territory": ""},
+      "王命璇": {"office": "大理寺卿", "territory": ""},
+      "李邦华": {"office": "兵部右侍郎", "territory": ""},
+      "徐弘基": {"office": "南京守备", "territory": ""},
+      "王世钦": {"office": "总兵官", "territory": "山海关"},
+      "李卑": {"office": "游击将军", "territory": "山海关"},
+      "王洽": {"office": "巡抚", "territory": "浙江"},
+      "马世龙": {"office": "总兵官", "territory": "山海关"},
+      "刘策": {"office": "兵部右侍郎", "territory": ""},
+      "文震孟": {"office": "翰林院修撰", "territory": ""}
     }
   },
   "factions": [
