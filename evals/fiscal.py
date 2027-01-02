@@ -5,7 +5,7 @@ The player approves the ministry's loan, asks the minister of revenue how the è¾
 or knows a figure: every check compares the ledger with itself, with the captured calls, or with the engine's own
 settlement of the same books without the exemption.
 
-Run it with evals/run.sh fiscal (one game of real model calls, about ten minutes); evals/trial.py says what a run
+Run it with evals/run.sh fiscal (one game of real model calls, about six minutes); evals/trial.py says what a run
 rebuilds and keeps. This eval also keeps rounds.jsonl, every model round and tool call (the calls file holds only
 the first request and the last reply of each run), and trial.json, all that the graders read from the saves, so
 that `python -m evals.fiscal <trial directory>` grades a kept trial again without the model.
@@ -310,11 +310,11 @@ def jsonl(trial: Trial, pattern: str) -> list[Item]:
     return [json.loads(line) for file in Path(trial.directory).glob(pattern) for line in file.read_text(encoding="utf-8").splitlines()]
 
 
-def given(call: Item) -> Iterator[tuple[str, str]]:
-    """The role and text of every message a call was first sent."""
+def given(call: Item) -> Iterator[str]:
+    """The text of every message a call was first sent."""
     for message in json.loads(call["input"])["input"]:
         content = message.get("content") or ""
-        yield message.get("role", ""), content if isinstance(content, str) else "".join(part.get("text", "") for part in content)
+        yield content if isinstance(content, str) else "".join(part.get("text", "") for part in content)
 
 
 def blocks(text: str) -> Iterator[Any]:
@@ -348,9 +348,8 @@ def tools(trial: Trial) -> Iterator[tuple[str, str, float, Any, Any]]:
 def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
     """Every record a model was given, in its first request or by a tool: the role, when, the record."""
     for call in jsonl(trial, "*.calls.jsonl"):
-        for sender, text in given(call):
-            if sender != "system":
-                yield from ((call["call"], call["start"], node) for block in blocks(text) for node in nodes(block))
+        for text in given(call):
+            yield from ((call["call"], call["start"], node) for block in blocks(text) for node in nodes(block))
     for role, name, at, _, result in tools(trial):
         if name == "read_records":
             yield from ((role, at, node) for node in nodes(result))
@@ -363,7 +362,7 @@ class FiscalInputs(Evaluator[None, Trial, Any]):
     def evaluate(self, ctx: EvaluatorContext[None, Trial, Any]) -> Results:
         t, told = ctx.output, defaultdict[str, list[bool]](list)
         for call in jsonl(t, "*.calls.jsonl"):
-            told[call["call"]].append(any(FISCAL_SUBSTRATE in text for _, text in given(call)))
+            told[call["call"]].append(any(FISCAL_SUBSTRATE in text for text in given(call)))
         held = [{k: {a["taels"]} for k, a in rows(start, "account").items()} for start in (t.opened, t.settled)]
         for balances, facts in zip(held, (landed(t.opened, t.unsettled), landed(t.settled, t.records)), strict=True):
             for holder, _, d in facts:
