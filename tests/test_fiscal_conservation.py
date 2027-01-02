@@ -327,8 +327,8 @@ def test_transfers_share_live_balances_and_survive_reopening(game_db):
 
 
 @pytest.mark.parametrize("army_first", [True, False])
-@pytest.mark.parametrize("army", ["京营", "陕西边军"])
-def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army):
+@pytest.mark.parametrize(("army", "road"), [("京营", 0), ("陕西边军", .06)])
+def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army, road):
     with closing(Court(game_db)) as court:
         pin_store(court, "北直隶 / 京师", 省库库银=20)
         court.record(("account", "国库"), [("changed", {})], {"taels": 0})
@@ -340,9 +340,9 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
         before = cash(court)
         # A payment before remittance must not borrow against the later credit.
         result = land(court, pay, *([direct, remit, pay] if army_first else [remit, pay, direct]))
-        # 京运 loses 6% of the treasury payment. Direct provincial payments arrive in full.
-        gross = 2 / .94 if army_first else 10
-        local = 12 - gross * .94
+        # 京运 loses 6% of what the treasury sends out of the capital. Direct provincial payments arrive in full.
+        gross = 2 / (1 - road) if army_first else 10
+        local = 12 - gross * (1 - road)
         early, treasury = [r for r in result if r["key"] == "国库" and "paid" in r]
         assert early["paid"] == 0 and early["limit_reason"] == "balance"
         assert treasury["paid"] == pytest.approx(gross * 10000)
@@ -359,7 +359,7 @@ def test_pool_and_treasury_share_army_arrears_in_order(game_db, army_first, army
             assert data(court, "army")[army]["arrears"] == pytest.approx(local)
             court.settle_journeys(cargo["arrival_date"])
         assert data(court, "army")[army]["arrears"] == 0
-        assert before - cash(court) == pytest.approx(12 + gross * .06)
+        assert before - cash(court) == pytest.approx(12 + gross * road)
 
 
 @pytest.mark.parametrize("silver", [0, 5])

@@ -170,8 +170,9 @@ def ministry_loss(route: str, account: Item, existing: dict[tuple[str, str], Ite
     return central_loss(route, existing) if ships_silver(account) else 0.0
 
 
-def _via_jingyun(payer: Entity, recipient_kind: str) -> bool:
-    return ships_silver(payer.data) and recipient_kind == "army"
+def _via_jingyun(payer: Item, kind: str, recipient: Item) -> bool:
+    """An army's pay from the ministry goes out by road; the garrison of the capital draws it at the vault."""
+    return ships_silver(payer) and kind == "army" and recipient.get("station") != CAPITAL_REGION
 
 
 def grant_delivery(region: Entity | EntityView, paid: float, loss: float) -> tuple[Item, Item]:
@@ -205,7 +206,7 @@ def load_payment_context(
                     origins.add(CAPITAL_REGION)
                 if recipient.kind == "fiscal" and change.purpose == "当月饷":
                     expenses.add(recipient.key)
-                if _via_jingyun(entity, recipient.kind) or "region" in recipient.data and recipient.kind == "fiscal":
+                if ships_silver(entity.data) and recipient.kind == "army" or "region" in recipient.data and recipient.kind == "fiscal":
                     rates.update(loss_keys("jingyun"))
     origins.update(changed_entities((f for _, _, f in entries), "region", "fund_transfer"))
     load_distances(ledger, origins, existing)
@@ -397,10 +398,10 @@ def money_amounts(
     receipt: Item = {}
     recipient = (change.counterpart.entity_type, change.counterpart.entity) if change.counterpart else None
     rate = Decimal(0)
-    if recipient is not None and _via_jingyun(payer, recipient[0]):
+    row = projected.get(recipient) if recipient else None
+    if recipient is not None and row is not None and _via_jingyun(payer.data, recipient[0], row["data"]):
         rate = Decimal(str(central_loss("jingyun", projected)))
     delivered = None
-    row = projected.get(recipient) if recipient else None
     if recipient is not None and row is not None and (
         change.purpose == "官俸" or recipient[0] in {"army", "fiscal"} and change.purpose in {"补欠", "当月饷"}
     ):
@@ -604,7 +605,8 @@ class Payment:
         policy = active_policy(target.data, date)
         due = obligation((target.kind, target.key), existing, policy)
         prior = current_paid(target.data, date)
-        loss = ministry_loss("jingyun", existing.get(("account", account), {}).get("data", {}), existing) if target.kind == "army" else 0.0
+        payer = existing.get(("account", account), {}).get("data", {})
+        loss = central_loss("jingyun", existing) if _via_jingyun(payer, target.kind, target.data) else 0.0
         return cls(target, date, due, prior, max(0, due - prior), max(0, due * (1 - policy.defer) - prior), loss)
 
     def flow(self, account: str, category: str, available: float) -> tuple[Item, float]:
