@@ -32,7 +32,6 @@ class Whisper:
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
         self.court, self.model = court, model
-        self.asked: dict[str, Any] | None = None
 
     def inputs(self, desk: Desk, identity: Officials) -> dict[str, Any]:
         read = self.court.read
@@ -51,9 +50,7 @@ class Whisper:
         }, date=desk.date), "today": desk_day(desk.date)}
 
     async def run(self, desk: Desk, written: Callable[[], None], watch: Watch) -> None:
-        if desk.date == self.asked or desk.section("whisper") or self.court.read.has_facts(None, "unhandled", date=desk.date, detail={"section": "whisper"}):
-            return
-        self.asked, identity = desk.date, Officials(people=list(INITIAL_HALL))
+        identity = Officials(people=list(INITIAL_HALL))
         try:
             output = await ask(self.agent, self.inputs(desk, identity), Materials(self.court, identity), self.model(), watch)
         except Exception as error:

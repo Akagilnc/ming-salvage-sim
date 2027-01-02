@@ -232,12 +232,13 @@ def person_projection(dossier: Item, row: Item, identity: Identity, appointments
     data = dict(row["data"])
     if identity == "audit":
         return data
-    if identity != "world":
-        data.pop("taels", None)
+    wealth = None if identity == "world" else data.pop("taels", None)
     if isinstance(identity, Officials):
         if row["key"] in identity.people:
             data.setdefault("seed_guilt", None)
             data["dossier"] = dossier
+            if wealth is not None:
+                data["taels_wan"] = round(wealth / WAN, 1)
         else:
             data = {k: v for k, v in data.items() if k in (*PERSON_IN_SIGHT, *REPUTE)}
         data = character_input(data) if qualitative else data

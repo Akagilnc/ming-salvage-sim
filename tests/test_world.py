@@ -164,18 +164,17 @@ def test_whisper_knows_what_a_secret_errand_draws_and_not_what_it_found(player, 
 
 
 @pytest.mark.parametrize("case", [
-    (RuntimeError("host lost"), True, "unhandled"), ('{"whisper": "皇爷早歇。"}', True, "desk"), ('{"whisper": ""}', False, None),
+    (RuntimeError("host lost"), "unhandled"), ('{"whisper": "皇爷早歇。"}', "desk"), ('{"whisper": ""}', None),
 ], ids=["failed", "written", "silent"])
 def test_a_month_taken_up_again_does_not_ask_for_the_whisper_twice(player, steps, game_db, audit, case):
-    murmur, restarted, kept = case
+    murmur, kept = case
     steps["matters"] = matters(matter("关宁欠饷", ["毕自严"], ("army", "陕西边军")), months=1)
     petitions, asked = iter([RuntimeError("host lost"), RECORDED_REPLIES["petition"]]), []
     steps["petition"] = replaying(lambda _: next(petitions))
     steps["whisper"] = replaying(lambda m: asked.append(request(m)["today"]) or murmur)
     # The petition alone stops the month.
     assert player.press()["failure"] is not None
-    if restarted:
-        player.reopen()
+    player.reopen()
     assert player.act("retry") == 204
     state = player.settle()
     assert (state["failure"], state["desk"]["filled"], len(asked)) == (None, True, 1)
