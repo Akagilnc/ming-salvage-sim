@@ -119,17 +119,15 @@ class Month:
         calendar = work.calendar
         date = calendar.data
         desk = Desk(self.court.read, date)
-        # Rebuild joint fronts on resume, without reviewing or working a landed item twice.
-        resumed = desk.unanswered
+        # A landed item is neither reviewed nor worked twice on resume.
         worked = {f.entity_id for f in desk.facts["worked"]}
-        done = worked - resumed
         prior = Desk(self.court.read, closing)
-        tasks = agenda(self.court, prior, done)
-        await self.deliberations.convene([t for t in tasks if t.entity.id not in worked], closing, self.watch)
+        tasks = agenda(self.court, prior, worked)
+        pending = [t for t in tasks if t.entity.id not in worked]
+        await self.deliberations.convene(pending, closing, self.watch)
         public = {t.entity.id: t.public_order() for t in tasks if t.entity.kind == "decree" and not t.secret}
-        fronts, provinces = partition_fronts(self.court, [t for t in tasks if t.entity.id not in done])
-        pending = ({key: task for key, task in front.items() if key not in resumed} for front in fronts)
-        await gather_or_raise(*(work.run(front, self.watch(f"work:{next(iter(front))}"), public, provinces) for front in pending if front))
+        fronts, provinces = partition_fronts(self.court, pending)
+        await gather_or_raise(*(work.run(front, self.watch(f"work:{next(iter(front))}"), public, provinces) for front in fronts))
         if self.court.read.game_over() is not None:
             self.shown(date=date)
             return

@@ -105,14 +105,9 @@ class Desk:
                 if f.detail["secret"] and not f.detail["ask"] and f.entity_id not in reported]
 
     @property
-    def unanswered(self) -> set[UUID]:
-        covered = {item for f in self.section("echo") for item in (f.entity_id, *map(UUID, f.detail["folded"]))}
-        return {f.entity_id for f in self.facts["worked"] if not f.detail["secret"]} - covered
-
-    @property
     def filled(self) -> bool:
         return not self.opened or bool(
-            self.rumour and self.section("waiting") and self.facts["matters_set"] and not self.unreported and not self.unanswered
+            self.rumour and self.section("waiting") and self.facts["matters_set"] and not self.unreported
             and not any(m.missing for m in self.matters.values())
         )
 

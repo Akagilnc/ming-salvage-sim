@@ -5,6 +5,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -632,19 +633,35 @@ def assert_open(answers: list[dict], work: ToolScript, player: Player) -> None:
                         ("京营", None, None), ("魏忠贤", "retired", None), ("魏宅积欠", "在办", None), ("内库", None, None), ("毕自严", "offstage", None)}]
 
 
-def test_only_closures_not_yet_echoed_need_another_month(player, steps):
+def test_the_writer_chooses_what_to_report_from_the_items_given(player, steps):
+    player.night(decree("陕西赈灾。"), decree("乙旨。"))
+    asked = []
+
+    def brief(messages):
+        asked.append([i["id"] for i in request(messages)["items"]])
+        cited = [str(uuid4()), asked[0][0]] if len(asked) == 1 else asked[0][:1]
+        return echoed({"items": [{"id": id} for id in cited]}, together=True)
+
+    steps["world"] = replaying(brief)
+    desk = player.press()["desk"]
+    # An item nobody gave him is sent back; one he leaves out is not.
+    assert (len(asked), len(asked[0])) == (2, 2)
+    assert desk["filled"] and [e["decree_id"] for e in desk["echoes"]] == asked[0][:1]
+
+
+def test_closed_affairs_need_no_other_month_even_unreported(player, steps):
     player.submit_facts([fact("affair", "北案", create=True), fact("affair", "南案", create=True)])
     player.night(decree("核员"))
     work = works(({"kind": "夜旨"}, {"facts": [fact("affair", name, create=name == "新案", status="往事")
                                            for name in ("北案", "南案", "新案")]}))
     steps["work"] = work.model()
-    # Both affairs sit in the same front as the order that closes them. The first leads the echo, the second is folded into it.
-    steps["world"] = replaying(lambda m: echoed({"items": sorted(request(m)["items"], key=lambda i: i["kind"] != "affair")}, together=True))
-    assert player.press()["failure"] is None
+    steps["world"] = replaying(lambda m: echoed({"items": []}))
+    desk = player.press()["desk"]
+    assert desk["filled"] and not desk["echoes"]
     player.reopen()
     assert player.press()["failure"] is None
     assert [[i["key"] for i in group["items"] if i["kind"] == "事务"] for group in work.inputs
-            if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"], ["新案"]]
+            if any(i["kind"] != "天下事" for i in group["items"])] == [["北案", "南案"]]
 
 
 def test_one_writer_answers_the_items_and_tells_the_rest_of_the_world(player, steps):
