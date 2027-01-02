@@ -122,6 +122,17 @@ def recorded_declarations(case: str) -> list[str]:
     return [p.content for m in replies if isinstance(m, ModelResponse) for p in m.parts if isinstance(p, TextPart)]
 
 
+def pin(court, kind, **figures):
+    for key, changes in figures.items():
+        court.record((kind, key), [("changed", {})], changes)
+
+
+def pin_store(court, province, **balances):
+    region, = court.read.entities("audit", kind="region", key=province)
+    region.data["fiscal"]["settle"]["st"].update(balances)
+    pin(court, "region", **{province: {"fiscal": region.data["fiscal"]}})
+
+
 def submit(client, *replies):
     """Play one monthly world item at the current date, including its recorded retry."""
     court = client.app.state.web.game.court

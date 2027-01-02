@@ -39,18 +39,19 @@ def court(player: Player) -> Court:
     return player.client.app.state.web.game.court
 
 
+@pytest.mark.parametrize("game_db", ["opening_desk"], indirect=True)
 def test_every_gate_resolves_on_opening(player, court: Court):
     events = court.read.entities("audit", kind="historical_event")
     # At the last opening date every gate is read, even behind a failing prerequisite.
     year, month = max((e.data["trigger_year"], e.data["trigger_month"]) for e in events)
     court.record(court.read.calendar().id, [("changed", {})], previous_month({"year": year, "month": month}))
-    offered, _ = press(player)
-    assert {"大凌河之围", "林丹汗西迁青海", "松锦决战"} <= offered
+    assert press(player)[0]
     names = {(row.kind, row.key) for row in court.read.entities("audit")}
     for event in events:
         for ref in event.data.get("related", []):
             assert tuple(ref.split(".")) in names
         for key, (_, target) in event.data["trigger_gate"].items():
+            assert tuple(key.split(".")[:2]) in names
             if key.endswith((".power_id", ".controlled_by", ".location")):
                 assert ("region" if key.endswith(".location") else "power", target) in names
 

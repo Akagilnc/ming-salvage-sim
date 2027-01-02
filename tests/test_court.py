@@ -20,7 +20,7 @@ from ming.web import create_app
 from ming.middle.opening import CONTENT
 from ming.middle.view import Officials
 from tests.desk_models import recorded_declarations, submit, works
-from tests.recorded import ENGINEERING, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
+from tests.recorded import CASH, ENGINEERING, GUANNING, RECORDED, RECORDED_REPLIES, REPLAY_TREASURY
 
 
 GOVERNOR_TERRITORIES = sorted(
@@ -248,7 +248,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         returned = client.portal.call(
             client.app.state.web.game.court.read.read_records, Officials(people=["毕自严"]), None, ["国库", "郭允厚"],
         )
-        assert next(e["data"]["taels"] for e in returned["entities"] if e["key"] == "国库") == 3200000
+        assert next(e["data"]["taels"] for e in returned["entities"] if e["key"] == "国库") == CASH["国库"]
         assert not {"dossier", "seed_guilt", "loyalty"}.intersection(
             next(e["data"] for e in returned["entities"] if e["key"] == "郭允厚")
         )
@@ -275,7 +275,7 @@ def test_common_declaration_updates_entities_and_displaces_incumbent_atomically(
         ledger = audit(game_db)
         for name, amount in (("节慎库", 3), ("常盈库", 5)):
             assert [f["detail"]["amount"] for f in ledger["facts"] if f["kind"] == "monthly_income" and f["detail"]["account"] == name] == [amount]
-            assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == {"节慎库": 600000, "常盈库": 1200000}[name] + amount * 10000
+            assert next(e["data"]["taels"] for e in ledger["entities"] if e["kind"] == "account" and e["key"] == name) == CASH[name] + amount * 10000
         case = json.loads((RECORDED / "cabinet_wei.json").read_text())["cases"]
         for name, expected in (("chief_swap", ["施凤来"]), ("chief_exit", []), ("chief_join", ["崔呈秀"]), ("chief_invalid", ["崔呈秀"]), ("chief_vacancy", [])):
             feedback = submit(client, case[name], case[name])
@@ -430,7 +430,6 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
         "fiscal_recorded": (
             ("fiscal", "工程_base", "value", 8, 8),
             ("fiscal", "工程_rate", "value", 3.5, 3.5),
-            ("account", "国库", "taels", 123456, pytest.approx(REPLAY_TREASURY + 123456 + (ENGINEERING - 8 * 0.035) * 10_000)),
         ),
         "scale_bounds": (
             ("region", "陕西", "public_support", 30, 30),
@@ -441,7 +440,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             ("power", "后金", "satisfaction", -50, 0),
         ),
         "scale_invalid": (("region", "河南", "public_support", "bad", 40),),
-        "salary_invalid": (("army", "京营", "salary_rate", "bad", 1.0),),
+        "salary_invalid": (("army", GUANNING, "salary_rate", "bad", 2.0),),
         "maintenance_invalid": (("building", "京营火器局", "maintenance", "bad", .8),),
     }
     county = case == "provincial_county"
@@ -474,6 +473,7 @@ def test_recorded_r2_reply_lands(game_db, steps, audit, case):
             assert payment["paid"] == payment["due"]
             donations = [f["detail"] for f in ledger["facts"]
                          if f["kind"] == "changed" and "taels" in f["detail"]["actual"]]
+            assert rows["account", "国库"]["data"]["taels"] == pytest.approx(REPLAY_TREASURY + 123456 + (ENGINEERING - 8 * .035) * 10_000)
             assert [(f["nominal"]["taels"], f["actual"]["taels"], f.get("counterpart"))
                     for f in donations] == [(123456, 123456, None)]
             assert not [f for f in ledger["facts"] if f["kind"] == "received"]

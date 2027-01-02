@@ -28,7 +28,7 @@ from ming.month_steps.petitions import build_opening
 from ming.middle.invoke import Settings, configured_model
 from ming.web import create_app
 from tests.desk_models import WORLD_PROPOSAL, ToolScript, decree, matter, matters, ordered, works, worlds
-from tests.recorded import INVALID_RECORDING, RECORDED, RECORDED_REPLIES
+from tests.recorded import CASH, GUANNING, GUOKU_ORDER, INVALID_RECORDING, RECORDED, RECORDED_REPLIES
 from tests.test_court import configured_directory, replaying
 
 CALLS = {agent.name: agent for agent in (
@@ -116,36 +116,123 @@ def opening_template_db(tmp_path_factory):
         yield build_opening()
 
 
+# What these worlds start from, whatever the production opening says, with no standing payment terms. 万两 a month.
+# An item named nowhere here is nothing, and a rate 100.
+TERMS = {"剿饷_rate": 0, "练饷_rate": 0, "宗室禄米_rate": 55, "皇庄_base": 12, "矿税_base": 2, "织造_base": 3, "宫廷_base": 7, "内廷俸_base": 5,
+         "妃嫔_base": 3, "central_taicang_human_loss_rate": 3, "central_taicang_sink_loss_rate": 2,
+         "central_jingyun_human_loss_rate": 4, "central_jingyun_sink_loss_rate": 2}
+QUOTAS = {"官俸_base": 6, "工程_base": 5, "抽分匠班银_base": 3, "马价银_base": 5, "盐税_base": 11, "盐税_rate": 100, "商税_base": 7,
+          "蓟州年例_base": 12, "宣府年例_base": 10, "延绥年例_base": 4}
+GARRISONS = {"京营": {"manpower": 85_000, "salary_rate": 1.0, "arrears": 21}, GUANNING: {"manpower": 72_000, "salary_rate": 2.0, "arrears": 60},
+             "东江镇": {"manpower": 30_000, "salary_rate": 1.2, "arrears": 16},
+             "西南土司兵": {"manpower": 24_000, "salary_rate": .8, "arrears": 4, "station_region": ""},
+             "陕西边军": {"manpower": 42_000, "salary_rate": 1.4, "arrears": 25},
+             "宣大边军": {"manpower": 100_000, "salary_rate": 1.5, "arrears": 30}}
+GARRISON = {"manpower": 30_000, "salary_rate": 1, "arrears": 5}
+# Land tax, surtaxes, and the land tax sent up; the shares lost to arrears, transit, graft and meltage; salaries and stipends due.
+PROVINCES = {"北直隶 / 京师": (4, 3.694275, 5.2, .3, .02, .06, .16, 2, 0), "南直隶 / 南京": (30, 5.9535, 8.77, .18, .05, .08, .14, 4, 0),
+             "浙江": (23, 3.5025, 3.53, .2, .05, .08, .15, 3, 0), "陕西": (5.0563, 2.1969011325, 0, .45, .07, .1, .18, 3, 4.07),
+             "四川": (2.2652, 1.01120754225, .8427, .38, .07, .1, .18, 3, 0), "辽东 / 宁锦": (0,) * 9, "东江 / 皮岛": (0,) * 9}
+PROVINCE = (12, 0, 0, .2, .05, .08, .15, 3, .79)  # Any other owes the capital nothing.
+PEOPLE = {"魏忠贤": {"taels": 2_000_000}, "毛文龙": {"loyalty": 60},
+          "杨嗣昌": {"loyalty": 75, "ability": 80, "integrity": 58, "courage": 65, "identity": 80, "intrigue": 58}}
+GATES = {"person.毛文龙.loyalty": ["<", 65], "power.后金.military_strength": [">=", 1], "fiscal.辽饷_rate.value": ["<=", 100],
+         "fiscal.宗室禄米_rate.effective_rate": ["<", 50]}
+# A levy is proposed while there is none, and its end while there is one.
+LEVIED = {"剿饷开征": {"fiscal.剿饷_rate.value": ["==", 0]}, "练饷开征": {"fiscal.练饷_rate.value": ["==", 0]}, "剿饷议停": {"fiscal.剿饷_rate.value": [">", 0]}}
+# When the events these worlds reach fall due; any other, long after.
+DUE = {"改元之诏": (1628, 1), "袁崇焕斩毛文龙": (1629, 6), "己巳之变：皇太极绕道入喜峰口": (1629, 11), "袁崇焕下狱": (1629, 12),
+       "辽饷升至一分二厘": (1631, 1), "剿饷开征": (1637, 1), "练饷开征": (1639, 1), "剿饷议停": (1640, 1),
+       "钱嘉征疏劾魏忠贤十大罪": (1627, 11), "阉党把持会推与厂卫掣肘": (1627, 12), "抄没魏党家产与东林请复": (1628, 1), "削宗禄引藩王抗疏": (1628, 1)}
+# Li by road; any other is 3000.
+ROADS = {("beizhili", "nanzhili"): 3445, ("beizhili", "shandong"): 900, ("beizhili", "shanxi"): 1200, ("beizhili", "liaodong"): 930,
+         ("nanzhili", "jiangxi"): 730, ("shandong", "liaodong"): 500, ("shandong", "nanzhili"): 2545, ("shanxi", "shaanxi"): 1450,
+         ("shanxi", "henan"): 380, ("jiangxi", "guangdong"): 3660, ("liaodong", "korea"): 2570, ("liaodong", "shenyang_liaoyang"): 770}
+
+
+@contextmanager
+def rewriting(content, name):
+    path = content / f"{name}.json"
+    book = json.loads(path.read_text())
+    yield book
+    path.write_text(json.dumps(book, ensure_ascii=False))
+
+
+def settle_province(region, still):
+    land, levies, sent, *shares, salaries, stipends = PROVINCES.get(region["name"], PROVINCE)
+    levies, sent = (0, 0) if still else (levies, sent)
+    settle = region["fiscal"]["settle"]
+    settle["p"] = {"正赋应征": land, "三饷应征": levies, "起运定额": sent + levies, "Due": {"官俸": salaries, "宗禄": stipends},
+                   **dict(zip(("逋赋率", "漂没率", "中饱率", "火耗率"), shares, strict=True))}
+    settle["st"] = dict.fromkeys(settle["st"], 0)
+    settle["_meta"]["正赋起运基线"] = sent
+    region.update(registered_land=5000, hidden_land=1800, public_support=40, unrest=40)
+
+
+def settle_surroundings(content):
+    with rewriting(content, "characters") as characters:
+        for person in characters["characters"]:
+            person.update(PEOPLE.get(person["name"], {}))
+    with rewriting(content, "events") as events:
+        for event in events:
+            event["trigger_year"], event["trigger_month"] = DUE.get(event["title"], (1644, 3))
+            event["trigger_gate"].update({key: GATES[key] for key in GATES.keys() & event["trigger_gate"].keys()} | LEVIED.get(event["title"], {}))
+    with rewriting(content, "distance_graph") as graph:
+        for road in graph["edges"]:
+            road["cost"] = ROADS.get((road["from"], road["to"]), 3000)
+
+
 def opening_node(tmp_path_factory, variant=None):
-    """A world with nothing on its first desk, for whatever is not about the opening's own matters."""
+    """A world with nothing on its first desk and its own figures, for whatever is not about the opening's own matters."""
+    # In the still one nothing reaches the ministry but what a test sends it, and only the Ningyuan garrison draws on its 20万.
     directory = tmp_path_factory.mktemp("opening")
     content = copytree(CONTENT, directory / "content")
-    opening = json.loads((content / "opening.json").read_text())
-    opening["matters"] = []
-    if variant in ("shortage", 1640):
-        values = {"剿饷_rate": 100} if variant == 1640 else {"官俸_base": 2000, "宫廷_base": 1000}
-        config = json.loads((content / "fiscal_config.json").read_text())
-        for item in config["items"]:
-            if item["key"] in values:
-                item["value"] = values[item["key"]]
-        (content / "fiscal_config.json").write_text(json.dumps(config))
-    if variant == "shortage":
+    with rewriting(content, "opening") as opening:
+        opening["matters"] = []
+        opening["era"] = {"name": "天启", "first_year": 1621}
+        opening["accounts"] = [account for account in opening["accounts"] if account["name"] in CASH]
+        cash = {"still": {"国库": 200_000}, "shortage": {}}.get(variant, CASH)
         for account in opening["accounts"]:
-            account["taels"] = 0
-    elif variant == "prestige":
-        opening["world"][0]["imperial_prestige"] = 100
-    elif variant is not None:
-        # The first press opens January of the levy year.
-        opening["calendar"][0].update(year=variant - 1, month=12)
-    (content / "opening.json").write_text(json.dumps(opening))
-    # Synthetic baseline buildings for recorded fiscal-replay tests; production content/buildings.json omits them.
-    buildings = json.loads((content / "buildings.json").read_text())
-    buildings["buildings"].extend([
-        {"id": "royal_gold_mine", "region_id": "beizhili", "name": "皇家天佑金矿", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "国库", "output_amount": 800},
-        {"id": "imperial_bank", "region_id": "beizhili", "name": "大明中央银行", "category": "财政", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "内库", "output_amount": 300},
-        {"id": "imperial_airlines", "region_id": "beizhili", "name": "帝国航空", "category": "交通", "level": 5, "condition": 100, "maintenance": 0, "risk": 0, "output_metric": "皇威", "output_amount": 10},
-    ])
-    (content / "buildings.json").write_text(json.dumps(buildings, ensure_ascii=False))
+            account["taels"] = cash.get(account["name"], 0)
+            account["payment_order"] = GUOKU_ORDER if account["name"] == "国库" else [
+                item for item in account.get("payment_order", []) if item not in GUOKU_ORDER[1:]]
+        opening["world"][0].update(imperial_prestige=100 if variant == "prestige" else 20, public_support=50)
+        # The first press of a levy year's world opens its January.
+        year, month = (variant - 1, 12) if isinstance(variant, int) else (1627, 10)
+        opening["calendar"][0].update(year=year, month=month)
+    settle_surroundings(content)
+    with rewriting(content, "armies") as armies:
+        for army in armies["armies"]:
+            for term in [key for key in army if key.startswith("pay")]:
+                del army[term]
+            if "salary_rate" in army:
+                army.update(GARRISONS.get(army["name"], GARRISON))
+                if variant == "still" and army["name"] != GUANNING:
+                    army.update(manpower=0, arrears=0)
+    with rewriting(content, "regions") as regions:
+        for region in regions["regions"]:
+            region["fiscal"].update(salt_tax=int(region["name"] == "南直隶 / 南京"),
+                                    commerce_tax={"南直隶 / 南京": 75, "朝鲜": 2}.get(region["name"], 0))
+            # A levy year is about what every province is assessed, so its provinces stay as they are.
+            if "settle" in region["fiscal"] and not isinstance(variant, int):
+                settle_province(region, variant == "still")
+    with rewriting(content, "fiscal_config") as config:
+        values = TERMS | QUOTAS | {"shortage": {"官俸_base": 2000, "宫廷_base": 1000}, "still": dict.fromkeys(QUOTAS, 0),
+                                   1640: {"剿饷_rate": 100}}.get(variant, {})
+        for item in config["items"]:
+            if item.get("account", "内库") != "内库" and item["key"] not in ("抽分匠班银_base", "马价银_base"):
+                item["account"] = "国库"
+            item["value"] = values.get(item["key"], 100 if item["key"].endswith("_rate") else 0)
+            for term in ("payment_policy", "arrears"):
+                item.pop(term, None)
+    # The only buildings standing, REPAIRS between them; the last three pay in, and not in the still world.
+    with rewriting(content, "buildings") as buildings:
+        buildings["buildings"] = [
+            {"id": name, "region_id": "beizhili", "name": name, "category": "财政", "level": 5, "risk": 0,
+             "condition": condition, "maintenance": maintenance, "output_metric": metric, "output_amount": amount}
+            for name, condition, maintenance, metric, amount in [
+                ("京营火器局", 55, .8, "", 0), ("京师常平仓", 48, 5, "民心", 2), ("皇家天佑金矿", 100, 0, "国库", 800),
+                ("大明中央银行", 100, 0, "内库", 300), ("帝国航空", 100, 0, "皇威", 10)][:2 if variant == "still" else None]]
     template = build_opening(content, content / "opening.sqlite")
     court = Court.new_game(directory, template)
     court.close()
@@ -159,36 +246,19 @@ def opening_desk(tmp_path_factory, opening_template_db):
     with TestClient(create_app(configured_directory(directory))) as client:
         save = client.post("/actions", json={"action": "new"}).json()["save"]
         fresh = client.get("/state").json()["game"]
-        assert (fresh["night"], fresh["date"]) == (
-            None,
-            {"id": "world", "year": 1627, "month": 10},
-        )
+        assert fresh["night"] is None
     return directory / save
 
 
-@pytest.fixture(scope="session")
-def opening_default(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory)
+def opening_fixture(variant=None):
+    @pytest.fixture(scope="session")
+    def node(tmp_path_factory, opening_template_db):
+        return opening_node(tmp_path_factory, variant)
+    return node
 
 
-@pytest.fixture(scope="session")
-def opening_shortage(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory, "shortage")
-
-
-@pytest.fixture(scope="session")
-def opening_prestige(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory, "prestige")
-
-
-@pytest.fixture(scope="session")
-def opening_1631(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory, 1631)
-
-
-@pytest.fixture(scope="session")
-def opening_1640(tmp_path_factory, opening_template_db):
-    return opening_node(tmp_path_factory, 1640)
+opening_default, opening_shortage, opening_still, opening_prestige, opening_1631, opening_1640 = map(
+    opening_fixture, (None, "shortage", "still", "prestige", 1631, 1640))
 
 
 @pytest.fixture

@@ -29,13 +29,15 @@ def test_held_petition_is_answered_without_a_revision(player, game_db):
 
 
 def test_only_active_original_signers_redraft(player, game_db):
-    dismissed, active = player.desk["matters"][0]["petitions"]
-    for petition in (dismissed, active):
+    matters = [matter["petitions"] for matter in player.desk["matters"]]
+    dismissed = matters[0][0]["signer"]
+    for petition in sum(matters, []):
         option = next(i for i, o in enumerate(petition["options"]) if o["title"] == "发回改票")
         assert player.act("choose", petition=petition["id"], option=option) == 204
     with closing(Court(game_db)) as court:
-        court.record(("person", dismissed["signer"]), [("changed", {})], {"status": "dismissed"})
-        assert {p.detail["id"] for p in court.returned_petitions()} == {dismissed["id"], active["id"]}
-        revision, = Month(court, lambda: None).matters.returned()
-        assert revision["signers"] == [active["signer"]]
-        assert revision["revises"] == {active["signer"]: active["id"]}
+        court.record(("person", dismissed), [("changed", {})], {"status": "dismissed"})
+        assert {p.detail["id"] for p in court.returned_petitions()} == {p["id"] for p in sum(matters, [])}
+        remaining = [{p["signer"]: p["id"] for p in petitions if p["signer"] != dismissed} for petitions in matters]
+        revisions = Month(court, lambda: None).matters.returned()
+        assert sorted(sorted(r["revises"].items()) for r in revisions) == sorted(sorted(signed.items()) for signed in remaining if signed)
+        assert all(r["signers"] == [*r["revises"]] for r in revisions)
