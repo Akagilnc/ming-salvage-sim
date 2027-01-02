@@ -580,7 +580,7 @@ def fact_exposure(identity: Identity) -> ColumnElement[str]:
             (PERSONAL, case((HANDLER == E.key, "personal"), else_="hidden")),
             else_="dated",
         )
-    # A case link does not change the visibility of physical consequences.
+    # A case link does not hide a physical consequence; where a secret errand wrote it, the state shows and the text does not.
     # Person-side decree links surface through the decree entity instead.
     rules: list[tuple[ColumnElement[bool], str]] = (
         [
