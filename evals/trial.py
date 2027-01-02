@@ -11,16 +11,19 @@ import json
 import socket
 import subprocess
 import tempfile
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import uvicorn
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 from playwright.async_api import Locator, Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 from pydantic import BaseModel
+from pydantic_ai import Agent, InstrumentationSettings
 from pydantic_evals import Dataset
 from pydantic_evals.evaluators import EvaluationReason
 
@@ -166,6 +169,25 @@ def reopened(save: Path) -> Item:
         court.close()
 
 
+@contextmanager
+def rounds(directory: Path) -> Generator[None]:
+    """Write every model round and tool call to rounds.jsonl: the calls file holds only a run's first request and last reply."""
+    with (directory / "rounds.jsonl").open("w", encoding="utf-8") as file:
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(
+            out=file, formatter=lambda span: json.dumps(json.loads(span.to_json()), ensure_ascii=False) + "\n")))
+        Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))
+        try:
+            yield
+        finally:
+            Agent.instrument_all(False)
+            provider.shutdown()
+
+
+def jsonl(trial: Played, pattern: str) -> list[Item]:
+    return [json.loads(line) for file in Path(trial.directory).glob(pattern) for line in file.read_text(encoding="utf-8").splitlines()]
+
+
 async def played(label: str, script: Callable[[Page, Web], Awaitable[int]]) -> Played:
     """Open a new game, play the script, which returns the months it passed, and read the closed save."""
     RUNS.mkdir(exist_ok=True)
@@ -263,3 +285,11 @@ def run[Inputs, Trial: Played](dataset: Dataset[Inputs, Trial, Any], play: Calla
     # A regression run that is not all green must say so to whatever launched it.
     if red or report.failures:
         raise SystemExit(1)
+
+
+def regrade[Trial: Played](dataset: Dataset[None, Trial, Any], kind: type[Trial], directory: Path) -> None:
+    """Grade a kept trial again from its trial.json, without the model."""
+    async def kept(inputs: None) -> Trial:
+        return kind.model_validate_json((directory / "trial.json").read_text()).model_copy(update={"directory": str(directory)})
+
+    dataset.evaluate_sync(kept).print(width=200, include_reasons=True)

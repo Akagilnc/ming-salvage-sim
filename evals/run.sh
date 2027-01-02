@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run an eval from any checkout with one command: sync what the checkout asks for, then play.
 #
-#     evals/run.sh [appointment|fiscal|rehearsal]
+#     evals/run.sh [appointment|fiscal|hall|rehearsal]
 #
 # Needs uv, npm and Google Chrome; all but rehearsal also a signed-in codex CLI.
 set -eu

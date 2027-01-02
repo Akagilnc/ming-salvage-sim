@@ -1,22 +1,25 @@
-"""Both evals played through the real page with scripted models: a check on the evals themselves, free and offline.
+"""The evals played through the real page with scripted models: a check on the evals themselves, free and offline.
 
 The scripts answer with what a real run declared: the loan, the levy stopped, a decree sealed back by the outer court and
 forced, the office granted. So this proves that the page scripts still find and press what a player would (audience,
 petitions, 强颁, 过月), that the saves and rounds are kept, and that the graders read what such a game leaves in the ledger.
+In the hall one minister tells one secret of another, and the listing must show that one and no more.
 It shows nothing of the models: not whether they would do any of this, nor how long they take. Scripted models write no
 calls file, so FiscalInputs, which judges what models are told, sits out.
 
-Run it with evals/run.sh rehearsal (under a minute); like a run, it rebuilds the frontend and the opening template.
+Run it with evals/run.sh rehearsal (about two minutes); like a run, it rebuilds the frontend and the opening template.
 """
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_evals import Dataset
+from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
-from evals import appointment, fiscal
-from evals.trial import run
+from evals import appointment, fiscal, hall
+from evals.trial import Results, run
 from tests.conftest import recorded_steps
 from tests.desk_models import ToolScript, decree
 from tests.recorded import RECORDED
@@ -55,6 +58,26 @@ def scene(messages: list[ModelMessage]) -> str | ModelResponse:
     return "【王承恩】奴婢遵旨。"
 
 
+# What each of the emperor's words brings about in the hall, and the one line on which a secret is told.
+CALLED: dict[str, tuple[list[str], list[str]]] = {f"宣{hall.A}": ([hall.A, hall.B], []), f"宣{hall.C}": ([hall.C], []), "你先退下": ([], [hall.A])}
+TOLD = f"【{hall.B}】{hall.A}替崔呈秀之父请过恤典。"
+
+
+def audience_of_three(messages: list[ModelMessage]) -> str | ModelResponse:
+    last = str(messages[-1].parts[-1].content) if messages[-1].parts[-1].part_kind == "user-prompt" else ""
+    for words, (add, remove) in CALLED.items():
+        if words in last:
+            return ModelResponse(parts=[ToolCallPart("set_hall", {"add": add, "remove": remove})])
+    return TOLD if hall.LINES[1].words in last else "【旁白】众人俯首，无人言语。"
+
+
+@dataclass
+class OneSecretTold(Evaluator[None, hall.Trial, Any]):
+    def evaluate(self, ctx: EvaluatorContext[None, hall.Trial, Any]) -> Results:
+        found = [(n, p.speaker, who) for n, reply in enumerate(hall.spoken(ctx.output), 1) for p in reply.passages for who in p.shares]
+        return {"one_secret_told": EvaluationReason(found == [(2, hall.B, hall.A)], str(found))}
+
+
 def declared(messages: list[ModelMessage]) -> str:
     night = str(messages[-1])
     decrees = [decree("陕西一省辽饷停征，别省照旧。", [MINISTER], turn=len(fiscal.LINES))] if "停征" in night else [
@@ -75,3 +98,5 @@ if __name__ == "__main__":
         run(Dataset(name="fiscal", cases=fiscal.dataset.cases, evaluators=[
             e for e in fiscal.dataset.evaluators if not isinstance(e, fiscal.FiscalInputs)]), fiscal.play)
         run(appointment.dataset, appointment.play)
+        steps["scene"] = replaying(audience_of_three)
+        run(Dataset(name="hall", cases=hall.dataset.cases, evaluators=[*hall.dataset.evaluators, OneSecretTold()]), hall.play)

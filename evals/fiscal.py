@@ -28,14 +28,11 @@ from time import time
 from typing import Any, cast
 from unittest.mock import patch
 
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 from playwright.async_api import Page
-from pydantic_ai import Agent, InstrumentationSettings
 from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
-from evals.trial import Item, Played, Results, approve, audience, pass_month, played, reopened, run, sound
+from evals.trial import Item, Played, Results, approve, audience, jsonl, pass_month, played, regrade, reopened, rounds, run, sound
 from ming.middle.concepts import FISCAL_SUBSTRATE
 from ming.middle.court import Court
 from ming.middle.fields import LEVIES
@@ -91,17 +88,8 @@ def watched(directory: Path, times: dict[str, float]) -> Generator[None]:
         copied(court.db_path, directory / "settled.sqlite")
         times["settled"] = time()
 
-    with (directory / "rounds.jsonl").open("w", encoding="utf-8") as file:
-        provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(
-            out=file, formatter=lambda span: json.dumps(json.loads(span.to_json()), ensure_ascii=False) + "\n")))
-        Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))
-        try:
-            with patch.object(Court, "settle_accounts", settling):
-                yield
-        finally:
-            Agent.instrument_all(False)
-            provider.shutdown()
+    with rounds(directory), patch.object(Court, "settle_accounts", settling):
+        yield
 
 
 async def play(inputs: None) -> Trial:
@@ -315,10 +303,6 @@ class ExemptionHolds(Evaluator[None, Trial, Any]):
         }
 
 
-def jsonl(trial: Trial, pattern: str) -> list[Item]:
-    return [json.loads(line) for file in Path(trial.directory).glob(pattern) for line in file.read_text(encoding="utf-8").splitlines()]
-
-
 def given(call: Item) -> Iterator[str]:
     """The text of every message a call was first sent."""
     for message in json.loads(call["input"])["input"]:
@@ -469,12 +453,5 @@ dataset = Dataset[None, Trial, Any](
 )
 
 
-def regrade(directory: Path) -> None:
-    async def kept(inputs: None) -> Trial:
-        return Trial.model_validate_json((directory / "trial.json").read_text()).model_copy(update={"directory": str(directory)})
-
-    dataset.evaluate_sync(kept).print(width=200, include_reasons=True)
-
-
 if __name__ == "__main__":
-    regrade(Path(sys.argv[1])) if len(sys.argv) > 1 else run(dataset, play)
+    regrade(dataset, Trial, Path(sys.argv[1])) if len(sys.argv) > 1 else run(dataset, play)
