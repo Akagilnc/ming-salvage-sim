@@ -20,7 +20,7 @@ status: accepted
 
 3. **边军军饷源 = 按军记欠、由所驻省财政驱动（原则已定；精确并轨机制拆出 #287 独立前置 grill）。** cutover 后边军军饷**不再走「户部直接扣国库发饷」的全局路径**（旧 `compute_budget_lines`「各军军饷」直扣国库的路径在新档退役），改为单链：**国库 → 京运补 → 所驻省（+ 省存留）→ 付该省驻军 → 不足则该军欠饷增**。**已钉原则 / 约束**：
    - ① `armies.arrears`（按军）= **玩家感知的唯一军饷欠真源**（哗变按军发生），省级聚合对玩家隐藏（P4）；
-   - ② 基座**保留** `st['军饷欠']` 作内部复式记账（守 FISCAL 守恒 oracle + G9/G15 golden、**不改省级财政基座设计**）；
+   - ② 基座**保留** `st['军饷欠']` 作内部复式记账（守 FISCAL 守恒 oracle + G9/G15 golden、**不改省级财政基座设计**）；**已撤（2027-01-02，#2206）**：无代码读写，又与 ① 各说一数，开局数据删去此项，欠饷只记在 `armies.arrears`；
    - ③ **不双付**：旧全局路径退役，`armies.arrears` 唯一写入者；
    - ④ **不碰「applier 保留 `Due` 不动」的既定落位契约**（若并轨需动 `Due.军饷` 须在 #287 显式修订该契约）。
    **精确并轨机制**（army→province 持久映射 [现 `armies` schema 无 province FK]、`st['军饷欠']` 每 tick 从 Σ驻军 `arrears` 重建 vs delta 累加、跨 phase1/phase2 同步 [补饷在 phase2]、调将迁移、seed 一致、正负 delta 分摊 + clamp）= cmr R1–R3 三腿实测的**硬子设计**，**拆出独立前置 issue #287 专门 grill**（grill→to-prd→to-issues），#261 `blocked_by` #287、**不在本 ADR 展开**（避免在 #261 里逐轮打补丁——R1–R3 已证它收不敛）。
