@@ -31,11 +31,11 @@ from tests.test_desk import player
 from tests.test_web import state_updates
 
 __all__ = ["player"]
-ATTACH_META = frozenset({"ok", "key"})
+ATTACH_META = frozenset({"ok", "kind", "key", "treasuries"})
 
 
 def attached_records(value: dict) -> dict:
-    """Profiles and treasuries on set_hall attach success (no hall wrapper)."""
+    """Person page on set_hall attach success (no hall wrapper)."""
     return {key: value[key] for key in value if key not in ATTACH_META and key not in HallResult.model_fields}
 
 
@@ -48,22 +48,21 @@ def tool_returns(received: list) -> dict:
     }
 
 
-def treasuries(court) -> list[str]:
-    return [account.key for account in court.read.entities("audit", kind="account")]
+def balances(court, hall: list[str]) -> dict:
+    return {account.key: account.data.get("taels") for account in court.read.entities(Officials(people=hall), kind="account")}
 
 
 def assert_set_hall_page(value: dict, court, names: list[str], hall: list[str]) -> None:
     assert value["ok"] is True
     assert "hall" not in value
-    accounts = treasuries(court)
-    assert value["key"] == names + accounts
-    people, books = (court.read.query(Officials(people=hall), kind, keys) for kind, keys in (("person", names), ("account", accounts)))
-    assert attached_records(value) == {field: people[field] + books[field] for field in people}
+    assert (value["kind"], value["key"], value["treasuries"]) == ("person", names, balances(court, hall))
+    expected = court.read.query(Officials(people=hall), "person", names)
+    assert attached_records(value) == expected
     if value.get("entities"):
         assert {"dossier", "seed_guilt"} <= value["entities"][0]["data"].keys()
 
 
-def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(player):
+def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(player, game_db):
     def line(words: str, *replies) -> list[list]:
         """Every request the model was sent for one line."""
         requests, script = [], iter(replies)
@@ -72,12 +71,11 @@ def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(p
         player.settle()
         return requests
 
-    def hall(call_id: str, **change) -> ModelResponse:
-        return ModelResponse(parts=[ToolCallPart("set_hall", {"add": [], "remove": []} | change, tool_call_id=call_id)])
+    def call(call_id: str, name: str, **args) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(name, args, tool_call_id=call_id)])
 
     def told(request: list, call_id: str) -> dict:
-        entities = tool_returns(request)[call_id][1]["entities"]
-        return {e["key"]: e["data"].get("taels") for e in entities if e["kind"] == "account"}
+        return tool_returns(request)[call_id][1]["treasuries"]
 
     def held() -> dict:
         accounts = player.client.app.state.web.game.court.read.entities("audit", kind="account")
@@ -89,28 +87,36 @@ def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(p
     ledger = held()
     names, books = dict.fromkeys(ledger), dict.fromkeys(ledger) | {"国库": ledger["国库"]}
     assert player.act("open") == 204
-    asked = ModelResponse(parts=[ToolCallPart("read_records", {"kind": "account", "key": list(ledger)}, tool_call_id="asked")])
-    assert told(line("宣温体仁。", asked, hall("outsider", add=["温体仁"]), "臣在。")[-1], "outsider") == names
-    # A 户部 seat reads the 户部 treasury, and no other.
-    assert told(line("宣杨嗣昌。", hall("revenue", add=["杨嗣昌"]), "臣在。")[-1], "revenue") == books
-    before = line("杨嗣昌退下。", hall("leave", remove=["杨嗣昌"]), "臣告退。")[-1]
+    first = line("宣温体仁。", call("asked", "read_records", kind="account", key=list(ledger)),
+                 call("outsider", "set_hall", add=["温体仁"], remove=[]), "臣在。")[-1]
+    assert told(first, "outsider") == names
+    # A 户部 seat reads the 户部 treasury, and no other; whoever is admitted then, the whole hall's knowledge is given.
+    second = line("宣杨嗣昌。", call("revenue", "set_hall", add=["杨嗣昌"], remove=[]),
+                  call("again", "set_hall", add=["温体仁"], remove=[]), "臣在。")[-1]
+    assert told(second, "revenue") == told(second, "again") == books
+    before = line("杨嗣昌退下。", call("leave", "set_hall", add=[], remove=["杨嗣昌"]), "臣告退。")[-1]
     player.reopen()
+    # A line lands whole or not at all.
+    for kind in ("turn", "exchange"):
+        with closing(sqlite3.connect(game_db)) as save:
+            save.execute(f"CREATE TRIGGER cut BEFORE INSERT ON facts WHEN NEW.kind = '{kind}' BEGIN SELECT RAISE(ABORT, 'cut'); END")
+            line("他方才怎么说？", "未落。")
+            save.execute("DROP TRIGGER cut")
+        assert player.state["failure"]["action"] == "say"
+        assert player.act("discard") == 204
     after, = line("他方才怎么说？", "回万岁。")
     assert parts(after) == [*parts(before), ("text", "臣告退。"), ("user-prompt", speech("他方才怎么说？"))]
-    assert list(tool_returns(after)) == ["asked", "outsider", "revenue", "leave"]
-    # Each answer stands as it was given, though the hall has changed since.
-    assert told(after, "asked") == names and told(after, "revenue") == books
-    assert "dossier" in tool_returns(after)["revenue"][1]["entities"][0]["data"]
+    assert list(tool_returns(after)) == ["asked", "outsider", "revenue", "again", "leave"]
     # It is the night's own memory: whoever reads the records is not handed it.
     read = player.client.app.state.web.game.court.read
-    assert read.facts("audit", kind="exchange", date=None)
+    assert len(read.facts("audit", kind="exchange", date=None)) == 4
     for reader in ("world", "open", "emperor", Officials(people=["王承恩", "杨嗣昌"])):
         assert not read.facts(reader, kind="exchange", date=None)
 
     assert player.act("dismiss") == 204
     player.press()
     assert player.act("open") == 204
-    asked, answered = line("宣杨嗣昌。", hall("later", add=["杨嗣昌"]), "臣在。")
+    asked, answered = line("宣杨嗣昌。", call("later", "set_hall", add=["杨嗣昌"], remove=[]), "臣在。")
     assert not tool_returns(asked)
     settled = held()
     assert settled["国库"] != ledger["国库"]
@@ -183,7 +189,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     first_page = returned[multi_id][1]
     multi_hall = ["王承恩", *names]
     assert first_page["ok"] is True and "hall" not in first_page
-    assert first_page["key"] == names + treasuries(court)
+    assert (first_page["kind"], first_page["key"]) == ("person", names)
     assert "next" in first_page
     parts = {
         part.tool_call_id: part
@@ -200,7 +206,7 @@ def assert_scene_tool_returns(received, events, court, continuations, multi: tup
     }
     assembled = record_results(queries, {i: o for i, (_, o) in returned.items()}, continuations)[multi_id]
     assert "next" not in assembled and "hall" not in assembled
-    complete = court.read.read_records(Officials(people=multi_hall), key=first_page["key"])
+    complete = court.read.read_records(Officials(people=multi_hall), "person", names)
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 
@@ -339,7 +345,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     }
     first = parts["twenty"].model_response_object()
     assert first["ok"] is True and "hall" not in first
-    assert first["key"] == names + treasuries(court)
+    assert (first["kind"], first["key"]) == ("person", names)
     assert "next" in first
     assert all(len(part.model_response_str().encode("utf-8")) <= 20_000 for part in parts.values())
     queries = {
@@ -348,7 +354,7 @@ def assert_twenty_person_set_hall_budget(client, steps) -> None:
     }
     assembled = record_results(queries, {i: p.model_response_object() for i, p in parts.items()}, cont)["twenty"]
     hall = client.get("/state").json()["game"]["night"]["hall"]
-    complete = court.read.read_records(Officials(people=hall), key=first["key"])
+    complete = court.read.read_records(Officials(people=hall), "person", names)
     assert {e["key"]: e for e in assembled["entities"]} == {e["key"]: e for e in complete["entities"]}
 
 
