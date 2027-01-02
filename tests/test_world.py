@@ -1,13 +1,10 @@
 """The next desk distinguishes an actual admission from merely opening court."""
 
 import json
-from uuid import uuid4
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
-from ming.middle.night import NightSetting, NightView, TurnView
-from ming.month_steps.deliberation import origin_turn
 from tests.desk_models import decree, pin, pin_store, request, returns, worlds
 from tests.test_court import replaying
 from tests.test_desk import ACCEPTED, ARMY, player
@@ -74,17 +71,36 @@ def test_public_headlines_whispers_and_real_visitors(player, steps):
     assert world.inputs[0]["previous_whispers"] == [brief["whisper"]]
 
 
-def test_origin_turn_only_shares_public_scene_with_outer_court():
-    turn = TurnView(
-        id="1", emperor_words="就这样颁。", hall=("郭允厚",),
-        scene="【旁白】夜深。\n【王承恩·低语】爷，且慢。\n\n账有疑处。\n【大臣】臣遵旨。",
-        context_label="密奏", context_excerpt="另有私账。",
-    )
-    night = NightView(id=uuid4(), closed=True, hall=turn.hall, date={}, turns=(turn,),
-                      setting=NightSetting(time_of_day="戌时", location="乾清宫"))
-    assert origin_turn(night, 1) == {
-        "emperor_words": turn.emperor_words, "hall": turn.hall, "scene": "【旁白】夜深。\n【大臣】臣遵旨。",
-    }
+@pytest.mark.parametrize("ordered", [1, 2])
+def test_review_gets_the_decree_without_the_words_it_came_from(player, steps, ordered):
+    """A secret is spoken of in the public decree's turn, and ordered there or only in the next."""
+    spoken = ("西边田亩要查实", "朕疑崔呈秀匿赃", "方才那桩你悄悄去办", "烛影摇红", "奴婢记下了")
+    said = [f"{spoken[0]}。{spoken[1]}。", f"{spoken[2]}。"]
+    scene = f"【旁白】{spoken[3]}。\n【王承恩】{spoken[4]}。"
+
+    def translate(messages):
+        turn = request(messages)["turns"][0]["id"]
+        return json.dumps({"decrees": [
+            decree("着户部清丈陕西。", ["郭允厚"], endorsements=[
+                {"endorser": "郭允厚", "form": "会签", "source_chat_turn_id": turn}]),
+            decree("访查崔呈秀家产。", handler="王承恩", turn=ordered)]})
+
+    sent = []
+
+    def review(messages):
+        sent[:] = messages
+        return ACCEPTED if len(messages) > 1 else ModelResponse(parts=[ToolCallPart("take_seat", {"name": "黄立极"})])
+
+    steps["scene"], steps["NightDeclaration"], steps["deliberation"] = replaying([scene] * 2), replaying(translate), replaying(review)
+    for action in ({"action": "open"}, *({"action": "say", "words": words} for words in said), {"action": "dismiss"}):
+        assert player.act(**action) == 204
+    player.settle()
+    assert player.press()["failure"] is None
+    given = request(sent)["context"]["decree"]["data"]
+    assert given["text"] == "着户部清丈陕西。"
+    assert [(e["endorser"], e["form"]) for e in given["endorsements"]] == [("郭允厚", "会签")]
+    material = json.dumps([request(sent), *returns(sent)], ensure_ascii=False)
+    assert not [words for words in (*spoken, "访查崔呈秀家产") if words in material]
 
 
 @pytest.mark.parametrize("change", [{"location": "陕西"}, {"status": "jailed"}, {"transit_to": "山东"}])
@@ -102,7 +118,6 @@ def test_review_uses_current_seats_and_retries_unavailable_signer(player, steps,
     steps["deliberation"] = replaying(answer)
     assert player.press()["failure"] is None
     assert len(calls) == 2
-    assert calls[0]["origin_turn"]["emperor_words"] == "就这样颁。"
     bench = calls[0]["bench"]
     assert bench["holders"]["户部尚书"] == ["郭允厚"] and "四川巡按御史" not in bench["holders"]
     assert all("黄立极" not in names for role in bench.values() for names in role.values())

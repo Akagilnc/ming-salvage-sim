@@ -12,7 +12,6 @@ from ming.middle.appointments import APPOINTMENT_ROLES
 from ming.middle.court import Court
 from ming.middle.concepts import ACTING, IMPERIAL_PUSH, INTERIM, VERDICT
 from ming.middle.invoke import ask, gather_or_raise
-from ming.middle.night import NightView
 from ming.middle.records import Materials, read_records
 from ming.middle.view import Officials, character_input
 from ming.middle.watch import Watch
@@ -42,25 +41,6 @@ async def take_seat(ctx: RunContext[Council], name: str) -> dict[str, Any]:
     return prompt(council.court, council.identity, {"linked": linked}, date=council.date)
 
 
-def origin_turn(night: NightView, turn: int | str | None) -> dict[str, Any]:
-    try:
-        index = int(turn) if turn is not None else 0
-    except (TypeError, ValueError):
-        return {}
-    if not 1 <= index <= len(night.turns):
-        return {}
-    source = night.turns[index - 1]
-    public_lines: list[str] = []
-    whisper = False
-    for line in source.scene.splitlines():
-        text = line.lstrip()
-        if text.startswith("【") and "】" in text:
-            whisper = text.startswith("【王承恩·低语】")
-        if not whisper:
-            public_lines.append(line)
-    return {"emperor_words": source.emperor_words, "hall": source.hall, "scene": "\n".join(public_lines)}
-
-
 class Deliberations:
     agent = Agent(
         name="deliberation",
@@ -68,7 +48,7 @@ class Deliberations:
         deps_type=Council,
         tools=[take_seat, read_records],
         retries=1,
-        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。先用 take_seat 定下由谁议处，再照他本人所知、立场与利害议处署名。origin_turn 是成旨当场，尊重在场者当日所诺，各人只据自己所知发言。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
+        instructions="你演外廷内阁票拟、六科封驳、部院议处。bench 按职务列出在京可到场的外廷议处官员，holders 为正任，acting 为暂署。先用 take_seat 定下由谁议处，再照他本人所知、立场与利害议处署名。旧旨官衔以 linked 所示现职为准，按需用 read_records 查档。" + "\n" + "\n".join((TITLES, ACTING, INTERIM, VERDICT, IMPERIAL_PUSH)),
     )
 
     def __init__(self, court: Court, model: Callable[[], Model]) -> None:
@@ -88,22 +68,18 @@ class Deliberations:
         if not any(bench.values()):
             return
         prestige = read.entities("audit", kind="world")[0].data["imperial_prestige"]
-        nights: dict[str, NightView] = {key: self.court.night(UUID(key)) for key in {t.entity.data["night_id"] for t in pending}}
         links = read.links([t.entity for t in pending])
         await gather_or_raise(*(self.review(
             t, date, watch(f"echo:{t.entity.id}"), Council(self.court, Officials(people=[]), present, bench, prestige, links[t.entity.id], date),
-            origin_turn(nights[t.entity.data["night_id"]], t.entity.data.get("turn")),
         ) for t in pending))
 
-    async def review(
-        self, task: Task, date: dict[str, Any], watch: Watch, council: Council, turn: dict[str, Any],
-    ) -> None:
+    async def review(self, task: Task, date: dict[str, Any], watch: Watch, council: Council) -> None:
         decree, backing = task.entity, task.backing
         decision = backing and backing["decision_key"]
         context: dict[str, Any] = {
             **({"endorsed": backing, "reconsider": task.verdict} if backing else {}),
             "decree": character_input(decree.model_dump(mode="json")), "imperial_prestige": council.prestige,
-            "bench": council.seats, "origin_turn": turn,
+            "bench": council.seats,
         }
         inputs = character_input({"date": date, "era": self.court.read.era(), "context": context})
         output = await ask(self.agent, inputs, council, self.model(), watch)
