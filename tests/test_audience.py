@@ -63,11 +63,11 @@ def assert_set_hall_page(value: dict, court, names: list[str], hall: list[str]) 
 
 
 def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(player, game_db):
-    def line(words: str, *replies) -> list[list]:
+    def line(words: str, *replies, **said) -> list[list]:
         """Every request the model was sent for one line."""
         requests, script = [], iter(replies)
         player.steps["scene"] = replaying(lambda messages: requests.append(list(messages)) or next(script))
-        assert player.act("say", words=words) == 204
+        assert player.act("say", words=words, **said) == 204
         player.settle()
         return requests
 
@@ -94,7 +94,8 @@ def test_a_night_remembers_its_lookups_and_an_admission_shows_current_balances(p
     second = line("宣杨嗣昌。", call("revenue", "set_hall", add=["杨嗣昌"], remove=[]),
                   call("again", "set_hall", add=["温体仁"], remove=[]), "臣在。")[-1]
     assert told(second, "revenue") == told(second, "again") == books
-    before = line("杨嗣昌退下。", call("leave", "set_hall", add=[], remove=["杨嗣昌"]), "臣告退。")[-1]
+    before = line("杨嗣昌退下。", call("leave", "set_hall", add=[], remove=["杨嗣昌"]), "臣告退。",
+                  context={"label": "旧疏", "excerpt": "臣谨奏。"}, public_decree=True)[-1]
     player.reopen()
     # A line lands whole or not at all.
     for kind in ("turn", "exchange"):
