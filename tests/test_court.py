@@ -52,7 +52,7 @@ def replaying(
     | Callable[[list[ModelMessage]], str | ModelResponse | Exception | Awaitable[str | ModelResponse | Exception]],
     received: list[ModelMessage] | None = None,
     toolsets: list[list[str]] | None = None,
-    identities: list | None = None,
+    identities: list[Any] | None = None,
     continuations: dict[str, str] | None = None,
 ) -> FunctionModel:
     remaining = iter(replies) if not callable(replies) else iter(())

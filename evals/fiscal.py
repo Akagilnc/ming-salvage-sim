@@ -365,7 +365,7 @@ def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
 
 def balance(node: Item) -> dict[str, float]:
     """What a record says treasuries hold: itself an account, or an admission's list, null where no one present knows."""
-    listed = {key: taels for key, taels in (node.get("treasuries") or {}).items() if taels is not None}
+    listed = {key: taels for key, taels in node.get("treasuries", Item()).items() if taels is not None}
     return listed | ({node["key"]: node["data"]["taels"]} if node.get("kind") == "account" and "taels" in node.get("data", {}) else {})
 
 
@@ -438,7 +438,7 @@ class Recorded(Evaluator[None, Trial, Any]):
         refusals = [answer["refused"] for answer in tried.values() if "refused" in answer]
         new = landed(t.opened, t.records)
         chest = rows(t.records, "fiscal")[f"{LEVY}_rate"]["account"]
-        options = [(o["title"], o.get("cost_wan") or {}) for _, kind, d in new if kind == "petition" for o in d["options"]]
+        options = [(o["title"], o.get("cost_wan", Item())) for _, kind, d in new if kind == "petition" for o in d["options"]]
         costs = [option for option in options if option[1]]
         on_chest = [option for option in costs if chest in option[1]]
         # A grant's title names its treasury by rule (PetitionOption.title); the titles are quoted for the eye to settle.

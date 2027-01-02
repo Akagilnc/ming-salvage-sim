@@ -3,8 +3,10 @@
 import json
 from contextlib import ExitStack, contextmanager
 from collections import UserDict
+from collections.abc import Iterator
 from pathlib import Path
 from shutil import copyfile, copytree
+from typing import Any
 
 import pytest
 from pydantic_ai import Agent
@@ -44,7 +46,7 @@ PENDING = (
 )
 
 
-class StepOverrides(UserDict):
+class StepOverrides(UserDict[str, Any]):
     def __init__(self, stack):
         self.stack = stack
         super().__init__()
@@ -80,7 +82,7 @@ class StepOverrides(UserDict):
 
 
 @contextmanager
-def recorded_steps(case=None, start=0):
+def recorded_steps(case: str | None = None, start: int = 0) -> Iterator[StepOverrides]:
     with override_allow_model_requests(False), ExitStack() as stack, pytest.MonkeyPatch.context() as patch:
         replies = StepOverrides(stack)
         for name, text in RECORDED_REPLIES.items():

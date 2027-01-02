@@ -1,7 +1,8 @@
 """Model replies for the two calls that work through tools, scripted by what each item should do."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
+from typing import Any
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -87,7 +88,7 @@ def worlds(*news: tuple[str, dict]) -> ToolScript:
     return ToolScript(lambda given: echoed(given, world=[{"line": line, "known": "public"} for line, _ in news]))
 
 
-def decree(text: str, people=(), handler: str | None = None, **data) -> dict:
+def decree(text: str, people: Iterable[str] = (), handler: str | None = None, **data: Any) -> dict[str, Any]:
     return {"text": text, "origin": "emperor", "secret": handler is not None, "handler": handler, "turn": 1,
             "people": list(people), **data}
 
