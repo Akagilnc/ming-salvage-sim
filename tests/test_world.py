@@ -1,6 +1,9 @@
 """The next desk distinguishes an actual admission from merely opening court."""
 
+import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
@@ -9,10 +12,11 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from ming.middle.night import NightSetting, NightView, TurnView
 from ming.middle.view import Officials
 from ming.month_steps.deliberation import origin_turn
-from tests.desk_models import decree, pin, pin_store, request, returns, works, worlds
+from ming.month_steps.desk import Desk
+from tests.desk_models import decree, matter, matters, pin, pin_store, request, returns, works, worlds
 from tests.recorded import RECORDED_REPLIES
 from tests.test_court import fact, replaying
-from tests.test_desk import ACCEPTED, player
+from tests.test_desk import ACCEPTED, kinds, player
 
 __all__ = ["player"]
 
@@ -69,11 +73,12 @@ def test_public_headlines_and_real_visitors(player, steps):
     assert seen[0]["context"]["public_reports"] == ["兵变。", "修桥。"]
 
 
-def test_whisper_goes_by_the_open_books_and_stays_between_the_two(player, steps):
+def test_whisper_goes_by_the_books_and_stays_between_the_two(player, steps):
     court = player.client.app.state.web.game.court
     pin_store(court, "陕西", C_中饱=731.17)
     pin(court, "region", 陕西={"hidden_land": 1877.3})
-    pin(court, "army", 陕西边军={"actual_manpower": 31_719})
+    pin(court, "army", 陕西边军={"actual_manpower": 31_719, "arrears": 60})
+    pin(court, "fiscal", 延绥年例_base={"payment_policy": {"defer": 0.5}})
     world, heard, line = worlds(("延绥点卯缺员。", {})), [], "皇爷，可问郭允厚，边军实领了多少。"
     steps["work"] = works(({"kind": "夜旨"}, {"facts": [
         fact("region", "陕西", "驿路报通。", unrest=41), fact("army", "陕西边军", "点卯已毕。", morale=49)]})).model()
@@ -83,15 +88,15 @@ def test_whisper_goes_by_the_open_books_and_stays_between_the_two(player, steps)
         if len(messages) == 1:
             return ModelResponse(parts=[ToolCallPart("read_records", {"kind": kind, "key": key}) for kind, key in asks.items()])
         heard.append((request(messages), returns(messages)))
-        return [json.dumps({"whisper": f" {line} "}), '{"whisper": ""}', RuntimeError("host lost"), '{"whisper": ""}'][len(heard) - 1]
+        return [json.dumps({"whisper": f" {line} "}), '{"whisper": ""}'][len(heard) - 1]
 
     steps["world"], steps["whisper"] = world.model(), replaying(murmur)
     player.night(decree("着延绥点卯。"))
     opened = player.press()
     # The world goes by the true ledger: what was embezzled, the land off the books, the men really there.
     seen = {row["key"]: row["data"] for row in world.inputs[0]["linked"]["state"]}
-    province = next(r for r in world.inputs[0]["fiscal_pressure"]["provincial_fiscal"] if r["region"] == "陕西")
-    hidden = {"embezzled_wan": province["embezzled_wan"], "hidden_land": seen["陕西"]["hidden_land"],
+    pressure = world.inputs[0]["fiscal_pressure"]
+    hidden = {"embezzled_wan": {r["region"]: r["embezzled_wan"] for r in pressure["provincial_fiscal"]}["陕西"], "hidden_land": seen["陕西"]["hidden_land"],
               "actual_manpower": seen["陕西边军"]["actual_manpower"]}
     assert all(hidden.values())
     given, looked = heard[0]
@@ -99,6 +104,10 @@ def test_whisper_goes_by_the_open_books_and_stays_between_the_two(player, steps)
     assert not [name for name, figure in hidden.items() if name in told or str(figure) in told] and "中饱" not in told
     # He reads the emperor's treasury page, the month's news and only what anyone sees of a man.
     assert (given["context"]["books"], given["context"]["treasury"]) == (opened["treasury_detail"], opened["treasury"])
+    # And what each garrison was short and each army is owed, as the ministry has it.
+    short = {k: row for k, row in pressure["last_month_payments_wan"].items() if k != "军饷"}
+    assert (given["context"]["short_last_month"], given["context"]["army_arrears"]) == (short, pressure["army_arrears"])
+    assert "延绥年例_base" in short and "陕西边军" in {row["army"] for row in pressure["army_arrears"]}
     assert "延绥点卯缺员。" in given["context"]["papers"]
     assert [r.get("status") for r in looked] == ["not_found", "not_found", None]
     assert not {"loyalty", "ability", "integrity"} & looked[2]["entities"][0]["data"].keys()
@@ -111,16 +120,62 @@ def test_whisper_goes_by_the_open_books_and_stays_between_the_two(player, steps)
     player.answer()
     assert player.press()["desk"]["whisper"] is None
     assert [h["context"]["previous_whispers"] for h, _ in heard] == [[], [line]]
-    # One that fails to come leaves the month whole, and the next can be pressed.
-    for month in (3, 4):
-        player.answer()
-        later = player.press()
-        assert (later["failure"], later["desk"]["filled"], later["desk"]["whisper"], len(heard)) == (None, True, None, month)
 
 
-def test_whisper_hears_nothing_of_what_a_secret_errand_draws(player, steps):
-    murmured = []
-    steps["whisper"] = replaying(lambda m: murmured.append(request(m)) or RECORDED_REPLIES["whisper"])
+def test_a_whisper_that_fails_is_kept_as_unhandled_and_not_asked_again(player, steps, game_db, audit):
+    steps["matters"] = matters(matter("关宁欠饷", ["毕自严"], ("army", "陕西边军")), months=1)
+    petitions, asked = iter([RuntimeError("host lost"), RECORDED_REPLIES["petition"]]), []
+    steps["petition"] = replaying(lambda _: next(petitions))
+    steps["whisper"] = replaying(lambda m: asked.append(request(m)["today"]) or RuntimeError("host lost"))
+    # The petition alone stops the month; taken up again, the month is whole without the whisper.
+    assert player.press()["failure"] is not None
+    assert player.act("retry") == 204
+    state = player.settle()
+    assert (state["failure"], state["desk"]["filled"], state["desk"]["whisper"], len(asked)) == (None, True, None, 1)
+    missed, = [f["detail"] for f in kinds(audit(game_db), "unhandled")]
+    assert missed == {"section": "whisper", "date": state["date"]}
+    assert "host lost" in kinds(audit(game_db), "refused")[0]["detail"]["result"]["failure_point"]
+    assert not [f for f in kinds(audit(game_db), "desk") if f["detail"]["section"] == "whisper"]
+    assert player.reopen()["desk"] == state["desk"]
+    player.answer()
+    assert player.press()["failure"] is None and len(set(asked)) == 2
+
+
+def test_a_month_cut_off_before_its_whisper_comes_is_whole_without_it(player, steps, game_db):
+    court, cut = player.client.app.state.web.game.court, game_db.with_name("cut.sqlite")
+    asked = []
+
+    async def murmur(messages):
+        asked.append(request(messages)["today"])
+        while not Desk.current(court.read).filled:
+            await asyncio.sleep(0)
+        if not cut.exists():
+            # The save as it stands when the program dies here.
+            with closing(sqlite3.connect(game_db)) as source, closing(sqlite3.connect(cut)) as target:
+                source.backup(target)
+        return '{"whisper": "皇爷早歇。"}'
+
+    steps["whisper"] = replaying(murmur)
+    whole = player.press()["desk"]
+    assert player.act("load", save=cut.name) == 200
+    state = player.settle()
+    assert state["desk"] == {**whole, "whisper": None} and whole["whisper"]
+    assert (state["failure"], state["running"], len(asked)) == (None, False, 1)
+    player.answer()
+    assert player.press()["desk"]["whisper"] and len(set(asked)) == len(asked) == 2
+
+
+def test_whisper_knows_what_a_secret_errand_draws_and_not_what_it_found(player, steps):
+    murmured, looked = [], []
+
+    def murmur(messages):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("read_records", {"kind": "affair", "key": "暗查魏宅"})])
+        murmured.append(request(messages))
+        looked.extend(returns(messages))
+        return RECORDED_REPLIES["whisper"]
+
+    steps["whisper"] = replaying(murmur)
     steps["work"] = works(({"secret": True, "kind": "夜旨"}, {"facts": [fact(
         "affair", "暗查魏宅", "田宅寄名三处。", True, monthly_funding={"amount": 10_000, "account": "内库"})]})).model()
     player.night(decree("暗查魏忠贤产业。", handler="李若琏"))
@@ -130,8 +185,9 @@ def test_whisper_hears_nothing_of_what_a_secret_errand_draws(player, steps):
         player.answer()
     state = player.press()
     assert state["treasury_detail"]["内库"]["expense"]["暗查魏宅"] == 1
-    assert len(murmured) == 3 and "暗查魏宅" not in json.dumps(murmured, ensure_ascii=False)
-    assert murmured[-1]["context"]["treasury"]["内库"] == state["treasury"]["内库"] + 20_000
+    context = murmured[-1]["context"]
+    assert (context["books"], context["treasury"]) == (state["treasury_detail"], state["treasury"])
+    assert len(murmured) == 3 and "田宅寄名三处" not in json.dumps([murmured, looked], ensure_ascii=False)
 
 
 def test_origin_turn_only_shares_public_scene_with_outer_court():
