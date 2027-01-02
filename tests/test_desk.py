@@ -443,6 +443,8 @@ def test_a_refused_declaration_is_handed_in_twice_and_the_decree_told_as_undone(
     assert [(json.loads(one["model_text"])["declaration"], json.loads(one["failure_point"])) for one in kept.values()] == [
         (bad[-1], undone[0][1]["refused"])] * 3
     assert {f["entity_id"] for f in kinds(ledger, "unhandled")} == set(kept)
+    read = player.client.app.state.web.game.court.read
+    assert not [f for reader in ("world", "open") for f in read.facts(reader, kind="refused", date=None)]
 
 
 @pytest.mark.parametrize("repair", [True, False])
