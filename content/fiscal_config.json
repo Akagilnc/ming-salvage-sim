@@ -3,8 +3,7 @@
   "schema_version": 15,
   "items": [
     {"key": "田赋_rate",     "value": 68,  "kind": "rate", "budget_role": "dynamic", "note": "各省田赋实收率。查隐田、清丈可提高实收"},
-    {"key": "辽饷_base",     "value": 40.67636519425,  "kind": "base", "budget_role": "dynamic", "note": "辽东加派月额"},
-    {"key": "辽饷_rate",     "value": 100, "account": "国库", "kind": "rate", "budget_role": "dynamic", "note": "辽饷征收率（九厘为100）"},
+    {"key": "辽饷_rate",     "value": 100, "account": "国库", "kind": "rate", "budget_role": "dynamic", "note": "辽饷征收率（九厘为100）；月额在各省三饷应征"},
     {"key": "剿饷_rate",     "value": 0,   "account": "国库", "kind": "rate", "budget_role": "dynamic", "note": "剿饷征收率"},
     {"key": "练饷_rate",     "value": 0,   "account": "国库", "kind": "rate", "budget_role": "dynamic", "note": "练饷征收率"},
     {"key": "盐税_base",     "value": 11,  "kind": "base", "budget_role": "dynamic", "note": "两淮两浙盐引月度定额。查私盐可增收"},
