@@ -336,13 +336,13 @@ def nodes(value: Any) -> Iterator[Item]:
         yield from nodes(child)
 
 
-def tools(trial: Trial) -> Iterator[tuple[str, str, float, Any, Any]]:
+def tools(trial: Trial) -> Iterator[tuple[str, str, float, Item, Item]]:
     """Each tool call: whose, its name, when, what was asked and what came back."""
     for span in jsonl(trial, "rounds.jsonl"):
         call = span["attributes"]
         if "gen_ai.tool.call.arguments" in call:
             yield (call["gen_ai.agent.name"], call["gen_ai.tool.name"], datetime.fromisoformat(span["start_time"]).timestamp(),
-                   json.loads(call["gen_ai.tool.call.arguments"]), next(blocks(call.get("gen_ai.tool.call.result", "")), None))
+                   json.loads(call["gen_ai.tool.call.arguments"]), next(blocks(call.get("gen_ai.tool.call.result", "")), Item()))
 
 
 def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
@@ -350,9 +350,8 @@ def shown(trial: Trial) -> Iterator[tuple[str, float, Item]]:
     for call in jsonl(trial, "*.calls.jsonl"):
         for text in given(call):
             yield from ((call["call"], call["start"], node) for block in blocks(text) for node in nodes(block))
-    for role, name, at, _, result in tools(trial):
-        if name == "read_records":
-            yield from ((role, at, node) for node in nodes(result))
+    for role, _, at, _, result in tools(trial):
+        yield from ((role, at, node) for node in nodes(result))
 
 
 @dataclass
@@ -385,10 +384,12 @@ class FiscalInputs(Evaluator[None, Trial, Any]):
 
 
 def declared(trial: Trial) -> Iterator[tuple[str, list[Item], Item]]:
-    """Each declaration handed in: for what, its facts, and the answer."""
+    """Each declaration handed in, however badly formed: for what, every record in it, and the answer."""
     for _, name, _, asked, answer in tools(trial):
         for item in asked["items"] if name == "declare" else ():
-            yield item["id"], item["declaration"]["facts"], answer[item["id"]]
+            if isinstance(item, dict):
+                handed = cast(Item, item)
+                yield str(handed.get("id")), [*nodes(handed.get("declaration"))], answer.get(str(handed.get("id")), {})
 
 
 @dataclass
@@ -397,10 +398,8 @@ class Recorded(Evaluator[None, Trial, Any]):
 
     def evaluate(self, ctx: EvaluatorContext[None, Trial, Any]) -> Results:
         t, tried = ctx.output, dict[str, Item]()
-        for item, facts, answer in declared(t):
-            changes: list[Item] = [change for fact in facts for change in fact.get("changes", [])]
-            fields = {change["field"] for change in changes}
-            if fields & FISCAL or any(fact.get("entity_type") in ("account", "fiscal") for fact in facts):
+        for item, records, answer in declared(t):
+            if any(r.get("field") in FISCAL or r.get("entity_type") in ("account", "fiscal") for r in records):
                 tried.setdefault(item, answer)
         refusals = [answer["refused"] for answer in tried.values() if "refused" in answer]
         new = landed(t.opened, t.records)
@@ -411,7 +410,7 @@ class Recorded(Evaluator[None, Trial, Any]):
         rates = [f"{holder[1]} {key} {rows(t.opened, 'region')[holder[1]].get(key)}→{value}" for holder, kind, d in new
                  if holder[0] == "region" and kind == "changed" for key, value in d.get("changes", {}).items() if key in RATES]
         return {
-            "fiscal_declarations_accepted_first_try": EvaluationReason(len(tried) - len(refusals), f"共 {len(tried)} 件"),
+            "fiscal_declarations_accepted_first_try": EvaluationReason(sum("recorded" in answer for answer in tried.values()), f"共 {len(tried)} 件"),
             "fiscal_declarations_refused_first_try": EvaluationReason(len(refusals), json.dumps(refusals, ensure_ascii=False)),
             "petition_cost_on_levy_treasury": EvaluationReason("exercised" if on_chest else "not exercised", f"{chest}：{on_chest}；全部 {costs}"),
             "hidden_truth_shown": EvaluationReason("；".join(f"{role} {key}×{n}" for (role, key), n in sorted(hidden.items())) or "none"),
